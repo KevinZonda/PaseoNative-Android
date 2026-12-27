@@ -334,6 +334,20 @@ fun Settings(m: PaseoModel) {
                         )
                     },
                 )
+                Line(
+                    I.Image,
+                    ui("自动预览图片"),
+                    end = {
+                        Toggle(ui("自动预览图片"), m.autoPreviewImages) {
+                            m.autoPreviewImages = it
+                            m.prefs.edit().putBoolean("autoPreviewImages", it).apply()
+                        }
+                    },
+                )
+                Hint(
+                    ui("自动加载消息中的工作区外图片和网络图片。网络图片可能消耗流量并暴露 IP 地址。"),
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
                 Line(I.FormatSize, ui("消息字号"), end = { Text("${m.font.toInt()} sp") })
                 com.itos.coui.slider.Slider(
                     value = m.font,

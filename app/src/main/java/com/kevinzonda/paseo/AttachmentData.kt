@@ -283,18 +283,30 @@ internal suspend fun Context.stageAttachments(
         }
     }
 
-internal suspend fun prepareComposerFiles(
+internal suspend fun PaseoModel.prepareComposerFiles(
     files: List<PendingFile>,
     resolver: ContentResolver,
     streamImages: Boolean,
+    cwd: String = richCwd,
     upload: suspend (String, String, ByteArray) -> Json,
 ): Pair<JSONArray, JSONArray> {
+    val uid = active?.uid
+    val cache = rich.cache
+    val generation = cache.generation
     return packageAttachments(
         files,
         streamImages,
         { file -> resolver.readDocument(file.uri, file.mime) },
-        upload,
-    )
+    ) { name, mime, bytes ->
+        val receipt = upload(name, mime, bytes)
+        // Seed the cache before the timeline can echo this upload, including a new chat's first turn.
+        if (uid != null && mime in imageMimes) withContext(Dispatchers.IO) {
+            runCatching {
+                cache.storeUploadedImage(uid, cwd, receipt, RichData(bytes, mime, name), generation)
+            }
+        }
+        receipt
+    }
 }
 
 internal suspend fun packageAttachments(

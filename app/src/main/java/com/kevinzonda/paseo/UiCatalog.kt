@@ -1017,6 +1017,9 @@ private val english = buildMap {
     put("持有主机密码的人仍可重新登录。", "Anyone with the host password can sign back in.")
     put("指定优先模型", "Set preferred model")
     put("按压与切换动效", "Touch and transition effects")
+    put("自动预览图片", "Automatically preview images")
+    put("自动加载消息中的工作区外图片和网络图片。网络图片可能消耗流量并暴露 IP 地址。",
+        "Load images from outside the workspace and the web. Web images may use data and reveal your IP address.")
     put("按默认顺序", "Default order")
     put("授权角色", "Role")
     put("排序", "Sort")

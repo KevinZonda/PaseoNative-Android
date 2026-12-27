@@ -160,7 +160,7 @@ internal fun Composer(
             if (attached.isNotEmpty()) m.uploading = true
             try {
                 val (images, docs) =
-                    outgoing.prepared ?: prepareComposerFiles(attached, context.contentResolver, uploadImages) {
+                    outgoing.prepared ?: m.prepareComposerFiles(attached, context.contentResolver, uploadImages) {
                         name,
                         mime,
                         bytes ->
@@ -877,10 +877,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             )
                         config.addProfileToLaunch(data, c.host.uid)
                         val (images, docs) =
-                            prepareComposerFiles(
+                            m.prepareComposerFiles(
                                 files.toList(),
                                 context.contentResolver,
                                 m.info.obj("features").optBoolean("uploadedImageAttachments"),
+                                cwd = w.cwd,
                             ) { name, mime, bytes ->
                                 check(m.daemon === c) { ui("连接已更改") }
                                 c.upload(name, mime, bytes)

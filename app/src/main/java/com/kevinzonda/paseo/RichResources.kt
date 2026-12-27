@@ -118,21 +118,61 @@ internal fun richHostPath(cwd: String, target: RichTarget): Pair<String, String>
     return cwd to target.path
 }
 
-/**
- * Capture the conversation and authenticated socket on Main before queueing. Cached bytes are only
- * a disconnected mode, never a fallback on a server denial.
- */
+// The upload namespace cannot shadow a host file, even if the receipt names an existing path.
+private fun uploadKey(id: String, target: RichTarget): String? {
+    if (id.isBlank() || id.length > 256 || '\u0000' in id || target.kind != RichKind.IMAGE ||
+        target.external || target.path.startsWith("data:", true)) return null
+    return "upload\u0000$id\u0000${target.path}"
+}
+
+internal fun RichResourceCache.storeUploadedImage(
+    uid: String, cwd: String, receipt: Json, data: RichData, generation: Long,
+) {
+    val target = uploadedFileTarget(receipt.str("path"), cwd, data.mime, data.name)
+    val key = uploadKey(receipt.id, target) ?: return
+    if (data.mime !in imageMimes || data.bytes.size > fileLimit(data.mime)) return
+    store(uid, cwd, key, data, generation)
+}
+
+internal class MessageImageRequest(
+    val uploadId: String = "",
+    val automatic: Boolean = false,
+    val requested: Boolean = false,
+) {
+    fun allowsFetch(target: RichTarget) = target.kind != RichKind.BLOCKED &&
+        (requested || !target.external && !target.outside || automatic && target.kind == RichKind.IMAGE)
+
+    fun cached(cache: RichResourceCache, uid: String, cwd: String, target: RichTarget): RichData? {
+        if (requested || target.kind == RichKind.BLOCKED || target.path.startsWith("data:", true)) return null
+        uploadKey(uploadId, target)?.let { key ->
+            // Local photos can be up to 3 MiB. Host reads still obey the 2 MiB transfer limit.
+            cache.read(uid, cwd, key, RICH_IMAGE_LIMIT)?.let { return it }
+        }
+        return cache.read(uid, cwd, target.path, if (target.external) RICH_IMAGE_LIMIT else FILE_PREVIEW_LIMIT)
+    }
+}
+
+// Ordinary file previews remain live while connected. Only chat images prefer a local copy.
 internal suspend fun loadRichResource(
     m: PaseoModel,
     target: RichTarget,
     allowExternal: Boolean = false,
     maxBytes: Int = RICH_MAX_BYTES,
-): RichData =
+): RichData = checkNotNull(readResource(m, target, allowExternal, maxBytes, null))
+
+// Null means a local miss that needs a tap. No remote read has taken place.
+internal suspend fun MessageImageRequest.load(m: PaseoModel, target: RichTarget): RichData? =
+    readResource(m, target, allowsFetch(target), RICH_IMAGE_LIMIT, this)
+
+private suspend fun readResource(
+    m: PaseoModel, target: RichTarget, allowExternal: Boolean, maxBytes: Int, image: MessageImageRequest?,
+): RichData? =
     withContext(Dispatchers.Main.immediate) {
         require(maxBytes > 0)
         val link = RichLink(target, m.active?.uid, m.richCwd, m.agentId)
         validateTarget(target, link.cwd)
-        if (!allowExternal && (target.external || target.outside)) throw IOException(ui("请先确认加载此资源"))
+        if (image == null && !allowExternal && (target.external || target.outside))
+            throw IOException(ui("请先确认加载此资源"))
         val cache = m.rich.cache
         val generation = cache.generation
         val socket = m.daemon
@@ -147,13 +187,22 @@ internal suspend fun loadRichResource(
             )
                 throw IOException(ui("会话或连接已变更，请重试"))
             if (
-                hostResource &&
+                (hostResource || image != null && target.external) &&
                     (m.rich.refused ||
                         link.uid == null ||
                         !m.hosts.any { it.uid == link.uid } ||
                         (socket != null && socket.host.uid != link.uid))
             )
                 throw IOException(ui("请先连接并授权当前主机"))
+        }
+        // A slow remote download must not block local previews or the tap-to-load prompt.
+        if (image != null && !inline) {
+            checkSource()
+            val cached = withContext(Dispatchers.IO) {
+                image.cached(cache, checkNotNull(link.uid), link.cwd, target)
+            }
+            checkSource()
+            if (cached != null || !allowExternal) return@withContext cached
         }
         loadPermit.withPermit {
             checkSource()
@@ -169,7 +218,14 @@ internal suspend fun loadRichResource(
                                 "image." + mime.substringAfter('/'),
                             )
                         }
-                        target.external -> loadPublicRich(target.path, limit)
+                        target.external -> {
+                            val data = loadPublicRich(target.path, limit)
+                            if (image != null) {
+                                withContext(Dispatchers.Main.immediate) { checkSource() }
+                                runCatching { cache.store(checkNotNull(link.uid), link.cwd, target.path, data, generation) }
+                            }
+                            data
+                        }
                         else -> {
                             val uid = checkNotNull(link.uid)
                             val (base, path) = richHostPath(link.cwd, target)

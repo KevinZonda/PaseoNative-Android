@@ -25,7 +25,7 @@ import coil3.svg.SvgDecoder
 import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
 
-private data class ImageSource(val target: RichTarget, val label: String)
+private data class ImageSource(val target: RichTarget, val label: String, val uploadId: String = "")
 
 @Composable
 internal fun RichImage(m: PaseoModel, target: RichTarget, label: String) {
@@ -52,7 +52,15 @@ internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
                         else -> ""
                     }
                 }
-                ImageSource(resolveRichTarget(raw, cwd), image.str("fileName", ui("图片")))
+                val name = image.str("fileName", ui("图片"))
+                val target = if (image.str("path").isNotBlank())
+                    uploadedFileTarget(raw, cwd, image.str("mimeType"), name)
+                else resolveRichTarget(raw, cwd)
+                val preview = when (target.kind) {
+                    RichKind.WEB, RichKind.FILE -> target.copy(kind = RichKind.IMAGE)
+                    else -> target
+                }
+                ImageSource(preview, name, image.id)
             }
         }
     RichImageGrid(m, sources)
@@ -71,7 +79,7 @@ internal fun WithMarkdownGallery(m: PaseoModel, blocks: List<MdBlock>, content: 
     CompositionLocalProvider(LocalMarkdownImages provides images, content = content)
 }
 
-// Only build a gallery on open. A page from outside the workspace requires its own consent.
+// Only build a gallery on open. Each page checks its own cache and permission.
 // The tapped tile keeps its original fetch and permission for as long as the viewer is open.
 internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: ImageTile): List<ImageTile> {
     val pages = linkedMapOf<RichTarget, ImageTile>()
@@ -100,7 +108,9 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
     if (sources.isEmpty()) return
     key(m.active?.uid, m.workspaceId, m.agentId, sources) {
         val tiles = remember {
-            sources.mapIndexed { i, it -> ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT) }
+            sources.mapIndexed { i, it ->
+                ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT, uploadId = it.uploadId)
+            }
         }
         val gallery = LocalMarkdownImages.current
         var selected by remember { mutableIntStateOf(-1) }
@@ -189,7 +199,7 @@ internal fun FileImagePreview(
 ) = key(m.active?.uid, m.workspaceId, m.agentId, target) {
     val tile = remember { ImageTile(target, title).apply { if (confirmed) request() } }
     DisposableEffect(tile) { onDispose { tile.release() } }
-    tile.Fetch(m, initialData)
+    tile.Fetch(m, initialData, message = false)
     var fullscreen by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(true) }
     Box(modifier.clip(CouiShape(16.dp)).background(Color(0xff131315))) {
@@ -213,6 +223,7 @@ internal class ImageTile(
     val target: RichTarget,
     val label: String,
     private val viewerOnly: Boolean = false,
+    private val uploadId: String = "",
 ) {
     val blocked = target.raw.isBlank() || target.kind == RichKind.BLOCKED
     private val confirm = target.external || target.outside
@@ -232,14 +243,19 @@ internal class ImageTile(
     var revision by mutableIntStateOf(0)
         private set
 
-    val pending
-        get() = confirm && !granted
+    val pending get() = confirm && !granted && file == null
+
+    // Do not flash a consent prompt while the first local lookup is still running.
+    var showPrompt by mutableStateOf(false)
+        private set
 
     val title
         get() = label.take(160).ifBlank { file?.name ?: ui("图片") }
 
     fun request() {
         granted = true
+        showPrompt = false
+        file = null
         error = null
         decoded = false
         revision++
@@ -248,6 +264,8 @@ internal class ImageTile(
     fun release() {
         file = null
         granted = false
+        showPrompt = false
+        oversized = false
         decoded = false
         error = null
     }
@@ -255,16 +273,25 @@ internal class ImageTile(
     // Only one fetch owns the bytes at a time. The viewer borrows grid tiles, so opening an
     // HTTP image does not issue a second request. Later pages are released as they leave.
     @Composable
-    fun Fetch(m: PaseoModel, initialData: RichData? = null) {
-        LaunchedEffect(m.daemon, revision) {
-            if (blocked || pending || file != null) return@LaunchedEffect
+    fun Fetch(m: PaseoModel, initialData: RichData? = null, message: Boolean = true) {
+        val automatic = message && m.autoPreviewImages
+        LaunchedEffect(m.daemon, revision, automatic) {
+            if (blocked || file != null) return@LaunchedEffect
+            showPrompt = !message && pending
+            if (showPrompt) return@LaunchedEffect
             error = null
             oversized = false
             try {
-                // Only the confirmed link's first request can reuse its already verified bytes.
-                // A retry still performs a fresh read under the current connection.
-                val data = initialData?.takeIf { granted && revision == 1 }
-                    ?: loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
+                val data = if (message) {
+                    MessageImageRequest(uploadId, automatic, granted).load(m, target)
+                } else {
+                    initialData?.takeIf { granted && revision == 1 }
+                        ?: loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
+                }
+                if (data == null) {
+                    showPrompt = true
+                    return@LaunchedEffect
+                }
                 file = withContext(Dispatchers.Default) { inspectRichImage(data) }
             } catch (e: CancellationException) {
                 throw e
@@ -362,18 +389,18 @@ internal fun RichImageContent(
         )
     }
     if (state != "ready" || failed) {
-        val tint = if (full) Color.White else if (tile.pending || failed) accent else muted
-        val actionable = (tile.pending || failed) && !tile.blocked
+        val tint = if (full) Color.White else if (tile.showPrompt || failed) accent else muted
+        val actionable = (tile.showPrompt || failed) && !tile.blocked
         val caption =
             when {
                 tile.blocked -> ui("无法预览图片")
                 tile.oversized -> ui("文件超过 2 MB，不支持预览")
                 failed -> (tile.error ?: ui("图片解码失败")) + ui(" · 点按重试")
-                tile.target.external && tile.pending -> {
+                tile.target.external && tile.showPrompt -> {
                     val uri = tile.target.raw.toUri()
                     ui("加载外部图片\n") + uri.scheme.orEmpty() + "://" + uri.host.orEmpty()
                 }
-                tile.pending -> ui("加载工作区外图片\n") + tile.target.path.takeLast(80)
+                tile.showPrompt -> ui("加载工作区外图片\n") + tile.target.path.takeLast(80)
                 else -> ui("加载图片…")
             }
         Column(
