@@ -1,15 +1,21 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -30,9 +36,10 @@ class AttachmentGridTest {
         loader.shutdown()
     }
 
-    private fun show(motion: Boolean, recent: List<GalleryItem> = emptyList()) {
+    private fun show(motion: Boolean, recent: List<GalleryItem> = emptyList(), glass: Int = 0) {
         compose.setContent {
-            if (mounted) CompositionLocalProvider(LocalMotion provides motion) {
+            @Composable
+            fun Grid() {
                 AttachmentGrid(
                     list = rememberLazyListState(), items = recent,
                     access = if (recent.isEmpty()) GalleryAccess.None else GalleryAccess.Full,
@@ -42,15 +49,50 @@ class AttachmentGridTest {
                     toggle = { selected = if (it in selected) selected - it else selected + it },
                     system = { actions += "gallery" }, files = { actions += "files" },
                     shoot = { actions += "camera" }, selectedInfo = files.filter { it.uri in selected },
-                    glass = 0, notice = null, working = false, confirm = { actions += "confirm" },
+                    glass = glass, notice = null, working = false, confirm = { actions += "confirm" },
                 )
             }
+            if (mounted) CompositionLocalProvider(LocalMotion provides motion) {
+                if (glass == 0) Grid()
+                else ProvideCouiMenuBackdrop(isolateContent = false) { source ->
+                    Box(source.fillMaxSize().background(Color(0xff203149)))
+                    Grid()
+                }
+            }
         }
+    }
+
+    private fun checkCorners() {
+        val top = compose.onNode(hasScrollAction()).fetchSemanticsNode().boundsInRoot.top.toInt()
+        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val dp = compose.density.density
+        // Just outside the rounded list, the header should continue on both sides.
+        for (x in listOf((4 * dp).toInt(), frame.width - 1 - (4 * dp).toInt())) {
+            val header = frame[x, top - (3 * dp).toInt()]
+            val corner = frame[x, top + dp.toInt()]
+            assertEquals(header.red, corner.red, .05f)
+            assertEquals(header.green, corner.green, .05f)
+            assertEquals(header.blue, corner.blue, .05f)
+        }
+    }
+
+    @Test fun emptyGalleryCornersContinueTheHeader() {
+        show(motion = false, glass = 1)
+        checkCorners()
+    }
+
+    @Test fun galleryCornersStayWithTheHeaderWhileScrolling() {
+        val recent = (1..30).map { GalleryItem("demo:$it", "photo-$it", "image/png", 1L) }
+        show(motion = false, recent = recent, glass = 2)
+        checkCorners()
+        compose.onNode(hasScrollAction()).performScrollToIndex(2)
+        checkCorners()
     }
 
     @Test fun recentItemsStartAtTopLeftAndWrapAfterThree() {
         val recent = (1..5).map { GalleryItem("demo:$it", "photo-$it", "image/png", 1L) }
         show(motion = false, recent = recent)
+        checkCorners()
         compose.onNodeWithContentDescription(ui("拍照")).assertDoesNotExist()
         fun box(n: Int) = compose.onNodeWithContentDescription(ui("选择 {0}", "photo-$n"))
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot

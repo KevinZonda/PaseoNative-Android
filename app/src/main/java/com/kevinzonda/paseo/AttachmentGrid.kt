@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
@@ -64,6 +65,7 @@ internal fun AttachmentGrid(
     val compact =
         LocalWindowInfo.current.containerSize.height <= with(LocalDensity.current) { 420.dp.roundToPx() }
     val gap = 2.dp
+    val radius = 17.dp
     val motion = LocalMotion.current
     val hasSelection = selected.isNotEmpty()
     @Composable
@@ -79,8 +81,15 @@ internal fun AttachmentGrid(
     GalleryLayout(content = { footer ->
         Column(Modifier.fillMaxSize().couiBackdrop(backdrop)) {
             Box(Modifier.fillMaxWidth().then(modifier)) {
-                // Only the header samples the host window, never thumbnails or controls.
-                Box(Modifier.matchParentSize().glassOrSolid(window, 0.dp, glass))
+                // Extend only the header material behind the gallery corners. Keep its bottom
+                // border under the opaque list without moving the controls or their drag area.
+                Box(
+                    Modifier.matchParentSize().layout { measurable, bounds ->
+                        val extra = (radius + gap).roundToPx()
+                        val layer = measurable.measure(bounds.offset(vertical = extra))
+                        layout(bounds.maxWidth, bounds.maxHeight) { layer.place(0, 0) }
+                    }.glassOrSolid(window, 0.dp, glass)
+                )
                 Row(
                     Modifier.fillMaxWidth().padding(
                         start = 16.dp, top = if (compact) 14.dp else 18.dp,
@@ -124,7 +133,10 @@ internal fun AttachmentGrid(
                 }
             }
             LazyColumn(
-                Modifier.fillMaxWidth().weight(1f).background(palette.surface).padding(horizontal = gap),
+                Modifier.fillMaxWidth().weight(1f)
+                    .clip(RoundedCornerShape(topStart = radius, topEnd = radius))
+                    .background(palette.surface)
+                    .padding(horizontal = gap),
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(gap),
                 contentPadding = PaddingValues(bottom = footer),
@@ -134,7 +146,6 @@ internal fun AttachmentGrid(
                         Column(
                             Modifier.fillMaxWidth()
                                 .heightIn(min = 190.dp)
-                                .clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp))
                                 .background(palette.surfaceVariant.copy(alpha = .43f))
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.Center,
@@ -177,10 +188,7 @@ internal fun AttachmentGrid(
                     }
                 items((items.size + 2) / 3) { row ->
                     Row(
-                        Modifier.fillMaxWidth().then(
-                            if (row == 0) Modifier.clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp))
-                            else Modifier
-                        ),
+                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(gap),
                     ) {
                         repeat(3) { col ->
