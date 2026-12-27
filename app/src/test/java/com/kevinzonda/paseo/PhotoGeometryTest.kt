@@ -38,6 +38,33 @@ class PhotoGeometryTest {
         assertEquals(turned, history.frame)
     }
 
+    @Test fun changesAreRelativeToTheOpenedFrameEvenAfterBranching() {
+        val original = PhotoFrame(full)
+        val saved = original.copy(turns = 1)
+        val history = PhotoHistory(original, listOf(original, saved))
+        assertFalse(history.hasChanges)
+        history.undo()
+        assertTrue(history.hasChanges)
+        history.redo()
+        assertFalse(history.hasChanges)
+        history.undo()
+        history.apply(original.copy(turns = 2))
+        assertTrue(history.hasChanges)
+        history.apply(saved.copy())
+        assertFalse(history.hasChanges)
+    }
+
+    @Test fun erasingTargetsOnlyTheLastMatchingMarkEvenForIdenticalLayers() {
+        val mask = PhotoMark(PhotoTool.Cover, listOf(full.topLeft, full.bottomRight), 0, 1f)
+        val dot = PhotoMark(PhotoTool.Pen, listOf(full.center), 0, 2f)
+        val other = dot.copy(points = listOf(full.topLeft))
+        val frame = PhotoFrame(full, marks = listOf(mask, dot, dot, other))
+        val erased = checkNotNull(frame.eraseTopAt(full.center, 3f))
+        assertEquals(listOf(mask, dot, other), erased.marks)
+        assertEquals(4, frame.marks.size)
+        assertNull(frame.eraseTopAt(Offset(-20f, -20f), 3f))
+    }
+
     @Test fun replacementBudgetExcludesTheImageBeingEdited() {
         val encoded = "A".repeat(4 * FILE_MIB)
         val first = PendingFile.Photo("same", "image/jpeg", encoded)

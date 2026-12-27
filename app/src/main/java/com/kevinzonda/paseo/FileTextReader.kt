@@ -41,10 +41,20 @@ internal class FileReadingPositions {
     }
 }
 
-internal class FileDraft(original: String, offset: Int) {
-    // File contents must stay out of the activity's saved instance state.
+internal class FileDraft(val base: Json, offset: Int) {
+    private val original = base.getString("content")
     val field = TextFieldState(original, TextRange(offset))
     val dirty by derivedStateOf { !original.contentEquals(field.text) }
+    var saving by mutableStateOf(false)
+
+    // Keep the version the user edited, even if reconnecting fetched a newer file.
+    fun writeRequest(cwd: String, path: String) = json(
+        "cwd" to cwd,
+        "path" to path,
+        "content" to field.text.toString(),
+        "expectedModifiedAt" to base.getString("modifiedAt"),
+        "expectedRevision" to base.str("revision").ifBlank { null },
+    )
 }
 
 internal fun BlockLines.rowForOffset(offset: Int): Int {

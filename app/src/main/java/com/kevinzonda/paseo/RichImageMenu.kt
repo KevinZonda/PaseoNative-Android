@@ -128,7 +128,7 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
                         }
                         Line(I.Folder, ui("复制路径"), end = {}) { copyPath(BlockCopyFormat.Markdown) }
                     }
-                    Line(I.Refresh, ui("重新加载"), end = {}) {
+                    if (!tile.oversized) Line(I.Refresh, ui("重新加载"), end = {}) {
                         visible = false
                         tile.request()
                     }

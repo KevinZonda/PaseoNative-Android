@@ -13,6 +13,17 @@ private const val TICKETS = "alert-tickets"
 private const val CHILD = 101
 private const val SUMMARY = 102
 
+internal enum class NotificationAccess { Available, AppBlocked, ChannelsBlocked }
+
+private fun channelEnabled(importance: Int?) =
+    importance != null && importance != NotificationManager.IMPORTANCE_NONE
+
+internal fun notificationAccess(appEnabled: Boolean, messages: Int?, actions: Int?) = when {
+    !appEnabled -> NotificationAccess.AppBlocked
+    channelEnabled(messages) || channelEnabled(actions) -> NotificationAccess.Available
+    else -> NotificationAccess.ChannelsBlocked
+}
+
 // The exported launcher receives an opaque, single-use ticket. Device names, request IDs
 // and chat text are never parsed from an external intent. A tap cannot approve a request.
 internal class SessionNotifications(private val app: Application, private val storage: Storage) {
@@ -43,9 +54,13 @@ internal class SessionNotifications(private val app: Application, private val st
     }
 
     fun allowed(channel: String) = manager.areNotificationsEnabled() &&
-        manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+        channelEnabled(manager.getNotificationChannel(channel)?.importance)
 
-    fun canReceive() = allowed(MESSAGES) || allowed(ACTIONS)
+    fun access() = notificationAccess(
+        manager.areNotificationsEnabled(),
+        manager.getNotificationChannel(MESSAGES)?.importance,
+        manager.getNotificationChannel(ACTIONS)?.importance,
+    )
 
     private fun persist() = runCatching {
         storage.save(TICKETS, if (tickets.isEmpty()) "" else

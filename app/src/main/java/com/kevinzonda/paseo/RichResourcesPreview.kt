@@ -119,7 +119,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                 problem != null -> {
                     Hint(problem.message ?: ui("无法预览文件"), Modifier.padding(vertical = 14.dp))
                     Row {
-                        if (problem !is PreviewTooLarge)
+                        if (!problem.exceedsPreviewLimit)
                             LinkButton({ revision++ }) { Text(ui("重试")) }
                         if (download != null) LinkButton(download) { Text(ui("下载文件")) }
                     }

@@ -8,12 +8,21 @@ internal class HostSession(initial: Host) {
     var host by mutableStateOf(initial)
     // The entire outage shares one clock, across route changes and backoff.
     var disconnectedAt by mutableLongStateOf(connectionClock())
+    var manualRetry by mutableStateOf(false)
     var wasOnline by mutableStateOf(false)
     var status by mutableStateOf("正在连接")
     var daemon by mutableStateOf<Daemon?>(null)
     var info by mutableStateOf(Json())
     var spaces by mutableStateOf(emptyList<Json>())
-    var agents by mutableStateOf(emptyList<Json>())
+    var scheduleSave by mutableStateOf<ScheduleSave?>(null)
+    val questionDrafts = QuestionDrafts()
+    private var directory by mutableStateOf(emptyList<Json>())
+    var agents: List<Json>
+        get() = directory
+        set(value) {
+            questionDrafts.retainPending(value)
+            directory = value
+        }
     // Keep optimistic hides out of the host directory and offline cache.
     val pendingArchives = mutableStateMapOf<String, ArchiveUndo>()
     val hiddenWorkspaces by derivedStateOf {
@@ -35,6 +44,22 @@ internal class HostSession(initial: Host) {
     var refreshSerial = 0
     val directoryEvents = mutableListOf<Pair<String, Json>>()
 
+    // A candidate owns its socket and subscription until the entire first sync succeeds.
+    private var candidate: HostSession? = null
+
+    fun testRoute(target: Host): HostSession {
+        require(target.uid == host.uid)
+        candidate?.stop()
+        return HostSession(target).also { candidate = it }
+    }
+
+    fun releaseCandidate(session: HostSession) {
+        if (candidate === session) candidate = null
+    }
+
+    fun acceptsCandidate(session: HostSession, original: Host) =
+        candidate === session && host == original && session.wire?.closed?.isCompleted == false
+
     fun findAgent(space: String, id: String) =
         agents.firstOrNull { it.id == id && it.str("workspaceId") == space }
 
@@ -51,6 +76,9 @@ internal class HostSession(initial: Host) {
     }
 
     fun stop() {
+        candidate?.stop()
+        candidate = null
+        manualRetry = false
         loop?.cancel()
         loop = null
         pendingDirectory?.cancel()

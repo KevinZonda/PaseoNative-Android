@@ -49,6 +49,7 @@ internal fun Composer(
     modifier: Modifier,
     viewport: ChatViewport,
     jump: (() -> Unit)?,
+    pendingCount: Int = 0,
     scroll: () -> Unit,
 ) {
     val host = m.active?.uid
@@ -143,14 +144,14 @@ internal fun Composer(
         if (delivery.failed && !matches) delivery.reset()
         if (attempt == null || delivery.failed || delivery.receipt != null) sentOn = null
     }
+    fun stopCurrentTask() {
+        if (current() && m.agent?.busy == true && !m.sending && !m.uploading &&
+            !state.withdrawing && m.composerClient() != null)
+            m.agentAction("cancel_agent_request")
+    }
     fun send(choice: ComposerAction) {
         if (!current() || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
-        val c = m.composerClient(choice != ComposerAction.STOP) ?: return
-        if (choice == ComposerAction.STOP) {
-            if (m.agent?.busy == true && !hasComposerInput(editor.text, files))
-                m.agentAction("cancel_agent_request")
-            return
-        }
+        val c = m.composerClient(sendingMessage = true) ?: return
         if (choice.behavior == null && choice != ComposerAction.SEND) return
         if (!hasComposerInput(editor.text, files)) return
         if (staged != null && provider?.canSwitchTo() != true) {
@@ -228,8 +229,9 @@ internal fun Composer(
         config.providerId, config.label, online, waiting,
         current = { current() && !m.sending && !m.uploading },
         openModel = { if (m.composerClient() != null) menu = "model" },
+        stopTask = if (a.busy && !waiting) ::stopCurrentTask else null,
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
-        viewport = viewport, jump = jump,
+        viewport = viewport, jump = jump, pendingCount = pendingCount,
         reserved = (if (delivery.visible) 38.dp else 0.dp) +
             (if (state.recovered != null || staged != null) 42.dp else 0.dp),
         notices = { resize ->
@@ -248,7 +250,7 @@ internal fun Composer(
                 iconSize, ::send,
                 narrow = narrow,
                 singleRow = viewport.singleRow,
-                ready = { choice -> m.composerClient(choice != ComposerAction.STOP) != null },
+                ready = { m.composerClient(sendingMessage = true) != null },
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
                 if (!narrow) ComposerMeter(meter, iconSize) { menu = "usage" }
@@ -304,6 +306,8 @@ internal fun ComposerSurface(
     cwd: String,
     viewport: ChatViewport,
     jump: (() -> Unit)? = null,
+    pendingCount: Int = 0,
+    stopTask: (() -> Unit)? = null,
     agentId: String = "",
     editable: Boolean = true,
     uploading: Boolean = false,
@@ -387,7 +391,9 @@ internal fun ComposerSurface(
         else Modifier
         // Keep the jump action outside the editor and the send target stationary.
         val surface = if (singleRow) {
-            val jumpInset = if (narrow) 0.dp else {
+            // A waiting approval still needs a way back while the keyboard is open.
+            val compactJump = pendingCount > 0 && maxWidth >= 280.dp
+            val jumpInset = if (narrow && !compactJump) 0.dp else {
                 val inset by animateDpAsState(
                     if (jump == null) 0.dp else 52.dp,
                     if (LocalMotion.current) tween(PaseoMotion.Move) else snap(),
@@ -395,6 +401,7 @@ internal fun ComposerSurface(
                 )
                 JumpToLatestButton(
                     onClick = jump,
+                    pendingCount = pendingCount,
                     modifier = Modifier.align(Alignment.BottomStart).offset {
                         IntOffset((inset - 52.dp).roundToPx(), 0)
                     },
@@ -491,6 +498,11 @@ internal fun ComposerSurface(
                         }
                     },
                 )
+                // Keep Stop on the editor side of the dock even with a draft.
+                // The send target never turns into a cancel action after a receipt.
+                if (stopTask != null)
+                    ComposerSendButton(ComposerAction.STOP, if (singleRow) iconSize else 38.dp,
+                        choose = null, singleRow = true, send = stopTask)
                 if (!singleRow && (!short || expanded))
                     Action(
                         if (expanded) I.CloseFullscreen else I.OpenInFull,
@@ -596,7 +608,7 @@ private fun ComposerSendControls(
     send: (ComposerAction) -> Unit,
     narrow: Boolean,
     singleRow: Boolean,
-    ready: (ComposerAction) -> Boolean,
+    ready: () -> Boolean,
     unsupported: () -> Unit,
     beforeSend: @Composable () -> Unit,
 ) {
@@ -606,9 +618,9 @@ private fun ComposerSendControls(
     var confirmedSteer by remember { mutableStateOf(false) }
     var confirmSteer by remember(action, canChoose) { mutableStateOf(false) }
     var confirmInterrupt by remember(action, canChoose) { mutableStateOf(false) }
-    val choose: () -> Unit = { if (ready(action)) anchor.open { expanded = true } }
+    val choose: () -> Unit = { if (ready()) anchor.open { expanded = true } }
     fun submit(choice: ComposerAction) {
-        if (!ready(choice)) return
+        if (!ready()) return
         if (choice == ComposerAction.STEER && !confirmedSteer) {
             if (supportsSteer) confirmSteer = true else choose()
             return

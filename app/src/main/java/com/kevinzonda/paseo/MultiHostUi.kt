@@ -32,7 +32,7 @@ internal data class HostProjects(val owner: HostSession, val projects: List<Navi
 internal fun HostSession.projects(query: String, filter: NavigationFilter) =
     navigationProjects(
         spaces, agents, cachedIds,
-        if (query.isNotBlank() && host.name.contains(query.trim(), true)) "" else query,
+        navigationNeedle(query),
         filter, hiddenWorkspaces,
     )
 

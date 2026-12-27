@@ -153,12 +153,12 @@ private fun LoadedMedia(
                         maxBytes = RICH_MEDIA_LIMIT,
                     )
                 require(data.bytes.isNotEmpty()) { ui("文件为空") }
-                require(data.bytes.size <= RICH_MEDIA_LIMIT) { ui("文件超过 16 MiB 预览上限") }
+                if (data.bytes.size > RICH_MEDIA_LIMIT) throw tooLarge(RICH_MEDIA_LIMIT)
                 bytes = data.bytes
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                oversized = e is PreviewTooLarge
+                oversized = e.exceedsPreviewLimit
                 error = e.message?.takeIf { it.isNotBlank() }?.take(160) ?: ui("加载失败")
             }
         }
@@ -171,6 +171,8 @@ private fun LoadedMedia(
                 ) {
                     MediaText(error.orEmpty(), Modifier.weight(1f), color = muted, lines = 3)
                     if (!oversized) Action(I.Refresh, ui("重试")) { attempt++ }
+                    else if (target.external)
+                        LinkButton({ openRichLink(m, target) }) { Text(ui("在浏览器中打开")) }
                 }
             content == null ->
                 Row(

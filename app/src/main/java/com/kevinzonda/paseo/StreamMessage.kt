@@ -5,7 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -13,9 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.theme.LocalCouiTextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -113,6 +121,7 @@ internal fun StreamMessage(
     readOnly: Boolean = false,
     onSubagent: ((Entry) -> Unit)? = null,
     highlight: String = "",
+    reasoningHit: ReasoningHit? = null,
     running: Boolean? = null,
     listState: LazyListState? = null,
     pin: (String, Boolean) -> Unit = { _, _ -> },
@@ -192,21 +201,23 @@ internal fun StreamMessage(
             }
             "reasoning" -> {
                 var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+                val hit = reasoningHit?.takeIf { !it.dismissed && it.range.last < entry.text.length }
                 StreamDisclosure(
                     I.Psychology,
                     ui("思考过程"),
-                    expanded,
-                    { expanded = !expanded },
+                    expanded || hit != null,
+                    {
+                        expanded = !(expanded || hit != null)
+                        hit?.dismissed = true
+                    },
                 )
-                TranscriptDetails(expanded, { pin(row.id, it) }) {
-                    TranscriptSelection {
-                        Text(
-                            entry.text,
-                            Modifier.padding(start = 13.dp),
-                            color = muted,
-                            fontSize = (m.font - 1).sp,
-                            lineHeight = (m.font * 1.48f).sp,
-                        )
+                // Mount a search hit at its final height so the opening animation
+                // cannot move the matching line out of view after positioning.
+                key(reasoningHit) {
+                    TranscriptDetails(expanded || hit != null, { pin(row.id, it) }) {
+                        TranscriptSelection {
+                            ReasoningText(entry.text, m.font, hit, listState)
+                        }
                     }
                 }
             }
@@ -230,6 +241,51 @@ internal fun StreamMessage(
             else -> Hint(entry.text.ifBlank { ui("有一条暂不支持的消息") })
         }
         if (footer != null && !compact) ReplyActions(m, footer, readOnly)
+    }
+}
+
+// Owned by the current search jump. Recycling a lazy row must neither repeat the
+// jump nor undo a manual collapse. Neither flag belongs in saved chat state.
+internal class ReasoningHit(val range: IntRange) {
+    var dismissed by mutableStateOf(false)
+    var positioned = false
+}
+
+@Composable
+private fun ReasoningText(text: String, font: Float, hit: ReasoningHit?, list: LazyListState?) {
+    val modifier = Modifier.padding(start = 13.dp)
+    if (hit == null) {
+        Text(text, modifier, color = muted, fontSize = (font - 1).sp, lineHeight = (font * 1.48f).sp)
+        return
+    }
+    val mark = SpanStyle(color = ink, background = accent.copy(alpha = .25f))
+    val marked = remember(text, hit, mark) {
+        buildAnnotatedString {
+            append(text)
+            addStyle(mark, hit.range.first, hit.range.last + 1)
+        }
+    }
+    val requester = remember { BringIntoViewRequester() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    BasicText(
+        marked,
+        modifier.bringIntoViewRequester(requester),
+        LocalCouiTextStyle.current.merge(TextStyle(
+            color = muted, fontSize = (font - 1).sp, lineHeight = (font * 1.48f).sp,
+        )),
+        onTextLayout = { layout = it },
+    )
+    LaunchedEffect(hit) {
+        if (hit.positioned) return@LaunchedEffect
+        val result = snapshotFlow { layout }.first { it != null } ?: return@LaunchedEffect
+        val box = result.getBoundingBox(hit.range.first)
+        // Reverse layout puts the composer at the before edge and the island at the after edge.
+        val info = list?.layoutInfo
+        hit.positioned = true
+        requester.bringIntoView(box.copy(
+            top = box.top - (info?.afterContentPadding ?: 0),
+            bottom = box.bottom + (info?.beforeContentPadding ?: 0),
+        ))
     }
 }
 

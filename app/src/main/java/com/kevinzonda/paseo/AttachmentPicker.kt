@@ -95,17 +95,26 @@ internal fun AttachmentPicker(
         }
     }
     val recent = galleryResult?.getOrNull().orEmpty()
+    // Re-query grants on resume for both the tray and recoverable picker-only photos.
+    // Deselecting a capture or edit affects the tray, never its lifetime in this dialog.
+    val captureUris = remember(captures) { captures.asReversed().map { context.photoUri(it).toString() } }
+    val retained = (captureUris + editedUris).distinct()
+    val requested = (selected + retained).distinct()
     val selectedInfo by key(generation, active) {
-        produceState<List<GalleryItem>?>(null, selected) {
+        produceState<List<GalleryItem>?>(null, requested) {
             if (!active) return@produceState
             value =
                 withContext(Dispatchers.IO) {
-                    selected.map { uri ->
+                    requested.map { uri ->
                         runCatching { resolver.describeAttachment(uri) }
                             .getOrElse { GalleryItem(uri, ui("文件不可用"), "", -1) }
                     }
                 }
         }
+    }
+    val info = selectedInfo.orEmpty().associateBy { it.uri }
+    val recoverable = retained.mapNotNull { info[it] }.filter { item ->
+        item.visual && recent.none { it.uri == item.uri }
     }
     val anchor = preview
     val source = if (standalone) selectedInfo else galleryResult?.getOrNull()
@@ -166,18 +175,15 @@ internal fun AttachmentPicker(
         else add(uris.map { it.toString() })
     }
     fun toggle(uri: String) {
-        if (working || closing) return
+        if (!active || working || closing) return
         if (uri in selected) {
             selected = ArrayList(selected - uri)
-            edits.remove(uri)
-            editedUris = ArrayList(edits.keys)
-            val id = captures.firstOrNull { context.photoUri(it).toString() == uri }
-            if (id != null) {
-                context.photoFile(id).delete()
-                captures = ArrayList(captures - id)
-            }
             notice = null
-        } else add(listOf(uri))
+            haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+        } else {
+            add(listOf(uri))
+            if (uri in selected) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+        }
     }
 
     fun acceptSingle(uri: Uri?) {
@@ -261,7 +267,7 @@ internal fun AttachmentPicker(
                 require(editedUris.all { it in edits }) { ui("编辑记录已失效，请重新选择图片") }
                 // A failed addition must never silently confirm just the previous selection.
                 val chosen = if (include == null) prior else addSelections(prior, listOf(include), currentRemaining)
-                currentAttach(chosen, captures, edits.toMap())
+                currentAttach(chosen, captures, edits.filterKeys { it in chosen })
                 closing = true
             } catch (e: CancellationException) {
                 throw e
@@ -292,6 +298,7 @@ internal fun AttachmentPicker(
                 AttachmentGrid(
                     list = list,
                     items = recent.withEdits(),
+                    recoverable = recoverable.withEdits(),
                     access = access,
                     loading = access != GalleryAccess.None && galleryResult == null,
                     failed = galleryResult?.isFailure == true,
@@ -306,14 +313,14 @@ internal fun AttachmentPicker(
                     preview = { uri ->
                         if (!working && !closing && active && preview == null) {
                             standalone = recent.none { it.uri == uri }
-                            if (!standalone || uri in selected) {
+                            if (!standalone || uri in selected || uri in retained) {
                                 notice = null
                                 preview = uri
                             }
                         }
                     },
                     toggle = ::toggle,
-                    authorize = { mediaPermission.launch(mediaPermissions) },
+                    authorize = { if (!working && !closing) mediaPermission.launch(mediaPermissions) },
                     system = {
                         launchPicker { slots ->
                             val media = PickVisualMedia.ImageAndVideo
@@ -333,7 +340,7 @@ internal fun AttachmentPicker(
                             else documents.launch(arrayOf("*/*"))
                         }
                     },
-                    selectedInfo = selectedInfo.orEmpty().withEdits(),
+                    selectedInfo = selected.mapNotNull { info[it] }.withEdits(),
                     glass = glass,
                     notice = notice,
                     working = working,
@@ -371,8 +378,7 @@ internal fun AttachmentPicker(
                             notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
                         else {
                             toggle(uri)
-                            if (uri in selected) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                            else if (standalone) preview = null
+                            if (standalone && uri !in selected && uri !in retained) preview = null
                         }
                     }
                 },
@@ -380,7 +386,7 @@ internal fun AttachmentPicker(
         }
     }
     editing?.let { item ->
-        val others = existing + edits.filterKeys { it != item.uri }.values
+        val others = existing + edits.filterKeys { it in selected && it != item.uri }.values
         PhotoEditor(item.edited?.edit, photoBudget(others),
             load = { resolver.photoSource(item) }, cancel = { editing = null }) { result ->
             check(active && !closing && !working && item.uri == preview) { ui("会话已更改，请重新选择") }

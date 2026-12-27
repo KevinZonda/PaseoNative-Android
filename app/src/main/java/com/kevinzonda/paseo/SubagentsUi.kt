@@ -17,6 +17,29 @@ import com.itos.coui.backdrop.CouiBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal data class SubagentSummary(val approvals: Int, val failed: Int, val running: Int) {
+    val signal get() = when {
+        approvals > 0 -> "approval"
+        failed > 0 -> "error"
+        running > 0 -> "running"
+        else -> "idle"
+    }
+}
+
+internal fun subagentSummary(children: List<Json>, managed: List<Json>): SubagentSummary {
+    var approvals = 0
+    var failed = children.count { it.str("status") == "failed" }
+    var running = children.count { it.runningChild }
+    for (child in managed) {
+        when (navigationStatus(child)) {
+            "approval" -> approvals++
+            "error" -> failed++
+            "running" -> running++
+        }
+    }
+    return SubagentSummary(approvals, failed, running)
+}
+
 @Composable
 fun SubagentDock(
     m: PaseoModel,
@@ -54,8 +77,8 @@ fun SubagentDock(
     val server = m.info.str("serverId")
     val agents = m.foregroundAgents
     val managed = remember(agents, server, id) { agents.filter { it.managedChild(server, id) } }
-    val running = children.count { it.runningChild } + managed.count { it.busy }
-    val failed = children.count { it.str("status") == "failed" } + managed.count { it.str("status") == "error" }
+    val summary = remember(children, managed) { subagentSummary(children, managed) }
+    val running = summary.running
     var flash by remember(uid, id) { mutableStateOf(false) }
     var lastCount by remember(uid, id) { mutableIntStateOf(0) }
     LaunchedEffect(running, client) {
@@ -72,17 +95,12 @@ fun SubagentDock(
         }
     }
     val online = client != null
-    val signal =
-        when {
-            running > 0 -> "running"
-            failed > 0 -> "error"
-            flash -> "completed"
-            else -> "idle"
-        }
+    val signal = if (flash && summary.signal == "idle") "completed" else summary.signal
     val label =
         when (signal) {
+            "approval" -> ui("{0} 个待批准", displayCount(summary.approvals))
             "running" -> ui("{0} 个运行中", running)
-            "error" -> ui("{0} 个失败", failed)
+            "error" -> ui("{0} 个失败", summary.failed)
             "completed" -> ui("已完成")
             else -> ui("子代理 {0}", children.size + managed.size)
         }
@@ -94,6 +112,7 @@ fun SubagentDock(
             onClick = { if (show) state.showList() },
             running = shownSignal == "running" && online,
             modifier = Modifier.widthIn(max = maxWidth).semantics(mergeDescendants = true) {
+                if (shownSignal == "approval" || shownSignal == "error") liveRegion = LiveRegionMode.Polite
                 stateDescription = ui("子代理，{0}", shownLabel)
             },
         ) {
@@ -131,7 +150,17 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                 BusyLine(Modifier.fillMaxWidth())
             if (client != null && state.failure)
                 Hint(ui("子代理列表同步失败，可点刷新重试"), Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-            ChildDirectory(m, parent, children, managed)
+            val providerRows = remember(children) { children.sortedByDescending { it.str("status") == "failed" } }
+            val managedRows = remember(managed) {
+                managed.sortedBy {
+                    when (navigationStatus(it)) {
+                        "approval" -> 0
+                        "error" -> 1
+                        else -> 2
+                    }
+                }
+            }
+            ChildDirectory(m, parent, providerRows, managedRows)
         } else
             key(selected) {
                 val child = record ?: json("id" to selected, "title" to selected)

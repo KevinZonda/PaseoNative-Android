@@ -25,15 +25,79 @@ internal data class QuestionReply(
     }
 }
 
-// Keep drafts with the active request, outside recycled transcript rows and modal windows.
-internal class QuestionDraft(val questions: List<Json>) {
-    private val replies = mutableStateMapOf<Int, QuestionReply>()
-    var index by mutableIntStateOf(0)
+internal data class QuestionSchema(val questions: String?, val simple: Boolean)
+
+internal fun Json.questionSchema() =
+    QuestionSchema(obj("input").optJSONArray("questions")?.toString(), formQuestions().isNotEmpty())
+
+// A host session owns only ordinary answers. Never put a composed draft (which can
+// also contain passwords) in this store, saved instance state or the directory cache.
+internal class QuestionProgress(val schema: QuestionSchema? = null) {
+    val replies = mutableStateMapOf<Int, QuestionReply>()
+    var index = 0
+}
+
+internal class QuestionDrafts {
+    private val saved = mutableMapOf<Pair<String, String>, QuestionProgress>()
+
+    fun open(agent: String, request: Json, schema: QuestionSchema = request.questionSchema()): QuestionDraft {
+        val questions = request.obj("input").rows("questions")
+        val key = agent to request.id
+        if (questions.isEmpty()) {
+            saved.remove(key)
+            return QuestionDraft(questions, simple = false)
+        }
+        val progress = saved[key]?.takeIf { it.schema == schema }
+            ?: QuestionProgress(schema).also { saved[key] = it }
+        return QuestionDraft(questions, schema.simple, progress)
+    }
+
+    fun retainPending(agents: List<Json>) {
+        if (saved.isEmpty()) return
+        saved.keys.removeAll { (agent, request) ->
+            agents.firstOrNull { it.id == agent }?.rows("pendingPermissions")
+                ?.any { it.id == request } != true
+        }
+    }
+}
+
+internal class QuestionDraft(
+    val questions: List<Json>,
+    val simple: Boolean = true,
+    private val progress: QuestionProgress = QuestionProgress(),
+) {
+    private val secrets = mutableStateMapOf<Int, QuestionReply>()
+    private fun replies(i: Int) = if (questions[i].optBoolean("isSecret")) secrets else progress.replies
+    // Revisit a cleared password before showing a later, otherwise unfinishable step.
+    private var step by mutableIntStateOf(
+        (0 until progress.index).firstOrNull { questions[it].optBoolean("isSecret") } ?: progress.index
+    )
+    var index: Int
+        get() = step
+        set(value) {
+            step = value
+            progress.index = value
+        }
     var pending by mutableStateOf(false)
-    operator fun get(i: Int) = replies[i] ?: QuestionReply()
-    operator fun set(i: Int, reply: QuestionReply) { replies[i] = reply }
+    operator fun get(i: Int) = replies(i)[i] ?: QuestionReply()
+    operator fun set(i: Int, reply: QuestionReply) { replies(i)[i] = reply }
 
     val answered get() = questions.indices.count { get(it).value(questions[it]) != null }
+
+    fun approvalAnswers() = Json().also { answers ->
+        val labels = questions.map { it.str("header", it.str("question", it.id)) }
+        val repeated = labels.groupingBy { it }.eachCount()
+        questions.forEachIndexed { i, q ->
+            val label = labels[i]
+            val text = get(i).options.text
+            answers.put(label, text)
+            // Preserve the usual header-only payload except when two prompts share a header.
+            if (repeated.getValue(label) > 1) {
+                val prompt = q.str("question")
+                if (prompt.isNotBlank() && prompt !in repeated) answers.put(prompt, text)
+            }
+        }
+    }
 
     fun response(req: Json, action: Json?): Json? {
         val allow = action == null || action.str("behavior") == "allow"

@@ -2,8 +2,10 @@ package com.kevinzonda.paseo
 
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
 import java.io.IOException
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -35,6 +37,23 @@ class DictationTest {
         val replacement = draft.copy(selection = TextRange(2, 1)).insertDictation("hello")
         assertEquals("前hello后", replacement.text)
         assertEquals(TextRange(6), replacement.selection)
+    }
+
+    @Test(timeout = 3000) fun finishedTakeWaitsForForegroundWithoutReopeningMic() = runBlocking {
+        val take = DictationTake(TextFieldValue("前后", TextRange(1)))
+        val states = MutableStateFlow(Lifecycle.State.CREATED)
+        assertFalse(take.processing)
+        take.finish()
+        assertTrue(take.stop.isCompleted)
+        assertTrue(take.processing)
+        val result = async(start = CoroutineStart.UNDISPATCHED) {
+            take.awaitForeground(states)
+            take.original.insertDictation("中")
+        }
+        assertFalse(result.isCompleted)
+        states.value = Lifecycle.State.STARTED
+        assertEquals("前中后", result.await().text)
+        assertFalse(DictationTake(take.original).stop.isCompleted)
     }
 
     @Test(timeout = 3000) fun streamsInSequenceAndOnlyReturnsMatchingFinalText() = runBlocking {

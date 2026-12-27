@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import android.app.Application
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
@@ -7,13 +8,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.itos.coui.backdrop.rememberCouiBackdrop
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class ComposerRowsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun stopAndSendAreSeparateWithTextAndPhoto() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val photo = PendingFile.Photo("draft.png", "image/png", "")
+        val files = mutableStateListOf<PendingFile>(photo)
+        var mounted by mutableStateOf(true)
+        var running by mutableStateOf(true)
+        var sent = 0
+        val stop: () -> Unit = { running = false }
+        compose.setContent {
+            if (!mounted) return@setContent
+            var editor by remember { mutableStateOf(TextFieldValue("draft")) }
+            ComposerSurface(
+                model, rememberCouiBackdrop(), Modifier.width(320.dp), rememberComposerInput("chat"),
+                editor, { editor = it }, files, "", "",
+                online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
+                viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
+                stopTask = if (running) stop else null, jump = {}, pendingCount = 2,
+            ) { size, _, _ ->
+                val action = composerAction(false, running, hasComposerInput(editor.text, files), "queue")
+                ComposerSendButton(action, size, null, singleRow = true) { sent++ }
+            }
+        }
+        compose.onNodeWithContentDescription(ComposerAction.QUEUE.label).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("待处理 {0}", "2")).assertIsDisplayed()
+        val stopButton = compose.onNodeWithContentDescription(ComposerAction.STOP.label)
+        stopButton.assertIsDisplayed().performClick()
+        stopButton.assertDoesNotExist()
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).assertTextEquals("draft")
+        compose.runOnIdle {
+            assertSame(photo, files.single())
+            assertEquals(0, sent)
+            mounted = false
+        }
+        compose.waitForIdle()
+    }
 
     @Test fun compactSendRetainsItsFullTouchTarget() {
         var sent = false

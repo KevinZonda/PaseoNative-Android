@@ -55,14 +55,19 @@ internal fun PhotoEditor(
             cancel()
         }
     }
-    MediaPreviewDialog({ if (!busy) cancel() }) {
-        val editor = state
+    val editor = state
+    var discard by remember { mutableStateOf(false) }
+    fun requestClose() {
+        if (busy) return
+        if (editor?.history?.hasChanges == true) discard = true else cancel()
+    }
+    MediaPreviewDialog(::requestClose) {
         if (editor == null || busy) {
             Spinner(Modifier.align(Alignment.Center), color = Color.White)
         } else {
-            PhotoEditorContent(editor, cancel) {
+            PhotoEditorContent(editor, ::requestClose) {
                 if (busy) return@PhotoEditorContent
-                if (editor.history.frame == (edit?.frames?.last() ?: editor.history.original)) {
+                if (!editor.history.hasChanges) {
                     cancel()
                     return@PhotoEditorContent
                 }
@@ -84,6 +89,10 @@ internal fun PhotoEditor(
             }
         }
     }
+    if (discard && editor != null) {
+        Confirm(ui("放弃未保存的修改？"), editor.image.source.name, { discard = false },
+            ui("放弃"), dangerous = true, submit = cancel)
+    }
 }
 
 @Composable
@@ -101,8 +110,13 @@ internal fun PhotoEditorContent(state: PhotoWorkspace, cancel: () -> Unit, finis
                 FloatingAction(I.Close, ui("取消"), Modifier.previewPill(), Color.White, cancel)
                 Row(Modifier.previewPill()) {
                     fun resetView() { state.ratio = 0f; state.fit() }
-                    EditorButton(I.Undo, ui("撤销"), history.canUndo) { history.undo(); resetView() }
-                    EditorButton(I.Undo, ui("重做"), history.canRedo, mirror = true) { history.redo(); resetView() }
+                    fun step(change: () -> Unit) {
+                        val before = history.frame
+                        change()
+                        if (before.crop != history.frame.crop || before.turns != history.frame.turns) resetView()
+                    }
+                    EditorButton(I.Undo, ui("撤销"), history.canUndo) { step(history::undo) }
+                    EditorButton(I.Undo, ui("重做"), history.canRedo, mirror = true) { step(history::redo) }
                     EditorButton(I.Restore, ui("恢复原图"), history.frame != history.original) {
                         history.apply(history.original)
                         resetView()
@@ -224,7 +238,7 @@ private fun PhotoOptions(state: PhotoWorkspace, group: PhotoTool) {
                 }
             }
             if (state.tool == PhotoTool.Eraser)
-                Text(ui("轻触或划过以擦除整条标注"), Modifier.padding(horizontal = 12.dp),
+                Text(ui("每次只擦除最上层的一条标注"), Modifier.padding(horizontal = 12.dp),
                     color = Color.White, fontSize = 13.sp)
             else {
                 Box(Modifier.size(40.dp).tactile { state.thickness = (state.thickness + 1) % 3 }

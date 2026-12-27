@@ -36,9 +36,10 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
     val chat = m.agent
     var tab by rememberSaveable { mutableStateOf(CenterTab.All) }
     var query by rememberSaveable { mutableStateOf("") }
-    var files by rememberSaveable(client, work?.id, work?.cwd) { mutableStateOf(false) }
-    if (files && work != null && client != null) {
-        CommandFiles(m, client, work) { files = false }
+    // A reconnect replaces the socket, not the file being edited.
+    var files by rememberSaveable(host?.uid, work?.id, work?.cwd) { mutableStateOf(false) }
+    if (files && work != null && host != null && !m.rich.refused && m.info.workspaceAllows("workspace.read")) {
+        key(host.uid, work.id, work.cwd) { CommandFiles(m, client, work) { files = false } }
         return
     }
     val needle = query.trim()
@@ -56,6 +57,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 addAll(rows)
             }
         } else emptyList<CommandWorkspace>()
+    val (chats, spaces) = remember(results, words) { commandGroups(results, words) }
+    val visibleChats = if (all) chats.take(if (spaces.isEmpty()) 5 else 4) else chats
+    val visibleSpaces = if (all) spaces.take(5 - visibleChats.size) else spaces
     val actions = if (all || tab == CenterTab.Actions)
         centerActions(client != null, !work?.cwd.isNullOrBlank(), chat != null, m.info).filter {
             words.matchesCommand(listOf(it.label, it.page?.name.orEmpty(), it.aliases))
@@ -89,10 +93,12 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         val scroll = rememberLazyListState()
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (results.isNotEmpty()) item {
-                Section(ui("工作区 {0}", displayCount(results.size)), Modifier.padding(horizontal = 12.dp))
-            }
-            items(if (all) results.take(5) else results) { result ->
+            itemsIndexed(visibleChats + visibleSpaces) { index, result ->
+                if (index == 0 || index == visibleChats.size) {
+                    val heading = if (result.agent == null) ui("工作区 {0}", displayCount(spaces.size))
+                        else ui("会话 {0}", displayCount(chats.size))
+                    Section(heading, Modifier.padding(horizontal = 12.dp))
+                }
                 val space = result.workspace
                 val agent = result.agent
                 val detail = listOf(
@@ -117,7 +123,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 }
             }
             if (all && results.size > 5)
-                item { Line(I.ExpandMore, ui("查看全部工作区")) { tab = CenterTab.Workspaces } }
+                item { Line(I.ExpandMore, ui("查看全部结果")) { tab = CenterTab.Workspaces } }
 
             if (actions.isNotEmpty()) item { Section(ui("操作"), Modifier.padding(horizontal = 12.dp)) }
             items(if (all) actions.take(4) else actions) { action ->
@@ -173,9 +179,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
 }
 
 @Composable
-private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () -> Unit) {
+private fun CommandFiles(m: PaseoModel, client: Daemon?, work: Json, close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
-    var preview by remember(client, work.id, work.cwd) { mutableStateOf<String?>(null) }
+    var preview by rememberSaveable { mutableStateOf<String?>(null) }
     var oversized by remember(client, work.id, work.cwd) { mutableStateOf<String?>(null) }
     oversized?.let { DownloadInstead(m, work.cwd, it) { oversized = null } }
     FileNavigation(preview, { preview = null }, { file ->
@@ -186,7 +192,11 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
                 Action(I.ArrowBack, ui("返回搜索"), click = close)
                 SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = LocalPageActive.current) { query = it }
             }
-            Section("${client.host.name}  ${work.title}", Modifier.padding(horizontal = 12.dp))
+            Section("${m.active?.name.orEmpty()}  ${work.title}", Modifier.padding(horizontal = 12.dp))
+            if (client == null) {
+                Line(I.Refresh, ui("重新连接"), m.status) { m.retry() }
+                return@Column
+            }
             val needle = query.trim()
             Request(m, client, work.id, work.cwd, needle, load = { daemon ->
                 delay(180)

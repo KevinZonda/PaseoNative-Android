@@ -107,6 +107,10 @@ private class FileActivity {
 internal fun toolSummary(tools: List<Entry>): String {
     val reads = FileActivity()
     val writes = FileActivity()
+    var failedWrites = 0
+    var canceledWrites = 0
+    var pendingWrites = 0
+    var unknownWrites = 0
     var commands = 0
     var searches = 0
     var other = 0
@@ -117,7 +121,13 @@ internal fun toolSummary(tools: List<Entry>): String {
         when (toolKind(row)) {
             ToolKind.Command -> commands++
             ToolKind.Read -> reads.record(row)
-            ToolKind.Write, ToolKind.Edit -> writes.record(row)
+            ToolKind.Write, ToolKind.Edit -> when (row.toolStatus) {
+                "completed" -> writes.record(row)
+                "failed" -> failedWrites++
+                "canceled" -> canceledWrites++
+                "running" -> pendingWrites++
+                else -> unknownWrites++
+            }
             ToolKind.Search, ToolKind.Fetch -> searches++
             else -> other++
         }
@@ -132,6 +142,10 @@ internal fun toolSummary(tools: List<Entry>): String {
             else addActivity(reads.count, "读取了 1 次", "读取了 {0} 次")
             if (writes.allNamed) addActivity(writes.count, "修改了 1 个文件", "修改了 {0} 个文件")
             else addActivity(writes.count, "修改了 1 次", "修改了 {0} 次")
+            if (failedWrites > 0) add(ui("{0} 次修改失败", displayCount(failedWrites)))
+            if (canceledWrites > 0) add(ui("{0} 次修改已取消", displayCount(canceledWrites)))
+            if (pendingWrites > 0) add(ui("{0} 次修改进行中", displayCount(pendingWrites)))
+            if (unknownWrites > 0) add(ui("{0} 次修改结果未知", displayCount(unknownWrites)))
             addActivity(searches, "执行了 1 次检索", "执行了 {0} 次检索")
             addActivity(other, "执行了 1 次其他操作", "执行了 {0} 次其他操作")
             if (isEmpty() && reasoning) add(ui("思考过程"))

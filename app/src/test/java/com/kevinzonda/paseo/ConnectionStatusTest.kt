@@ -26,4 +26,20 @@ class ConnectionStatusTest {
         session.status = "连接被拒绝"
         assertEquals(ConnectionPhase.Refused, session.phaseAt(501))
     }
+
+    @Test fun manualRetrySurvivesOfflineThresholdUntilAttemptCompletes() {
+        val session = owner().apply { wasOnline = true }
+        assertEquals(ConnectionPhase.Offline, session.phaseAt(15000))
+        session.manualRetry = true
+        assertEquals(ConnectionPhase.Reconnecting, session.phaseAt(15001))
+        assertEquals(ConnectionPhase.Reconnecting, session.phaseAt(33000, grace = false))
+        session.manualRetry = false
+        assertEquals(ConnectionPhase.Offline, session.phaseAt(33001))
+        assertEquals(500L, session.disconnectedAt)
+        session.status = "连接被拒绝"
+        session.manualRetry = true
+        assertEquals(ConnectionPhase.Reconnecting, session.phaseAt(34000))
+        session.stop()
+        assertEquals(ConnectionPhase.Refused, session.phaseAt(34001))
+    }
 }

@@ -30,6 +30,49 @@ class MediaPreviewGestureTest {
     private var dismissals = 0
     private var menus = 0
 
+    @Test fun pdfSwipesRespectBoundsZoomAndMultiplePointers() {
+        var page by mutableIntStateOf(0)
+        var fit by mutableStateOf(true)
+        compose.setContent {
+            if (mounted) Box(
+                Modifier.fillMaxSize().testTag("preview").pdfPageSwipe(page, 2, fit) { page = it },
+            )
+        }
+        gesture { swipeRight() }
+        compose.runOnIdle { assertEquals(0, page) }
+        gesture { swipeLeft() }
+        compose.runOnIdle { assertEquals(1, page) }
+        gesture { swipeLeft() }
+        compose.runOnIdle { assertEquals(1, page); fit = false }
+        gesture { swipeRight() }
+        compose.runOnIdle { assertEquals(1, page); fit = true }
+        gesture {
+            down(0, centerLeft)
+            down(1, center)
+            up(1)
+            moveTo(0, centerRight)
+            up(0)
+        }
+        gesture { swipeDown() }
+        compose.runOnIdle { assertEquals(1, page) }
+        gesture { swipeRight() }
+        compose.runOnIdle { assertEquals(0, page) }
+    }
+
+    @Test fun pdfJumpRejectsOutOfRangeInputAndOpensRequestedPage() {
+        var page = 0
+        compose.setContent {
+            if (mounted) PdfPageDialog(50, { mounted = false }) { page = it }
+        }
+        val input = compose.onNode(hasSetTextAction())
+        val confirm = compose.onNodeWithText(ui("跳转"))
+        input.performTextInput("51")
+        confirm.assertIsNotEnabled()
+        input.performTextReplacement("42")
+        confirm.assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(41, page) }
+    }
+
     private fun showPreview(ratio: Float = 1f, pages: Int = 1) {
         compose.setContent {
             if (!mounted) return@setContent

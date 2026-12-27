@@ -234,9 +234,9 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
 
 @Composable
 internal fun SessionFilters(
-    m: PaseoModel, filter: NavigationFilter, change: (NavigationFilter) -> Unit,
+    m: PaseoModel, filter: NavigationFilter, query: String, change: (NavigationFilter) -> Unit,
 ) {
-    val counts by remember(m) { derivedStateOf { m.filterCounts().toMap() } }
+    val counts by remember(m, query) { derivedStateOf { navigationCounts(m.connections, query).toMap() } }
     val choices = if (NavigationFilter.Active in counts)
         listOf(NavigationFilter.All, NavigationFilter.Active, NavigationFilter.Approval)
     else listOf(NavigationFilter.All, NavigationFilter.Cached)
@@ -270,7 +270,7 @@ internal fun SessionFilters(
                 }
             }
         }
-        SessionFilterButton(m, filter, change)
+        SessionFilterButton(counts, filter, change)
     }
 }
 

@@ -42,9 +42,11 @@ internal fun photoRect(a: Offset, b: Offset) =
 internal data class PhotoFrame(val crop: Rect, val turns: Int = 0, val marks: List<PhotoMark> = emptyList())
 
 internal class PhotoHistory(val original: PhotoFrame, frames: List<PhotoFrame> = listOf(original)) {
+    private val initial = frames.last()
     private val steps = frames.toMutableList()
     private var index by mutableIntStateOf(steps.lastIndex)
     val frame get() = steps[index]
+    val hasChanges get() = frame != initial
     val canUndo get() = index > 0
     val canRedo get() = index < steps.lastIndex
     fun snapshot() = steps.take(index + 1)

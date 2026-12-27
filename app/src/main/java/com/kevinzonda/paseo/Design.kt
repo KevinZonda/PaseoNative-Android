@@ -166,7 +166,11 @@ internal fun Modifier.tactile(click: () -> Unit, longClickLabel: String, longCli
 }
 
 @Composable
-private fun Modifier.tactileFeedback(source: MutableInteractionSource, gesture: Modifier): Modifier {
+private fun Modifier.tactileFeedback(
+    source: MutableInteractionSource,
+    gesture: Modifier,
+    light: Boolean = false,
+): Modifier {
     val held by source.collectIsPressedAsState()
     val motion = LocalMotion.current
     val press = rememberCouiPressMotion()
@@ -174,9 +178,13 @@ private fun Modifier.tactileFeedback(source: MutableInteractionSource, gesture: 
     return couiPressMotion(press, enabled = motion, cancelOnConsumedMove = true)
         .then(gesture)
         .graphicsLayer {
-            scaleX = if (motion) press.scale.value else 1f
+            scaleX = when {
+                !motion -> 1f
+                light -> 1f + (press.scale.value - 1f) * .35f
+                else -> press.scale.value
+            }
             scaleY = scaleX
-            alpha = if (held) .84f else 1f
+            alpha = if (!held) 1f else if (light) .90f else .84f
         }
 }
 
@@ -187,9 +195,22 @@ fun Action(
     modifier: Modifier = Modifier,
     tint: Color = ink,
     click: () -> Unit,
+) = Action(icon, label, modifier, tint, enabled = true, click = click)
+
+@Composable
+fun Action(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    tint: Color = ink,
+    enabled: Boolean,
+    click: () -> Unit,
 ) {
-    Box(modifier.size(44.dp).tactile(click), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(22.dp), tint = tint)
+    val source = remember { MutableInteractionSource() }
+    val gesture = Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = click)
+    val interaction = if (enabled) Modifier.tactileFeedback(source, gesture) else gesture
+    Box(modifier.size(44.dp).then(interaction), contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(22.dp), tint = if (enabled) tint else muted.copy(alpha = .55f))
     }
 }
 
@@ -244,9 +265,56 @@ fun Line(
     unlimitedSubtitle: Boolean = false,
     click: (() -> Unit)? = null,
 ) {
+    val interaction = if (click == null) Modifier else {
+        val source = remember { MutableInteractionSource() }
+        Modifier.tactileFeedback(
+            source, Modifier.clickable(source, indication = null, onClick = click), light = true,
+        )
+    }
+    LineContent(icon, label, subtitle, color, unlimitedSubtitle, interaction) {
+        if (end != null) end()
+        else if (click != null) Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+    }
+}
+
+@Composable
+internal fun SwitchLine(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    subtitle: String = "",
+    enabled: Boolean = true,
+    unlimitedSubtitle: Boolean = false,
+    change: (Boolean) -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val gesture = Modifier.toggleable(
+        value = checked, interactionSource = source, indication = null, enabled = enabled,
+        role = Role.Switch, onValueChange = change,
+    )
+    val interaction = if (enabled) Modifier.tactileFeedback(source, gesture, light = true) else gesture
+    LineContent(icon, label, subtitle, if (enabled) ink else muted, unlimitedSubtitle, interaction) {
+        // The row owns input and accessibility, including taps over the switch itself.
+        com.itos.coui.switch.Switch(
+            modifier = Modifier.clearAndSetSemantics {},
+            checked = checked, enabled = enabled, onCheckedChange = null,
+        )
+    }
+}
+
+@Composable
+private fun LineContent(
+    icon: ImageVector,
+    label: String,
+    subtitle: String,
+    color: Color,
+    unlimitedSubtitle: Boolean,
+    interaction: Modifier,
+    end: @Composable () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
-            .then(if (click != null) Modifier.clickable(onClick = click) else Modifier)
+            .then(interaction)
             .heightIn(min = 54.dp)
             .padding(horizontal = 17.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,8 +339,7 @@ fun Line(
                     overflow = TextOverflow.Ellipsis,
                 )
         }
-        if (end != null) end()
-        else if (click != null) Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
+        end()
     }
 }
 
@@ -491,8 +558,13 @@ fun Prompt(
 }
 
 @Composable
-fun Sheet(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
-    PaseoSheet(close, title = title, scrollable = true, content = body)
+fun Sheet(
+    title: String,
+    close: () -> Unit,
+    dismissEnabled: Boolean = true,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    PaseoSheet(close, title = title, scrollable = true, dismissEnabled = dismissEnabled, content = body)
 }
 
 @Composable

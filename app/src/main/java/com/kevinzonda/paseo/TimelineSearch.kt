@@ -78,6 +78,15 @@ private fun Entry.matchesQuery(query: String, pattern: Regex? = matchPattern(que
     else (pattern?.containsMatchIn(text) ?: text.contains(query, true)) ||
         item.str("name").contains(query, true)
 
+// Transfer only the matching span, never the search field contents, to the chat.
+internal fun Entry.reasoningMatch(query: String): IntRange? {
+    if (type != "reasoning" || query.isBlank()) return null
+    val pattern = matchPattern(query)
+    if (pattern != null) return pattern.find(text)?.range
+    val start = text.indexOf(query, ignoreCase = true)
+    return if (start < 0) null else start until start + query.length
+}
+
 internal suspend fun Daemon.searchTimeline(agent: String, query: String, cursor: Long?): Json {
     val request = json("agentId" to agent)
     return if (query.isEmpty()) rpc("agent.timeline.list_prompts.request", request)
@@ -131,6 +140,7 @@ fun Search(m: PaseoModel) {
                     val entry = m.entries.firstOrNull { it.seq == hit.seq || it.searchEnd == hit.seq }
                     if (entry != null) {
                         if (entry.matchesQuery(query) || (!hit.user && entry.type == "assistant_message")) {
+                            m.jumpMatch = entry.reasoningMatch(query)
                             m.jumpTo = entry.id
                             m.navigate(Page.Chat)
                             return@LaunchedEffect

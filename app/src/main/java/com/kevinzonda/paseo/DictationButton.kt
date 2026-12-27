@@ -37,7 +37,8 @@ internal fun DictationButton(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var requesting by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf<TextFieldValue?>(null) }
+    var take by remember { mutableStateOf<DictationTake?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf<Job?>(null) }
     var choosing by remember { mutableStateOf(false) }
     var conversation by remember { mutableStateOf(false) }
@@ -52,7 +53,7 @@ internal fun DictationButton(
     fun start() {
         if (!active()) return
         if (conversation && voice) inCall = true
-        else if (!conversation && dictation) draft = latest
+        else if (!conversation && dictation) take = DictationTake(latest)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (requesting && active()) {
@@ -67,11 +68,13 @@ internal fun DictationButton(
         requesting = false
         choosing = false
         inCall = false
-        draft = null
+        take = null
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP, onEvent = cancel)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (take?.processing != true) cancel()
+    }
     fun request(call: Boolean) {
-        if (!active() || requesting || draft != null || inCall) return
+        if (!active() || requesting || take != null || inCall) return
         choosing = false
         conversation = call
         if (context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) start()
@@ -91,21 +94,31 @@ internal fun DictationButton(
     }
     if (inCall && voice) VoicePanel(m, client, agentId, ::active) { inCall = false }
     if (inCall && !voice) LaunchedEffect(Unit) { inCall = false }
-    val original = draft ?: return
-    val stop = remember { CompletableDeferred<Unit>() }
-    var seconds by remember { mutableIntStateOf(-1) }
-    var transcript by remember { mutableStateOf("") }
-    var processing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    failure?.let { message ->
+        Dialog(
+            onDismissRequest = { failure = null },
+            title = ui("语音输入失败"),
+            message = message,
+            confirmAction = CouiDialogAction(ui("重新录音"), { failure = null; request(false) },
+                style = CouiButtonStyle.Primary, colors = actionColors()),
+            dismissAction = CouiDialogAction(ui("取消"), { failure = null }),
+        )
+    }
+    val session = take ?: return
+    val original = session.original
+    var seconds by remember(session) { mutableIntStateOf(-1) }
+    var transcript by remember(session) { mutableStateOf("") }
+    LaunchedEffect(session) {
         recording = coroutineContext.job
         try {
-            if (draft == null || !active()) return@LaunchedEffect
+            if (take !== session || !active()) return@LaunchedEffect
             val text = client.dictation.transcribe(client.closed, client::send, { transcript = it }) { emit ->
-                recordMicrophone(context, stop, emit) { seconds = it }
-                processing = true
+                recordMicrophone(context, session.stop, emit) { seconds = it }
+                session.finish()
             }
+            session.awaitForeground(lifecycle.currentStateFlow)
             ensureActive()
-            if (draft != null && active()) {
+            if (take === session && active()) {
                 if (latest.text == original.text) {
                     m.notices.input()
                     update(original.insertDictation(text))
@@ -114,26 +127,28 @@ internal fun DictationButton(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (draft != null && active()) m.report(e)
+            if (take === session && session.processing) {
+                failure = e.message?.take(260) ?: ui("语音输入失败")
+            } else if (take === session && active()) m.report(e)
         } finally {
             if (recording === coroutineContext.job) {
                 recording = null
-                draft = null
+                if (take === session) take = null
             }
         }
     }
     Dialog(
         onDismissRequest = cancel,
         title = when {
-            processing -> ui("正在转写…")
+            session.processing -> ui("正在转写…")
             seconds < 0 -> ui("正在连接语音服务…")
             else -> ui("录音中 {0} 秒", seconds)
         },
         message = transcript.takeLast(160).ifBlank { ui("由主机 {0} 转写，最长 5 分钟", m.active?.name.orEmpty()) },
         confirmAction = CouiDialogAction(
             ui("完成"),
-            { processing = true; stop.complete(Unit) },
-            enabled = seconds >= 0 && !processing,
+            session::finish,
+            enabled = seconds >= 0 && !session.processing,
             style = CouiButtonStyle.Primary,
             colors = actionColors(),
         ),

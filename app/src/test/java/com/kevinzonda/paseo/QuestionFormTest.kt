@@ -11,6 +11,65 @@ class QuestionFormTest {
     private val second = question("Second?").put("multiSelect", true)
     private val request = json("input" to json("questions" to JSONArray(listOf(first, second))))
 
+    @Test fun hostAgentAndRequestIsolateDraftsAndResolvedRequestsAreRemoved() {
+        val host = QuestionDrafts()
+        request.put("id", "r1")
+        val draft = host.open("a", request)
+        draft[0] = draft[0].pick("x", false)
+        draft.index = 1
+        draft[1] = draft[1].toggleOther(true).copy(other = "details")
+        draft.pending = true
+        val other = Json(request.toString()).put("id", "r2")
+        assertEquals(0, host.open("a", other).answered)
+        assertEquals(0, host.open("b", request).answered)
+        assertEquals(0, QuestionDrafts().open("a", request).answered)
+        val agent = json("id" to "a", "pendingPermissions" to JSONArray().put(request))
+        host.retainPending(listOf(agent))
+        val restored = host.open("a", Json(request.toString()))
+        assertEquals(1, restored.index)
+        assertEquals("x", restored[0].value(first))
+        assertEquals("details", restored[1].value(second))
+        assertFalse(restored.pending)
+        agent.put("pendingPermissions", JSONArray().put(other))
+        host.retainPending(listOf(agent))
+        assertEquals(0, host.open("a", request).answered)
+    }
+
+    @Test fun mixedFormRestoresOrdinaryRepliesButRevisitsClearedSecret() {
+        val host = QuestionDrafts()
+        request.put("id", "r")
+        first.put("isSecret", true)
+        val draft = host.open("a", request)
+        draft[0] = draft[0].toggleOther(false).copy(other = "private")
+        draft.index = 1
+        draft[1] = draft[1].pick("x", true)
+        assertEquals(2, draft.answered)
+        val restored = host.open("a", request)
+        assertEquals(0, restored.index)
+        assertEquals(QuestionReply(), restored[0])
+        assertEquals("x", restored[1].value(second))
+        assertNull(restored.response(request, null))
+        second.put("question", "Changed?")
+        assertEquals(0, host.open("a", request).answered)
+    }
+
+    @Test fun customApprovalUsesSeparateInputsEvenWithMatchingHeaders() {
+        val host = QuestionDrafts()
+        request.put("id", "r").obj("input").put("command", "test")
+        second.put("isSecret", true)
+        val draft = host.open("a", request)
+        assertFalse(draft.simple)
+        draft[0] = QuestionReply(ApprovalAnswer("public"))
+        draft[1] = QuestionReply(ApprovalAnswer("private"))
+        assertEquals("public", draft[0].options.text)
+        assertEquals("public", draft.approvalAnswers().str("First?"))
+        assertEquals("private", draft.approvalAnswers().str("Second?"))
+        assertFalse(request.obj("input").has("answers"))
+        val restored = host.open("a", request)
+        assertEquals("public", restored[0].options.text)
+        assertEquals(QuestionReply(), restored[1])
+    }
+
     @Test fun repeatedHeadersRetainEachIndividualAnswerAndOriginalOptions() {
         val draft = QuestionDraft(request.formQuestions())
         draft[0] = draft[0].pick("x", false)

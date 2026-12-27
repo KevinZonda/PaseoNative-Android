@@ -140,7 +140,7 @@ internal fun McpManagement(m: PaseoModel, close: () -> Unit) {
     if (state.rights.manage) LaunchedEffect(state.revision) {
         state.watch(ACCESS, "mcp_server.access.changed")
     }
-    Sheet(ui("MCP 服务器") + "  " + state.client.host.name, { if (!state.busy) close() }) {
+    Sheet(ui("MCP 服务器") + "  " + state.client.host.name, close, dismissEnabled = !state.busy) {
         if (state.busy) {
             Hint(ui("正在核对并提交…"), Modifier.padding(20.dp))
             return@Sheet
@@ -281,7 +281,7 @@ private fun McpSettings(state: McpSheet, original: McpConfig) {
 
 @Composable
 private fun McpSwitch(label: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Line(I.Tune, label, end = { Toggle(label, checked, change) }) { change(!checked) }
+    SwitchLine(I.Tune, label, checked, change = change)
 }
 
 @Composable

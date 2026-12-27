@@ -25,6 +25,7 @@ class JumpToLatestButtonTest {
     @get:Rule val compose = createComposeRule()
     private var mounted by mutableStateOf(true)
     private var visible by mutableStateOf(true)
+    private var pendingCount by mutableIntStateOf(0)
     private var clicks = 0
     private val jump: () -> Unit = { clicks++ }
 
@@ -40,11 +41,35 @@ class JumpToLatestButtonTest {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     JumpToLatestButton(
                         onClick = if (visible) jump else null, label = "jump",
+                        pendingCount = pendingCount,
                         backdrop = if (glass) rememberCouiBackdrop() else null,
                     )
                 }
             }
         }
+    }
+
+    @Test fun incomingApprovalsAnnounceCountAndKeepJumpAction() {
+        show(motion = false, glass = true)
+        val normal = compose.onNodeWithContentDescription("jump")
+        normal.assertIsDisplayed()
+        compose.runOnIdle { pendingCount = 2 }
+        normal.assertDoesNotExist()
+        val pending = compose.onNodeWithContentDescription(ui("待处理 {0}", "2"))
+        pending.assertIsDisplayed().assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(1, clicks)
+            pendingCount = 0
+        }
+        pending.assertDoesNotExist()
+        normal.assertIsDisplayed()
+    }
+
+    @Test fun keyboardJumpAnnouncesExactCountWithoutGrowing() {
+        pendingCount = 120
+        show(motion = false, glass = false)
+        compose.onNodeWithContentDescription(ui("待处理 {0}", "120"))
+            .assertWidthIsEqualTo(44.dp).assertHasClickAction()
     }
 
     @Test fun wholeButtonMovesAndReturnsWithoutTriggeringScrollOnDrag() {
@@ -106,13 +131,16 @@ class JumpToLatestButtonTest {
         compose.setContent {
             if (mounted) CompositionLocalProvider(LocalMotion provides true, LocalDensity provides Density(1f)) {
                 var editor by remember { mutableStateOf(TextFieldValue()) }
-                ComposerSurface(
-                    model, rememberCouiBackdrop(), Modifier.width(520.dp), rememberComposerInput("chat"),
-                    editor, { editor = it }, remember { mutableStateListOf() }, "", "",
-                    online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
-                    viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
-                    jump = if (visible) jump else null,
-                ) { size, _, _ -> Spacer(Modifier.size(size).testTag("send")) }
+                // Anchor the dock above the real IME. This test drives its own compact viewport.
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    ComposerSurface(
+                        model, rememberCouiBackdrop(), Modifier.width(520.dp), rememberComposerInput("chat"),
+                        editor, { editor = it }, remember { mutableStateListOf() }, "", "",
+                        online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
+                        viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
+                        jump = if (visible) jump else null,
+                    ) { size, _, _ -> Spacer(Modifier.size(size).testTag("send")) }
+                }
             }
         }
         val editor = compose.onNode(hasSetTextAction())
@@ -121,7 +149,7 @@ class JumpToLatestButtonTest {
         val end = send.fetchSemanticsNode().boundsInRoot
         val start = editor.fetchSemanticsNode().boundsInRoot.left
         compose.runOnIdle { visible = true }
-        compose.onNodeWithContentDescription(ui("回到底部")).assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(ui("回到底部")).assertIsDisplayed().performTouchInput { click() }
         assertEquals(start + 52f, editor.fetchSemanticsNode().boundsInRoot.left, 1f)
         assertEquals(end, send.fetchSemanticsNode().boundsInRoot)
         compose.runOnIdle { visible = false }

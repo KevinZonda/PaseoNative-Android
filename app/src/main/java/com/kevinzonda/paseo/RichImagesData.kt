@@ -10,7 +10,7 @@ internal fun imageFailureMessage(error: Exception, target: RichTarget, offline: 
     val reason = error.message
     return when {
         error is HostFileMissing -> ui("文件不存在或已移动")
-        error is PreviewTooLarge || error is ResourceTooLarge || error is PublicResourceUnavailable ->
+        error.exceedsPreviewLimit || error is PublicResourceUnavailable ->
             checkNotNull(reason)
         reason != null && reason in listOf(
             ui("图片尺寸过大"), ui("图片为空或超过 12 MB"), ui("不支持的图片格式"),

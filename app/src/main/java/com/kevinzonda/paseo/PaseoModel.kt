@@ -109,6 +109,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var uploading by mutableStateOf(false)
     var chatPosition = 0 to 0
     var jumpTo by mutableStateOf("")
+    internal var jumpMatch: IntRange? = null
     var agentId by mutableStateOf("")
     var workspaceId by mutableStateOf("")
     val agent
@@ -362,6 +363,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (to == Page.NewChat) {
+            if (!canSwitch()) {
+                forkContext = null
+                return
+            }
             tabs.newDraft()
             return
         }
@@ -423,6 +428,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         publishJob?.cancel()
         chatPosition = 0 to 0
         jumpTo = ""
+        jumpMatch = null
         sentDocuments.clear()
         uploading = false
         insertText = ""
@@ -586,6 +592,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun connect(initial: Host, explicit: Boolean = false) {
         if (!canSwitch()) return
         val current = pool[initial.uid]
+        if (explicit && current != null && current.host != initial && current.daemon != null) {
+            error = ui("正在连接")
+            start(initial, explicit = true, testingFor = current)
+            return
+        }
         if (current != null && current.host != initial && current === selected) detach()
         val owner = start(initial, explicit = explicit)
         if (owner === selected) home() else select(owner)
@@ -593,18 +604,29 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     fun retry() {
         val owner = selected ?: return
-        if (owner.daemon == null) start(owner.host, force = true)
+        if (owner.daemon == null && !owner.manualRetry) start(owner.host, force = true)
     }
 
-    private fun start(host: Host, force: Boolean = false, explicit: Boolean = false): HostSession {
+    private fun start(
+        host: Host, force: Boolean = false, explicit: Boolean = false, testingFor: HostSession? = null,
+    ): HostSession {
         val old = pool[host.uid]
         if (old?.host == host && !force && old.loop?.isActive == true) return old
-        if (old?.pendingDirectory != null) saveDirectory(old)
-        old?.stop()
-        val owner = old?.takeIf { it.host == host } ?: HostSession(host)
-        pool[host.uid] = owner
+        val owner = testingFor?.testRoute(host) ?: run {
+            if (old?.pendingDirectory != null) saveDirectory(old)
+            old?.stop()
+            (old?.takeIf { it.host == host } ?: HostSession(host)).also { pool[host.uid] = it }
+        }
+        if (force) {
+            owner.manualRetry = true
+            owner.status = "正在重连"
+        }
+        val hadSession = old != null
+        var testing = testingFor
+        var origin = selected.takeIf { testing != null }
+        val originPage = page
         owner.loop = viewModelScope.launch {
-            if (owner.directoryTime == 0L && hosts.any { it.uid == host.uid })
+            if (testing == null && owner.directoryTime == 0L && hosts.any { it.uid == host.uid })
                 restoreDirectory(owner)
             var retry = 0
             // A newly entered path must succeed on its own before it can become a fallback.
@@ -617,7 +639,14 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 lateinit var c: Daemon
                 c = Daemon(
                     target,
-                    { type, p -> launch { if (owner.wire === c) onEvent(owner, type, p) } },
+                    { type, p -> launch {
+                        if (owner.wire === c) {
+                            if (pool[host.uid] === owner) onEvent(owner, type, p)
+                            else if (type == "agent_update" || type == "agent_deleted" ||
+                                type == "workspace_update" || type == "project.update")
+                                owner.directoryEvents.add(type to p)
+                        }
+                    } },
                     { slot, data, opcode ->
                         launch { if (daemon === c) terminalSink?.invoke(slot, data, opcode) }
                     },
@@ -625,7 +654,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 owner.wire = c
                 var online = false
                 try {
-                    owner.status = if (retry > 0) "正在重连" else "正在连接"
+                    owner.status = if (owner.manualRetry || retry > 0) "正在重连" else "正在连接"
                     Diagnostics.record(if (route.relay) LogStep.Relay else LogStep.Direct)
                     val quickAttempt = !route.relay && attempts.hasNext() && previous == null
                     val hello = withContext(Dispatchers.IO) {
@@ -634,6 +663,17 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         else c.connect()
                     }
                     val saved = target.authenticated(hello.str("serverId"), c.verifiedKey)
+                    val live = testing
+                    if (live != null) {
+                        // Do not publish a trial socket or consume another invitation on a second dial.
+                        c.subscribeSession()
+                        owner.spaces = fetchPages(c, true, true, hello)
+                        owner.agents = fetchPages(c, false, true, hello)
+                        currentCoroutineContext().ensureActive()
+                        if (selected !== origin || page != originPage || !canSwitch()) break
+                        val original = checkNotNull(previous)
+                        check(pool[host.uid] === live && live.acceptsCandidate(owner, original) && original in hosts)
+                    }
                     if (hosts.none { it == saved }) {
                         val updated = listOf(saved) + hosts.filterNot { it.uid == saved.uid }
                         storage.store(updated)
@@ -641,12 +681,29 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     }
                     owner.host = saved
                     previous = null
-                    rememberHosts()
                     owner.info = hello
-                    c.subscribeSession()
-                    refresh(c, true)
+                    if (live != null) {
+                        live.releaseCandidate(owner)
+                        testing = null
+                        origin = null
+                        if (live.pendingDirectory != null) saveDirectory(live)
+                        owner.cachedIds = live.cachedIds
+                        pool[host.uid] = owner
+                        select(owner)
+                        live.stop()
+                        owner.directoryEvents.toList().forEach { (type, p) -> onEvent(owner, type, p) }
+                        owner.directoryEvents.clear()
+                        recentChats.forget(host.uid) { owner.findAgent(it.workspace, it.agent) == null }
+                        tabs.reconcile(true)
+                        error = ui("连接成功")
+                    } else {
+                        rememberHosts()
+                        c.subscribeSession()
+                        refresh(c, true)
+                    }
                     owner.wasOnline = true
                     owner.daemon = c
+                    owner.manualRetry = false
                     online = true
                     Diagnostics.record(LogStep.Connected)
                     if (TrackAccess(hello).live) launch { c.tracks.subscribe(c) }
@@ -666,6 +723,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     currentCoroutineContext().ensureActive()
                     Diagnostics.record(if (online) LogStep.Lost else LogStep.Failed, failure = e)
                     owner.status = if (e is Refused) "连接被拒绝" else "连接中断"
+                    if (testing != null) {
+                        if (selected === origin) error = if (e is Refused) e.message ?: ui("连接被拒绝")
+                            else ui("新连接未保存，已保留原有配置")
+                        break
+                    }
                     val rollback = previous
                     if (rollback != null) {
                         // Discard the unsaved edit, including any ticket or password it carried.
@@ -673,19 +735,24 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         if (selected === owner) error = if (e is Refused) e.message ?: ui("连接被拒绝")
                             else ui("新连接未保存，已保留原有配置")
                         if (e is Refused && selected === owner) rich.refused = true
-                        if (old == null || e is Refused) break
+                        if (!hadSession || e is Refused) {
+                            owner.manualRetry = false
+                            break
+                        }
                         previous = null
                         attempts = rollback.dialOrder().iterator()
                         continue
                     }
                     if (selected === owner && e is Refused) rich.refused = true
                     if (e is Refused || hosts.none { it.uid == host.uid }) {
+                        owner.manualRetry = false
                         if (selected === owner)
                             error = if (e is TimeoutCancellationException) ui("连接超时") else e.message ?: ui("无法连接")
                         else if (hosts.none { it.uid == host.uid }) pool.remove(host.uid)
                         break
                     }
                 } finally {
+                    testing?.releaseCandidate(owner)
                     c.close()
                     if (owner.wire === c) {
                         if (owner.pendingDirectory != null) saveDirectory(owner)
@@ -706,6 +773,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     attempts = owner.host.dialOrder().filterNot { it.url == route.url }.iterator()
                 }
                 if (!attempts.hasNext()) {
+                    owner.manualRetry = false
                     retry++
                     delay((1000L shl retry.coerceAtMost(4)))
                     attempts = owner.host.dialOrder().iterator()

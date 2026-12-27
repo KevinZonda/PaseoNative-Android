@@ -84,7 +84,11 @@ internal class ExplorerHistory {
         clearSnapshots(host)
         positions.keys.removeAll { it.host == host }
         reviews.keys.removeAll { it.owner.host == host }
+        edits.keys.filter { it.first.host == host }.forEach { edits.remove(it) }
     }
+
+    // Active edits live only in this model, independently of sockets, panels and Android state.
+    val edits = mutableStateMapOf<Pair<WorkspaceKey, String>, FileDraft>()
 
     private val reviews = mutableMapOf<ReviewKey, ReviewDraft>()
 

@@ -25,6 +25,13 @@ import coil3.ImageLoader
 import com.itos.coui.backdrop.*
 import java.util.Locale
 
+private fun Modifier.inactivePickerAction() =
+    alpha(.4f).semantics(mergeDescendants = true) { disabled() }
+
+@Composable
+private fun Modifier.pickerAction(enabled: Boolean, action: () -> Unit) =
+    if (enabled) tactile(action) else inactivePickerAction()
+
 @Composable
 internal fun AttachmentGrid(
     list: LazyListState,
@@ -50,6 +57,7 @@ internal fun AttachmentGrid(
     glass: Int,
     notice: String?,
     working: Boolean,
+    recoverable: List<GalleryItem> = emptyList(),
     confirm: () -> Unit,
 ) {
     val granted = access != GalleryAccess.None
@@ -68,13 +76,14 @@ internal fun AttachmentGrid(
     val radius = 17.dp
     val motion = LocalMotion.current
     val hasSelection = selected.isNotEmpty()
+    val gallery = if (recoverable.isEmpty()) items else recoverable + items
     @Composable
     fun cell(position: Int, modifier: Modifier) {
-        val item = items.getOrNull(position)
+        val item = gallery.getOrNull(position)
         if (item == null) Spacer(modifier)
         else
             key(item.uri) {
-                GalleryCell(item, loader, modifier, selected.indexOf(item.uri) + 1, preview, toggle)
+                GalleryCell(item, loader, modifier, selected.indexOf(item.uri) + 1, !working, preview, toggle)
             }
     }
     val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
@@ -100,8 +109,9 @@ internal fun AttachmentGrid(
                     FloatingAction(I.Close, ui("关闭附件"), Modifier.size(40.dp)
                         .background(palette.surface.copy(.85f), CircleShape), click = close)
                     Column(
-                        Modifier.weight(1f).heightIn(min = if (compact) 42.dp else 48.dp).tactile(system)
-                            .semantics { onClick(label = ui("系统相册"), action = null) },
+                        Modifier.weight(1f).heightIn(min = if (compact) 42.dp else 48.dp)
+                            .pickerAction(!working, system)
+                            .semantics { if (!working) onClick(label = ui("系统相册"), action = null) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -115,17 +125,22 @@ internal fun AttachmentGrid(
                             Text(subtitle, color = muted, fontSize = 12.sp, lineHeight = 16.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (granted && access != GalleryAccess.Full)
-                        FloatingAction(I.Settings, ui("管理访问"), Modifier.size(40.dp)
-                            .background(palette.surface.copy(.85f), CircleShape), click = authorize)
-                    else
-                        FloatingAction(if (expanded) I.ExpandMore else I.ExpandLess,
-                            if (expanded) ui("收起相册") else ui("展开相册"),
-                            Modifier.size(40.dp).background(palette.surface.copy(.85f), CircleShape),
-                            click = changeSize)
+                    val manage = granted && access != GalleryAccess.Full
+                    Box(
+                        Modifier.floatingClick(!working, click = if (manage) authorize else changeSize)
+                            .size(40.dp).alpha(if (working) .4f else 1f)
+                            .background(palette.surface.copy(.85f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (manage) I.Settings else if (expanded) I.ExpandMore else I.ExpandLess,
+                            if (manage) ui("管理访问") else if (expanded) ui("收起相册") else ui("展开相册"),
+                            Modifier.size(22.dp), ink,
+                        )
+                    }
                 }
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.5f).height(if (compact) 18.dp else 22.dp)
-                    .tactile(changeSize)
+                    .pickerAction(!working, changeSize)
                     .semantics { contentDescription = if (expanded) ui("收起相册") else ui("展开相册") },
                     contentAlignment = Alignment.Center) {
                     Spacer(Modifier.width(36.dp).height(4.dp)
@@ -141,7 +156,17 @@ internal fun AttachmentGrid(
                 verticalArrangement = Arrangement.spacedBy(gap),
                 contentPadding = PaddingValues(bottom = footer),
             ) {
-                if (items.isEmpty())
+                items((gallery.size + 2) / 3) { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        repeat(3) { col ->
+                            cell(row * 3 + col, Modifier.weight(1f).aspectRatio(1f))
+                        }
+                    }
+                }
+                if (items.isEmpty() && (gallery.isEmpty() || !granted || loading || failed))
                     item(key = "empty") {
                         Column(
                             Modifier.fillMaxWidth()
@@ -177,7 +202,7 @@ internal fun AttachmentGrid(
                                     }
                                 Box(
                                     Modifier.padding(top = 15.dp)
-                                        .tactile(action)
+                                        .pickerAction(!working, action)
                                         .background(accent.copy(alpha = .14f), CircleShape)
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
@@ -186,20 +211,10 @@ internal fun AttachmentGrid(
                             }
                         }
                     }
-                items((items.size + 2) / 3) { row ->
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                    ) {
-                        repeat(3) { col ->
-                            cell(row * 3 + col, Modifier.weight(1f).aspectRatio(1f))
-                        }
-                    }
-                }
                 if (items.isNotEmpty())
                     item(key = "more") {
                         Box(
-                            Modifier.fillMaxWidth().height(54.dp).tactile(system),
+                            Modifier.fillMaxWidth().height(54.dp).pickerAction(!working, system),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(ui("从系统相册选择更多"), color = accent, fontSize = 14.sp)
@@ -279,9 +294,9 @@ internal fun AttachmentGrid(
                                     AttachmentArtwork(
                                         item,
                                         loader,
-                                        Modifier.size(46.dp).clickable(enabled = enabled, onClickLabel = ui("预览")) {
+                                        Modifier.size(46.dp).pickerAction(enabled) {
                                             preview(item.uri)
-                                        },
+                                        }.semantics { if (enabled) onClick(label = ui("预览"), action = null) },
                                     )
                                 } else {
                                     Icon(
@@ -298,9 +313,8 @@ internal fun AttachmentGrid(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Action(I.Close, ui("移除 {0}", item.name), Modifier.size(36.dp), muted) {
-                                    if (enabled) toggle(item.uri)
-                                }
+                                Action(I.Close, ui("移除 {0}", item.name), Modifier.size(36.dp), muted,
+                                    enabled = enabled) { if (enabled) toggle(item.uri) }
                             }
                         }
                     }
@@ -313,7 +327,9 @@ internal fun AttachmentGrid(
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (working) Spinner(Modifier.size(20.dp), color = palette.onPrimary)
+                        if (working) Spinner(Modifier.size(20.dp).semantics {
+                            contentDescription = ui("正在处理附件…")
+                        }, color = palette.onPrimary)
                         else AnimatedContent(
                             targetState = count,
                             transitionSpec = {
@@ -338,13 +354,14 @@ internal fun AttachmentGrid(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().islandMotion().glass(backdrop, 34.dp, glass)
+                Modifier.fillMaxWidth().then(if (working) Modifier else Modifier.islandMotion())
+                    .glass(backdrop, 34.dp, glass)
                     .padding(if (compact) 3.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AttachmentShortcut(ui("相册"), I.PhotoLibrary, compact, system)
-                AttachmentShortcut(ui("文件"), I.Description, compact, files)
-                AttachmentShortcut(ui("相机"), I.PhotoCamera, compact, shoot)
+                AttachmentShortcut(ui("相册"), I.PhotoLibrary, compact, !working, system)
+                AttachmentShortcut(ui("文件"), I.Description, compact, !working, files)
+                AttachmentShortcut(ui("相机"), I.PhotoCamera, compact, !working, shoot)
             }
         }
     }
@@ -371,6 +388,7 @@ private fun RowScope.AttachmentShortcut(
     title: String,
     icon: ImageVector,
     compact: Boolean,
+    enabled: Boolean,
     open: () -> Unit,
 ) {
     // These launch external actions. Only highlight the current press or keyboard focus.
@@ -388,7 +406,7 @@ private fun RowScope.AttachmentShortcut(
             .heightIn(min = if (compact) 48.dp else 57.dp)
             .clip(CircleShape)
             .background(accent.copy(alpha = .16f * emphasis))
-            .tactile(source, open)
+            .then(if (enabled) Modifier.tactile(source, open) else Modifier.inactivePickerAction())
             .semantics { role = Role.Button },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -410,6 +428,7 @@ private fun GalleryCell(
     loader: ImageLoader,
     modifier: Modifier,
     order: Int,
+    enabled: Boolean,
     preview: (String) -> Unit,
     toggle: (String) -> Unit,
 ) {
@@ -423,7 +442,7 @@ private fun GalleryCell(
     Box(
         modifier
             .background(if (checked) accent.copy(alpha = .18f) else palette.surfaceVariant)
-            .clickable(onClickLabel = ui("预览")) { preview(item.uri) }
+            .clickable(enabled = enabled, onClickLabel = ui("预览")) { preview(item.uri) }
     ) {
         Box(
             Modifier.fillMaxSize()
@@ -451,7 +470,7 @@ private fun GalleryCell(
                 }
         }
         AttachmentSelection(
-            item, order, Modifier.align(Alignment.TopEnd).size(44.dp),
+            item, order, Modifier.align(Alignment.TopEnd).size(44.dp), enabled = enabled,
         ) { toggle(item.uri) }
     }
 }
@@ -467,7 +486,7 @@ internal fun AttachmentSelection(
     val checked = order > 0
     Box(
         modifier
-            .then(if (enabled) Modifier.tactile(toggle) else Modifier)
+            .then(if (enabled) Modifier.tactile(toggle) else Modifier.alpha(.4f))
             .semantics(mergeDescendants = true) {
                 role = Role.Checkbox
                 toggleableState = androidx.compose.ui.state.ToggleableState(checked)

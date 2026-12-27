@@ -35,15 +35,20 @@ private fun ScheduleForm.description() = buildString {
 @Composable
 internal fun ScheduleScreen(m: PaseoModel) {
     val daemon = m.daemon
+    val owner = m.activeSession
+    val save = owner?.scheduleSave
+    val result = save?.result
+    val canEdit = save?.blocksSave != true
     val allowed = m.info.schedulePermission("automation.manage")
     var refresh by remember { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(false) }
+    var resume by remember { mutableStateOf<ScheduleSave?>(null) }
     var selected by remember { mutableStateOf<Json?>(null) }
     var pending by remember { mutableStateOf(setOf<String>()) }
     val scope = rememberCoroutineScope()
-    var schedules by remember(refresh, allowed) { mutableStateOf<List<Json>?>(null) }
-    var failure by remember(refresh, allowed) { mutableStateOf("") }
-    LaunchedEffect(daemon, refresh, allowed) {
+    var schedules by remember(refresh, allowed, result) { mutableStateOf<List<Json>?>(null) }
+    var failure by remember(refresh, allowed, result) { mutableStateOf("") }
+    LaunchedEffect(daemon, refresh, allowed, result) {
         if (daemon == null || !allowed) return@LaunchedEffect
         try {
             val result = daemon.rpc("schedule/list").getJSONArray("schedules").objects()
@@ -56,7 +61,7 @@ internal fun ScheduleScreen(m: PaseoModel) {
     }
     Screen(m, ui("计划任务"), buttons = {
         Action(I.Refresh, ui("刷新")) { refresh++ }
-        if (daemon != null && allowed) Action(I.Add, ui("添加计划任务")) { creating = true }
+        if (daemon != null && allowed && canEdit) Action(I.Add, ui("添加计划任务")) { creating = true }
     }) {
         val list = schedules
         LazyColumn(
@@ -66,13 +71,20 @@ internal fun ScheduleScreen(m: PaseoModel) {
         ) {
             item { OtherHostSchedules(m) }
             item { Section(m.active?.name.orEmpty()) }
+            if (owner != null && save != null && allowed) item {
+                ScheduleSaveStatus(save, daemon != null && list != null,
+                    dismiss = { if (owner.scheduleSave === save) owner.scheduleSave = null },
+                    resume = { resume = save })
+            }
             when {
                 daemon == null -> item { Hint(m.status) }
                 !allowed -> item { Empty(I.Schedule, ui("当前设备没有管理计划任务的权限")) }
                 failure.isNotBlank() -> item { Line(I.Refresh, ui("重试"), failure) { refresh++ } }
                 list == null -> item { BusyLine(Modifier.fillMaxWidth()) }
                 list.isEmpty() -> item {
-                    Empty(I.Schedule, ui("暂无计划任务"), ui("点右上角加号，为项目或已有会话设置定时指令。"))
+                    if (canEdit)
+                        Empty(I.Schedule, ui("暂无计划任务"), ui("点右上角加号，为项目或已有会话设置定时指令。"))
+                    else if (result == ScheduleResult.Unconfirmed) Empty(I.Schedule, ui("暂无计划任务"))
                 }
                 else -> items(list, key = { it.id }) { s ->
                     val form = ScheduleForm.from(s)
@@ -90,12 +102,11 @@ internal fun ScheduleScreen(m: PaseoModel) {
         }
     }
     if (daemon == null || !allowed) return
-    if (creating) ScheduleEditor(m, daemon, null, { creating = false }) {
-        creating = false
-        refresh++
-    }
+    if (creating) ScheduleEditor(m, daemon, null, { creating = false })
+    resume?.let { ScheduleEditor(m, daemon, it.original, { resume = null }, it) }
     selected?.let { s ->
-        ScheduleDetails(m, daemon, s, s.id in pending, { selected = null }, { refresh++ }) { action ->
+        ScheduleDetails(m, daemon, s, s.id in pending || (save?.original?.id == s.id && !canEdit),
+            { selected = null }, canEdit) { action ->
             if (s.id in pending || m.daemon !== daemon) return@ScheduleDetails
             pending += s.id
             scope.launch {
@@ -117,16 +128,40 @@ internal fun ScheduleScreen(m: PaseoModel) {
 }
 
 @Composable
+private fun ScheduleSaveStatus(save: ScheduleSave, loaded: Boolean, dismiss: () -> Unit, resume: () -> Unit) {
+    val state = save.result
+    val label = when (state) {
+        ScheduleResult.Pending -> ui("正在等待主机确认…")
+        ScheduleResult.Saved -> if (save.original == null) ui("计划任务已创建") else ui("已保存")
+        ScheduleResult.Failed -> ui("保存失败")
+        ScheduleResult.Unconfirmed -> ui("保存结果待确认，请先核对任务列表，避免重复提交。")
+    }
+    Panel {
+        Line(I.Schedule, save.form.name.ifBlank { save.form.prompt },
+            listOf(label, save.detail).filter { it.isNotBlank() }.joinToString("\n"), unlimitedSubtitle = true,
+            end = {
+                if (!save.blocksSave) Action(I.Close, ui("关闭"), click = dismiss)
+            })
+        when (state) {
+            ScheduleResult.Pending -> BusyLine(Modifier.fillMaxWidth())
+            ScheduleResult.Unconfirmed -> if (loaded) LinkButton(onClick = dismiss) { Text(ui("已核对列表")) }
+            ScheduleResult.Failed -> if (loaded) LinkButton(onClick = resume) { Text(ui("继续编辑")) }
+            ScheduleResult.Saved -> Unit
+        }
+    }
+}
+
+@Composable
 private fun ScheduleDetails(
     m: PaseoModel, daemon: Daemon, s: Json, pending: Boolean,
-    close: () -> Unit, changed: () -> Unit, perform: (String) -> Unit,
+    close: () -> Unit, canEdit: Boolean, perform: (String) -> Unit,
 ) {
     var action by remember(s.id) { mutableStateOf("") }
     val form = ScheduleForm.from(s)
     val project = form.project
     val title = form.name.ifBlank { form.prompt }
     when (action) {
-        "edit" -> ScheduleEditor(m, daemon, s, close) { close(); changed() }
+        "edit" -> ScheduleEditor(m, daemon, s, close)
         "logs" -> ScheduleHistory(m, s, close)
         "" -> Sheet(form.name.ifBlank { ui("计划任务") }, close) {
             SelectionContainer { Text(form.prompt, Modifier.padding(18.dp)) }
@@ -149,7 +184,7 @@ private fun ScheduleDetails(
             Line(I.History, ui("运行历史"), scheduleStamp(s.str("lastRunAt"))) { action = "logs" }
             if (pending) BusyLine(Modifier.fillMaxWidth())
             else {
-                Line(I.Edit, ui("编辑计划")) { action = "edit" }
+                if (canEdit) Line(I.Edit, ui("编辑计划")) { action = "edit" }
                 Line(I.PlayArrow, ui("运行一次")) { action = "run-once" }
                 if (s.str("status") == "active") Line(I.Pause, ui("暂停")) { action = "pause" }
                 if (s.str("status") == "paused") Line(I.PlayCircle, ui("继续")) { action = "resume" }
@@ -159,7 +194,11 @@ private fun ScheduleDetails(
         else -> {
             val op = action
             val label = mapOf("pause" to ui("暂停"), "resume" to ui("继续"), "delete" to ui("删除"), "run-once" to ui("运行一次"))[op]
-            Confirm(ui("{0}？", label), daemon.host.name + "  " + title, close) { perform(op) }
+            Confirm(
+                ui("{0}？", label), daemon.host.name + "  " + title, close,
+                ok = if (op == "delete") ui("删除") else ui("确认"),
+                dangerous = op == "delete",
+            ) { perform(op) }
         }
     }
 }

@@ -34,17 +34,36 @@ internal fun commandWorkspaces(
             val fields =
                 listOf(host.name, work.title, work.str("projectDisplayName"), work.str("branch"), work.cwd) +
                     work.values("labels")
-            if (words.matchesCommand(fields)) {
-                add(CommandWorkspace(host, work, if (offline) sessions.first() else null, offline))
-            } else {
+            val workspaceMatch = words.matchesCommand(fields)
+            val before = size
+            if (words.isNotEmpty()) {
                 for (agent in sessions) {
-                    val extra = listOf(agent.title, agent.str("provider"), agent.str("model"))
-                    if (words.matchesCommand(fields + extra))
+                    // A matching project alone must not turn every child into a chat hit.
+                    val matches = if (workspaceMatch) words.any { agent.title.contains(it, true) }
+                    else words.matchesCommand(fields + listOf(agent.title, agent.str("provider"), agent.str("model")))
+                    if (matches)
                         add(CommandWorkspace(host, work, agent, offline))
                 }
             }
+            if (workspaceMatch && (!offline || size == before))
+                add(CommandWorkspace(host, work, if (offline) sessions.first() else null, offline))
         }
     }
+}
+
+internal fun commandGroups(results: List<CommandWorkspace>, words: List<String>):
+    Pair<List<CommandWorkspace>, List<CommandWorkspace>> {
+    val (chats, spaces) = results.partition { it.agent != null }
+    if (words.isEmpty()) return chats to spaces
+    val query = words.joinToString(" ")
+    return chats.sortedBy { row ->
+        val title = requireNotNull(row.agent).title
+        when {
+            title.equals(query, true) -> 0
+            words.all { title.contains(it, true) } -> 1
+            else -> 2
+        }
+    } to spaces
 }
 
 internal data class CenterAction(val label: String, val page: Page?, val aliases: String = "")

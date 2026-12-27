@@ -122,6 +122,12 @@ private fun PhotoMark.hit(p: Offset, radius: Float): Boolean {
     return false
 }
 
+internal fun PhotoFrame.eraseTopAt(point: Offset, radius: Float): PhotoFrame? {
+    val index = marks.indexOfLast { it.hit(point, radius) }
+    if (index < 0) return null
+    return copy(marks = marks.toMutableList().also { it.removeAt(index) })
+}
+
 // Work in the original image's axes even when the canvas has been turned.
 internal fun dragCrop(full: Rect, crop: Rect, from: Offset, to: Offset, radius: Float, ratio: Float): Rect {
     val corner = listOf(crop.topLeft, crop.topRight, crop.bottomLeft, crop.bottomRight)
@@ -163,6 +169,8 @@ internal suspend fun PointerInputScope.photoGestures(state: PhotoWorkspace) {
         var moved = false
         val inside = area.inflate(if (state.cropMode) radius else 0f).contains(raw)
         try {
+            // Lock the first hit until release so a drag cannot peel away a mask underneath.
+            if (inside && tool == PhotoTool.Eraser) state.draft = frame.eraseTopAt(start, radius * .55f)
             do {
                 val event = awaitPointerEvent()
                 if (event.changes.any { it.isConsumed }) break
@@ -184,7 +192,7 @@ internal suspend fun PointerInputScope.photoGestures(state: PhotoWorkspace) {
                         if ((path.last() - end).getDistance() * scale > 1f) path.add(end)
                         frame.copy(marks = frame.marks + mark.copy(points = path.toList()))
                     }
-                    PhotoTool.Eraser -> frame.copy(marks = state.frame.marks.filterNot { it.hit(end, radius * .55f) })
+                    PhotoTool.Eraser -> state.draft ?: frame.eraseTopAt(end, radius * .55f)
                     PhotoTool.Text -> if (label >= 0 && moved) {
                         val old = frame.marks[label]
                         val next = old.copy(points = listOf(old.start + (end - start))).inside(frame.crop)

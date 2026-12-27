@@ -85,6 +85,18 @@ class ToolInspectorTest {
         assertEquals(half, top())
     }
 
+    @Test fun jumpReachesTheEndOfATallExpandedLastCall() {
+        val call = read(1)
+        call.item.obj("detail").put("content", (1..58).joinToString("\n") { "log-$it" })
+        entries = listOf(call)
+        show()
+        file(1).performClick()
+        compose.onNodeWithText(ui("展开全部 {0} 行", displayCount(58))).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(ui("回到底部")).performClick()
+        compose.onNodeWithText("log-58").assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("回到底部")).assertDoesNotExist()
+    }
+
     @Test fun searchOpensPastPageLimitAndDoesNotFollowNewEntries() {
         entries = (1..64).map { read(it) }
         show()

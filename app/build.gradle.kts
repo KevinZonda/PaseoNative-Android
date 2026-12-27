@@ -55,6 +55,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.6.0")
     implementation("io.github.itoseo:coui:17.0.2")
     implementation("androidx.activity:activity-compose:1.12.3")
+    implementation("androidx.window:window:1.5.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.compose.foundation:foundation:1.13.0")

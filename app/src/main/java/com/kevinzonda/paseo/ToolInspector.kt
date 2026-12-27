@@ -149,8 +149,13 @@ private fun ToolInspectorSheet(
                 }
             }
         }
+        // Keep the header visible on first open. Once following, anchor below even a
+        // multi-screen last item instead of aligning its header to the top again.
+        var lastId by remember { mutableStateOf(entries.last().id) }
         LaunchedEffect(entries.last().id) {
-            if (following && !list.isScrollInProgress) list.requestScrollToItem(entries.lastIndex)
+            if (lastId != entries.last().id && following && !list.isScrollInProgress)
+                list.requestScrollToItem(entries.size)
+            lastId = entries.last().id
         }
         TranscriptBox(Modifier.fillMaxWidth().height(height)) {
             LazyColumn(
@@ -166,11 +171,12 @@ private fun ToolInspectorSheet(
                         onToggle = { following = false },
                     )
                 }
+                item { Spacer(Modifier.height(1.dp)) }
             }
             JumpToLatestButton(
                 onClick = if (!list.canScrollForward) null else ({
                     following = true
-                    list.requestScrollToItem(entries.lastIndex)
+                    list.requestScrollToItem(entries.size)
                 }),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
             )

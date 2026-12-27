@@ -27,7 +27,9 @@ internal fun pageStack(history: List<Page>, current: Page): List<Page> = buildLi
     add(current)
 }
 
-private data class ScreenKey(val depth: Int, val page: Page)
+private data class ScreenKey(val depth: Int, val page: Page) {
+    val id = "$depth-${page.name}"
+}
 
 internal val LocalPageActive = compositionLocalOf { true }
 
@@ -36,37 +38,45 @@ internal fun PageNavigation(m: PaseoModel, motion: Boolean, render: @Composable 
     val pages = m.navigationPages
     val current = pages.last()
     val split = LocalWorkspaceLayout.current.split
+    val saved = rememberSaveableStateHolder()
+    val latestRender by rememberUpdatedState(render)
+    // Move a live page when the navigation host changes. State saved on disposal
+    // alone is too late if the new host composes in the same frame.
+    val screens = pages.mapIndexed { depth, page ->
+        val screen = ScreenKey(depth, page)
+        key(screen) {
+            // Retire even a hidden entry if navigation clears the whole stack.
+            DisposableEffect(screen) { onDispose { saved.removeState(screen.id) } }
+            remember {
+                movableContentOf {
+                    saved.SaveableStateProvider(screen.id) { latestRender(page) }
+                }
+            }
+        }
+    }
     // A workspace tab can point at a different live agent or shell. It must not be opened
     // speculatively: opening it changes subscriptions and acknowledges notifications.
     val tabReturn = (current == Page.NewChat || current == Page.Terminal) && m.tabs.canReturnToTab
     if (!motion || split) {
         BackHandler(current != Page.Home) { m.back() }
+        val content = screens.last()
         if (motion && current != Page.Chat && current != Page.Home) {
-            key(current) { BackPane(true, m::back) { render(current) } }
-        } else key(current) { render(current) }
+            key(current) { BackPane(true, m::back, content) }
+        } else content()
         return
     }
-    val saved = rememberSaveableStateHolder()
-    val latestRender by rememberUpdatedState(render)
     val entries = remember(pages) {
         pages.mapIndexed { index, page ->
             val key = ScreenKey(index, page)
-            val id = index.toString() + "-" + page.name
-            NavEntry(key, contentKey = id) {
+            val content = screens[index]
+            NavEntry(key, contentKey = key.id) {
                 val active = m.page == page && m.navigationPages.lastIndex == index
                 CompositionLocalProvider(LocalPageActive provides active) {
-                    saved.SaveableStateProvider(id) {
-                        val isTab = page == Page.NewChat || page == Page.Terminal
-                        val back = if (isTab) Modifier.paneBack(active && m.tabs.canReturnToTab, m::back)
-                            else Modifier
-                        Box(Modifier.fillMaxSize().then(back).background(palette.background)) {
-                            latestRender(page)
-                        }
-                    }
-                    DisposableEffect(id) {
-                        onDispose {
-                            if (m.navigationPages.getOrNull(index) != page) saved.removeState(id)
-                        }
+                    val isTab = page == Page.NewChat || page == Page.Terminal
+                    val back = if (isTab) Modifier.paneBack(active && m.tabs.canReturnToTab, m::back)
+                        else Modifier
+                    Box(Modifier.fillMaxSize().then(back).background(palette.background)) {
+                        content()
                     }
                 }
             }
@@ -92,27 +102,29 @@ internal fun FileNavigation(
     browser: @Composable () -> Unit,
 ) {
     val active = LocalPageActive.current
-    if (!LocalMotion.current) {
-        BackHandler(active && path != null, close)
-        if (path != null) preview(path) else browser()
-        return
-    }
+    val saved = rememberSaveableStateHolder()
     val drawFile by rememberUpdatedState(preview)
     val drawBrowser by rememberUpdatedState(browser)
-    val saved = rememberSaveableStateHolder()
+    val fileContent = remember(path) { movableContentOf { if (path != null) drawFile(path) } }
+    val browserContent = remember {
+        movableContentOf { saved.SaveableStateProvider("browser") { drawBrowser() } }
+    }
+    if (!LocalMotion.current) {
+        BackHandler(active && path != null, close)
+        if (path != null) fileContent() else browserContent()
+        return
+    }
     val selected by rememberUpdatedState(path)
     val entries = remember(path) {
         buildList<NavEntry<String>> {
             add(NavEntry("") {
                 CompositionLocalProvider(LocalPageActive provides (LocalPageActive.current && selected == null)) {
-                    saved.SaveableStateProvider("browser") {
-                        Box(Modifier.fillMaxSize().background(palette.background)) { drawBrowser() }
-                    }
+                    Box(Modifier.fillMaxSize().background(palette.background)) { browserContent() }
                 }
             })
             if (path != null) add(NavEntry(path) {
                 CompositionLocalProvider(LocalPageActive provides (LocalPageActive.current && selected == path)) {
-                    Box(Modifier.fillMaxSize().background(palette.background)) { drawFile(path) }
+                    Box(Modifier.fillMaxSize().background(palette.background)) { fileContent() }
                 }
             })
         }

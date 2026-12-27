@@ -130,6 +130,48 @@ class PhotoEditorTest {
         assertTrue(uploaded)
     }
 
+    @Test fun eraserDragKeepsTheUnderlyingMaskAndUndoPreservesTheView() {
+        val state = PhotoWorkspace(PhotoCanvas(source()), null)
+        state.preset(1f)
+        val crop = state.frame.crop
+        val mask = PhotoMark(PhotoTool.Cover, listOf(crop.topLeft, crop.bottomRight), Color.BLACK, 1f)
+        val dot = PhotoMark(PhotoTool.Pen, listOf(crop.center), Color.RED, 12f)
+        state.history.apply(state.frame.copy(marks = listOf(mask, dot)))
+        state.choose(PhotoTool.Eraser)
+        compose.setContent { if (mounted) PhotoEditorContent(state, {}, {}) }
+        val canvas = compose.onNodeWithContentDescription(ui("图片编辑画布"))
+        canvas.performTouchInput { swipe(center, center + Offset(80f, 0f), 260) }
+        val pan = Offset(12f, 0f)
+        compose.runOnIdle {
+            assertEquals(listOf(mask), state.frame.marks)
+            state.zoom = 2f
+            state.pan = pan
+        }
+        fun step(name: String) = compose.onNodeWithContentDescription(ui(name)).performClick()
+        fun checkView() {
+            assertEquals(2f, state.zoom, .01f)
+            assertEquals(pan, state.pan)
+            assertEquals(1f, state.ratio, .01f)
+        }
+        step("撤销")
+        compose.runOnIdle {
+            assertEquals(listOf(mask, dot), state.frame.marks)
+            checkView()
+        }
+        step("重做")
+        compose.runOnIdle {
+            assertEquals(listOf(mask), state.frame.marks)
+            checkView()
+        }
+        repeat(3) { step("撤销") }
+        compose.runOnIdle {
+            assertEquals(state.history.original, state.frame)
+            assertEquals(1f, state.zoom, .01f)
+            assertEquals(Offset.Zero, state.pan)
+            assertEquals(0f, state.ratio, .01f)
+        }
+    }
+
     @Test fun toolsUndoPinchAndDragTextInImageCoordinates() {
         val state = PhotoWorkspace(PhotoCanvas(source()), null)
         compose.setContent {
@@ -270,6 +312,16 @@ class PhotoEditorTest {
         awaitButton("编辑图片")
         awaitButton("撤销")
         awaitButton("取消")
+        compose.onNodeWithText(ui("放弃未保存的修改？")).assertIsDisplayed()
+        compose.onNodeWithText(ui("取消")).performClick()
+        awaitButton("重做")
+        awaitButton("取消")
+        compose.onNodeWithText(ui("放弃未保存的修改？")).assertDoesNotExist()
+        awaitButton("编辑图片")
+        awaitButton("撤销")
+        awaitButton("取消")
+        compose.onNodeWithText(ui("放弃")).performClick()
+        compose.onNodeWithContentDescription(ui("图片编辑画布")).assertDoesNotExist()
         compose.runOnIdle { assertSame(edited, files[1]) }
     }
 }

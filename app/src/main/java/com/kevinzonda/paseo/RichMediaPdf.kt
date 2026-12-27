@@ -3,15 +3,20 @@ package com.kevinzonda.paseo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.ImageBitmap
@@ -24,15 +29,54 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.shape.CouiShape
+import com.itos.coui.textfield.CouiTextFieldDefaults
+import com.itos.coui.textfield.TextField
 import java.io.IOException
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 
 internal fun mediaPanLimit(view: Int, content: Float, zoom: Float): Float =
     ((content * zoom - view) / 2f).coerceAtLeast(0f)
+
+internal fun pdfPageIndex(input: String, total: Int): Int? =
+    input.toIntOrNull()?.takeIf { it in 1..total }?.minus(1)
+
+// A pinch must never turn into a page swipe when the second finger lifts.
+internal fun Modifier.pdfPageSwipe(page: Int, total: Int, fit: Boolean, jump: (Int) -> Unit): Modifier =
+    if (!fit || total <= 1) this
+    else pointerInput(page, total) {
+        val threshold = minOf(64.dp.toPx(), size.width * .2f).coerceAtLeast(viewConfiguration.touchSlop)
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var horizontal = false
+            while (true) {
+                val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                if (change.id != down.id) break
+                val distance = change.position - down.position
+                if (!change.pressed) {
+                    if (horizontal && abs(distance.x) >= threshold && abs(distance.x) > abs(distance.y)) {
+                        val target = if (distance.x < 0f) page + 1 else page - 1
+                        if (target in 0 until total) jump(target)
+                    }
+                    break
+                }
+                if (change.isConsumed) break
+                if (!horizontal) {
+                    if (distance.getDistance() <= viewConfiguration.touchSlop) continue
+                    if (abs(distance.y) >= abs(distance.x)) break
+                    horizontal = true
+                }
+                change.consume()
+            }
+        }
+    }
 
 @Composable
 internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Unit) {
@@ -108,6 +152,7 @@ internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Uni
                             ui("第 {0} 页，共 {1} 页", page + 1, total),
                             Modifier.fillMaxSize()
                                 .transformable(state, canPan = { zoom > 1f })
+                                .pdfPageSwipe(page, total, zoom == 1f) { page = it }
                                 .pointerInput(image) {
                                     detectTapGestures(
                                         onDoubleTap = {
@@ -129,8 +174,7 @@ internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Uni
                 }
                 PdfToolbar(
                     page, total, zoom, image != null, full,
-                    previous = { page-- },
-                    next = { page++ },
+                    jump = { page = it },
                     zoomBy = { transform(it) },
                     reset = {
                         zoom = 1f
@@ -150,13 +194,14 @@ private fun PdfToolbar(
     zoom: Float,
     ready: Boolean,
     full: Boolean,
-    previous: () -> Unit,
-    next: () -> Unit,
+    jump: (Int) -> Unit,
     zoomBy: (Float) -> Unit,
     reset: () -> Unit,
     fullscreen: () -> Unit,
 ) {
     val shape = CouiShape(25.dp)
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) PdfPageDialog(total, { choosing = false }, jump)
     BoxWithConstraints(
         Modifier.widthIn(max = 390.dp).fillMaxWidth().padding(6.dp)
             .clip(shape).background(palette.surface)
@@ -173,9 +218,18 @@ private fun PdfToolbar(
         }
         @Composable
         fun pages() {
-            tool(I.ChevronLeft, ui("上一页"), page > 0, previous)
-            MediaText(if (total > 0) "${page + 1} / $total" else "…")
-            tool(I.ChevronRight, ui("下一页"), page + 1 < total, next)
+            tool(I.ChevronLeft, ui("上一页"), page > 0) { jump(page - 1) }
+            if (total > 1) {
+                Box(
+                    Modifier.heightIn(min = 44.dp).widthIn(min = 48.dp)
+                        .semantics { contentDescription = ui("跳转到指定页") }
+                        .tactile { choosing = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MediaText("${page + 1} / $total", color = accent)
+                }
+            } else MediaText(if (total == 1) "1 / 1" else "…")
+            tool(I.ChevronRight, ui("下一页"), page + 1 < total) { jump(page + 1) }
         }
         @Composable
         fun zoomTools() {
@@ -191,7 +245,7 @@ private fun PdfToolbar(
             tool(I.ZoomIn, ui("放大"), ready && zoom < 5f) { zoomBy(1.25f) }
         }
         val compact = maxWidth < (if (full) 168.dp else 210.dp) +
-            (if (total > 999) 140.dp else 110.dp) * androidx.compose.ui.platform.LocalDensity.current.fontScale
+            (if (total > 999) 140.dp else 110.dp) * androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
         Column {
             Row(
                 Modifier.fillMaxWidth(),
@@ -211,5 +265,43 @@ private fun PdfToolbar(
                     zoomTools()
                 }
         }
+    }
+}
+
+@Composable
+internal fun PdfPageDialog(total: Int, dismiss: () -> Unit, jump: (Int) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    val target = pdfPageIndex(input, total)
+    val label = ui("页码（1–{0}）", total)
+    com.itos.coui.dialog.Dialog(
+        onDismissRequest = dismiss,
+        title = ui("跳转到指定页"),
+        confirmAction = CouiDialogAction(
+            ui("跳转"),
+            { if (target != null) { dismiss(); jump(target) } },
+            enabled = target != null,
+            style = CouiButtonStyle.Primary,
+            colors = actionColors(),
+        ),
+        dismissAction = CouiDialogAction(ui("取消"), dismiss),
+    ) {
+        val focus = remember { FocusRequester() }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            TextField(
+                value = input,
+                onValueChange = { if (it.length <= 10 && it.all(Char::isDigit)) input = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                    .semantics { contentDescription = label }
+                    .clip(CouiShape(18.dp)).background(palette.surfaceVariant),
+                maxLines = 1,
+                placeholder = label,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = CouiTextFieldDefaults.colors().copy(text = ink, placeholder = muted, cursor = accent),
+            )
+            if (input.isNotEmpty() && target == null)
+                MediaText(label, Modifier.padding(top = 6.dp), color = palette.error)
+        }
+        LaunchedEffect(focus) { focus.requestFocus() }
     }
 }

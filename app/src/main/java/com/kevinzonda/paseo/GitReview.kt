@@ -59,6 +59,10 @@ internal fun reviewHunks(file: Json): List<List<ReviewLine>> {
 // Instance identity distinguishes a new edit from an in-flight submission with the same text.
 internal class ReviewComment(val line: ReviewLine, val body: String)
 
+internal fun reviewMessage(count: Int): String =
+    if (count == 1) ui("请处理附件中的 1 条代码审阅意见。")
+    else ui("请处理附件中的 {0} 条代码审阅意见。", displayCount(count))
+
 internal class ReviewDraft {
     var comments by mutableStateOf(emptyMap<ReviewLine, ReviewComment>())
         private set

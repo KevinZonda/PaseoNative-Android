@@ -165,7 +165,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                                         selected = index
                                     },
                                 crop = !single,
-                                onDownload = if (tile.oversized) mediaDownload(m, tile.target) else null,
+                                onOversized = tile.oversizedAction(m),
                             )
                             if (index == TILE_LIMIT - 1 && tiles.size > TILE_LIMIT) {
                                 BasicText(
@@ -286,7 +286,7 @@ internal class ImageTile(
         compact = true
         loadingForMs = null
         missing = cause is HostFileMissing
-        oversized = cause is PreviewTooLarge
+        oversized = cause.exceedsPreviewLimit
         error = imageFailureMessage(cause, target, offline)
     }
 
@@ -360,6 +360,18 @@ internal class ImageTile(
     }
 }
 
+@Composable
+internal fun ImageTile.oversizedAction(m: PaseoModel, closeViewer: () -> Unit = {}): (() -> Unit)? =
+    when {
+        !oversized -> null
+        target.external -> ({
+            closeViewer()
+            openRichLink(m, target)
+        })
+        localPath != null -> mediaDownload(m, target)
+        else -> null
+    }
+
 private object RichImageDecoder {
     @Volatile private var loader: ImageLoader? = null
 
@@ -385,7 +397,7 @@ internal fun RichImageContent(
     full: Boolean,
     modifier: Modifier,
     crop: Boolean = false,
-    onDownload: (() -> Unit)? = null,
+    onOversized: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
     onRatio: (Float) -> Unit = {},
 ) = DisableSelection {
@@ -447,7 +459,7 @@ internal fun RichImageContent(
         val caption =
             when {
                 tile.blocked -> ui("无法预览图片")
-                tile.oversized -> ui("文件超过 2 MB，不支持预览")
+                tile.oversized -> tile.error.orEmpty()
                 loading -> ui("正在加载图片…")
                 remaining != null -> ui("暂未找到图片，稍后自动重试") + "\n" + ui("点按重试")
                 failed -> ui("{0}，点按重试", tile.error ?: ui("图片解码失败"))
@@ -458,12 +470,19 @@ internal fun RichImageContent(
                 tile.showPrompt -> ui("加载工作区外图片\n") + tile.target.path.takeLast(80)
                 else -> ui("正在加载图片…")
             }
-        val download = tile.oversized && onDownload != null
+        val fallback = onOversized?.takeIf { tile.oversized }
+        val label = if (tile.target.external) ui("在浏览器中打开") else ui("下载文件")
+        val icon = if (tile.target.external) I.OpenInNew else I.Download
+        val description = if (fallback == null) caption else caption + "\n" + label
         val action = when {
-            download || tile.missing || failed && !tile.blocked -> Modifier.combinedClickable(
+            tile.oversized && fallback == null -> Modifier
+            tile.oversized && tile.target.external -> Modifier.clickable(
+                role = Role.Button, onClickLabel = label, onClick = checkNotNull(fallback),
+            )
+            fallback != null || tile.missing || failed && !tile.blocked -> Modifier.combinedClickable(
                 role = Role.Button,
-                onClickLabel = if (download) ui("下载文件") else ui("重试"),
-                onClick = if (download) checkNotNull(onDownload) else tile::request,
+                onClickLabel = if (fallback != null) label else ui("重试"),
+                onClick = fallback ?: tile::request,
                 onLongClickLabel = ui("图片操作"),
                 onLongClick = onMenu ?: imageMenu(tile).open,
             )
@@ -476,12 +495,12 @@ internal fun RichImageContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Image(if (download) I.Download else if (loading) I.Image else I.BrokenImage, null, Modifier.size(20.dp),
+                Image(if (fallback != null) icon else if (loading) I.Image else I.BrokenImage, null, Modifier.size(20.dp),
                     colorFilter = ColorFilter.tint(tint))
                 Column(Modifier.weight(1f)) {
                     BasicText(tile.title, style = TextStyle(color = ink, fontSize = 14.sp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(if (download) caption + "\n" + ui("下载文件") else caption,
+                    BasicText(description,
                         style = TextStyle(color = tint, fontSize = 13.sp),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -499,7 +518,7 @@ internal fun RichImageContent(
             verticalArrangement = Arrangement.Center,
         ) {
             Image(
-                if (tile.oversized && onDownload != null) I.Download
+                if (fallback != null) icon
                 else if (failed || tile.blocked) I.BrokenImage
                 else if (actionable) I.CloudDownload else I.Image,
                 tile.title,
@@ -508,7 +527,7 @@ internal fun RichImageContent(
             )
             Spacer(Modifier.height(5.dp))
             BasicText(
-                if (tile.oversized && onDownload != null) caption + "\n" + ui("下载文件") else caption,
+                description,
                 style = TextStyle(color = tint, fontSize = 13.sp, textAlign = TextAlign.Center),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,

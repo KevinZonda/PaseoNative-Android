@@ -109,7 +109,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             m.workspaceId = work.id
             m.navigate(to)
         }
-        if (change) guard(action) else action()
+        if (change || to == Page.NewChat) guard(action) else action()
     }
     BackHandler(LocalPageActive.current && (searching || split && query.isNotEmpty())) { hideSearch() }
     LaunchedEffect(searching, filter, query) {
@@ -159,7 +159,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         autoFocus = searching, onCancel = ::hideSearch,
                     ) { query = it }
                     Spacer(Modifier.height(6.dp))
-                    SessionFilters(m, filter) { filter = it }
+                    SessionFilters(m, filter, query) { filter = it }
                 } else ControlSurface(Modifier) { header ->
                     PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
                 }
@@ -199,8 +199,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             ui("待选工作区的标签"),
                             end = {
                                 TabCount(m.tabs.size(""), ui("打开标签")) {
-                                    end()
-                                    m.tabs.resume("")
+                                    guard {
+                                        end()
+                                        m.tabs.resume("")
+                                    }
                                 }
                             },
                         ) {
@@ -403,7 +405,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     search = { guard { showPage(Page.CommandCenter) } },
                     settings = { guard { showPage(Page.Settings) } },
                     more = { menu = "more" },
-                    create = { showPage(Page.NewChat) },
+                    create = { guard { showPage(Page.NewChat) } },
                 )
             }
         }

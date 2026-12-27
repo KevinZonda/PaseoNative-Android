@@ -284,11 +284,13 @@ internal fun SidePanel(
                             .drawBehind {
                                 drawRect(Color.Black.copy(alpha = .46f * abs(drawerState.offset)))
                             }
+                            .then(if (locked) Modifier.clearAndSetSemantics {}
+                                else Modifier.semantics { contentDescription = ui("关闭侧栏") })
                             .clickable(
                                 interactionSource = null, indication = null,
-                                onClickLabel = ui("关闭侧栏"), onClick = close,
+                                onClickLabel = if (locked) null else ui("关闭侧栏"),
+                                onClick = { if (!locked) close() },
                             )
-                            .semantics { contentDescription = ui("关闭侧栏") }
                     )
                 }
                 if (start > 0.dp || modal && !files) {

@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.json.JSONArray
@@ -45,6 +46,29 @@ class QuestionCardTest {
         field.assertDoesNotExist()
         submit.assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals("Tablet", response!!.obj("updatedInput").obj("answers").str("Target")) }
+    }
+
+    @Test fun secretWithCustomGrantIsMaskedAndClearedWhenLeaving() {
+        val host = QuestionDrafts()
+        val q = json("question" to "Access code", "isSecret" to true)
+        val req = json("id" to "r", "input" to json("questions" to JSONArray().put(q)),
+            "actions" to JSONArray().put(json("behavior" to "allow", "id" to "once")))
+        compose.setContent {
+            if (mounted) {
+                val draft = remember { host.open("agent", req) }
+                if (!draft.simple) ApprovalQuestion(draft, 0)
+            }
+        }
+        val field = compose.onNodeWithContentDescription(ui("输入回答"))
+        field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        field.performTextInput("private")
+        val masked = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertTrue(masked.isNotEmpty() && !masked.contains("private"))
+        compose.runOnIdle { mounted = false }
+        field.assertDoesNotExist()
+        compose.runOnIdle { mounted = true }
+        field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        assertEquals("", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     @Test fun multipleQuestionsKeepSelectionsWhenGoingBack() {

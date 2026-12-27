@@ -23,6 +23,24 @@ class CommandSearchTest {
     }
 
     @Test
+    fun matchingWorkspaceKeepsTitleHitsAheadOfWorkspaceAndSkipsUnrelatedChats() {
+        val old = json("id" to "old", "workspaceId" to "w", "title" to "Tools")
+        val related = json("id" to "related", "workspaceId" to "w", "title" to "Tools migration")
+        val other = json("id" to "other", "workspaceId" to "w", "title" to "Other", "model" to "tools")
+        val archived = json("id" to "archived", "workspaceId" to "w", "title" to "Tools", "archivedAt" to "now")
+        val agents = listOf(chat, related, other, old, archived)
+        val words = commandWords(" tools ")
+        val rows = commandWorkspaces(host, listOf(work), agents, false, emptySet(), words)
+        val (chats, spaces) = commandGroups(rows, words)
+        assertEquals(listOf("old", "related"), chats.map { it.agent?.id })
+        assertNull(spaces.single().agent)
+        val offline = commandWorkspaces(host, listOf(work), agents, true, setOf("a", "old"), words)
+        assertSame(old, offline.single().agent)
+        val empty = commandWorkspaces(host, listOf(work), agents, false, emptySet(), emptyList())
+        assertNull(empty.single().agent)
+    }
+
+    @Test
     fun identicalIdsOnOtherHostsDoNotLeak() {
         val other = host.copy(uid = "two", name = "Lab")
         val words = commandWords("Lab drawer")

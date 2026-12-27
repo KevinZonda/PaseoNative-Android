@@ -25,7 +25,7 @@ internal fun PaseoModel.filterCounts() = navigationCounts(connections)
 
 @Composable
 internal fun SessionFilterButton(
-    m: PaseoModel,
+    counts: Map<NavigationFilter, Int>,
     filter: NavigationFilter,
     changeFilter: (NavigationFilter) -> Unit,
 ) {
@@ -36,7 +36,7 @@ internal fun SessionFilterButton(
     Box {
         Action(I.FilterList, ui("筛选会话"), Modifier.couiMenuAnchor(anchor),
             tint = if (filter != NavigationFilter.All) accent else ink) {
-            choices = m.filterCounts()
+            choices = counts.toList()
             anchor.open { expanded = true }
         }
         if (choices.isNotEmpty()) {

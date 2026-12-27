@@ -73,7 +73,7 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
                     RichImageContent(
                         tile, true, modifier,
                         onMenu = menu.open,
-                        onDownload = if (tile.oversized) mediaDownload(m, tile.target) else null,
+                        onOversized = tile.oversizedAction(m, close),
                         onRatio = onRatio,
                     )
                 }

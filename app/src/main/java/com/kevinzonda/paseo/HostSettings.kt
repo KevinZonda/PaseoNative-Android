@@ -39,6 +39,27 @@ internal suspend fun Daemon.readHostSettings(): Json =
 
 private data class Decision(val title: String, val detail: String, val apply: () -> Unit)
 
+/** Keep the original snapshot for conflict checks even if another save returns newer settings. */
+internal class HostInstructionDrafts {
+    data class Draft(val before: Json, val text: String)
+
+    private val drafts = mutableStateMapOf<String, Draft>()
+
+    operator fun get(name: String) = drafts[name]
+
+    fun edit(name: String, config: Json, initial: String, text: String) {
+        if (text == initial) drafts.remove(name)
+        else drafts[name] = Draft(drafts[name]?.before ?: config, text)
+    }
+
+    fun accept(config: Json, patch: Json? = null) {
+        if (patch == null) drafts.clear() // Explicit refresh discards all edits.
+        else drafts.keys.toList().forEach { name ->
+            if (patch.has(name) || config.opt(name) == drafts[name]?.text) drafts.remove(name)
+        }
+    }
+}
+
 /** Owned by the sheet for exactly one host, socket and permission set. */
 internal class HostEdits(
     private val model: PaseoModel,
@@ -52,6 +73,7 @@ internal class HostEdits(
         private set
     var config by mutableStateOf<Json?>(null)
         private set
+    val instructionDrafts = HostInstructionDrafts()
     val info get() = model.info
     val features get() = info.obj("features")
     val editable get() = !busy && info.hostAllows("daemon.manage")
@@ -93,10 +115,14 @@ internal class HostEdits(
         decision?.let { Confirm(it.title, it.detail, { decision = null }, submit = it.apply) }
     }
 
-    fun refresh() = run(write = false) { config = client.readHostSettings() }
+    fun refresh() = run(write = false) {
+        val result = client.readHostSettings()
+        instructionDrafts.accept(result)
+        config = result
+    }
 
-    fun save(patch: Json) {
-        val before = config ?: return
+    fun save(patch: Json, before: Json? = config) {
+        if (before == null) return
         run {
             val current = client.readHostSettings()
             check(matchesHostPatch(before, current, patch)) { ui("该设置已在其他设备修改，请刷新后重试。") }
@@ -104,6 +130,7 @@ internal class HostEdits(
             val result = client.rpc("set_daemon_config_request", json("config" to patch))
                 .getJSONObject("config")
             check(matchesHostPatch(patch, result, patch)) { ui("主机未确认全部更改，请刷新查看实际设置。") }
+            instructionDrafts.accept(result, patch)
             config = result
             if (patch.has("usage")) {
                 client.hostUsage.invalidate()
@@ -187,11 +214,13 @@ private fun HostEdits.instructions(label: String, name: String, initial: String,
         Hint(initial.ifBlank { ui("未设置") }, Modifier.padding(12.dp))
         return
     }
-    var draft by remember(initial) { mutableStateOf(initial) }
+    val current = config ?: return
+    val draft = instructionDrafts[name]
+    val text = draft?.text ?: initial
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Field(draft, label, multi = true) { if (!busy) draft = it }
-        LinkButton(enabled = editable && draft != initial && (allowBlank || draft.isNotBlank()), onClick = {
-            confirm(ui("保存{0}？", label), ui("修改会影响此主机上的会话。")) { save(json(name to draft)) }
+        Field(text, label, multi = true) { if (!busy) instructionDrafts.edit(name, current, initial, it) }
+        LinkButton(enabled = editable && draft != null && (allowBlank || text.isNotBlank()), onClick = {
+            confirm(ui("保存{0}？", label), ui("修改会影响此主机上的会话。")) { save(json(name to text), draft?.before) }
         }) { Text(ui("保存{0}", label)) }
     }
 }

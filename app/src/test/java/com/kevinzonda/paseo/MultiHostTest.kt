@@ -120,7 +120,7 @@ class MultiHostTest {
     }
 
     // Drive the real socket listener without connecting to any devices or requiring credentials.
-    private class Socket(private val owner: HostSession) : WebSocket {
+    private class Socket(private val owner: HostSession, reject: Boolean = false) : WebSocket {
         val sent = java.util.concurrent.CopyOnWriteArrayList<Json>()
         private val releases = Channel<String>(Channel.UNLIMITED)
         suspend fun nextRelease() = withTimeout(5000) { releases.receive() }
@@ -130,8 +130,12 @@ class MultiHostTest {
             owner.wire = client
             client.onOpen(this, Response.Builder().request(request()).protocol(Protocol.HTTP_1_1)
                 .code(101).message("Switching Protocols").build())
-            receive("status", json("status" to "server_info", "serverId" to owner.host.uid))
-            owner.daemon = client
+            if (reject) {
+                client.onMessage(this, json("type" to "hello.rejected", "message" to "denied").toString())
+            } else {
+                receive("status", json("status" to "server_info", "serverId" to owner.host.uid))
+                owner.daemon = client
+            }
         }
 
         fun receive(type: String, data: Json) {
@@ -158,6 +162,66 @@ class MultiHostTest {
         override fun send(bytes: ByteString) = false
         override fun close(code: Int, reason: String?) = true
         override fun cancel() {}
+    }
+
+    @Test fun rejectedRouteLeavesOriginalSocketAndDirectoryOnline() = runBlocking {
+        val live = session("first")
+        val original = live.host
+        val active = Socket(live)
+        val route = original.copy(endpoint = Endpoint("ws://localhost:2"))
+        val trial = live.testRoute(route)
+        val attempted = Socket(trial, reject = true)
+        try {
+            assertTrue(withTimeout(5000) { attempted.client.closed.await() } is Refused)
+            assertFalse(live.acceptsCandidate(trial, original))
+            live.releaseCandidate(trial)
+            assertSame(active.client, live.daemon)
+            assertSame(active.client, live.wire)
+            assertEquals(original, live.host)
+            assertEquals("same", live.findAgent("w", "a")?.title)
+            active.client.subscribeSession()
+            assertFalse(active.client.closed.isCompleted)
+        } finally {
+            trial.stop()
+            live.stop()
+        }
+    }
+
+    @Test fun disconnectCancelsBothPendingValidationAndLiveSession() {
+        val live = session("first")
+        val active = Socket(live)
+        val trial = live.testRoute(live.host.copy(endpoint = Endpoint("ws://localhost:2")))
+        val verifying = Socket(trial)
+        live.stop()
+        assertTrue(active.client.closed.isCompleted)
+        assertTrue(verifying.client.closed.isCompleted)
+        assertFalse(live.acceptsCandidate(trial, live.host))
+    }
+
+    @Test fun onlyCurrentCandidateCanTakeOverAndSurviveRetiringTheOldSocket() {
+        val live = session("first")
+        val active = Socket(live)
+        val original = live.host
+        val target = original.copy(endpoint = Endpoint("ws://localhost:2"))
+        val previous = live.testRoute(target)
+        val obsolete = Socket(previous)
+        val trial = live.testRoute(target)
+        val connected = Socket(trial)
+        try {
+            assertTrue(obsolete.client.closed.isCompleted)
+            live.releaseCandidate(previous)
+            assertTrue(live.acceptsCandidate(trial, original))
+            assertFalse(live.acceptsCandidate(previous, original))
+            live.host = original.copy(name = "renamed")
+            assertFalse(live.acceptsCandidate(trial, original))
+            live.releaseCandidate(trial)
+            live.stop()
+            assertTrue(active.client.closed.isCompleted)
+            assertFalse(connected.client.closed.isCompleted)
+        } finally {
+            trial.stop()
+            live.stop()
+        }
     }
 
     @Test fun independentSocketsAndSubscriptionLifetimes() = runBlocking {

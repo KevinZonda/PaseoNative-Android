@@ -6,6 +6,30 @@ import org.junit.Test
 
 class RichMediaTest {
     @Test
+    fun pdfJumpsUseOneBasedInputAndRejectInvalidPages() {
+        assertEquals(0, pdfPageIndex("1", 72))
+        assertEquals(40, pdfPageIndex("41", 72))
+        assertEquals(71, pdfPageIndex("72", 72))
+        for (input in listOf("", "0", "-1", "73", "3.2", "x", "9999999999"))
+            assertNull(pdfPageIndex(input, 72))
+        assertNull(pdfPageIndex("1", 0))
+    }
+
+    @Test
+    fun previewLimitsArePermanentButTransportFailuresAreRetryable() {
+        for (limit in listOf(FILE_PREVIEW_LIMIT, RICH_IMAGE_LIMIT, RICH_MEDIA_LIMIT)) {
+            val failure = tooLarge(limit)
+            assertTrue(failure.exceedsPreviewLimit)
+            val tile = ImageTile(resolveRichTarget("https://example.org/a.png", "/repo"), "image")
+            tile.failed(failure, offline = false)
+            assertTrue(tile.oversized)
+            assertEquals(failure.message, tile.error)
+            tile.failed(java.io.IOException("timeout"), offline = false)
+            assertFalse(tile.oversized)
+        }
+    }
+
+    @Test
     fun credentialsAndQueriesAreNeverShownInTheSource() {
         val path = "https://host.example/video.mp4?access_token=private#title"
         val source = richMediaOrigin(RichTarget(path, path, RichKind.VIDEO, external = true))

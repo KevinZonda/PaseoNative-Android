@@ -125,6 +125,31 @@ private fun QuestionButton(label: String, enabled: Boolean, click: () -> Unit) {
 }
 
 @Composable
+internal fun ApprovalQuestion(draft: QuestionDraft, i: Int) {
+    val q = draft.questions[i]
+    val multiple = q.optBoolean("multiSelect")
+    val options = q.rows("options")
+    val answer = draft[i].options
+    Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(q.str("question", q.str("header", q.id)), Modifier.weight(1f).padding(end = 8.dp))
+        if (options.isNotEmpty()) Tag(if (multiple) ui("多选") else ui("单选"))
+    }
+    if (options.isNotEmpty()) Panel(Modifier.padding(bottom = 8.dp)) {
+        ChoiceGroup(multiple) {
+            options.forEach { opt ->
+                val label = opt.str("label")
+                ChoiceRow(label, answer.selected(label, multiple), opt.str("description"), multiple) {
+                    draft[i] = draft[i].pick(label, multiple)
+                }
+            }
+        }
+    }
+    Field(answer.text, ui("输入回答"), secret = q.optBoolean("isSecret")) {
+        draft[i] = QuestionReply(options = ApprovalAnswer.typed(it, options))
+    }
+}
+
+@Composable
 private fun QuestionBody(q: Json, reply: QuestionReply, update: (QuestionReply) -> Unit) {
     val options = q.rows("options")
     val multiple = q.optBoolean("multiSelect")

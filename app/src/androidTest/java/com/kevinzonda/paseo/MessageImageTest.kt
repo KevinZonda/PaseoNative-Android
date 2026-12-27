@@ -33,6 +33,26 @@ class MessageImageTest {
         assertSame(valid.image, valid.image)
     }
 
+    @Test fun oversizedPublicImageOffersBrowserInsteadOfRetryOrHostDownload() {
+        val tile = ImageTile(resolveRichTarget("https://example.org/a.png", "/repo"), "Screenshot")
+        val failure = tooLarge(RICH_IMAGE_LIMIT)
+        tile.failed(failure, offline = false)
+        var opened = 0
+        compose.setContent {
+            if (mounted.value) RichImageContent(
+                tile, true, Modifier.fillMaxSize(), onOversized = { opened++ },
+            )
+        }
+        compose.onNodeWithText(checkNotNull(failure.message), substring = true).assertIsDisplayed()
+        compose.onNodeWithText(ui("点按重试"), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(ui("下载文件"), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(ui("在浏览器中打开"), substring = true).performClick()
+        compose.runOnIdle {
+            assertEquals(1, opened)
+            assertEquals(0, tile.revision)
+        }
+    }
+
     @Test fun missingPreviewKeepsItsLabelAndRetryTargetWhileWaiting() {
         val tile = ImageTile(resolveRichTarget("preview.png", "/repo"), "Screenshot")
         tile.waitingForFile()

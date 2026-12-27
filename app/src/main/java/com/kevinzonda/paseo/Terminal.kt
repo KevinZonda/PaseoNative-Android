@@ -127,11 +127,9 @@ fun TerminalScreen(m: PaseoModel) {
                     chooser = false
                     capture = true
                 }
-            terminals.orEmpty().forEach { t ->
-                Line(I.Terminal, t.title, t.str("cwd")) {
-                    chooser = false
-                    if (t.id != current) tabs.terminal(t)
-                }
+            TerminalChoices(terminals.orEmpty(), current) { t ->
+                chooser = false
+                if (t.id != current) tabs.terminal(t)
             }
             Line(I.Refresh, ui("刷新列表")) { refresh++ }
             if (c == null || !writable) return@Sheet
@@ -171,6 +169,30 @@ fun TerminalScreen(m: PaseoModel) {
                 refresh++
             }
         }
+}
+
+@Composable
+internal fun TerminalChoices(terminals: List<Json>, current: String, select: (Json) -> Unit) {
+    ChoiceGroup {
+        terminals.forEach { t ->
+            ChoiceRow(t.title, t.id == current, t.str("cwd"), icon = I.Terminal) { select(t) }
+        }
+    }
+}
+
+// A null draft is direct mode. An empty command draft must never submit the remote line.
+internal fun sendTerminalKey(
+    key: String,
+    draft: String?,
+    currentDraft: String,
+    send: (String) -> Boolean,
+    clearDraft: () -> Unit,
+) {
+    if (key != "\r" || draft == null) {
+        send(key)
+    } else if (draft.isNotEmpty() && draft == currentDraft && send(draft + "\r")) {
+        clearDraft()
+    }
 }
 
 /** The renderer can only read the five bundled assets and talk to its own terminal. */
@@ -386,6 +408,11 @@ private fun ColumnScope.TerminalView(
             it.destroy()
         },
     )
+    val canSubmit = attached && pendingReplay.isEmpty() && command.isNotEmpty()
+    val draft = command.takeIf { commandMode }
+    fun handleKey(key: String) {
+        sendTerminalKey(key, draft, m.tabs.command(id), ::send) { m.tabs.command(id, "") }
+    }
     if (writable && commandMode)
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 6.dp),
@@ -394,19 +421,16 @@ private fun ColumnScope.TerminalView(
             Field(command, ui("命令"), Modifier.weight(1f)) {
                 if (current()) m.tabs.command(id, it)
             }
-            val canSend = attached && pendingReplay.isEmpty() && command.isNotEmpty()
             Box(
                 Modifier.size(44.dp).semantics {
                     role = Role.Button
-                    if (!canSend) disabled()
-                }.then(if (canSend) Modifier.tactile {
-                    if (m.tabs.command(id) == command && send(command + "\r")) m.tabs.command(id, "")
-                } else Modifier),
+                    if (!canSubmit) disabled()
+                }.then(if (canSubmit) Modifier.tactile { handleKey("\r") } else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     I.Send, ui("发送命令"), Modifier.size(21.dp),
-                    tint = if (canSend) accent else muted.copy(alpha = .45f),
+                    tint = if (canSubmit) accent else muted.copy(alpha = .45f),
                 )
             }
         }
@@ -452,6 +476,7 @@ private fun ColumnScope.TerminalView(
                 }
             }
         },
-        send = { send(it) },
+        canSubmit = canSubmit,
+        send = ::handleKey,
     )
 }

@@ -20,6 +20,44 @@ private fun PrAction.description() = when (method) {
 private fun PaseoModel.prLink(url: String): (() -> Unit)? =
     if (url.startsWith("https://")) ({ openRichLink(this, url) }) else null
 
+internal enum class PrCheckState { Success, Failure, Running, Waiting, Skipped, Canceled, Unknown }
+
+internal fun prCheckState(status: String) = when (status.trim().lowercase()) {
+    "success", "passed" -> PrCheckState.Success
+    "failed", "failure", "error", "timed_out", "action_required" -> PrCheckState.Failure
+    "running", "in_progress", "preparing" -> PrCheckState.Running
+    "pending", "queued", "created", "waiting", "scheduled", "waiting_for_resource" -> PrCheckState.Waiting
+    "skipped", "neutral" -> PrCheckState.Skipped
+    "canceled", "cancelled" -> PrCheckState.Canceled
+    else -> PrCheckState.Unknown
+}
+
+private fun String.checkLabel() = when (prCheckState(this)) {
+    PrCheckState.Success -> ui("成功")
+    PrCheckState.Failure -> ui("失败")
+    PrCheckState.Running -> ui("运行中")
+    PrCheckState.Waiting -> ui("进行中")
+    PrCheckState.Skipped -> ui("已跳过")
+    PrCheckState.Canceled -> ui("已取消")
+    PrCheckState.Unknown -> ifBlank { ui("状态未知") }
+}
+
+@Composable
+private fun CheckLine(name: String, status: String, detail: String = "", click: (() -> Unit)?) {
+    val state = prCheckState(status)
+    val icon = when (state) {
+        PrCheckState.Success -> I.TaskAlt
+        PrCheckState.Failure -> I.ErrorOutline
+        PrCheckState.Running -> I.HourglassEmpty
+        PrCheckState.Waiting -> I.Schedule
+        PrCheckState.Skipped -> I.RemoveCircleOutline
+        PrCheckState.Canceled -> I.Block
+        PrCheckState.Unknown -> I.Info
+    }
+    Line(icon, name, listOf(status.checkLabel(), detail).filter(String::isNotBlank).joinToString("  "),
+        color = if (state == PrCheckState.Failure) palette.error else ink, unlimitedSubtitle = true, click = click)
+}
+
 @Composable
 internal fun PrDetails(
     m: PaseoModel,
@@ -55,13 +93,15 @@ internal fun PrDetails(
         }
     }
     val checks = pr.rows("checks")
-    Section(ui("检查 ") + pr.str("checksStatus", pr.str("mergeable")))
+    val overall = pr.str("checksStatus")
+    Section(if (overall.isBlank() || overall == "none") ui("检查 ").trim() else ui("检查 ") + overall.checkLabel())
     Panel {
+        if (checks.isEmpty()) Empty(I.Info, ui("暂无检查"))
         checks.forEach { check ->
-            val detail = listOf(check.str("status"), check.str("workflow"), check.str("duration"))
+            val detail = listOf(check.str("workflow"), check.str("duration"))
                 .filter(String::isNotBlank).joinToString("  ")
             val link = m.prLink(check.str("url"))
-            Line(I.TaskAlt, check.str("name"), detail,
+            CheckLine(check.str("name"), check.str("status"), detail,
                 click = if (pr.prCheckArgs(cwd, check, features) != null) ({ selected = check }) else link)
         }
     }
@@ -101,7 +141,7 @@ internal fun PrDetails(
             m.prLink(check.str("url"))?.let { Line(I.OpenInNew, ui("在浏览器中打开"), click = it) }
             Request(m, cwd, check, load = { it.rpc(request.first, request.second) }) { result ->
                 val details = result.optJSONObject("details")
-                if (details == null) Empty(I.TaskAlt, ui("没有检查详情"))
+                if (details == null) Empty(I.Info, ui("没有检查详情"))
                 else CheckDetails(m, details)
             }
         }
@@ -112,8 +152,8 @@ internal fun PrDetails(
 private fun CheckDetails(m: PaseoModel, details: Json) {
     val output = details.obj("output")
     val summary = listOf(output.str("summary"), output.str("text")).filter(String::isNotBlank)
-    Line(I.TaskAlt, output.str("title", details.str("conclusion", details.str("name"))),
-        summary.joinToString("\n"), unlimitedSubtitle = true,
+    CheckLine(output.str("title", details.str("name")), details.str("conclusion", details.str("status")),
+        summary.joinToString("\n"),
         click = m.prLink(details.str("detailsUrl", details.str("url"))))
     details.rows("annotations").forEach {
         Line(I.Description, it.str("path", it.str("title")), it.str("message"), unlimitedSubtitle = true)
@@ -125,7 +165,7 @@ private fun CheckDetails(m: PaseoModel, details: Json) {
     details.obj("pipeline").rows("stages").forEach { stage ->
         Section(stage.str("name"))
         stage.rows("jobs").forEach {
-            Line(I.TaskAlt, it.str("name"), it.str("status"), click = m.prLink(it.str("url")))
+            CheckLine(it.str("name"), it.str("status"), click = m.prLink(it.str("url")))
         }
     }
     if (details.optBoolean("truncated")) Hint(ui("仅显示部分内容"))

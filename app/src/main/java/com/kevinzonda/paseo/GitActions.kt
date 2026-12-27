@@ -1,11 +1,67 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 private data class PendingGit(val title: String, val detail: String, val write: GitWrite)
+
+// The workspace write lock remounts the entire checkout view during verification.
+internal class GitCommitDraft {
+    var branch by mutableStateOf<String?>(null)
+    var message by mutableStateOf("")
+    var changed by mutableStateOf(false)
+
+    fun clear() {
+        branch = null
+        message = ""
+        changed = false
+    }
+}
+
+@Composable
+private fun CommitSheet(
+    m: PaseoModel,
+    cwd: String,
+    branch: String,
+    draft: GitCommitDraft,
+    submit: (GitWrite) -> Unit,
+) {
+    Sheet(ui("暂存并提交全部改动"), draft::clear) {
+        Line(I.AccountTree, branch, cwd, unlimitedSubtitle = true)
+        if (draft.changed)
+            Text(ui("改动已变化，请核对文件后重新提交。"), Modifier.padding(horizontal = 16.dp), color = palette.error)
+        Request(m, cwd, branch, load = { it.readReviewDiff(cwd, "uncommitted", m.info) }) { diff ->
+            val files = remember(diff) { diff.commitFiles() }
+            when {
+                diff.optBoolean("diffTooLarge") -> Empty(I.ErrorOutline, ui("改动过大，主机无法返回完整差异"))
+                files == null -> Empty(I.ErrorOutline, diff.problem() ?: ui("当前主机未返回文件列表"))
+                files.isEmpty() -> Empty(I.DoneAll, ui("没有改动"))
+                else -> {
+                    Section(ui("已更改 {0} 个文件", displayCount(files.size)))
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+                        items(files, key = { it.str("path") }) { file ->
+                            val path = file.str("path")
+                            val old = file.str("oldPath")
+                            Text(if (old.isBlank()) path else "$old → $path",
+                                Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                        }
+                    }
+                    Field(draft.message, ui("提交说明"), Modifier.padding(12.dp), multi = true) { draft.message = it }
+                    Cta(ui("提交"), draft.message.isNotBlank(), Modifier.padding(12.dp)) {
+                        submit(GitWrite("checkout_commit_request",
+                            json("message" to draft.message.trim(), "addAll" to true),
+                            commit = GitCommit(files, draft)))
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun GitActions(
@@ -13,6 +69,7 @@ internal fun GitActions(
     cwd: String,
     status: Json,
     busy: Boolean,
+    commitDraft: GitCommitDraft,
     submit: (GitWrite) -> Unit,
 ) {
     val current = status.str("currentBranch")
@@ -28,7 +85,10 @@ internal fun GitActions(
             val remote = status.gitRemote(op)
             LinkButton(
                 onClick = {
-                    if (op == "commit") page = op
+                    if (op == "commit") {
+                        commitDraft.clear()
+                        commitDraft.branch = current
+                    }
                     else pending = PendingGit(
                         if (op == "pull") ui("拉取远端更新？") else ui("推送当前分支？"),
                         (if (op == "pull") "$remote → $branch" else "$branch → $remote"),
@@ -40,10 +100,8 @@ internal fun GitActions(
         }
         Action(I.MoreHoriz, ui("分支与贮藏")) { page = "more" }
     }
+    if (writable && commitDraft.branch == current) CommitSheet(m, cwd, branch, commitDraft, submit)
     when (page) {
-        "commit" -> Prompt(ui("暂存并提交全部改动"), placeholder = ui("提交说明"), close = close) {
-            submit(GitWrite("checkout_commit_request", json("message" to it, "addAll" to true)))
-        }
         "rename" -> Prompt(ui("重命名当前分支"), current, ui("分支名称"), close) {
             if (it.trim().isNotEmpty() && it.trim() != current)
                 pending = PendingGit(ui("重命名当前分支"), "$branch → ${it.trim()}",

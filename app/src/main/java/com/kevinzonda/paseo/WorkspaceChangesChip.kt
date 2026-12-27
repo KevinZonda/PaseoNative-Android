@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -58,7 +59,7 @@ internal fun WorkspaceChangesChip(summary: WorkspaceChangeSummary?, open: () -> 
         1 -> ui("1 个文件有改动")
         else -> ui("{0} 个文件有改动", displayCount(files))
     }
-    val positive = green
+    val positive = if (LocalDark.current) green else Color(0xff107352)
     val negative = palette.error
     val caption = buildAnnotatedString {
         append(label)

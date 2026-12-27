@@ -93,10 +93,12 @@ private fun Conversation(
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
     val approvals = a.rows("pendingPermissions").filter { it.id.isNotBlank() }.distinctBy { it.id }
+    val questionDrafts = m.activeSession?.questionDrafts ?: return
     val drafts = approvals.associate { req ->
         req.id to key(req.id) {
-            remember(req.obj("input").optJSONArray("questions")?.toString()) {
-                req.formQuestions().takeIf { it.isNotEmpty() }?.let(::QuestionDraft)
+            val schema = remember(req) { req.questionSchema() }
+            remember(questionDrafts, a.id, schema) {
+                questionDrafts.open(a.id, req, schema)
             }
         }
     }
@@ -106,7 +108,7 @@ private fun Conversation(
         val req = approvals.firstOrNull { it.id == review }
         if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
             Column(Modifier.padding(12.dp)) {
-                Approval(m, req, drafts[req.id], reviewing = true)
+                Approval(m, req, drafts.getValue(req.id), reviewing = true)
             }
         } else LaunchedEffect(review) { m.notices.finishReview() }
     }
@@ -149,7 +151,7 @@ private fun Conversation(
                 }
             }
         }
-    val pendingQuestions = drafts.filterValues { it != null }.keys
+    val pendingQuestions = drafts.filterValues { it.simple }.keys
     val turns = rememberTurnExpansion(a.id)
     val inspector = rememberToolInspector(a.id)
     val rows = remember(m.entries, pendingQuestions, m.chatDisplay, a.busy, turns.keys, m.older, inspector.visibleCallId) {
@@ -170,6 +172,7 @@ private fun Conversation(
     val running = !loadingHistory && a.busy && approvals.isEmpty() && !compacting
     val leadingItems = inlineApprovals.size + if (running) 1 else 0
     var streamTarget by remember { mutableStateOf("") }
+    var reasoningHit by remember(m.page) { mutableStateOf<ReasoningHit?>(null) }
     var following by rememberSaveable {
         mutableStateOf(
             list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
@@ -252,8 +255,10 @@ private fun Conversation(
                 following = false
                 if (turns.reveal(rows[index], target)) return@LaunchedEffect
                 list.scrollToItem(index + leadingItems)
+                reasoningHit = m.jumpMatch?.let(::ReasoningHit)
                 inspector.reveal(rows, target)
             }
+            m.jumpMatch = null
             m.jumpTo = ""
         }
     }
@@ -277,7 +282,7 @@ private fun Conversation(
                     verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Top),
                 ) {
                     inlineApprovals.forEach { req ->
-                        item("permission:" + req.id) { Approval(m, req, drafts[req.id]) }
+                        item("permission:" + req.id) { Approval(m, req, drafts.getValue(req.id)) }
                     }
                     if (running)
                         item("running") {
@@ -294,6 +299,7 @@ private fun Conversation(
                                 it,
                                 onSubagent = { row -> m.subagents.openLaunch(row) },
                                 highlight = streamTarget,
+                                reasoningHit = if (it.id == streamTarget) reasoningHit else null,
                                 listState = list,
                                 pin = pin,
                                 compact = singleRow,
@@ -346,6 +352,9 @@ private fun Conversation(
                 }
             }
             // Leave the middle of the dock free for horizontally scrolling task chips.
+            var jumpWidth by remember { mutableIntStateOf(0) }
+            val jumpInset = if (bottom || inlineApprovals.isEmpty()) 64.dp
+                else with(density) { maxOf(64.dp, jumpWidth.toDp() + 20.dp) }
             val arrowBias by animateFloatAsState(
                 if (chipHeight > 0) 1f else 0f,
                 tween(if (motion) PaseoMotion.Move else 0),
@@ -353,14 +362,18 @@ private fun Conversation(
             )
             fun jumpToBottom() {
                 scope.launch {
+                    // The daemon sends requests in insertion order. The first inline
+                    // request is item 0 even with reverseLayout, ahead of all history.
                     if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
                 }
             }
             if (!singleRow) JumpToLatestButton(
                 onClick = if (bottom) null else ::jumpToBottom,
+                pendingCount = inlineApprovals.size,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
-                    .wrapContentWidth(BiasAlignment.Horizontal(arrowBias)),
+                    .wrapContentWidth(BiasAlignment.Horizontal(arrowBias))
+                    .onSizeChanged { jumpWidth = it.width },
                 backdrop = backdrop,
                 glass = m.glass,
             )
@@ -369,7 +382,7 @@ private fun Conversation(
                 Modifier.align(Alignment.BottomStart)
                     .then(if (singleRow) Modifier.height(0.dp).clipToBounds().clearAndSetSemantics {}
                         else Modifier)
-                    .padding(end = 64.dp, bottom = dockDp + 12.dp)
+                    .padding(end = jumpInset, bottom = dockDp + 12.dp)
                     .onSizeChanged { chipHeight = it.height },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -387,6 +400,7 @@ private fun Conversation(
                 composer,
                 viewport,
                 jump = if (singleRow && !bottom) ::jumpToBottom else null,
+                pendingCount = inlineApprovals.size,
             ) {
                 following = true
                 scope.launch { list.scrollToItem(0) }
@@ -512,29 +526,21 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
 }
 
 @Composable
-private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft?, reviewing: Boolean = false) {
-    if (draft != null) {
-        LaunchedEffect(draft, draft.pending) {
-            if (draft.pending) {
-                delay(3000)
-                draft.pending = false
-            }
+private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft, reviewing: Boolean = false) {
+    LaunchedEffect(draft, draft.pending) {
+        if (draft.pending) {
+            delay(3000)
+            draft.pending = false
         }
+    }
+    if (draft.simple) {
         QuestionCard(req, draft, m.daemon != null, reviewing) { m.permission(req, it) }
         return
     }
     val input = req.obj("input")
-    val questions = input.rows("questions")
+    val questions = draft.questions
     val preview = remember(req) { approvalPreview(req) }
-    val answers = remember(req.id) { mutableStateMapOf<String, ApprovalAnswer>() }
-    var pending by remember(req.id) { mutableStateOf(false) }
     var details by remember(req.id) { mutableStateOf(false) }
-    LaunchedEffect(req.id, pending) {
-        if (pending) {
-            delay(3000)
-            pending = false
-        }
-    }
     Column(
         Modifier.fillMaxWidth()
             .background(palette.primaryContainer, com.itos.coui.shape.CouiShape(23.dp))
@@ -567,27 +573,7 @@ private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft?, reviewing:
                 preview.fields.forEach { (label, value) -> ApprovalValue(label, value, 3) }
             }
         }
-        questions.forEach { q ->
-            val key = q.str("header", q.str("question", q.id))
-            val multiple = q.optBoolean("multiSelect")
-            val options = q.rows("options")
-            val answer = answers[key] ?: ApprovalAnswer("")
-            Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(q.str("question", key), Modifier.weight(1f).padding(end = 8.dp))
-                if (options.isNotEmpty()) Tag(if (multiple) ui("多选") else ui("单选"))
-            }
-            if (options.isNotEmpty()) Panel(Modifier.padding(bottom = 8.dp)) {
-                ChoiceGroup(multiple) {
-                    options.forEach { opt ->
-                        val label = opt.str("label")
-                        ChoiceRow(label, answer.selected(label, multiple), opt.str("description"), multiple) {
-                            answers[key] = (answers[key] ?: answer).choose(label, multiple)
-                        }
-                    }
-                }
-            }
-            Field(answer.text, ui("输入回答")) { answers[key] = ApprovalAnswer.typed(it, options) }
-        }
+        questions.indices.forEach { i -> ApprovalQuestion(draft, i) }
         LinkButton(onClick = { details = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Icon(I.DataObject, null, Modifier.size(18.dp), tint = accent)
             Text(ui("查看完整请求"), Modifier.padding(start = 7.dp), color = accent)
@@ -606,16 +592,13 @@ private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft?, reviewing:
         actions.forEach { action ->
             val allow = action.str("behavior") == "allow"
             val enabled =
-                m.daemon != null && !pending &&
-                    (!allow ||
-                        questions.all {
-                            !answers[it.str("header", it.str("question", it.id))]?.text.isNullOrBlank()
-                        })
+                m.daemon != null && !draft.pending &&
+                    (!allow || questions.indices.all { draft[it].options.text.isNotBlank() })
             val answer = {
-                pending = true
+                draft.pending = true
                 val updated =
                     if (questions.isNotEmpty() && allow)
-                        Json(input.toString()).put("answers", Json(answers.mapValues { it.value.text }))
+                        Json(input.toString()).put("answers", draft.approvalAnswers())
                     else null
                 m.permission(
                     req,

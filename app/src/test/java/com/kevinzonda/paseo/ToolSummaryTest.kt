@@ -60,6 +60,24 @@ class ToolSummaryTest {
     }
 
     @Test
+    fun onlyConfirmedWritesCountFilesAndRetriesKeepTheirOwnOutcomes() {
+        val rows = listOf(
+            tool(1, "edit", "A.kt"),
+            tool(2, "write", "B.kt", status = "failed"),
+            tool(3, "edit", "A.kt", status = "failed"),
+            tool(4, "write", "A.kt", status = "canceled"),
+            tool(5, "edit", "B.kt", status = "executing"),
+            tool(6, "write", status = ""),
+        )
+        val successful = toolSummary(rows.take(1))
+        assertEquals("$successful，1 次修改失败", toolSummary(rows.take(2)))
+        assertEquals(
+            "$successful，2 次修改失败，1 次修改已取消，1 次修改进行中，1 次修改结果未知",
+            toolSummary(rows),
+        )
+    }
+
+    @Test
     fun commandAttemptsCountOnceEachRegardlessOfOutcome() {
         val rows = listOf(
             tool(1, "shell", status = "failed"),

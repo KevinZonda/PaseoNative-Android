@@ -116,33 +116,28 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
     // Host switches recreate the page subtree. Keep cross-host restore confirmation outside it.
     var restore by remember { mutableStateOf<CommandRestoreTarget?>(null) }
     Box(modifier.fillMaxSize().background(palette.background)) {
-        Box(
-            Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-        ) {
+        WorkspaceWindow(m) {
             val motion = LocalMotion.current
             key(m.active?.uid) {
-                WorkspaceWindow(m) {
-                    PageNavigation(m, motion) { screen ->
-                        when (screen) {
-                            Page.Home -> Home(m)
-                            Page.Hosts -> Hosts(m)
-                            Page.Settings -> Settings(m)
-                            Page.Diagnostics -> DiagnosticsScreen(m)
-                            Page.Chat -> Chat(m)
-                            Page.NewChat -> NewChat(m)
-                            Page.Search -> Search(m)
-                            Page.CommandCenter -> CommandCenter(m) { restore = it }
-                            Page.Commands -> Commands(m)
-                            Page.Files -> FilesScreen(m)
-                            Page.Git -> GitScreen(m)
-                            Page.Terminal -> TerminalScreen(m)
-                            Page.Archive -> Archive(m)
-                            Page.Schedules -> Schedules(m)
-                            Page.Plugins -> Plugins(m)
-                            Page.Scripts -> Scripts(m)
-                            Page.Usage -> Usage(m)
-                        }
+                PageNavigation(m, motion) { screen ->
+                    when (screen) {
+                        Page.Home -> Home(m)
+                        Page.Hosts -> Hosts(m)
+                        Page.Settings -> Settings(m)
+                        Page.Diagnostics -> DiagnosticsScreen(m)
+                        Page.Chat -> Chat(m)
+                        Page.NewChat -> NewChat(m)
+                        Page.Search -> Search(m)
+                        Page.CommandCenter -> CommandCenter(m) { restore = it }
+                        Page.Commands -> Commands(m)
+                        Page.Files -> FilesScreen(m)
+                        Page.Git -> GitScreen(m)
+                        Page.Terminal -> TerminalScreen(m)
+                        Page.Archive -> Archive(m)
+                        Page.Schedules -> Schedules(m)
+                        Page.Plugins -> Plugins(m)
+                        Page.Scripts -> Scripts(m)
+                        Page.Usage -> Usage(m)
                     }
                 }
             }

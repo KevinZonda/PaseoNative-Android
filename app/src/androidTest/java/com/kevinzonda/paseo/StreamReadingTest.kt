@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,6 +86,32 @@ class StreamReadingTest {
         compose.runOnIdle {
             assertEquals("Previous message moved: $positions", 1, positions.distinct().size)
         }
+    }
+
+    @Test fun searchTemporarilyRevealsOnlyTheMatchingReasoningSpan() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val text = "Before Needle\n  HERE after"
+        val entry = Entry("thought", json("type" to "reasoning", "text" to text), "turn", 1L)
+        val range = requireNotNull(entry.reasoningMatch("needle here"))
+        var hit by mutableStateOf<ReasoningHit?>(null)
+        compose.setContent {
+            if (!mounted) return@setContent
+            LazyColumn(state = list, reverseLayout = true) {
+                item(entry.id) { StreamMessage(model, StreamRow(listOf(entry)), reasoningHit = hit, listState = list) }
+            }
+        }
+        compose.onNodeWithText(text).assertDoesNotExist()
+        compose.runOnIdle { hit = ReasoningHit(range) }
+        val body = compose.onNodeWithText(text).assertIsDisplayed()
+        val marked = body.fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        val span = marked.spanStyles.single()
+        assertEquals("Needle\n  HERE", text.substring(span.start, span.end))
+        compose.runOnIdle { hit = null }
+        compose.onNodeWithText(text).assertDoesNotExist()
+        compose.runOnIdle { hit = ReasoningHit(range) }
+        compose.onNodeWithText(ui("思考过程")).performClick()
+        compose.onNodeWithText(text).assertDoesNotExist()
     }
 
     @Test fun slightScrollWithRunningIndicatorVisible() = readAt(0)

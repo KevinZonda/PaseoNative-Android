@@ -51,7 +51,6 @@ internal fun composerAction(
 ) =
     when {
         waiting -> ComposerAction.BUSY
-        running && !input -> ComposerAction.STOP
         !input -> ComposerAction.EMPTY
         !running -> ComposerAction.SEND
         switchProvider || restored -> ComposerAction.QUEUE
@@ -65,7 +64,7 @@ internal enum class SendInteraction { Send, Choose, ConfirmInterrupt, Unsupporte
 // A queue-only host mismatch must never turn into a steer or an interrupt automatically.
 internal fun ComposerAction.interaction(supportsQueue: Boolean, switchProvider: Boolean) =
     when {
-        this == ComposerAction.EMPTY || this == ComposerAction.BUSY -> SendInteraction.None
+        this == ComposerAction.EMPTY || this == ComposerAction.BUSY || this == ComposerAction.STOP -> SendInteraction.None
         switchProvider && behavior != null && this != ComposerAction.QUEUE -> SendInteraction.None
         this == ComposerAction.QUEUE && !supportsQueue ->
             if (switchProvider) SendInteraction.Unsupported else SendInteraction.Choose

@@ -58,6 +58,31 @@ class NavigationTest {
     }
 
     @Test
+    fun sidebarCountsMatchRowsForEveryQueryAndFilter() {
+        val first = HostSession(Host("a", "Desk", Endpoint("ws://localhost:1"), "", "")).apply {
+            spaces = work
+            agents = this@NavigationTest.agents + listOf(
+                agent("4", "main", "waiting").put("requiresAttention", true),
+                agent("5", "main").put("background", true),
+                agent("6", "main").put("internal", true),
+            )
+            cachedIds = setOf("1", "3")
+        }
+        val second = HostSession(first.host.copy(uid = "b", name = "Laptop")).apply {
+            spaces = listOf(space("main").put("labels", JSONArray().put("priority")))
+            agents = listOf(agent("1", "main").put("attentionReason", "permission"))
+        }
+        val hosts = listOf(first, second)
+        for (query in listOf("", "missing", " LAPTOP ", "安卓", "priority", "Conversation 3", "Conversation 5", "GPt")) {
+            val counts = navigationCounts(hosts, query).toMap()
+            for (option in NavigationFilter.entries) {
+                val expected = hosts.sumOf { owner -> owner.projects(query, option).sumOf { it.count } }
+                assertEquals("$query $option", expected, counts.getValue(option))
+            }
+        }
+    }
+
+    @Test
     fun disconnectKeepsLastKnownStatusAndFiltersEvenWithoutMessageHistory() {
         val ask = agent("asking", "main", "running")
             .put("pendingPermissions", JSONArray().put(json("id" to "approve")))

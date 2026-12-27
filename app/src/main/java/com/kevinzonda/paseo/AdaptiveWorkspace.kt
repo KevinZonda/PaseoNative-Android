@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -7,9 +8,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.flow.map
 
 // Widths are measured inside horizontal system insets. Never infer tablet mode from orientation.
 internal data class WorkspaceLayout(val navigation: Int = 0, val inspector: Int = 0) {
@@ -47,14 +56,74 @@ internal val LocalPanelEditor = staticCompositionLocalOf<MutableState<Boolean>?>
 internal val LocalExpandPanel = compositionLocalOf<MutableState<Boolean>?> { null }
 internal val LocalInsertReview = compositionLocalOf<((String) -> Unit)?> { null }
 
+internal data class WorkspaceHinge(val vertical: Boolean, val bounds: IntRect)
+
 @Composable
-internal fun WorkspaceWindow(m: PaseoModel, content: @Composable () -> Unit) {
+private fun workspaceHinges(): List<WorkspaceHinge> {
+    val activity = LocalActivity.current ?: return emptyList()
+    val events = remember(activity) {
+        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).map { info ->
+            info.displayFeatures.mapNotNull { feature ->
+                if (feature !is FoldingFeature || !feature.isSeparating &&
+                    feature.occlusionType != FoldingFeature.OcclusionType.FULL) return@mapNotNull null
+                val bounds = feature.bounds
+                WorkspaceHinge(
+                    feature.orientation == FoldingFeature.Orientation.VERTICAL,
+                    IntRect(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                )
+            }
+        }
+    }
+    return events.collectAsStateWithLifecycle(initialValue = emptyList()).value
+}
+
+// WindowManager reports physical window pixels, including the horizontal system insets.
+// A separating fold can have zero thickness. Keep the widest/tallest contiguous region,
+// preferring the top half in tabletop posture so the keyboard can occupy the bottom.
+internal fun workspaceRegion(window: IntRect, hinges: List<WorkspaceHinge>): IntRect {
+    if (hinges.isEmpty()) return window
+    var regions = listOf(window)
+    for ((vertical, bounds) in hinges) {
+        regions = regions.flatMap { area ->
+            when {
+                vertical && bounds.top <= area.top && bounds.bottom >= area.bottom &&
+                    bounds.left < area.right && bounds.right > area.left ->
+                    listOf(area.copy(right = bounds.left), area.copy(left = bounds.right))
+                !vertical && bounds.left <= area.left && bounds.right >= area.right &&
+                    bounds.top < area.bottom && bounds.bottom > area.top ->
+                    listOf(area.copy(bottom = bounds.top), area.copy(top = bounds.bottom))
+                else -> listOf(area)
+            }.filter { it.width > 0 && it.height > 0 }
+        }
+    }
+    return regions.maxByOrNull { it.width.toLong() * it.height } ?: window
+}
+
+@Composable
+internal fun WorkspaceWindow(m: PaseoModel, content: @Composable BoxScope.() -> Unit) {
     val filter = rememberSaveable(m.active?.uid) { mutableStateOf(NavigationFilter.All) }
+    val hinges = workspaceHinges()
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = workspaceLayout(maxWidth.value.toInt(), maxHeight.value.toInt(),
-            androidx.compose.ui.platform.LocalDensity.current.fontScale)
+        val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
+        val safe = WindowInsets.safeDrawing
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val window = IntRect(safe.getLeft(density, direction), 0, width - safe.getRight(density, direction), height)
+        val region = workspaceRegion(window, hinges)
+        val separated = region != window
+        val layout = if (separated) WorkspaceLayout() else with(density) {
+            workspaceLayout(region.width.toDp().value.toInt(), region.height.toDp().value.toInt(), fontScale)
+        }
+        // Consume the excluded space so child IME and navigation padding apply only
+        // where they actually overlap the selected pane.
+        val padding = WindowInsets(region.left, region.top, width - region.right, height - region.bottom)
         CompositionLocalProvider(LocalWorkspaceLayout provides layout, LocalSessionFilter provides filter) {
-            content()
+            Box(
+                Modifier.fillMaxSize().windowInsetsPadding(padding)
+                    .then(if (separated) Modifier.clipToBounds() else Modifier),
+                content = content,
+            )
         }
     }
 }

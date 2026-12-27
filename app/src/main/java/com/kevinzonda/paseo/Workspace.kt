@@ -51,13 +51,22 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
     var oversized by remember(cwd) { mutableStateOf<String?>(null) }
     oversized?.let { DownloadInstead(m, cwd, it) { oversized = null } }
     var creating by remember { mutableStateOf("") }
-    var draft by remember { mutableStateOf<FileDraft?>(null) }
+    val editKey = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, cwd) to path
+    val edits = m.explorer.edits
+    val draft = if (file) edits[editKey] else null
     val dirty = draft?.dirty == true
-    var saving by remember { mutableStateOf(false) }
+    val saving = draft?.saving == true
+    var numbers by rememberSaveable(path) { mutableStateOf(true) }
+    fun finishEdit() {
+        if (draft != null && edits[editKey] === draft) edits.remove(editKey)
+    }
+    DisposableEffect(editKey, draft) {
+        onDispose { if (draft != null && !draft.dirty && !draft.saving) finishEdit() }
+    }
     var discard by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     fun up() {
-        draft = null
+        finishEdit()
         if (path == "." || previewPath != null) onExit()
         else {
             path = path.replace('\\', '/').substringBeforeLast('/', ".")
@@ -124,15 +133,7 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                 if (!file || e.message?.contains("too large", ignoreCase = true) != true) throw e
                 json("tooLarge" to true)
             }
-        Request(
-            m,
-            cwd,
-            path,
-            file,
-            version,
-            hold = file,
-            load = ::readEntry,
-        ) { result ->
+        val display: @Composable (Json) -> Unit = display@ { result ->
             if (!file) {
                 val entries = remember(result, cwd, path) {
                     normalizeEntries(result.obj("directory").rows("entries"), cwd, path)
@@ -179,7 +180,7 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                         if (reload == 0 || client == null) return@LaunchedEffect
                         try {
                             val next = readEntry(client)
-                            if (client === m.daemon && draft == null && !m.rich.refused) snapshot = next
+                            if (client === m.daemon && edits[editKey] == null && !m.rich.refused) snapshot = next
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -191,20 +192,19 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                     Line(I.Download, ui("下载文件"), ui("文件超过 2 MB，不支持预览")) {
                         m.downloadFile(cwd, path)
                     }
-                    return@Request
+                    return@display
                 }
                 val typed = remember(data) { workspaceMediaTarget(path, cwd, data.str("mimeType")) }
                 if (typed != null) {
                     WorkspaceFileMedia(m, typed)
-                    return@Request
+                    return@display
                 }
                 when (data.str("kind")) {
                     "text" -> {
                         val text = data.optString("content", "")
                         val lines = remember(text) { BlockLines(text, splitLong = true) }
                         val position = rememberFilePosition(m, path, 0, lines.count)
-                        var numbers by rememberSaveable { mutableStateOf(true) }
-                        var save by remember { mutableStateOf(false) }
+                        var save by remember(m.daemon) { mutableStateOf(false) }
                         var cancel by remember { mutableStateOf(false) }
                         val editing = draft
                         val canEdit = !data.isNull("content") && !data.optBoolean("truncated") &&
@@ -231,11 +231,11 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                                 if (editing == null) {
                                     if (canEdit) Action(I.Edit, ui("编辑文件"), tint = accent) {
                                         val row = position.firstVisibleItemIndex.coerceIn(0, lines.count - 1)
-                                        draft = FileDraft(text, lines.start(row))
+                                        edits[editKey] = FileDraft(data, lines.start(row))
                                     }
                                 } else if (!saving) {
                                     Action(I.Close, ui("取消")) {
-                                        if (dirty) cancel = true else draft = null
+                                        if (dirty) cancel = true else finishEdit()
                                     }
                                     LinkButton(
                                         enabled = dirty && m.daemon != null && !m.rich.refused,
@@ -250,37 +250,28 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                                     numbers = numbers, lineNumber = lines::lineNumber, line = lines::text,
                                 )
                             } else {
+                                if (m.daemon == null) Hint(ui("主机已离线"), Modifier.padding(horizontal = 14.dp))
                                 FileTextEditor(editing, numbers, saving)
                                 if (cancel)
                                     Confirm(ui("放弃未保存的修改？"), path, { cancel = false }, ui("放弃"),
-                                        dangerous = true) { draft = null }
+                                        dangerous = true) { finishEdit() }
                                 if (save)
                                     Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
                                         val client = m.daemon
-                                        if (client == null || m.rich.refused || client.host.uid != m.active?.uid ||
-                                            m.richCwd != cwd) {
+                                        if (client == null || m.rich.refused || client.host.uid != editKey.first.host ||
+                                            m.active?.uid != editKey.first.host || m.workspaceId != editKey.first.workspace ||
+                                            m.richCwd != cwd || edits[editKey] !== editing || editing.saving) {
                                             m.error = ui("请先连接并授权当前主机")
                                             return@Confirm
                                         }
-                                        val content = editing.field.text.toString()
-                                        val destination = path
-                                        saving = true
+                                        val request = editing.writeRequest(cwd, editKey.second)
+                                        editing.saving = true
                                         m.act {
                                             try {
-                                                client.rpc(
-                                                    "fs.file.write.request",
-                                                    json(
-                                                        "cwd" to cwd,
-                                                        "path" to destination,
-                                                        "content" to content,
-                                                        "expectedModifiedAt" to data.str("modifiedAt"),
-                                                        "expectedRevision" to data.str("revision").ifBlank { null },
-                                                    ),
-                                                )
-                                                draft = null
-                                                version++
+                                                client.rpc("fs.file.write.request", request)
+                                                finishEdit()
                                             } finally {
-                                                saving = false
+                                                editing.saving = false
                                             }
                                         }
                                     }
@@ -307,6 +298,10 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                 }
             }
         }
+        // The draft remains editable and copyable even if the host or original file disappears.
+        // Exiting the editor mounts a fresh request, never an old preview.
+        if (draft != null) display(remember(draft) { json("file" to draft.base) })
+        else Request(m, cwd, path, file, version, hold = file, load = ::readEntry, body = display)
     }
     target?.let { entry ->
         FileOperations(m, cwd, entry, { target = null }, { m.back() }) { version++ }
@@ -448,6 +443,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
     var fileDiff by remember { mutableStateOf<Pair<String, String>?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     val drafts = remember { mutableMapOf<String, PrDraft>() }
+    val commitDraft = remember { GitCommitDraft() }
     Screen(m, ui("Git 与改动"), buttons = {
         if (refreshing) Spinner(Modifier.size(22.dp), strokeWidth = 2.dp)
         else Action(I.Refresh, ui("刷新")) {
@@ -489,7 +485,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                     status.str("upstreamRef", cwd),
                     end = { Tag(if (status.optBoolean("isDirty")) ui("有改动") else ui("干净")) },
                 )
-                GitActions(m, cwd, status, busy, submit)
+                GitActions(m, cwd, status, busy, commitDraft, submit)
             }
             if (busy) BusyLine(Modifier.fillMaxWidth())
             SelectRow(ui("对比"), listOf(ui("本地"), ui("基线"), ui("历史"), "PR"), tab) { tab = it }

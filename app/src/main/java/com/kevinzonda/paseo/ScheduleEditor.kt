@@ -4,12 +4,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun ScheduleEditor(
-    m: PaseoModel, daemon: Daemon, original: Json?, close: () -> Unit, saved: () -> Unit,
+    m: PaseoModel, daemon: Daemon, original: Json?, close: () -> Unit, resume: ScheduleSave? = null,
 ) {
     val available = m.foregroundAgents
     val initial = remember(original) {
@@ -18,10 +16,13 @@ internal fun ScheduleEditor(
             project = if (available.isEmpty()) ScheduleProject() else null,
         )
     }
-    var form by remember { mutableStateOf(initial) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    var form by remember { mutableStateOf(resume?.form ?: initial) }
+    var attempt by remember { mutableStateOf(resume) }
+    val result = attempt?.result
+    val saving = result != null && result != ScheduleResult.Failed
+    LaunchedEffect(result) {
+        if (result == ScheduleResult.Saved || result == ScheduleResult.Unconfirmed) close()
+    }
     val lifecycle = m.info.obj("features").optBoolean("workspaceMultiplicity")
     val create = original == null
     val project = form.project
@@ -61,30 +62,13 @@ internal fun ScheduleEditor(
 
             @Composable
             fun Save(valid: Boolean) {
-                if (error.isNotBlank()) Text(error, color = palette.error)
+                if (result == ScheduleResult.Failed)
+                    Text(attempt?.detail.orEmpty().ifBlank { ui("保存失败") }, color = palette.error)
                 val enabled = valid && form.prompt.isNotBlank() && form.validTiming && form.validLimit &&
                     (create || form != initial)
                 Cta(if (create) ui("创建计划") else ui("保存修改"), enabled) {
-                    if (saving || m.daemon !== daemon || !m.info.schedulePermission("automation.manage")) return@Cta
-                    saving = true
-                    error = ""
-                    val draft = form
-                    scope.launch {
-                        try {
-                            val args = draft.request(original, lifecycle)
-                            val reply = daemon.rpc(if (create) "schedule/create" else "schedule/update", args)
-                            if (m.daemon !== daemon) return@launch
-                            if (!scheduleConfirmed(args, reply.obj("schedule")))
-                                m.error = ui("主机未确认全部计划设置，请核对刷新后的任务")
-                            saved()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            error = e.message ?: ui("保存失败")
-                        } finally {
-                            saving = false
-                        }
-                    }
+                    if (attempt?.let { it.result != ScheduleResult.Failed } == true) return@Cta
+                    attempt = m.saveSchedule(daemon, form, original, lifecycle) ?: return@Cta
                 }
             }
 

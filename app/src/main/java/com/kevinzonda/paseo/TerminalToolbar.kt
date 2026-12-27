@@ -37,19 +37,33 @@ internal fun TerminalToolbar(
     toggleCommand: () -> Unit,
     control: TerminalControl,
     setControl: (TerminalControl) -> Unit,
+    canSubmit: Boolean = true,
     send: (String) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp)) {
-        val keyWidth = ((maxWidth - 30.dp) / 10).coerceIn(32.dp, 48.dp)
-        Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Keep both modes visible when larger fonts push some keys off screen.
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
+        // Reserve room for a full scrolling key even with large text and Ctrl locked.
+        // In very narrow split panes scroll the whole strip instead of clipping keys.
+        val pinModes = maxWidth >= 200.dp
+        val pinActions = maxWidth >= 308.dp
+        // The offset of the inner keys has no meaning when the whole strip scrolls.
+        val scroll = key(pinModes) { Modifier.keepPanelStill().horizontalScroll(rememberScrollState()) }
+        val actions: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KeyGroup {
+                    Key("^C", ui("中断"), palette.error) { send("\u0003") }
+                }
+                KeyGroup {
+                    Key(
+                        "↵", if (commandMode) ui("发送命令") else ui("回车"),
+                        enabled = !commandMode || canSubmit,
+                    ) { send("\r") }
+                }
+            }
+        }
+        val modes: @Composable () -> Unit = {
             KeyGroup {
                 Box(
-                    Modifier.widthIn(min = keyWidth).heightIn(min = 40.dp)
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .semantics {
                             selected = commandMode
                             role = Role.Button
@@ -67,7 +81,7 @@ internal fun TerminalToolbar(
                 val active = control != TerminalControl.Off
                 val color = if (locked) palette.onPrimary else if (active) accent else ink
                 Row(
-                    Modifier.widthIn(min = keyWidth + 14.dp).heightIn(min = 40.dp)
+                    Modifier.sizeIn(minWidth = 62.dp, minHeight = 48.dp)
                         .semantics {
                             selected = active
                             if (active) stateDescription = if (locked) ui("已锁定") else ui("仅下次按键")
@@ -94,25 +108,32 @@ internal fun TerminalToolbar(
                     Text("Ctrl", color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
+        }
+        Row(
+            Modifier.align(Alignment.Center),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (pinModes) modes()
             Row(
-                Modifier.weight(1f, fill = false).keepPanelStill().horizontalScroll(rememberScrollState()),
+                Modifier.weight(1f, fill = false).then(scroll),
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (!pinModes) modes()
                 KeyGroup {
-                    Key("Esc", keyWidth) { send("\u001b") }
-                    Key("Tab", keyWidth) { send("\t") }
+                    Key("Esc") { send("\u001b") }
+                    Key("Tab") { send("\t") }
                 }
                 KeyGroup {
-                    Key("←", keyWidth, ui("向左")) { send("\u001b[D") }
-                    Key("↑", keyWidth, ui("向上")) { send("\u001b[A") }
-                    Key("↓", keyWidth, ui("向下")) { send("\u001b[B") }
-                    Key("→", keyWidth, ui("向右")) { send("\u001b[C") }
+                    Key("←", ui("向左")) { send("\u001b[D") }
+                    Key("↑", ui("向上")) { send("\u001b[A") }
+                    Key("↓", ui("向下")) { send("\u001b[B") }
+                    Key("→", ui("向右")) { send("\u001b[C") }
                 }
-                KeyGroup {
-                    Key("^C", keyWidth, ui("中断"), palette.error) { send("\u0003") }
-                    Key("↵", keyWidth, ui("回车")) { send("\r") }
-                }
+                if (!pinActions) actions()
             }
+            if (pinActions) actions()
         }
     }
 }
@@ -129,22 +150,24 @@ private fun KeyGroup(content: @Composable RowScope.() -> Unit) {
 @Composable
 private fun Key(
     label: String,
-    width: Dp,
     description: String? = null,
     color: Color = ink,
+    enabled: Boolean = true,
     click: () -> Unit,
 ) {
     Box(
-        Modifier.widthIn(min = width).heightIn(min = 40.dp)
+        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .semantics {
                 role = Role.Button
                 if (description != null) contentDescription = description
+                if (!enabled) disabled()
             }
-            .tactile(click).padding(horizontal = 4.dp),
+            .then(if (enabled) Modifier.tactile(click) else Modifier)
+            .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            label, color = color, fontFamily = FontFamily.Monospace,
+            label, color = if (enabled) color else muted.copy(alpha = .45f), fontFamily = FontFamily.Monospace,
             fontSize = if (label.length == 1) 18.sp else 12.sp,
             fontWeight = FontWeight.Medium,
         )

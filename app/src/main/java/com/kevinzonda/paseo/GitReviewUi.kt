@@ -160,10 +160,12 @@ internal fun ReviewFiles(
     } else if (summary && comments.isNotEmpty()) {
         val contexts = remember(files, comments) { reviewContexts(files, comments) }
         val sent = comments.values.filter { it.line in contexts }
+        val message = reviewMessage(sent.size)
         val agent = m.agent
         val ready = canReview && !locked && !m.sending && !m.uploading && !m.loading
         Sheet(ui("审阅反馈"), { summary = false }) {
             Hint(ui("发送给 {0}", agent?.title.orEmpty()))
+            if (sent.isNotEmpty()) Text(message, Modifier.padding(vertical = 10.dp))
             comments.values.forEach { comment ->
                 Line(
                     I.Comment,
@@ -189,7 +191,7 @@ internal fun ReviewFiles(
                 ) return@Cta
                 summary = false
                 m.send(
-                    "请处理附件中的 ${sent.size} 条代码审阅意见。",
+                    message,
                     JSONArray(),
                     JSONArray().put(scope.attachment(sent, contexts)),
                     if (m.agent?.busy == true) "queue" else "interrupt",

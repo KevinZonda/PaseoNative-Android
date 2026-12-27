@@ -11,6 +11,9 @@ internal const val RICH_MAX_BYTES = 16 * 1024 * 1024
 internal class HostFileMissing : IOException(ui("主机上暂未找到文件"))
 internal class ResourceTooLarge(limit: Int) : IOException(ui("文件超过预览上限 ") + sizeLabel(limit.toLong()))
 
+internal val Throwable.exceedsPreviewLimit: Boolean
+    get() = this is PreviewTooLarge || this is ResourceTooLarge
+
 internal fun tooLarge(limit: Int): IOException =
     if (limit == FILE_PREVIEW_LIMIT) PreviewTooLarge()
     else ResourceTooLarge(limit)

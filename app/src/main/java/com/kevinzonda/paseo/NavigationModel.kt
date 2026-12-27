@@ -43,24 +43,34 @@ internal enum class NavigationFilter(private val source: String) {
     }
 }
 
-internal fun navigationCounts(hosts: List<HostSession>): List<Pair<NavigationFilter, Int>> {
+internal fun navigationCounts(hosts: List<HostSession>, query: String = ""): List<Pair<NavigationFilter, Int>> {
     val showBackground = hosts.any { owner ->
         owner.info.supportsBackgroundDirectory() || owner.spaces.any { it.optBoolean("background") } ||
             owner.agents.any { it.optBoolean("background") }
     }
-    return NavigationFilter.entries
-        .filter { it != NavigationFilter.Background || showBackground }
-        .map { option ->
-            option to hosts.sumOf { owner ->
-                val spaces = owner.workspacesById
-                val cached = owner.cachedIds
-                val hidden = owner.hiddenWorkspaces
-                owner.agents.count {
-                    val id = it.str("workspaceId")
-                    id !in hidden && option.accepts(it, cached, spaces[id])
+    val options = NavigationFilter.entries.filter { it != NavigationFilter.Background || showBackground }
+    val totals = IntArray(NavigationFilter.entries.size)
+    for (owner in hosts) {
+        val spaces = owner.workspacesById
+        val cached = owner.cachedIds
+        val hidden = owner.hiddenWorkspaces
+        val needle = owner.navigationNeedle(query)
+        val matchingSpaces = mutableMapOf<String, Boolean>()
+        for (agent in owner.agents) {
+            val id = agent.str("workspaceId")
+            if (id in hidden) continue
+            val workspace = spaces[id]
+            if (needle.isNotEmpty()) {
+                val matched = matchingSpaces.getOrPut(id) {
+                    workspace?.matchesNavigationSpace(needle) ?: ui("其他会话").contains(needle, true)
                 }
+                if (!matched && !agent.matchesNavigationAgent(needle)) continue
             }
+            for (option in options)
+                if (option.accepts(agent, cached, workspace)) totals[option.ordinal]++
         }
+    }
+    return options.map { it to totals[it.ordinal] }
 }
 
 // An explicit zero supersedes legacy counts. A heartbeat alone is not a wait.
@@ -118,6 +128,18 @@ internal data class NavigationProject(
         get() = workspaces.size > 1 || (first.id.isNotEmpty() && first.title != name)
 }
 
+internal fun HostSession.navigationNeedle(query: String) =
+    query.trim().let { if (host.name.contains(it, true)) "" else it }
+
+private fun Json.matchesNavigationSpace(needle: String) =
+    str("projectDisplayName", title).contains(needle, true) || title.contains(needle, true) ||
+        str("branch").contains(needle, true) || cwd.contains(needle, true) ||
+        values("labels").any { it.contains(needle, true) }
+
+private fun Json.matchesNavigationAgent(needle: String) =
+    title.contains(needle, true) || str("model").contains(needle, true) ||
+        str("provider").contains(needle, true) || cwd.contains(needle, true)
+
 internal fun navigationProjects(
     spaces: List<Json>,
     agents: List<Json>,
@@ -140,18 +162,8 @@ internal fun navigationProjects(
     val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()
     val names = mutableMapOf<String, String>()
     fun add(key: String, w: Json, name: String, rows: List<Json>) {
-        val matches =
-            needle.isEmpty() ||
-                listOf(name, w.title, w.str("branch"), w.cwd).any { it.contains(needle, true) } ||
-                w.values("labels").any { it.contains(needle, true) }
-        val visible =
-            if (matches) rows
-            else
-                rows.filter { a ->
-                    listOf(a.title, a.str("model"), a.str("provider"), a.cwd).any {
-                        it.contains(needle, true)
-                    }
-                }
+        val matches = needle.isEmpty() || w.matchesNavigationSpace(needle)
+        val visible = if (matches) rows else rows.filter { it.matchesNavigationAgent(needle) }
         if (visible.isEmpty()) {
             if (!matches || w.id.isEmpty() || w.optBoolean("internal")) return
             val emptyFilter = if (w.optBoolean("background")) NavigationFilter.Background else NavigationFilter.All

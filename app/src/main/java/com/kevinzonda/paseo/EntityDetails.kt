@@ -62,7 +62,7 @@ internal fun EntityDetailsEntry(m: PaseoModel, entity: Json, agent: Boolean) {
             var revision by remember { mutableIntStateOf(0) }
             var busy by remember { mutableStateOf(false) }
             var problem by remember { mutableStateOf("") }
-            Sheet(title, { if (!busy) open = false }) {
+            Sheet(title, { open = false }, dismissEnabled = !busy) {
                 Line(I.Refresh, entity.title, c.host.name) {
                     if (!busy) {
                         problem = ""

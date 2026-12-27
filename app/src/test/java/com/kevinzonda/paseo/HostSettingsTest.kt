@@ -5,6 +5,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HostSettingsTest {
+    @Test fun toolToggleKeepsUnsavedInstructionsUntilTheirOwnSave() {
+        val name = "appendSystemPrompt"
+        val before = json(name to "original")
+        val drafts = HostInstructionDrafts()
+        drafts.edit(name, before, "original", "line one\nline two")
+        val toggle = json("tools" to json("enabled" to false))
+        val updated = Json(before.toString()).put("tools", toggle.obj("tools"))
+        drafts.accept(updated, toggle)
+        val draft = checkNotNull(drafts[name])
+        assertEquals("line one\nline two", draft.text)
+        val patch = json(name to draft.text)
+        assertTrue(matchesHostPatch(draft.before, updated, patch))
+        drafts.accept(updated.put(name, draft.text), patch)
+        assertNull(drafts[name])
+    }
+
+    @Test fun unrelatedSaveDoesNotHideConcurrentInstructionChange() {
+        val name = "resumePrompt"
+        val drafts = HostInstructionDrafts()
+        drafts.edit(name, Json(), "Resume working.", "local")
+        val current = json(name to "other device", "resumeOnStartup" to false)
+        drafts.accept(current, json("resumeOnStartup" to false))
+        assertEquals("local", drafts[name]?.text)
+        drafts.edit(name, current, "other device", "local again")
+        val draft = checkNotNull(drafts[name])
+        assertFalse(matchesHostPatch(draft.before, current, json(name to draft.text)))
+        drafts.accept(current)
+        assertNull(drafts[name])
+    }
+
+    @Test fun blankInstructionEditSurvivesOtherFieldsAndStaysLocalToSheet() {
+        val name = "appendSystemPrompt"
+        val drafts = HostInstructionDrafts()
+        val config = json(name to "original", "resumePrompt" to "resume")
+        drafts.edit(name, config, "original", "")
+        drafts.edit("resumePrompt", config, "resume", "new")
+        drafts.accept(Json(config.toString()).put("resumePrompt", "new"), json("resumePrompt" to "new"))
+        assertEquals("", drafts[name]?.text)
+        assertNull(drafts["resumePrompt"])
+        assertNull(HostInstructionDrafts()[name])
+        drafts.edit(name, config, "original", "original")
+        assertNull(drafts[name])
+    }
+
     @Test fun hostPermissionsAndCapabilitiesAreSeparate() {
         val info = json("features" to json("daemonStatusRpc" to true))
         assertTrue(WorkerAction.Restart.supported(info))

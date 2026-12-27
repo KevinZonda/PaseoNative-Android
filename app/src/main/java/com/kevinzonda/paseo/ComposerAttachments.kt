@@ -179,7 +179,7 @@ private fun AttachmentStrip(
             Modifier.clip(RoundedCornerShape(14.dp))
                 .background(palette.surface.copy(alpha = .52f))
                 .border(.7.dp, muted.copy(alpha = .24f), RoundedCornerShape(14.dp))
-                .clickable(enabled = enabled && files.isNotEmpty(), onClick = toggle)
+                .then(if (enabled && files.isNotEmpty()) Modifier.tactile(toggle) else Modifier)
                 .padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -211,7 +211,7 @@ private fun AttachmentStrip(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.weight(1f).clickable { selected = file },
+                            Modifier.weight(1f).tactile { selected = file },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             FilePreview(file, Modifier.size(46.dp))
@@ -247,7 +247,7 @@ private fun AttachmentStrip(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.clickable(enabled = enabled && expanded) { selected = file }
+                            Modifier.then(if (enabled && expanded) Modifier.tactile { selected = file } else Modifier)
                                 .padding(start = 6.dp, end = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

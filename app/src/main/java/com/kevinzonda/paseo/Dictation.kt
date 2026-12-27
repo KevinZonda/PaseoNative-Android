@@ -1,12 +1,18 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 internal const val DICTATION_RATE = 16000
 private const val FORMAT = "audio/pcm;rate=$DICTATION_RATE;bits=16"
@@ -18,6 +24,23 @@ internal fun TextFieldValue.insertDictation(text: String) = TextFieldValue(
     this.text.replaceRange(selection.min, selection.max, text),
     TextRange(selection.min + text.length),
 )
+
+internal class DictationTake(val original: TextFieldValue) {
+    val stop = CompletableDeferred<Unit>()
+    var processing by mutableStateOf(false)
+        private set
+
+    // Both user completion and the recording time limit end microphone capture.
+    // Change state synchronously so an immediate ON_STOP sees the finished take.
+    fun finish() {
+        processing = true
+        stop.complete(Unit)
+    }
+
+    suspend fun awaitForeground(states: StateFlow<Lifecycle.State>) {
+        states.first { it.isAtLeast(Lifecycle.State.STARTED) }
+    }
+}
 
 // Dictation responses use a stream id, not the request id of a one-shot RPC.
 internal class DictationEvents {

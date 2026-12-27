@@ -13,7 +13,10 @@ internal class NotificationController(private val model: PaseoModel) {
     val cloud = CloudPush(model)
     private val presence = MobilePresence()
     private var visible by mutableStateOf(false)
-    private var canAlert by mutableStateOf(alerts.canReceive())
+    private var access by mutableStateOf(alerts.access())
+    private val canAlert get() = access == NotificationAccess.Available
+    private var attempted by mutableStateOf(model.notify)
+    val blockedAccess get() = access.takeIf { attempted && !canAlert }
     private var ticket by mutableStateOf<AlertRoute?>(null)
     private var checking: Job? = null
     private var lastTasks = emptyList<String>()
@@ -60,9 +63,8 @@ internal class NotificationController(private val model: PaseoModel) {
         visible = value
         if (value) {
             alerts.refreshChannelNames()
-            canAlert = alerts.canReceive()
-            if (model.notify && !canAlert) enable(false)
-            else if (tracking && !alerts.allowed(SYNC_CHANNEL)) track(false)
+            refreshAccess()
+            if (tracking && !alerts.allowed(SYNC_CHANNEL)) track(false)
         }
         if (presence.visibility(value)) sendHeartbeat()
     }
@@ -71,10 +73,21 @@ internal class NotificationController(private val model: PaseoModel) {
         if (presence.input()) sendHeartbeat()
     }
 
-    fun enable(value: Boolean) {
+    private fun refreshAccess() {
+        access = alerts.access()
+        if (model.notify && !canAlert) setEnabled(false)
+    }
+
+    fun enable(value: Boolean, permissionGranted: Boolean = true) {
+        attempted = value
+        access = if (permissionGranted) alerts.access() else NotificationAccess.AppBlocked
+        setEnabled(value && canAlert)
+    }
+
+    private fun setEnabled(value: Boolean) {
+        if (value == model.notify) return
         model.notify = value
         model.prefs.edit { putBoolean("notify", value) }
-        canAlert = alerts.canReceive()
         if (!value) {
             ticket = null
             checking?.cancel()
@@ -99,7 +112,7 @@ internal class NotificationController(private val model: PaseoModel) {
         scope.launch {
             while (isActive) {
                 delay(15_000)
-                canAlert = alerts.canReceive()
+                if (visible) refreshAccess() else access = alerts.access()
                 sendHeartbeat()
             }
         }

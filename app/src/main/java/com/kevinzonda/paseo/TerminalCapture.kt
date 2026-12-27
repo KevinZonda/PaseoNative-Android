@@ -4,6 +4,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
@@ -32,6 +34,7 @@ internal fun Json.terminalCapturePage(terminal: String, end: Int): TerminalCaptu
 internal fun TerminalCapture(m: PaseoModel, client: Daemon, terminal: String, close: () -> Unit) {
     var end by remember { mutableIntStateOf(-1) }
     var refresh by remember { mutableIntStateOf(0) }
+    val positions = key(client, terminal, refresh) { rememberSaveableStateHolder() }
     Sheet(ui("查看终端输出"), close) {
         Line(I.Refresh, ui("刷新并查看最新输出")) {
             end = -1
@@ -61,14 +64,21 @@ internal fun TerminalCapture(m: PaseoModel, client: Daemon, terminal: String, cl
             if (page.last < page.total - 1) Line(I.Refresh, ui("查看更新的输出")) {
                 end = minOf(page.last + CaptureRows, page.total - 1)
             }
-            key(data) {
-                SelectionContainer(
-                    Modifier.fillMaxWidth().heightIn(max = 385.dp).padding(12.dp)
-                        .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
-                ) {
-                    Text(page.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                }
-            }
+            TerminalCaptureText(page, positions)
+        }
+    }
+}
+
+@Composable
+internal fun TerminalCaptureText(page: TerminalCapturePage, positions: SaveableStateHolder) {
+    // Revisit a page where it was left. Explicit refresh creates a fresh set of positions.
+    positions.SaveableStateProvider(page.last) {
+        val vertical = rememberScrollState(if (page.last == page.total - 1) Int.MAX_VALUE else 0)
+        SelectionContainer(
+            Modifier.fillMaxWidth().heightIn(max = 385.dp).padding(12.dp)
+                .verticalScroll(vertical).horizontalScroll(rememberScrollState())
+        ) {
+            Text(page.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
     }
 }

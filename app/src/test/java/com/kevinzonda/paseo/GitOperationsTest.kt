@@ -49,6 +49,54 @@ class GitOperationsTest {
         assertNull(checkout.gitBase())
     }
 
+    @Test fun commitRequiresTheSameFilesAndContentsEvenIfCheckoutStaysDirty() {
+        val a = json("path" to "a.kt", "hunks" to JSONArray().put(json("content" to "a")))
+        val b = json("path" to "b.kt", "oldPath" to "old.kt")
+        fun diff(vararg files: Json) = json("files" to JSONArray(files.toList()))
+        val preview = diff(a, b).commitFiles()!!
+        assertTrue(diff(b, a).put("requestId", "another").matchesCommit(preview))
+        assertFalse(diff(a, b, json("path" to "new.kt")).matchesCommit(preview))
+        assertFalse(diff(a).matchesCommit(preview))
+        assertFalse(diff(a, json("path" to "b.kt", "oldPath" to "other.kt")).matchesCommit(preview))
+        val edited = json("path" to "a.kt", "hunks" to JSONArray().put(json("content" to "b")))
+        assertFalse(diff(edited, b).matchesCommit(preview))
+    }
+
+    @Test fun commitRejectsIncompleteOrAmbiguousFileLists() {
+        val file = json("path" to "f")
+        val valid = json("files" to JSONArray().put(file))
+        val preview = valid.commitFiles()!!
+        for (invalid in listOf(
+            Json(), json("files" to JSONArray()), json("files" to JSONArray().put(file).put(file)),
+            json("files" to JSONArray().put(file).put(Json.NULL)),
+            json("files" to JSONArray().put(json("path" to ""))),
+            Json(valid.toString()).put("diffTooLarge", true),
+            Json(valid.toString()).put("truncated", true),
+            Json(valid.toString()).put("error", json("message" to "read failed")),
+        )) assertFalse(invalid.matchesCommit(preview))
+        assertFalse(json("files" to JSONArray()).matchesCommit(emptyList()))
+    }
+
+    @Test fun prChecksDistinguishForgeAndPipelineStates() {
+        assertEquals(PrCheckState.Success, prCheckState("success"))
+        assertEquals(PrCheckState.Failure, prCheckState("failure"))
+        assertEquals(PrCheckState.Failure, prCheckState("failed"))
+        assertEquals(PrCheckState.Running, prCheckState("IN_PROGRESS"))
+        assertEquals(PrCheckState.Running, prCheckState("running"))
+        assertEquals(PrCheckState.Waiting, prCheckState("pending"))
+        assertEquals(PrCheckState.Canceled, prCheckState("cancelled"))
+        assertEquals(PrCheckState.Skipped, prCheckState("skipped"))
+        assertEquals(PrCheckState.Unknown, prCheckState("unrecognized"))
+    }
+
+    @Test fun reviewMessageUsesOnlyTheNumberOfCommentsBeingSent() {
+        assertEquals("请处理附件中的 1 条代码审阅意见。", reviewMessage(1))
+        assertEquals("请处理附件中的 2 条代码审阅意见。", reviewMessage(2))
+        assertEquals("Please address the attached code review comment.", englishText(reviewMessage(1)))
+        assertEquals("Please address the 2 attached code review comments.",
+            formatUi(englishText("请处理附件中的 {0} 条代码审阅意见。"), 2))
+    }
+
     @Test fun respectsPerActionRemoteFieldsAndLegacyOrigin() {
         checkout.put("hasRemote", true)
         assertEquals("origin", checkout.gitRemote("pull"))

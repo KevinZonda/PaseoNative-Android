@@ -1,16 +1,21 @@
 package com.kevinzonda.paseo
 
+import android.app.Application
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +69,77 @@ class PredictiveBackTest {
             dispatcher.onBackPressed()
         }
         compose.runOnIdle { assertEquals(1, count) }
+    }
+
+    @Test fun settingsScrollSurvivesChangingMotionLayoutAndOpeningChildPages() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle {
+            PaseoModel(app).apply {
+                motion = true
+                navigate(Page.Settings)
+            }
+        }
+        var layout by mutableStateOf(WorkspaceLayout())
+        compose.setContent {
+            CompositionLocalProvider(LocalWorkspaceLayout provides layout, LocalMotion provides model.motion) {
+                Box(Modifier.height(200.dp)) {
+                    PageNavigation(model, model.motion) { page ->
+                        if (page == Page.Settings) Form {
+                            Spacer(Modifier.height(700.dp))
+                            BasicText("Motion")
+                        } else BasicText(page.name)
+                    }
+                }
+            }
+        }
+        val setting = compose.onNodeWithText("Motion")
+        setting.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { model.motion = false }
+        setting.assertIsDisplayed()
+        fun visitChild() {
+            compose.runOnIdle { model.navigate(Page.Diagnostics) }
+            compose.onNodeWithText("Diagnostics").assertIsDisplayed()
+            compose.runOnIdle { model.back() }
+            setting.assertIsDisplayed()
+        }
+        visitChild()
+        compose.runOnIdle { model.motion = true }
+        setting.assertIsDisplayed()
+        compose.runOnIdle { layout = WorkspaceLayout(navigation = 280) }
+        setting.assertIsDisplayed()
+        visitChild()
+        compose.runOnIdle { layout = WorkspaceLayout() }
+        setting.assertIsDisplayed()
+        visitChild()
+        compose.runOnIdle { model.back() }
+        compose.onNodeWithText("Home").assertIsDisplayed()
+        compose.runOnIdle { model.navigate(Page.Settings) }
+        setting.assertExists().assertIsNotDisplayed()
+    }
+
+    @Test fun fileBrowserScrollSurvivesMotionChangeAndPreviewWithoutAnimation() {
+        var path by mutableStateOf<String?>(null)
+        var motion by mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalMotion provides motion) {
+                Box(Modifier.height(200.dp)) {
+                    FileNavigation(path, { path = null }, { BasicText(it) }) {
+                        Form {
+                            Spacer(Modifier.height(700.dp))
+                            BasicText("Last file")
+                        }
+                    }
+                }
+            }
+        }
+        val last = compose.onNodeWithText("Last file")
+        last.performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { motion = false }
+        last.assertIsDisplayed()
+        compose.runOnIdle { path = "main.kt" }
+        compose.onNodeWithText("main.kt").assertIsDisplayed()
+        compose.runOnIdle { path = null }
+        last.assertIsDisplayed()
     }
 
     @Test fun filePreviewHonorsDirtyEditorThenPopsOnlyOneLayer() {

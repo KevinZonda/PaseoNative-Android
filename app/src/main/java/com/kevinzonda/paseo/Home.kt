@@ -350,8 +350,14 @@ fun Settings(m: PaseoModel) {
         }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            m.notices.enable(granted)
+            m.notices.enable(true, permissionGranted = granted)
         }
+    val notificationSettings =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            // Settings doesn't return a grant result. Read both channel states again.
+            m.notices.enable(true)
+        }
+    val packageName = LocalContext.current.packageName
     Screen(m, ui("设置")) {
         Form {
             Panel { Line(I.Dns, ui("主机"), m.active?.name ?: ui("未连接")) { m.navigate(Page.Hosts) } }
@@ -389,34 +395,22 @@ fun Settings(m: PaseoModel) {
                     m.glass = it
                     m.prefs.edit().putInt("glass", it).apply()
                 }
-                Line(
-                    I.Animation,
-                    ui("按压与切换动效"),
-                    end = {
-                        Toggle(
-                            ui("按压与切换动效"),
-                            m.motion,
-                            {
-                                m.motion = it
-                                m.prefs.edit().putBoolean("motion", it).apply()
-                            },
-                        )
-                    },
-                )
+                SwitchLine(I.Animation, ui("按压与切换动效"), m.motion) {
+                    m.motion = it
+                    m.prefs.edit().putBoolean("motion", it).apply()
+                }
                 ChatDisplayRow(m)
                 StreamFadeRow(m)
-                Line(
+                SwitchLine(
                     I.Image,
                     ui("自动预览图片"),
+                    m.autoPreviewImages,
                     subtitle = ui("自动加载消息中的工作区外图片和网络图片。网络图片可能消耗流量并暴露 IP 地址。"),
                     unlimitedSubtitle = true,
-                    end = {
-                        Toggle(ui("自动预览图片"), m.autoPreviewImages) {
-                            m.autoPreviewImages = it
-                            m.prefs.edit().putBoolean("autoPreviewImages", it).apply()
-                        }
-                    },
-                )
+                ) {
+                    m.autoPreviewImages = it
+                    m.prefs.edit().putBoolean("autoPreviewImages", it).apply()
+                }
                 Line(I.FormatSize, ui("消息字号"), end = { Text("${m.font.toInt()} sp") })
                 com.itos.coui.slider.Slider(
                     value = m.font,
@@ -447,32 +441,39 @@ fun Settings(m: PaseoModel) {
             }
             Section(ui("通知"))
             Panel {
-                Line(
+                SwitchLine(
                     I.NotificationsNone,
                     ui("会话提醒"),
+                    m.notify,
                     ui("接收主机分配的任务完成、报错、审批和终端提醒。"),
-                    end = {
-                        Toggle(
-                            ui("会话提醒"),
-                            m.notify,
-                            {
-                                if (it)
-                                    permission.launch(
-                                        android.Manifest.permission.POST_NOTIFICATIONS
-                                    )
-                                else {
-                                    m.notices.enable(false)
-                                }
-                            },
-                        )
-                    },
-                )
-                if (m.notify) {
+                ) {
+                    if (it) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    else m.notices.enable(false)
+                }
+                m.notices.blockedAccess?.let { blocked ->
                     Line(
+                        I.Settings,
+                        ui("在系统设置中开启提醒"),
+                        if (blocked == NotificationAccess.AppBlocked) ui("系统已关闭应用通知。")
+                        else ui("「任务完成」和「需要处理」均已关闭，请至少开启一项。"),
+                        unlimitedSubtitle = true,
+                    ) {
+                        runCatching {
+                            notificationSettings.launch(
+                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                            )
+                        }.onFailure { m.error = ui("无法打开系统设置，请手动开启通知") }
+                    }
+                }
+                if (m.notify) {
+                    SwitchLine(
                         I.Sync,
                         ui("后台跟踪任务"),
+                        m.notices.tracking,
                         ui("任务运行时同步进度。点通知中的停止跟踪可随时关闭，远端任务会继续运行。"),
-                        end = { Toggle(ui("后台跟踪任务"), m.notices.tracking, m.notices::track) },
+                        unlimitedSubtitle = true,
+                        change = m.notices::track,
                     )
                     CloudPushSettings(m)
                 }
@@ -504,12 +505,10 @@ fun Settings(m: PaseoModel) {
 @Composable
 internal fun VoiceInputSetting(m: PaseoModel) {
     val label = ui("显示语音输入按钮")
-    Line(I.GraphicEq, label, subtitle = ui("在输入框中显示听写和语音对话入口。"), end = {
-        Toggle(label, m.showVoiceInput) {
-            m.showVoiceInput = it
-            m.prefs.edit().putBoolean("showVoiceInput", it).apply()
-        }
-    })
+    SwitchLine(I.GraphicEq, label, m.showVoiceInput, subtitle = ui("在输入框中显示听写和语音对话入口。")) {
+        m.showVoiceInput = it
+        m.prefs.edit().putBoolean("showVoiceInput", it).apply()
+    }
 }
 
 @Composable

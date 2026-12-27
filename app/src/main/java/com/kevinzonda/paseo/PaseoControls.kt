@@ -229,18 +229,23 @@ internal fun PaseoSheet(
     back: CouiSheetButton? = null,
     trailing: CouiSheetButton? = null,
     modifier: Modifier = Modifier,
+    dismissEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val visible = remember { mutableStateOf(true) }
     val dismiss by rememberUpdatedState(close)
+    // COUI keeps the dialog mounted during exit. Veto dismissal before its visible state changes.
+    val canDismiss by rememberUpdatedState(dismissEnabled)
+    val requestDismiss: () -> Unit = { if (canDismiss) visible.value = false }
     val backdrop = rememberCouiWindowBackdrop()
     val glass = LocalGlassLevel.current > 0 && backdrop != null && LocalView.current.isHardwareAccelerated
     val closeLabel = ui("关闭")
     val closeButton = if (closeLabel.length <= 5 && title.length <= 12)
-        CouiSheetButton(onClick = { visible.value = false }, label = closeLabel)
-    else sheetAction(I.Close, closeLabel) { visible.value = false }
+        CouiSheetButton(onClick = requestDismiss, label = closeLabel, enabled = dismissEnabled)
+    else sheetAction(I.Close, closeLabel, requestDismiss).copy(enabled = dismissEnabled)
     val backMotion = remember { BackMotion() }
-    val nested = back?.enabled == true
+    val backButton = if (dismissEnabled) back else back?.copy(enabled = false)
+    val nested = backButton?.enabled == true
     BottomSheet(
         modifier = modifier.graphicsLayer {
             translationY = if (nested) 0f else size.height * .32f * backMotion.progress
@@ -249,11 +254,14 @@ internal fun PaseoSheet(
         material = if (glass) CouiSheetDefaults.material(LocalDark.current) else null,
         colors = com.itos.coui.dialog.CouiDialogDefaults.themeColors(LocalDark.current)
             .copy(surface = palette.background),
-        leadingButton = back ?: closeButton,
+        leadingButton = backButton ?: closeButton,
         trailingButton = if (back != null) closeButton else trailing,
         visible = visible,
-        showDragHandle = true,
-        nestedScrollEnabled = true,
+        onDismissRequest = requestDismiss,
+        draggable = dismissEnabled,
+        dismissOnClickOutside = dismissEnabled,
+        showDragHandle = dismissEnabled,
+        nestedScrollEnabled = dismissEnabled,
         scrollableContent = scrollable,
         dismissDescription = ui("关闭面板"),
         titleContent = {
@@ -264,11 +272,12 @@ internal fun PaseoSheet(
         },
     ) {
         // This handler must live in the dialog window. COUI owns the rest of the exit.
-        backMotion.HandleBack(visible.value) {
-            if (back?.enabled == true) {
+        androidx.activity.compose.BackHandler(enabled = !dismissEnabled) {}
+        backMotion.HandleBack(visible.value && dismissEnabled) {
+            if (backButton?.enabled == true) {
                 backMotion.reset()
-                back.onClick()
-            } else visible.value = false
+                backButton.onClick()
+            } else requestDismiss()
         }
         // Keep the dialog mounted until COUI finishes the drag/back exit transition.
         DisposableEffect(Unit) { onDispose { if (!visible.value) dismiss() } }

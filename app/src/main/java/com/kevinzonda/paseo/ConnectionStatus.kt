@@ -17,6 +17,7 @@ internal enum class ConnectionPhase { Connected, Connecting, Reconnecting, Offli
 
 internal fun HostSession.phaseAt(now: Long, grace: Boolean = true): ConnectionPhase = when {
     daemon != null -> ConnectionPhase.Connected
+    manualRetry -> ConnectionPhase.Reconnecting
     status == "连接被拒绝" -> ConnectionPhase.Refused
     now - disconnectedAt >= OFFLINE -> ConnectionPhase.Offline
     !wasOnline -> ConnectionPhase.Connecting
@@ -29,9 +30,9 @@ private fun connectionPhase(owner: HostSession, grace: Boolean): ConnectionPhase
     val since = owner.disconnectedAt
     val initial = owner.phaseAt(connectionClock(), grace)
     // A newly composed header must inherit the age of an existing outage.
-    return key(owner, since, initial, grace, owner.daemon) {
+    return key(owner, since, initial, grace, owner.daemon, owner.manualRetry) {
         val phase by produceState(initial) {
-            if (owner.daemon != null || initial == ConnectionPhase.Refused) return@produceState
+            if (owner.daemon != null || owner.manualRetry || initial == ConnectionPhase.Refused) return@produceState
             for (threshold in listOf(GRACE, OFFLINE)) {
                 delay((since + threshold - connectionClock()).coerceAtLeast(0L))
                 value = owner.phaseAt(connectionClock(), grace)
@@ -91,9 +92,12 @@ internal fun ConnectionSheet(m: PaseoModel, close: () -> Unit) {
                 else -> ui("正在自动重连。当前显示上次同步的内容，草稿不会自动发送。")
             }
             Hint(hint, Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
-            Cta(ui("立即重连"), modifier = Modifier.padding(horizontal = 16.dp)) {
+            Cta(
+                if (owner.manualRetry) ui("正在重连") else ui("立即重连"),
+                !owner.manualRetry,
+                Modifier.padding(horizontal = 16.dp),
+            ) {
                 if (m.activeSession === owner) m.retry()
-                close()
             }
         }
     }

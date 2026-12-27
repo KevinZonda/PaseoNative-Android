@@ -1,11 +1,37 @@
 package com.kevinzonda.paseo
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 internal data class GitWrite(
     val type: String,
     val args: Json = Json(),
     val stashes: List<GitStash>? = null,
     val pr: Json? = null,
+    val commit: GitCommit? = null,
 )
+
+internal class GitCommit(val files: List<Json>, val draft: GitCommitDraft)
+
+internal fun Json.commitFiles(): List<Json>? {
+    if (problem() != null || optBoolean("diffTooLarge") || optBoolean("truncated")) return null
+    val array = optJSONArray("files") ?: return null
+    val paths = mutableSetOf<String>()
+    return List(array.length()) { index ->
+        val file = array.optJSONObject(index) ?: return null
+        val path = file.opt("path") as? String ?: return null
+        if (path.isBlank() || !paths.add(path)) return null
+        file
+    }
+}
+
+// Compare only the file records. Request IDs and list order can change between reads.
+internal fun Json.matchesCommit(expected: List<Json>): Boolean {
+    val files = commitFiles() ?: return false
+    if (files.isEmpty() || files.size != expected.size) return false
+    val current = files.associateBy { it.str("path") }
+    return expected.all { file -> current[file.str("path")]?.toString() == file.toString() }
+}
 
 internal data class GitStash(val index: Int, val message: String, val branch: String)
 
@@ -76,7 +102,10 @@ internal fun PaseoModel.writeGit(owner: WorkspaceKey, status: Json, write: GitWr
             if (write.pr != null && info.obj("features").optBoolean("checkoutRefresh"))
                 client.refreshGit(cwd)
             val latest = client.rpc("checkout_status_request", json("cwd" to cwd))
-            check(status.sameCheckout(latest)) { changed }
+            if (!status.sameCheckout(latest)) {
+                write.commit?.draft?.changed = true
+                error(changed)
+            }
             if (info.workspaceAccess("read") &&
                 write.type in listOf("checkout_switch_branch_request", "checkout.rename_branch.request")
             ) {
@@ -93,11 +122,23 @@ internal fun PaseoModel.writeGit(owner: WorkspaceKey, status: Json, write: GitWr
                 check(result.optBoolean("githubFeaturesEnabled") &&
                     write.matchesPr(result.obj("status"), latest, info.obj("features"))) { changed }
             }
+            if (write.type == "checkout_commit_request") {
+                val commit = checkNotNull(write.commit)
+                check(valid() && commit.draft.branch == latest.str("currentBranch")) { changed }
+                // addAll has no atomic expected-snapshot parameter. Recheck under the
+                // workspace lock immediately before sending the mutation.
+                val fresh = client.readReviewDiff(cwd, "uncommitted", info)
+                if (!withContext(Dispatchers.Default) { fresh.matchesCommit(commit.files) }) {
+                    commit.draft.changed = true
+                    return@act
+                }
+            }
             check(valid()) { changed }
             val result = client.rpc(write.type, write.args.put("cwd", cwd), 180000)
             check(result.optBoolean("success", write.type == "checkout_pr_create_request")) {
                 ui("Git 操作失败")
             }
+            write.commit?.draft?.clear()
             if (valid()) error = result.str("url", ui("Git 操作完成"))
         } finally {
             explorer.gitWrites.remove(owner)

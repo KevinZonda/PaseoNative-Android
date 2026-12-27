@@ -67,7 +67,9 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
                     Field(value, ui("参数 {0}", i + 1), Modifier.weight(1f), multi = true) {
                         if (!busy) args[i] = it
                     }
-                    Action(I.RemoveCircleOutline, ui("移除参数 {0}", i + 1)) { if (!busy) args.removeAt(i) }
+                    Action(I.RemoveCircleOutline, ui("移除参数 {0}", i + 1), enabled = editable) {
+                        args.removeAt(i)
+                    }
                 }
             }
             FlowRow {
