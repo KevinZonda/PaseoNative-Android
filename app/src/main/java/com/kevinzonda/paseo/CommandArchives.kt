@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 

@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.NoteAdd
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -50,7 +47,7 @@ private fun ToolKind.icon(): ImageVector =
     when (this) {
         ToolKind.Command -> I.Terminal
         ToolKind.Read -> I.Description
-        ToolKind.Write -> Icons.AutoMirrored.Outlined.NoteAdd
+        ToolKind.Write -> I.NoteAdd
         ToolKind.Edit -> I.Edit
         ToolKind.Search -> I.Search
         ToolKind.Fetch -> I.Language

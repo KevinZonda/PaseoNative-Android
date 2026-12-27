@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -185,7 +184,7 @@ private fun RefSearch(
 ) {
     var query by remember { mutableStateOf("") }
     Sheet(if (p.isPr) ui("选择 PR") else ui("选择分支"), close) {
-        Field(query, if (p.isPr) ui("编号或标题") else ui("分支名称")) { query = it }
+        SearchField(query, if (p.isPr) ui("编号或标题") else ui("分支名称")) { query = it }
         Request(m, m.daemon, p.root, query, p.forge, load = { c ->
             delay(280)
             val args = json("cwd" to p.root, "query" to query.trim(), "limit" to 20)

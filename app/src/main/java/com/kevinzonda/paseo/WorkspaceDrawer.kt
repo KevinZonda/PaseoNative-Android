@@ -5,7 +5,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -63,55 +62,15 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        @Composable
-                        fun Tab(
-                            tab: ExplorerTab,
-                            icon: ImageVector,
-                            text: String,
-                            count: Int? = null,
+                        val count = changes.files?.size ?: 0
+                        FilterTabs(
+                            listOf(ui("文件"), ui("改动") + if (count > 0) " · $count" else ""),
+                            position.tab.ordinal,
+                            Modifier.weight(1f),
                         ) {
-                            val active = position.tab == tab
-                            val bg by
-                                animateColorAsState(
-                                    if (active) palette.surfaceVariant else Color.Transparent,
-                                    if (LocalMotion.current) tween(160) else snap(),
-                                    label = "workspace tab",
-                                )
-                            val tint = if (active) ink else muted
-                            Row(
-                                Modifier.clip(CouiShape(15.dp))
-                                    .background(bg)
-                                    .semantics { selected = active }
-                                    .clickable(role = Role.Tab) {
-                                        focus.clearFocus()
-                                        position.tab = tab
-                                    }
-                                    .heightIn(min = 44.dp)
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(icon, null, Modifier.size(18.dp), tint)
-                                Text(
-                                    text,
-                                    fontWeight =
-                                        if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = tint,
-                                    maxLines = 1,
-                                    fontSize = 16.sp,
-                                )
-                                if (count != null && count > 0)
-                                    Text(
-                                        count.toString(),
-                                        color = accent,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                            }
+                            focus.clearFocus()
+                            position.tab = ExplorerTab.entries[it]
                         }
-                        Tab(ExplorerTab.Files, I.FolderOpen, ui("文件"))
-                        Tab(ExplorerTab.Changes, I.Difference, ui("改动"), changes.files?.size)
-                        Spacer(Modifier.weight(1f))
                         Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                     }
                     Box(
@@ -213,7 +172,6 @@ private fun ExplorerFiles(
     var revision by remember { mutableIntStateOf(0) }
     val tree = remember(revision) { WorkspaceTree(client, cwd) }
     var query by remember { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<ExplorerEntry?>(null) }
     var reveal by remember { mutableStateOf("") }
@@ -233,21 +191,7 @@ private fun ExplorerFiles(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.weight(1f)
-                .tactile { menu = true }
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(state.sort.label, color = muted, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            Icon(
-                if (state.descending) I.ArrowDownward else I.ArrowUpward,
-                ui("排序"),
-                Modifier.size(16.dp),
-                muted,
-            )
-        }
+        ExplorerSortMenu(state, Modifier.weight(1f))
         Action(I.NoteAdd, ui("新建文件"), tint = muted) { creating = "file" }
         Action(I.CreateNewFolder, ui("新建文件夹"), tint = muted) { creating = "directory" }
         Action(
@@ -260,7 +204,7 @@ private fun ExplorerFiles(
         Action(I.Refresh, ui("刷新文件"), tint = muted) { revision++ }
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).keepPanelStill()) {
-        Field(query, ui("搜索工作区文件"), Modifier.fillMaxWidth()) { query = it }
+        SearchField(query, ui("搜索工作区文件"), Modifier.fillMaxWidth()) { query = it }
         if (query.isNotEmpty())
             Action(I.Close, ui("清空文件搜索"), Modifier.align(Alignment.CenterEnd), muted) {
                 query = ""
@@ -349,29 +293,6 @@ private fun ExplorerFiles(
             }
         }
     }
-    if (menu)
-        Sheet(ui("文件排序"), { menu = false }) {
-            ExplorerSort.entries.forEach { order ->
-                Line(if (state.sort == order) I.Check else I.Sort, order.label) {
-                    state.descending =
-                        if (state.sort == order) !state.descending else order != ExplorerSort.Name
-                    state.sort = order
-                    menu = false
-                }
-            }
-            Line(
-                if (state.descending) I.ArrowUpward else I.ArrowDownward,
-                if (state.descending) ui("升序") else ui("降序"),
-            ) {
-                state.descending = !state.descending
-                menu = false
-            }
-            Line(I.UnfoldLess, ui("折叠所有目录")) {
-                state.expanded = emptySet()
-                state.selected = "."
-                menu = false
-            }
-        }
     if (creating.isNotEmpty()) {
         val parent = remember { state.selected }
         CreateEntry(m, cwd, parent, creating, { creating = "" }) {

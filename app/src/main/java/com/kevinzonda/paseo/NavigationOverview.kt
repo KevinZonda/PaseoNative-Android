@@ -7,7 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -18,6 +17,9 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
+import com.itos.coui.floatingactionbutton.Fab
+import com.itos.coui.floatingtoolbar.CouiFloatingToolbarItem
+import com.itos.coui.floatingtoolbar.FloatingToolbar
 import kotlinx.coroutines.*
 
 private val logoColors =
@@ -195,8 +197,8 @@ internal fun NavigationHeader(
     m: PaseoModel,
     host: Host,
     drawer: Boolean,
-    activeFilter: Boolean,
-    filters: () -> Unit,
+    filter: NavigationFilter,
+    changeFilter: (NavigationFilter) -> Unit,
     hosts: () -> Unit,
     home: () -> Unit,
 ) {
@@ -249,7 +251,7 @@ internal fun NavigationHeader(
             Modifier.background(palette.surfaceVariant, CircleShape)
                 .padding(horizontal = 5.dp, vertical = 2.dp)
         ) {
-            Action(I.FilterList, ui("筛选会话"), tint = if (activeFilter) accent else ink, click = filters)
+            SessionFilterButton(m, filter, changeFilter)
             Action(I.Dns, ui("切换主机"), click = hosts)
         }
     }
@@ -274,36 +276,55 @@ internal fun NavigationDock(
             )
     ) {
         Row(
-            Modifier.fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().padding(end = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.height(54.dp).glass(backdrop, 27.dp, m.glass).padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Action(I.Search, ui("搜索"), Modifier.size(46.dp), click = search)
-                Action(I.Settings, ui("设置"), Modifier.size(46.dp), click = settings)
-                Action(I.MoreHoriz, ui("更多操作"), Modifier.size(46.dp), click = more)
-            }
-            if (m.daemon != null) {
-                Box(
-                    Modifier.size(54.dp)
-                        .shadow(6.dp, CircleShape)
-                        .background(accent, CircleShape)
-                        .tactile(create),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(I.Add, ui("新建会话"), Modifier.size(29.dp), tint = palette.onPrimary)
-                }
-            } else
-                Action(
-                    I.Refresh,
-                    ui("重新连接"),
-                    Modifier.size(54.dp).glass(backdrop, 27.dp, m.glass),
-                    click = retry,
+            val online = m.daemon != null
+            val label = if (online) ui("新建会话") else ui("重新连接")
+            val action = if (online) create else retry
+            val icon = if (online) I.Add else I.Refresh
+            if (useFloatingControls()) {
+                val items = listOf(
+                    CouiFloatingToolbarItem(DockAction.Search, ui("搜索"), I.Search),
+                    CouiFloatingToolbarItem(DockAction.Settings, ui("设置"), I.Settings),
+                    CouiFloatingToolbarItem(DockAction.More, ui("更多操作"), I.MoreHoriz),
                 )
+                FloatingToolbar(
+                    modifier = Modifier.widthIn(max = 236.dp).weight(1f, fill = false),
+                    items = items,
+                    onItemClick = {
+                        when (it) {
+                            DockAction.Search -> search()
+                            DockAction.Settings -> settings()
+                            DockAction.More -> more()
+                        }
+                    },
+                    backdrop = backdrop,
+                )
+                Fab(
+                    modifier = Modifier.padding(bottom = 8.dp),
+                    backdrop = backdrop,
+                    onClick = action,
+                    contentColor = palette.onPrimary,
+                ) {
+                    Icon(icon, label, Modifier.size(27.dp), tint = palette.onPrimary)
+                }
+            } else {
+                Row(
+                    Modifier.padding(start = 16.dp, top = 16.dp, bottom = 24.dp)
+                        .height(44.dp).glass(backdrop, 22.dp, m.glass).padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Action(I.Search, ui("搜索"), click = search)
+                    Action(I.Settings, ui("设置"), click = settings)
+                    Action(I.MoreHoriz, ui("更多操作"), click = more)
+                }
+                Action(icon, label, Modifier.padding(bottom = 8.dp).size(56.dp)
+                    .background(accent, CircleShape), tint = palette.onPrimary, click = action)
+            }
         }
     }
 }
+
+private enum class DockAction { Search, Settings, More }

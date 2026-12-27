@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -103,7 +102,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                             compareBy<Json> { it.str("kind") != "directory" }
                                 .thenBy { it.str("name").lowercase() }
                         )
-                Field(search, ui("筛选当前目录"), Modifier.padding(horizontal = 16.dp)) { search = it }
+                SearchField(search, ui("筛选当前目录")) { search = it }
                 LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
                     items(list, key = { it.str("path") }) { entry ->
                         val folder = entry.str("kind") == "directory"

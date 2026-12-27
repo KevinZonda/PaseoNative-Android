@@ -2,7 +2,6 @@ package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -192,7 +191,7 @@ private fun ScheduleChoice(
     Line(if (open) I.ExpandLess else I.ExpandMore, label, title, end = {}) { open = !open }
     if (open) {
         var search by remember { mutableStateOf("") }
-        if (options.size > 7) Field(search, ui("查找{0}", label)) { search = it }
+        if (options.size > 7) SearchField(search, ui("查找{0}", label)) { search = it }
         val matches = options.filter { it.second.contains(search, true) || it.first.contains(search, true) }
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
             items(matches) { (id, value) ->

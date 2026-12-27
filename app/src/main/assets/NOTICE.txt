@@ -32,3 +32,6 @@ https://github.com/androidx/media
 See rich-math/NOTICE.txt for AndroidMath, FreeType, math fonts, the Android NDK
 runtime, Mermaid, jsoup and accompanying license files. The bundled math library
 is the unmodified AndroidMath v1.1.0 AAR from JitPack.
+
+Lucide 0.468.0 (lucide-static), ISC and MIT (lucide-LICENSE.txt).
+SVG paths converted to Compose vectors. https://lucide.dev

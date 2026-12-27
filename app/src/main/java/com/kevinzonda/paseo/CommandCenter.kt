@@ -3,11 +3,9 @@ package com.kevinzonda.paseo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.focus.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 
@@ -45,8 +43,6 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         CommandFiles(m, client, work) { files = false }
         return
     }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(focus, files) { focus.requestFocus() }
     val needle = query.trim()
     val words = remember(needle) { commandWords(needle) }
     val all = tab == CenterTab.All
@@ -86,15 +82,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
             archives += commandArchives(client, work.id, needle, false)
     }
 
-    Screen(m, ui("搜索与命令"), buttons = {
-        if (query.isNotEmpty()) Action(I.Close, ui("清空搜索")) { query = "" }
-    }) {
-        Field(query, ui("工作区、会话或操作"), Modifier.padding(horizontal = 16.dp).focusRequester(focus)) {
-            query = it
-        }
-        SelectRow("", CenterTab.entries.map { it.label }, tab.ordinal) {
-            tab = CenterTab.entries[it]
-        }
+    Screen(m, ui("搜索与命令")) {
+        SearchField(query, ui("工作区、会话或操作"), autoFocus = true) { query = it }
+        FilterTabs(CenterTab.entries.map { it.label }, tab.ordinal) { tab = CenterTab.entries[it] }
         val scroll = rememberLazyListState()
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -188,12 +178,10 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
         return
     }
     BackHandler(onBack = close)
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Action(I.ArrowBack, ui("返回搜索"), click = close)
-            Field(query, ui("搜索文件"), Modifier.weight(1f).focusRequester(focus)) { query = it }
+            SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = true) { query = it }
         }
         Section("${client.host.name} · ${work.title}")
         val needle = query.trim()

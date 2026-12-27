@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -149,7 +148,7 @@ internal fun ImportSessions(
             }
         }
         if (features.optBoolean("importSessionSearch"))
-            Field(search, ui("搜索历史会话"), Modifier.padding(horizontal = 16.dp)) { search = it }
+            SearchField(search, ui("搜索历史会话")) { search = it }
         else Hint(ui("更新主机后可搜索会话"), Modifier.padding(horizontal = 16.dp))
         if (failure.isNotBlank())
             Text(failure, Modifier.padding(16.dp), color = palette.error, maxLines = 3)

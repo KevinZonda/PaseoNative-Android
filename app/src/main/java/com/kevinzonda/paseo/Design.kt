@@ -9,8 +9,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -24,6 +22,8 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
+import com.itos.coui.motion.couiPressMotion
+import com.itos.coui.motion.rememberCouiPressMotion
 import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
@@ -47,7 +47,6 @@ val muted
     @Composable get() = palette.onSurfaceVariant
 val accent
     @Composable get() = palette.primary
-val I = Icons.Outlined
 val green
     @Composable get() = if (LocalDark.current) Color(0xff63d6a8) else Color(0xff158460)
 
@@ -120,23 +119,15 @@ fun Modifier.tactile(click: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val held by source.collectIsPressedAsState()
     val motion = LocalMotion.current
-    val amount by
-        animateFloatAsState(
-            targetValue = if (held) 1f else 0f,
-            animationSpec =
-                when {
-                    !motion -> snap()
-                    held -> tween(78, easing = FastOutSlowInEasing)
-                    else -> spring(dampingRatio = .67f, stiffness = 640f)
-                },
-            label = "Press depth",
-        )
-    // The hit area and its neighbours are independent of the visual transform.
-    return clickable(interactionSource = source, indication = null, onClick = click).graphicsLayer {
-        scaleX = if (motion) 1f - .062f * amount else 1f
-        scaleY = scaleX
-        alpha = 1f - .18f * amount.coerceIn(0f, 1f)
-    }
+    val press = rememberCouiPressMotion()
+    // Keep the hit target stable and cancel the press when a scroll consumes the gesture.
+    return couiPressMotion(press, enabled = motion, cancelOnConsumedMove = true)
+        .clickable(interactionSource = source, indication = null, onClick = click)
+        .graphicsLayer {
+            scaleX = if (motion) press.scale.value else 1f
+            scaleY = scaleX
+            alpha = if (held) .84f else 1f
+        }
 }
 
 @Composable
@@ -286,20 +277,14 @@ fun Screen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(60.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Action(I.ArrowBack, ui("返回"), click = { m.back() })
-            Text(
-                title,
-                Modifier.weight(1f).padding(horizontal = 5.dp),
-                fontSize = 21.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        ControlSurface(Modifier) { backdrop ->
+            com.itos.coui.topappbar.TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { Action(I.ArrowBack, ui("返回"), click = { m.back() }) },
+                actions = buttons,
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                backdrop = backdrop,
             )
-            buttons()
         }
         content()
     }

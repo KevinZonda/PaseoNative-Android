@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -90,6 +89,8 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalDark provides dark,
                 LocalMotion provides motionAllowed(m.motion),
+                LocalGlassLevel provides m.glass,
+                com.itos.coui.effect.LocalCouiContourGlowEnabled provides (m.glass == 2),
             ) {
                 CouiTheme(darkTheme = dark, colorScheme = colors.scheme) {
                     CompositionLocalProvider(LocalPaseoPalette provides colors) { NativeApp(m) }
@@ -114,9 +115,9 @@ fun NativeApp(m: PaseoModel) {
             AnimatedContent(
                 m.page,
                 transitionSpec = {
-                    val ms = if (motion) 215 else 0
+                    val ms = if (motion) 245 else 0
                     (fadeIn(tween(ms)) +
-                        slideInHorizontally(tween(ms)) {
+                        slideInHorizontally(if (motion) spring(dampingRatio = .92f, stiffness = 540f) else snap()) {
                             if (targetState == Page.Home) -it / 10 else it / 9
                         }) togetherWith fadeOut(tween(ms / 2))
                 },

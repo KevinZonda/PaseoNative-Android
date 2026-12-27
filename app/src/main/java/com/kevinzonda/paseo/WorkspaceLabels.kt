@@ -2,9 +2,6 @@ package com.kevinzonda.paseo
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +25,7 @@ internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (Stri
     val client = m.daemon ?: return
     val guard = navigationGuard(m)
     if (m.info.obj("features").optBoolean("workspaceLabels") && m.info.workspaceAllows("workspace.read"))
-        Line(Icons.AutoMirrored.Outlined.Label, ui("工作区标签"), w.values("labels").joinToString(" · ")) {
+        Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(" · ")) {
             setMenu("workspaceLabels")
         }
     val request = workspaceAttentionRequest(m.info, w.str("status")) ?: return
@@ -126,7 +123,7 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
                         name,
                         end = {
                             Icon(
-                                Icons.AutoMirrored.Outlined.Label,
+                                I.Label,
                                 item.str("color"),
                                 tint = labelColors[item.str("color")] ?: muted,
                             )

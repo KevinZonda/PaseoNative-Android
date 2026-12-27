@@ -6,7 +6,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
@@ -16,8 +15,57 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import com.itos.coui.backdrop.*
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.menu.Menu
+import com.itos.coui.menu.couiMenuAnchor
+import com.itos.coui.menu.rememberCouiMenuAnchor
 import kotlinx.coroutines.*
+
+private fun PaseoModel.filterCounts(): List<Pair<NavigationFilter, Int>> {
+    val hosts = connections
+    val online = hosts.any { it.daemon != null }
+    return NavigationFilter.entries
+        .filter { online || it == NavigationFilter.All || it == NavigationFilter.Cached }
+        .map { option ->
+            option to hosts.sumOf { owner ->
+                owner.agents.count { option.accepts(it, owner.daemon != null, owner.cachedIds) }
+            }
+        }
+}
+
+@Composable
+internal fun SessionFilterButton(
+    m: PaseoModel,
+    filter: NavigationFilter,
+    changeFilter: (NavigationFilter) -> Unit,
+) {
+    val anchor = rememberCouiMenuAnchor()
+    var expanded by remember { mutableStateOf(false) }
+    // Keep the previous snapshot during the exit animation. Avoid counting sessions on every frame.
+    var choices by remember { mutableStateOf<List<Pair<NavigationFilter, Int>>>(emptyList()) }
+    Box {
+        Action(I.FilterList, ui("筛选会话"), Modifier.couiMenuAnchor(anchor),
+            tint = if (filter != NavigationFilter.All) accent else ink) {
+            choices = m.filterCounts()
+            anchor.open { expanded = true }
+        }
+        if (choices.isNotEmpty()) {
+            Menu(
+                expanded = expanded,
+                anchor = anchor,
+                items = choices.map { (option, count) ->
+                    CouiMenuItem(option, "${option.label} · $count", selected = option == filter)
+                },
+                showSelectionCheckmark = true,
+                onDismissRequest = { expanded = false },
+                onItemClick = { choice ->
+                    expanded = false
+                    changeFilter(choice.value)
+                },
+            )
+        }
+    }
+}
 
 @Composable
 internal fun NavigationMenus(
@@ -38,12 +86,7 @@ internal fun NavigationMenus(
     when (menu) {
         "filter" ->
             Sheet(ui("筛选会话"), dismiss) {
-                NavigationFilter.entries
-                    .filter { m.connections.any { host -> host.daemon != null } || it in setOf(NavigationFilter.All, NavigationFilter.Cached) }
-                    .forEach { option ->
-                        val count = m.connections.sumOf { owner ->
-                            owner.agents.count { option.accepts(it, owner.daemon != null, owner.cachedIds) }
-                        }
+                m.filterCounts().forEach { (option, count) ->
                         Line(
                             if (option == filter) I.CheckCircle else I.RadioButtonUnchecked,
                             option.label,

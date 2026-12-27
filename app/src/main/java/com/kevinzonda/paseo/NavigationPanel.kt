@@ -7,7 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -47,7 +46,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
         }
     val focus = LocalFocusManager.current
-    val requester = remember { FocusRequester() }
     val list = rememberLazyListState()
     val backdrop = rememberCouiBackdrop()
     val grouped = remember(m) {
@@ -102,7 +100,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     BackHandler(searching) { hideSearch() }
     LaunchedEffect(searching, filter, query) {
         if (searching || filter != NavigationFilter.All) list.scrollToItem(0)
-        if (searching && query.isEmpty()) requester.requestFocus()
     }
     LaunchedEffect(m.daemon, anyOnline) {
         if (!online) {
@@ -132,26 +129,20 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .padding(horizontal = 10.dp)
         ) {
             if (searching) {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Field(
-                        query,
-                        ui("搜索会话、项目、标签或模型"),
-                        Modifier.weight(1f).keepPanelStill().focusRequester(requester),
-                    ) {
-                        query = it
-                    }
-                    Action(I.Close, ui("清除搜索")) { hideSearch() }
-                }
+                SearchField(
+                    query,
+                    ui("搜索会话、项目、标签或模型"),
+                    Modifier.keepPanelStill(),
+                    autoFocus = true,
+                    onCancel = ::hideSearch,
+                ) { query = it }
             } else {
                 NavigationHeader(
                     m,
                     host,
                     drawer,
-                    filter != NavigationFilter.All,
-                    { menu = "filter" },
+                    filter,
+                    { filter = it },
                     { menu = "hosts" },
                     { goHome() },
                 )
@@ -450,7 +441,7 @@ internal fun NavigationSession(
     val label = navigationStatusLabel(status, cached)
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
+            .clip(com.itos.coui.shape.CouiShape(15.dp))
             .background(if (selected) palette.surfaceVariant else Color.Transparent)
             .clickable(onClick = open)
             .semantics {

@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -45,13 +44,7 @@ internal fun PluginGallery(m: PaseoModel) {
                 busy -> Empty(I.Extension, ui("正在等待主机完成操作…"))
                 else -> Request(m, refresh, load = { it.rpc("plugin.list.request") }) { data ->
                     val plugins = remember(data) { data.rows("plugins") }
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                        for (item in PluginTab.entries) {
-                            LinkButton({ tab = item }) {
-                                if (item == tab) Tag(item.label) else Text(item.label)
-                            }
-                        }
-                    }
+                    FilterTabs(PluginTab.entries.map { it.label }, tab.ordinal) { tab = PluginTab.entries[it] }
                     when {
                         tab == PluginTab.Installed -> InstalledPlugins(m, plugins, access, ask)
                         !access.manage -> Empty(I.Extension, ui("需要主机管理权限"))
@@ -98,7 +91,7 @@ private fun InstalledPlugins(m: PaseoModel, plugins: List<Json>, access: PluginA
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Json?>(null) }
     val rows = remember(plugins, query) { filterPlugins(plugins, query) }
-    Field(query, ui("搜索已安装插件"), Modifier.padding(horizontal = 16.dp)) { query = it }
+    SearchField(query, ui("搜索已安装插件")) { query = it }
     LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         item {
             if (!access.manage) Hint(ui("当前连接只有读取权限"))

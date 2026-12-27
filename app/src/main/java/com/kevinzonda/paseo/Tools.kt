@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -26,7 +25,7 @@ import kotlinx.coroutines.*
 fun Search(m: PaseoModel) {
     var q by rememberSaveable { mutableStateOf("") }
     Screen(m, ui("查找消息")) {
-        Field(q, ui("搜索正文或工具调用"), Modifier.padding(horizontal = 16.dp)) { q = it }
+        SearchField(q, ui("搜索正文或工具调用")) { q = it }
         val matches =
             remember(m.entries, q) {
                 m.entries.filter { e ->
@@ -81,7 +80,7 @@ fun Archive(m: PaseoModel) {
     var selected by remember(m.daemon) { mutableStateOf<Json?>(null) }
     Screen(m, ui("已归档")) {
         SelectRow("", listOf(ui("会话"), ui("工作区")), section) { section = it }
-        Field(q, ui("搜索归档"), Modifier.padding(horizontal = 16.dp)) { q = it }
+        SearchField(q, ui("搜索归档")) { q = it }
         if (section == 1) {
             ArchivedWorkspaces(m, q.trim())
             return@Screen

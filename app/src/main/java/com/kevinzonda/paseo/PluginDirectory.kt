@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -22,7 +21,7 @@ internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginCha
                 .sortedWith(compareBy<Json> { featured.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
                     .thenByDescending { it.optInt("installs") })
         }
-        Field(query, ui("搜索名称、描述或作者"), Modifier.padding(horizontal = 16.dp)) { query = it }
+        SearchField(query, ui("搜索名称、描述或作者")) { query = it }
         LazyRow(Modifier.fillMaxWidth()) {
             fun LazyListScope.categoryOption(slug: String, label: String) = item {
                 LinkButton({ category = slug }) {

@@ -4,10 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Comment
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.font.FontFamily
@@ -83,7 +79,7 @@ internal fun ReviewFiles(
                         end = {
                             Tag("+${file.optInt("additions")}  −${file.optInt("deletions")}", green)
                             if (!locked && discardPaths(m.info, mode, file) != null)
-                                Action(Icons.AutoMirrored.Outlined.Undo, ui("放弃 {0} 的改动", path), tint = palette.error) {
+                                Action(I.Undo, ui("放弃 {0} 的改动", path), tint = palette.error) {
                                     discard = file
                                 }
                         },
@@ -139,7 +135,7 @@ internal fun ReviewFiles(
             Hint(ui("发送给 · {0}", agent?.title.orEmpty()))
             comments.values.forEach { comment ->
                 Line(
-                    Icons.AutoMirrored.Outlined.Comment,
+                    I.Comment,
                     comment.line.location,
                     comment.body,
                     end = {

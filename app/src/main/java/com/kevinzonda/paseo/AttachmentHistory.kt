@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.text.style.TextOverflow

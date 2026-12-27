@@ -5,10 +5,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.Reply
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -162,7 +158,7 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Action(
-                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            I.ArrowBack,
                             ui("返回子代理列表"),
                             tint = muted,
                             click = state::showList,
@@ -225,7 +221,7 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.Reply, null, Modifier.size(17.dp))
+                            Icon(I.Reply, null, Modifier.size(17.dp))
                             Text(ui("返回父会话"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
