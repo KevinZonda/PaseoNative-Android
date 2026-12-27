@@ -1,12 +1,17 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -16,7 +21,28 @@ import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.floatingtoolbar.CouiFloatingToolbarDefaults
+import com.itos.coui.motion.couiPressMotion
+import com.itos.coui.motion.couiTouchMotion
+import com.itos.coui.motion.rememberCouiPressMotion
+import com.itos.coui.motion.rememberCouiTouchMotion
 import com.itos.coui.shape.CouiShape
+
+@Composable
+private fun Modifier.islandMotion(): Modifier {
+    if (!LocalMotion.current) return this
+    val touch = rememberCouiTouchMotion(expanded = true)
+    val press = rememberCouiPressMotion()
+    // COUI observes movement. Consume drags past touch slop to cancel the button's click.
+    return couiTouchMotion(touch, expanded = true)
+        .couiPressMotion(press, enabled = true)
+        .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
+        .graphicsLayer {
+            translationX = touch.translationX.value
+            translationY = touch.translationY.value
+            scaleX = touch.scaleX.value * press.scale.value
+            scaleY = touch.scaleY.value * press.scale.value
+        }
+}
 
 // The kit's full-width FloatingToolbar owns bottom insets and centers its menu.
 // Share its material and dimensions while anchoring to either edge inside the drawer.
@@ -42,7 +68,7 @@ internal fun NavigationIsland(
     val renderer = remember(canBlur) {
         if (canBlur) runCatching { CouiFloatingRenderer.standalone() }.getOrNull() else null
     }
-    Box(contentAlignment = Alignment.Center) {
+    Box(Modifier.islandMotion(), contentAlignment = Alignment.Center) {
         Box(
             Modifier.matchParentSize().padding(vertical = (target - height) / 2)
                 .then(
@@ -94,9 +120,12 @@ internal fun PhoneNavigationHeader(
                 Text(host.name, color = muted, fontSize = 12.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
         }
+        val filterTint by animateColorAsState(
+            if (filter == NavigationFilter.All) ink else accent,
+            if (LocalMotion.current) tween(170) else snap(), label = "Filter icon",
+        )
         NavigationIsland(backdrop, m.glass) {
-            IslandAction(I.FilterList, ui("筛选会话"),
-                if (filter == NavigationFilter.All) ink else accent, filters)
+            IslandAction(I.FilterList, ui("筛选会话"), filterTint, filters)
             IslandAction(I.Dns, ui("切换主机"), click = hosts)
         }
     }

@@ -39,6 +39,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     var searching by rememberSaveable { mutableStateOf(false) }
     var filter by LocalSessionFilter.current
     val split = LocalWorkspaceLayout.current.split
+    val motion = LocalMotion.current && !split
     val tabletWarning = split && remember(m.reports) {
         navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
     }
@@ -128,18 +129,31 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .padding(bottom = if (split) 74.dp else 0.dp)
         ) {
             if (split) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
-            else if (!searching) ControlSurface(Modifier) { header ->
-                PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
+            AnimatedContent(
+                targetState = searching || split,
+                transitionSpec = {
+                    if (!motion) (EnterTransition.None togetherWith ExitTransition.None) using null
+                    else {
+                        val pivot = TransformOrigin(.85f, .5f)
+                        (fadeIn(tween(170)) + scaleIn(tween(190), .94f, pivot)) togetherWith
+                            (fadeOut(tween(105)) + scaleOut(tween(120), .94f, pivot)) using
+                            SizeTransform(clip = false) { _, _ -> tween(190) }
+                    }
+                },
+                label = "Navigation search",
+            ) { showSearch ->
+                if (showSearch) Column {
+                    SearchField(
+                        query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
+                        Modifier.keepPanelStill(),
+                        autoFocus = searching, onCancel = ::hideSearch,
+                    ) { query = it }
+                    Spacer(Modifier.height(6.dp))
+                    SessionFilters(m, filter) { filter = it }
+                } else ControlSurface(Modifier) { header ->
+                    PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
+                }
             }
-            if (searching || split) {
-                SearchField(
-                    query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
-                    Modifier.keepPanelStill(),
-                    autoFocus = searching, onCancel = ::hideSearch,
-                ) { query = it }
-                Spacer(Modifier.height(6.dp))
-            }
-            if (split || searching) SessionFilters(m, filter) { filter = it }
             if (filter == NavigationFilter.Cached || filter == NavigationFilter.Attention ||
                 (!split && !searching && filter != NavigationFilter.All))
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -370,8 +384,15 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 otherHosts(m, others, filtered, guard, ::end)
             }
         }
-        if (!searching || split)
-            Box(Modifier.align(Alignment.BottomCenter), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible = !searching || split,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = if (motion) fadeIn(tween(170)) + slideInVertically(tween(190)) { it / 3 }
+                else EnterTransition.None,
+            exit = if (motion) fadeOut(tween(105)) + slideOutVertically(tween(120)) { it / 3 }
+                else ExitTransition.None,
+        ) {
+            Box(contentAlignment = Alignment.BottomCenter) {
                 if (!split) Box(Modifier.fillMaxWidth().height(88.dp).background(
                     Brush.verticalGradient(
                         0f to palette.background.copy(0f),
@@ -394,6 +415,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     },
                 )
             }
+        }
     }
     NavigationMenus(
         m,
