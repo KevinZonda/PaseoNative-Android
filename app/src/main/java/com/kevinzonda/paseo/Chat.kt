@@ -71,7 +71,6 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
             }
         } else LaunchedEffect(review) { m.notices.finishReview() }
     }
-    val running = connected && a.busy && approvals.isEmpty()
     val changesRow = remember(m.entries) {
         m.entries.lastOrNull { entry ->
             entry.type == "tool_call" && when (toolKind(entry)) {
@@ -127,6 +126,9 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
             }
         }
     val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
+    // The inline compaction marker already conveys activity. Keep list offsets in sync.
+    val compacting = remember(rows) { rows.any { it.pendingCompaction } }
+    val running = connected && a.busy && approvals.isEmpty() && !compacting
     var streamTarget by remember { mutableStateOf("") }
     var following by rememberSaveable {
         mutableStateOf(

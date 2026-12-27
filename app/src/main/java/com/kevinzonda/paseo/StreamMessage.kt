@@ -179,7 +179,11 @@ internal fun StreamMessage(
                         lineHeight = 21.sp,
                     )
                 }
-            "compaction" -> Hint(if (item.str("status") == "loading") ui("正在压缩上下文…") else ui("上下文已压缩"))
+            "compaction" -> CompactionMarker(
+                row,
+                active = connected && row.pendingCompaction &&
+                    (running ?: (!readOnly && m.agent?.busy == true)),
+            )
             "provider_switch" -> Hint(ui("已切换至 ") + item.str("toModel", item.str("toProvider")))
             "plugin" ->
                 Hint(

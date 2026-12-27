@@ -153,11 +153,18 @@ internal data class StreamFooter(
 private fun parseTime(iso: String): Long? =
     if (iso.isEmpty()) null else runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
 
-internal fun streamTime(entry: Entry): String {
+internal fun StreamRow.compactionDuration(): Long? {
+    if (entries.size != 2) return null
+    val start = parseTime(entries.first().at) ?: return null
+    val end = parseTime(entries.last().at) ?: return null
+    return (end - start).takeIf { it >= 0 }
+}
+
+internal fun streamTime(entry: Entry, seconds: Boolean = false): String {
     val ms = parseTime(entry.at) ?: return ""
     val local = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
     val pattern = if (local.toLocalDate() == java.time.LocalDate.now()) "HH:mm" else "MM/dd HH:mm"
-    return local.format(DateTimeFormatter.ofPattern(pattern))
+    return local.format(DateTimeFormatter.ofPattern(if (seconds) "$pattern:ss" else pattern))
 }
 
 internal fun streamDuration(ms: Long): String {
@@ -173,6 +180,7 @@ internal fun streamDuration(ms: Long): String {
 internal data class StreamRow(
     val entries: List<Entry>,
     val footer: StreamFooter? = null,
+    val pendingCompaction: Boolean = false,
 ) {
     val id
         get() = entries.first().id
@@ -196,6 +204,8 @@ private val Entry.groupable: Boolean
  * Group only contiguous tools inside one visual turn. Keep assistant text and agent launches apart.
  */
 internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
+    // Keep the raw events in history. A prepend or reconnect can supply either half later.
+    var pending = -1
     var start = 0
     while (start < entries.size) {
         var end = start + 1
@@ -233,9 +243,37 @@ internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
             if (entries[i].groupable) while (limit < end && entries[limit].groupable) limit++
             val group =
                 if (limit == i + 1) listOf(entries[i]) else entries.subList(i, limit).toList()
-            add(StreamRow(group, footer.takeIf { limit == end }))
+            val row = StreamRow(group, footer.takeIf { limit == end })
+            val entry = group.first()
+            val open = getOrNull(pending)
+            if (open != null && entry.type == "user_message" &&
+                (entry.turn.isEmpty() || entry.turn != open.entries.first().turn)
+            ) pending = -1
+            if (entry.type == "compaction") {
+                val status = entry.item.str("status")
+                val turn = open?.entries?.first()?.turn.orEmpty()
+                if (status == "completed" && open != null &&
+                    (turn.isEmpty() || entry.turn.isEmpty() || turn == entry.turn)
+                ) {
+                    // Both ids remain valid for search and reading-position restoration.
+                    this[pending] = open.copy(entries = open.entries + entry)
+                    if (row.footer != null) this[lastIndex] = last().copy(footer = row.footer)
+                    pending = -1
+                    i = limit
+                    continue
+                }
+                pending = if (status == "loading") size else -1
+            }
+            add(row)
             i = limit
         }
         start = end
+    }
+    if (pending >= 0) {
+        val row = this[pending]
+        val turn = row.entries.first().turn
+        val tail = entries.last().turn
+        if (turn.isEmpty() || tail.isEmpty() || turn == tail)
+            this[pending] = row.copy(pendingCompaction = true)
     }
 }
