@@ -1,0 +1,59 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Job
+
+/** A saved pairing owns its socket, directory stream and retry job even while another host is open. */
+internal class HostSession(initial: Host) {
+    var host by mutableStateOf(initial)
+    var status by mutableStateOf("正在连接")
+    var daemon by mutableStateOf<Daemon?>(null)
+    var info by mutableStateOf(Json())
+    var spaces by mutableStateOf(emptyList<Json>())
+    var agents by mutableStateOf(emptyList<Json>())
+    var cachedIds by mutableStateOf(emptySet<String>())
+    var directoryTime by mutableLongStateOf(0L)
+    var cacheError by mutableStateOf(false)
+    var cacheGeneration = 0L
+    var pendingDirectory: Job? = null
+    var loop: Job? = null
+    var wire: Daemon? = null
+    var refreshing = false
+    var refreshSerial = 0
+    val directoryEvents = mutableListOf<Pair<String, Json>>()
+
+    fun findAgent(space: String, id: String) =
+        agents.firstOrNull { it.id == id && it.str("workspaceId") == space }
+
+    fun upsert(a: Json) {
+        if (a.id.isBlank()) return
+        agents = (listOf(a) + agents.filterNot { it.id == a.id }).sortedByDescending {
+            it.str("updatedAt")
+        }
+    }
+
+    fun removeWorkspace(id: String) {
+        spaces = spaces.filterNot { it.id == id }
+        agents = agents.filterNot { it.str("workspaceId") == id }
+    }
+
+    fun stop() {
+        loop?.cancel()
+        loop = null
+        pendingDirectory?.cancel()
+        pendingDirectory = null
+        wire?.close()
+        wire = null
+        daemon = null
+        refreshing = false
+        directoryEvents.clear()
+    }
+}
+
+// Old installations only authorized automatic reconnection to the last host. Keep the new
+// parallel set across app restarts, respecting a deliberate disconnect or a removed pairing.
+internal fun startupHosts(hosts: List<Host>, active: String?, enabled: Set<String>?) =
+    hosts.filter { it.uid == active || enabled?.contains(it.uid) == true }
+        .distinctBy { it.uid }
+        .sortedByDescending { it.uid == active }
+

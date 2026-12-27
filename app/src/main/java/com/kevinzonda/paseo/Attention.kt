@@ -60,6 +60,9 @@ internal data class AlertRoute(
     fun encode() = json("host" to host, "space" to space, "target" to target,
         "terminal" to terminal, "request" to request)
 
+    fun isFocused(hostId: String?, workspace: String, focus: AttentionFocus) =
+        host == hostId && space == workspace && target == (if (terminal) focus.terminal else focus.agent)
+
     fun matchesAgent(agent: Json) =
         !terminal && agent.id == target && agent.str("workspaceId") == space &&
             agent.str("archivedAt").isEmpty() &&

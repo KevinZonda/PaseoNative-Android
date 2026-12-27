@@ -1,0 +1,218 @@
+package com.kevinzonda.paseo
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.delay
+
+private enum class CenterTab(val label: String) {
+    All("全部"), Workspaces("工作区"), Archived("归档"), Actions("操作")
+}
+
+internal data class CommandRestoreTarget(val client: Daemon, val workspace: String?, val row: Json)
+
+@Composable
+internal fun CommandRestore(m: PaseoModel, target: CommandRestoreTarget, dismiss: () -> Unit) {
+    if (target.client !== m.daemon || m.page != Page.CommandCenter ||
+        (target.workspace != null && target.workspace != m.space?.id))
+        LaunchedEffect(target) { dismiss() }
+    else if (target.workspace == null)
+        RestoreWorkspaceDialog(m, target.row, dismiss)
+    else RestoreAgentDialog(m, target.row, dismiss)
+}
+
+@Composable
+internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Unit) {
+    if (m.page != Page.CommandCenter) return
+    val guard = navigationGuard(m)
+    val connections = m.connections
+    val host = m.active
+    val client = m.daemon
+    val work = m.space
+    val chat = m.agent
+    var tab by rememberSaveable { mutableStateOf(CenterTab.All) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var files by rememberSaveable(client, work?.id, work?.cwd) { mutableStateOf(false) }
+    if (files && work != null && client != null) {
+        CommandFiles(m, client, work) { files = false }
+        return
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus, files) { focus.requestFocus() }
+    val needle = query.trim()
+    val words = remember(needle) { commandWords(needle) }
+    val all = tab == CenterTab.All
+    val results = if (all || tab == CenterTab.Workspaces)
+        buildList {
+            for (session in connections) key(session.host.uid) {
+                val rows = remember(session.host, session.spaces, session.agents, session.daemon, session.cachedIds, words) {
+                    commandWorkspaces(session.host, session.spaces, session.agents, session.daemon == null, session.cachedIds, words)
+                }
+                addAll(rows)
+            }
+        } else emptyList<CommandWorkspace>()
+    val actions = if (all || tab == CenterTab.Actions)
+        centerActions(client != null, !work?.cwd.isNullOrBlank(), chat != null, m.info).filter {
+            words.matchesCommand(listOf(it.label, it.page?.name.orEmpty(), it.aliases))
+        } else emptyList()
+
+    val archives = mutableListOf<CommandArchives>()
+    val unavailable = mutableListOf<String>()
+    if (tab == CenterTab.Archived || (needle.isNotEmpty() && tab != CenterTab.Actions)) {
+        for (session in connections) key(session.host.uid) {
+            val daemon = session.daemon
+            val features = session.info.obj("features")
+            val allowed = session.info.workspaceAllows("workspace.read", hub = true)
+            if (daemon != null && features.optBoolean("workspaceArchiveList") && allowed)
+                archives += commandArchives(daemon, null, needle, features.optBoolean("archiveHeads"))
+            else if (tab == CenterTab.Archived)
+                unavailable += session.host.name + when {
+                    daemon == null -> " · 离线"
+                    !allowed -> " · 当前账号没有查看归档的权限"
+                    else -> " · 不支持工作区归档列表"
+                }
+        }
+        if (tab != CenterTab.Workspaces && client != null && work != null &&
+            m.info.workspaceAllows("workspace.read") &&
+            m.info.obj("features").optBoolean("archivedAgentsFilter"))
+            archives += commandArchives(client, work.id, needle, false)
+    }
+
+    Screen(m, "搜索与命令", buttons = {
+        if (query.isNotEmpty()) Action(I.Close, "清空搜索") { query = "" }
+    }) {
+        Field(query, "工作区、会话或操作", Modifier.padding(horizontal = 16.dp).focusRequester(focus)) {
+            query = it
+        }
+        SelectRow("", CenterTab.entries.map { it.label }, tab.ordinal) {
+            tab = CenterTab.entries[it]
+        }
+        val scroll = rememberLazyListState()
+        LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
+        LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (results.isNotEmpty()) item { Section("工作区 · ${results.size}") }
+            items(if (all) results.take(5) else results) { result ->
+                val space = result.workspace
+                val agent = result.agent
+                val detail = listOf(
+                    result.host.name, if (result.offline) "已缓存" else "",
+                    space.str("projectDisplayName"), if (agent != null) space.title else "",
+                    space.str("branch"), space.cwd,
+                ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                Line(if (agent == null) I.FolderOpen else I.ChatBubbleOutline, agent?.title ?: space.title, detail) {
+                    guard {
+                        if (m.openOnHost(result.host, space.id, agent?.id.orEmpty()) && agent == null) {
+                            val recent = m.agents.firstOrNull { it.str("workspaceId") == space.id }
+                            when {
+                                m.tabs.selected(space.id) != null -> m.tabs.resume(space.id)
+                                recent != null -> m.open(recent)
+                                m.daemon != null && m.info.workspaceAllows("workspace.write", hub = true) ->
+                                    m.navigate(Page.NewChat)
+                                m.daemon != null && m.info.workspaceAllows("workspace.read") && space.cwd.isNotBlank() ->
+                                    m.navigate(Page.Files)
+                            }
+                        }
+                    }
+                }
+            }
+            if (all && results.size > 5)
+                item { Line(I.ExpandMore, "查看全部工作区") { tab = CenterTab.Workspaces } }
+
+            if (actions.isNotEmpty()) item { Section("操作") }
+            items(if (all) actions.take(4) else actions) { action ->
+                val page = action.page
+                val context = when (page) {
+                    Page.Commands, Page.Search -> chat?.title
+                    null, Page.NewChat, Page.Git, Page.Files, Page.Terminal, Page.Scripts -> work?.title
+                    else -> null
+                }
+                val detail = if (page == Page.Settings || page == Page.Hosts) ""
+                    else listOfNotNull(host?.name, context).joinToString(" · ")
+                Line(I.Bolt, action.label, detail) {
+                    guard {
+                        if (m.active != host || m.daemon !== client || work?.id != m.space?.id ||
+                            chat?.id != m.agent?.id || m.page != Page.CommandCenter)
+                            m.error = "当前主机或工作区已变更"
+                        else if (page == null) files = true
+                        else {
+                            m.back()
+                            m.navigate(page)
+                        }
+                    }
+                }
+            }
+            if (all && actions.size > 4)
+                item { Line(I.ExpandMore, "查看全部操作") { tab = CenterTab.Actions } }
+            archives.forEach { source ->
+                archiveSection(source, all, { tab = CenterTab.Archived }) { row ->
+                    guard {
+                        val owner = source.client.host
+                        val live = m.connections.find { it.host.uid == owner.uid }
+                        when {
+                            live?.daemon !== source.client -> m.error = "主机连接已变更"
+                            source.workspace == null && !live.info.obj("features").optBoolean("workspaceRecovery") ->
+                                m.error = "主机不支持恢复归档工作区"
+                            m.daemon !== source.client && !m.activateHost(owner) -> m.error = "主机已离线"
+                            else -> {
+                                // Activating another host returns to Home. Keep the confirmation
+                                // on the command screen and bind it to the exact connection.
+                                m.navigate(Page.CommandCenter)
+                                restore(CommandRestoreTarget(source.client, source.workspace, row))
+                            }
+                        }
+                    }
+                }
+            }
+            if (results.isEmpty() && actions.isEmpty() &&
+                archives.all { !it.loading && it.failure.isBlank() && it.rows.isEmpty() })
+                item { Empty(I.SearchOff, if (tab == CenterTab.Archived && needle.isEmpty()) "暂无归档" else "没有匹配结果") }
+            items(unavailable) { Hint(it, Modifier.padding(16.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var preview by remember(client, work.id, work.cwd) { mutableStateOf<String?>(null) }
+    preview?.let {
+        FilesScreen(m, it) { preview = null }
+        return
+    }
+    BackHandler(onBack = close)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Action(I.ArrowBack, "返回搜索", click = close)
+            Field(query, "搜索文件", Modifier.weight(1f).focusRequester(focus)) { query = it }
+        }
+        Section("${client.host.name} · ${work.title}")
+        val needle = query.trim()
+        Request(m, client, work.id, work.cwd, needle, load = { daemon ->
+            delay(180)
+            daemon.rpc(
+                "directory_suggestions_request",
+                json("cwd" to work.cwd, "query" to needle, "includeFiles" to true,
+                    "includeDirectories" to false, "limit" to 100),
+            ).also { check(it.has("entries")) { "当前主机不支持文件搜索" } }
+        }) { data ->
+            val files = remember(data) { normalizeEntries(data.rows("entries"), work.cwd).filterNot { it.directory } }
+            LazyColumn {
+                if (files.isEmpty()) item { Empty(I.SearchOff, "未找到文件") }
+                items(files, key = { it.path }) { file ->
+                    Line(I.Description, file.name, file.path) {
+                        if (m.daemon === client && m.space?.id == work.id && m.space?.cwd == work.cwd)
+                            preview = file.path
+                    }
+                }
+            }
+        }
+    }
+}

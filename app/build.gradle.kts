@@ -11,8 +11,8 @@ android {
         applicationId = "com.kevinzonda.paseo"
         minSdk = 34
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.10.0"
+        versionCode = 11
+        versionName = "0.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->

@@ -40,8 +40,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     var searching by rememberSaveable { mutableStateOf(false) }
     var filter by remember { mutableStateOf(NavigationFilter.All) }
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
-    var menu by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf<Json?>(null) }
+    var menu by remember(m.daemon) { mutableStateOf("") }
+    var target by remember(m.daemon) { mutableStateOf<Json?>(null) }
     val current =
         m.agentId.ifBlank {
             m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
@@ -50,10 +50,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     val requester = remember { FocusRequester() }
     val list = rememberLazyListState()
     val backdrop = rememberCouiBackdrop()
-    val projects =
-        remember(m.spaces, m.agents, online, m.cachedIds, query, filter) {
-            navigationProjects(m.spaces, m.agents, online, m.cachedIds, query, filter)
-        }
+    val grouped = remember(m) {
+        derivedStateOf { m.connections.map { HostProjects(it, it.projects(query, filter)) } }
+    }.value
+    val projects = grouped.firstOrNull { it.owner.host.uid == host.uid }?.projects.orEmpty()
+    val others = grouped.filterNot { it.owner.host.uid == host.uid }
+    val anyOnline = grouped.any { it.owner.daemon != null }
+    val filtered = filter != NavigationFilter.All || query.isNotBlank()
+    val total = grouped.sumOf { group -> group.projects.sumOf { it.count } }
     fun hideSearch() {
         query = ""
         searching = false
@@ -100,9 +104,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         if (searching || filter != NavigationFilter.All) list.scrollToItem(0)
         if (searching && query.isEmpty()) requester.requestFocus()
     }
-    LaunchedEffect(m.daemon) {
+    LaunchedEffect(m.daemon, anyOnline) {
         if (!online) {
-            if (filter !in listOf(NavigationFilter.All, NavigationFilter.Cached))
+            if (!anyOnline && filter !in listOf(NavigationFilter.All, NavigationFilter.Cached))
                 filter = NavigationFilter.All
             if (menu in listOf("workspace", "renameWorkspace", "archive", "renameAgent")) {
                 menu = ""
@@ -134,7 +138,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 ) {
                     Field(
                         query,
-                        "搜索会话、项目或模型",
+                        "搜索会话、项目、标签或模型",
                         Modifier.weight(1f).keepPanelStill().focusRequester(requester),
                     ) {
                         query = it
@@ -192,11 +196,15 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.tactile { menu = "filter" }.padding(vertical = 10.dp),
+                            Modifier.weight(1f, false).tactile { menu = "filter" }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                if (filter == NavigationFilter.All) "工作区" else filter.label,
+                                if (filter != NavigationFilter.All) filter.label
+                                else if (others.isEmpty()) "工作区" else "${host.name} · 工作区",
+                                Modifier.weight(1f, false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = if (filter == NavigationFilter.All) muted else accent,
@@ -204,8 +212,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             Icon(I.ExpandMore, null, Modifier.size(17.dp), tint = muted)
                         }
                         Spacer(Modifier.weight(1f))
+                        if (!searching)
+                            Action(I.ManageSearch, "筛选侧栏列表", Modifier.size(40.dp), muted) {
+                                searching = true
+                            }
                         if (filter != NavigationFilter.All || query.isNotBlank()) {
-                            Hint("${projects.sumOf {it.count}} 个会话")
+                            Hint("$total 个会话")
                             if (filter != NavigationFilter.All)
                                 Action(I.Close, "取消筛选", Modifier.size(36.dp), muted) {
                                     filter = NavigationFilter.All
@@ -231,7 +243,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             }
                         }
                     }
-                if (projects.isEmpty())
+                if (projects.isEmpty() && (!filtered || total == 0 && others.all { it.projects.isEmpty() }))
                     item("empty") {
                         if (query.isNotBlank() || filter != NavigationFilter.All)
                             Empty(I.SearchOff, "没有符合条件的会话", "试试其他关键词或筛选条件。")
@@ -350,6 +362,16 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         }
                                     }
                                 }
+                            if (w.values("labels").isNotEmpty())
+                                item("labels/" + w.id) {
+                                    Row(
+                                        Modifier.horizontalScroll(rememberScrollState())
+                                            .padding(start = 14.dp, bottom = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        w.values("labels").forEach { Tag(it) }
+                                    }
+                                }
                             items(section.agents, key = { "agent/" + it.id }) { a ->
                                 Row(if (LocalMotion.current) Modifier.animateItem() else Modifier) {
                                     NavigationSession(
@@ -379,6 +401,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 }
                         }
                 }
+                otherHosts(m, others, filtered, guard, ::end)
             }
         }
         if (!searching)
@@ -386,7 +409,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 NavigationDock(
                     m,
                     backdrop,
-                    { searching = true },
+                    { guard { showPage(Page.CommandCenter) } },
                     { showPage(Page.Settings) },
                     { menu = "more" },
                     { showPage(Page.NewChat) },
@@ -415,13 +438,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
 }
 
 @Composable
-private fun NavigationSession(
+internal fun NavigationSession(
     a: Json,
     selected: Boolean,
     online: Boolean,
     cached: Boolean,
     open: () -> Unit,
-    more: () -> Unit,
+    more: (() -> Unit)? = null,
 ) {
     val status = navigationStatus(a, online)
     val label = navigationStatusLabel(status, cached)
@@ -461,6 +484,7 @@ private fun NavigationSession(
                         else -> muted
                     },
             )
-        Action(I.MoreVert, "会话操作", Modifier.size(42.dp), muted, more)
+        if (more != null) Action(I.MoreVert, "会话操作", Modifier.size(42.dp), muted, more)
+        else Spacer(Modifier.width(14.dp))
     }
 }

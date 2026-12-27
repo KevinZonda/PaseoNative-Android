@@ -47,9 +47,10 @@ fun Chat(m: PaseoModel) {
         val drawer = rememberSidePanel()
         val scope = rememberCoroutineScope()
         val list = rememberLazyListState(m.chatPosition.first, m.chatPosition.second)
-        DisposableEffect(a.id) {
+        val origin = m.active?.uid
+        DisposableEffect(origin, a.id) {
             onDispose {
-                if (m.agentId == a.id)
+                if (m.active?.uid == origin && m.agentId == a.id)
                     m.chatPosition = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
             }
         }
@@ -112,7 +113,7 @@ fun Chat(m: PaseoModel) {
             var moved = false
             snapshotFlow { list.isScrollInProgress to bottom }
                 .collect { (moving, atEnd) ->
-                    if (m.restoreSpot != null) return@collect
+                    if (origin != m.active?.uid || m.restoreSpot != null) return@collect
                     if (moving) moved = true
                     if (moved) following = atEnd
                     if (!moving && moved && m.page == Page.Chat) {

@@ -20,6 +20,7 @@ class Daemon(
 ) : WebSocketListener() {
     internal val richTransfers = RichTransfers(::send)
     internal val tracks = AgentTracks()
+    internal val timelineLock = kotlinx.coroutines.sync.Mutex()
     private val endpoint = host.endpoint
     private val connected = CompletableDeferred<Json>()
     val closed = CompletableDeferred<Throwable>()
@@ -71,6 +72,7 @@ class Daemon(
                 "provider_subagent_archive" to true,
                 "projected_subagent_timeline" to true,
                 "projectless_workspaces" to true,
+                "workspace_archive_warnings" to true,
                 "all_providers" to true,
                 "timeline_notifications" to true,
                 "timeline_provider_switches" to true,
@@ -364,5 +366,13 @@ class Daemon(
     private companion object {
         val http =
             OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).followRedirects(false).build()
+    }
+}
+
+// Owned subscriptions must be retired on the socket which created them, even after a host switch.
+internal fun Daemon.release(subscription: String?) {
+    if (subscription.isNullOrBlank() || closed.isCompleted) return
+    runCatching {
+        send("subscription.release.request", json("subscriptionId" to subscription, "requestId" to uuid()))
     }
 }

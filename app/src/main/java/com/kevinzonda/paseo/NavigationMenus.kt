@@ -39,9 +39,11 @@ internal fun NavigationMenus(
         "filter" ->
             Sheet("筛选会话", dismiss) {
                 NavigationFilter.entries
-                    .filter { online || it in setOf(NavigationFilter.All, NavigationFilter.Cached) }
+                    .filter { m.connections.any { host -> host.daemon != null } || it in setOf(NavigationFilter.All, NavigationFilter.Cached) }
                     .forEach { option ->
-                        val count = m.agents.count { option.accepts(it, online, m.cachedIds) }
+                        val count = m.connections.sumOf { owner ->
+                            owner.agents.count { option.accepts(it, owner.daemon != null, owner.cachedIds) }
+                        }
                         Line(
                             if (option == filter) I.CheckCircle else I.RadioButtonUnchecked,
                             option.label,
@@ -60,7 +62,7 @@ internal fun NavigationMenus(
                     Line(
                         if (current) I.CheckCircle else I.Dns,
                         h.name,
-                        if (current) m.status else h.endpoint.host,
+                        m.hostStatus(h),
                         color = if (current) accent else ink,
                     ) {
                         dismiss()
@@ -107,10 +109,18 @@ internal fun NavigationMenus(
             }
         }
         "workspace",
+        "workspaceLabels",
+        "archiveWorkspace",
         "renameWorkspace" ->
             if (online && target != null) {
-                val w = m.spaces.firstOrNull { it.id == target.id } ?: return
-                if (menu == "workspace")
+                val w = m.spaces.firstOrNull { it.id == target.id }
+                if (w == null) {
+                    LaunchedEffect(target.id) { dismiss() }
+                    return
+                }
+                if (menu == "workspaceLabels") WorkspaceLabels(m, w, dismiss)
+                else if (menu == "archiveWorkspace") ArchiveWorkspaceDialog(m, w, dismiss)
+                else if (menu == "workspace")
                     Sheet(w.title, dismiss) {
                         fun show(page: Page) {
                             dismiss()
@@ -122,18 +132,25 @@ internal fun NavigationMenus(
                         Line(I.Terminal, "终端") { show(Page.Terminal) }
                         Line(I.Difference, "Git 与改动") { show(Page.Git) }
                         Line(I.PlayCircleOutline, "工作区脚本") { show(Page.Scripts) }
+                        WorkspaceReadAndLabelActions(m, w, setMenu)
+                        if (!m.info.workspaceAllows("workspace.manage", hub = true)) return@Sheet
                         Line(I.Edit, "重命名工作区") { setMenu("renameWorkspace") }
-                        Line(I.PushPin, if (pinned) "取消置顶" else "置顶") {
-                            dismiss()
-                            m.act {
-                                m.client()
-                                    .rpc(
-                                        "workspace.pin.set.request",
-                                        json("workspaceId" to w.id, "pinned" to !pinned),
-                                    )
-                                m.refresh()
+                        if (m.info.workspaceAllows("workspace.manage"))
+                            Line(I.PushPin, if (pinned) "取消置顶" else "置顶") {
+                                dismiss()
+                                m.act {
+                                    m.client()
+                                        .rpc(
+                                            "workspace.pin.set.request",
+                                            json("workspaceId" to w.id, "pinned" to !pinned),
+                                        )
+                                    m.refresh()
+                                }
                             }
-                        }
+                        if (w.str("archivingAt").isBlank() && m.info.workspaceAllows("workspace.read", hub = true))
+                            Line(I.Archive, "归档整个工作区", color = palette.error) {
+                                guard { setMenu("archiveWorkspace") }
+                            }
                     }
                 else
                     Prompt("工作区名称", w.title, close = dismiss) { title ->

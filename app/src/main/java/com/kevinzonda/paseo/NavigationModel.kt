@@ -80,7 +80,8 @@ internal fun navigationProjects(
     fun add(key: String, w: Json, name: String, rows: List<Json>) {
         val matches =
             needle.isEmpty() ||
-                listOf(name, w.title, w.str("branch"), w.cwd).any { it.contains(needle, true) }
+                listOf(name, w.title, w.str("branch"), w.cwd).any { it.contains(needle, true) } ||
+                w.values("labels").any { it.contains(needle, true) }
         val visible =
             if (matches) rows
             else

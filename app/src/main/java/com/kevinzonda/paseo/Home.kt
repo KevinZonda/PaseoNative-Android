@@ -54,7 +54,7 @@ fun Home(m: PaseoModel) {
 fun HostTools(m: PaseoModel, close: () -> Unit) {
     listOf(
             Triple(I.Schedule, "计划任务", Page.Schedules),
-            Triple(I.Archive, "归档会话", Page.Archive),
+            Triple(I.Archive, "已归档", Page.Archive),
             Triple(I.Extension, "插件", Page.Plugins),
             Triple(I.DataUsage, "用量", Page.Usage),
         )
@@ -182,9 +182,13 @@ fun Hosts(m: PaseoModel) {
                         Line(
                             I.Computer,
                             h.name,
-                            if (m.active?.uid == h.uid) m.status else h.endpoint.host,
+                            m.hostStatus(h),
                             end = {
                                 Row {
+                                    if (m.connections.any { it.host.uid == h.uid })
+                                        Action(I.CloudOff, "断开 ${h.name}", tint = muted) {
+                                            m.disconnect(h)
+                                        }
                                     Action(I.Edit, "编辑主机", tint = muted) {
                                         editing = h
                                         name = h.name
@@ -200,7 +204,11 @@ fun Hosts(m: PaseoModel) {
                     }
                 }
             }
-            if (m.active != null) LinkButton(onClick = { m.disconnect() }) { Text("断开连接") }
+            if (m.active != null) {
+                if (m.hosts.none { it.uid == m.active?.uid })
+                    LinkButton(onClick = { m.disconnect() }) { Text("取消当前连接") }
+                else Hint("切换主机后，已连接的主机会保持在线。点云朵图标可单独断开。", Modifier.padding(12.dp))
+            }
             Section(if (editing != null) "编辑主机" else "添加主机")
             Panel(Modifier.padding(bottom = 16.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

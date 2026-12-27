@@ -232,7 +232,10 @@ internal fun NavigationHeader(
                             .background(if (m.daemon != null) green else muted, CircleShape)
                     )
                     Text(
-                        "  " + host.name + " · " + m.status,
+                        "  " + host.name + " · " + m.status +
+                                if (m.connections.size > 1)
+                                    " · ${m.connections.count { it.daemon != null }}/${m.connections.size} 在线"
+                                else "",
                         Modifier.weight(1f, false),
                         fontSize = 12.sp,
                         color = muted,

@@ -31,10 +31,27 @@ internal class NotificationController(private val model: PaseoModel) {
     }
 
     private fun sendHeartbeat() {
-        val daemon = model.daemon ?: return
-        presence.focus(focus())
-        runCatching { daemon.send("client_heartbeat", presence.heartbeat()) }
-            .onFailure { daemon.close() }
+        for (owner in model.connections) {
+            val daemon = owner.daemon ?: continue
+            presence.focus(if (daemon === model.daemon) focus() else AttentionFocus())
+            runCatching { daemon.send("client_heartbeat", presence.heartbeat()) }
+                .onFailure { daemon.close() }
+        }
+    }
+
+    // Called in the socket's own scope. A slow or unsupported subscription on this host
+    // must never delay notification changes on the other sockets.
+    suspend fun subscribe(owner: HostSession, d: Daemon) {
+        snapshotFlow { model.notify && canAlert }.collect { allowed ->
+            if (owner.daemon !== d) return@collect
+            try {
+                d.subscribeAttention(allowed)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (d === model.daemon) model.report(e)
+                d.close()
+            }
+        }
     }
 
     fun visible(value: Boolean) {
@@ -73,7 +90,7 @@ internal class NotificationController(private val model: PaseoModel) {
 
     fun observe(scope: CoroutineScope) {
         scope.launch {
-            snapshotFlow { model.daemon to focus() }.collect { sendHeartbeat() }
+            snapshotFlow { Triple(model.connections.map { it.daemon }, model.daemon, focus()) }.collect { sendHeartbeat() }
         }
         scope.launch {
             while (isActive) {
@@ -83,25 +100,9 @@ internal class NotificationController(private val model: PaseoModel) {
             }
         }
         scope.launch {
-            snapshotFlow { model.daemon to (model.notify && canAlert) }
-                .collect { (d, allowed) ->
-                    if (d != null) {
-                        try {
-                            d.subscribeAttention(allowed)
-                        } catch (e: Exception) {
-                            currentCoroutineContext().ensureActive()
-                            if (d === model.daemon) {
-                                model.report(e)
-                                d.close()
-                            }
-                        }
-                    }
-                }
-        }
-        scope.launch {
             snapshotFlow {
                 val permitted = model.notify && tracking && canAlert
-                val online = model.daemon != null
+                val online = model.connections.any { it.daemon != null }
                 val rows = if (permitted && online) tasks() else emptyList()
                 SyncState(permitted, online, visible, rows)
             }.collect { state -> updateSync(state) }
@@ -117,12 +118,11 @@ internal class NotificationController(private val model: PaseoModel) {
             }
         }
         scope.launch {
-            snapshotFlow { if (visible) focus() else AttentionFocus() }.collect { current ->
+            snapshotFlow {
+                Triple(model.active?.uid, model.workspaceId, if (visible) focus() else AttentionFocus())
+            }.collect { (host, workspace, current) ->
                 if (current.agent.isBlank() && current.terminal.isBlank()) return@collect
-                alerts.cancel {
-                    it.host == model.active?.uid && it.space == model.workspaceId &&
-                        it.target == (if (it.terminal) current.terminal else current.agent)
-                }
+                alerts.cancel { it.isFocused(host, workspace, current) }
             }
         }
     }
@@ -134,16 +134,21 @@ internal class NotificationController(private val model: PaseoModel) {
         val tasks: List<String>,
     )
 
-    private fun tasks(): List<String> = model.agents.asSequence()
-        .filter { it.busy && it.rows("pendingPermissions").isEmpty() }
-        .map { a ->
-            val runningTool = if (a.id == model.agentId)
-                model.entries.takeLast(12).lastOrNull {
-                    it.type == "tool_call" && it.item.str("status") in listOf("running", "in_progress")
-                } else null
-            val activity = runningTool?.let { " · " + toolKind(it).label }.orEmpty()
-            a.title.replace('\n', ' ').take(60) + activity
-        }.toList()
+    private fun tasks(): List<String> {
+        val hosts = model.connections
+        return hosts.flatMap { owner ->
+            if (owner.daemon == null) return@flatMap emptyList()
+            val prefix = if (hosts.size > 1) owner.host.name.replace('\n', ' ').take(30) + " · " else ""
+            owner.agents.filter { it.busy && it.rows("pendingPermissions").isEmpty() }.map { a ->
+                val runningTool = if (owner.daemon === model.daemon && a.id == model.agentId)
+                    model.entries.takeLast(12).lastOrNull {
+                        it.type == "tool_call" && it.item.str("status") in listOf("running", "in_progress")
+                    } else null
+                val activity = runningTool?.let { " · " + toolKind(it).label }.orEmpty()
+                prefix + a.title.replace('\n', ' ').take(60) + activity
+            }
+        }
+    }
 
     private fun updateSync(state: SyncState) {
         if (!state.permitted || !alerts.allowed(SYNC_CHANNEL)) return stopSync()
@@ -162,44 +167,51 @@ internal class NotificationController(private val model: PaseoModel) {
         syncRunning = false
     }
 
-    fun reset() {
+    fun leaveHost() {
         checking?.cancel()
         review = null
         ticket = null
+    }
+
+    fun reset() {
+        leaveHost()
         stopSync()
     }
 
     fun removeHost(host: String) = alerts.cancel { it.host == host }
 
-    fun resolved(id: String, request: String) {
-        alerts.cancel { it.host == model.active?.uid && !it.terminal && it.target == id &&
+    fun removeWorkspace(host: String, id: String) =
+        alerts.cancel { it.host == host && it.space == id }
+
+    fun resolved(host: String, id: String, request: String) {
+        alerts.cancel { it.host == host && !it.terminal && it.target == id &&
             (it.request == request || request.isEmpty()) }
-        if (id == model.agentId && request == review?.request) review = null
+        if (host == review?.host && id == review?.target && request == review?.request) review = null
     }
 
-    fun event(type: String, payload: Json) {
-        val d = model.daemon ?: return
+    fun event(owner: HostSession, type: String, payload: Json) {
+        val d = owner.daemon ?: return
         if (!model.notify || !canAlert) return
-        val parsed = Attention.parse(type, payload, d.host.uid, model.info.str("serverId"),
-            model.agents, model.spaces) ?: return
-        val workspace = model.spaces.firstOrNull { it.id == parsed.route.space }
+        val parsed = Attention.parse(type, payload, d.host.uid, owner.info.str("serverId"),
+            owner.agents, owner.spaces) ?: return
+        val workspace = owner.spaces.firstOrNull { it.id == parsed.route.space }
         val location = listOfNotNull(d.host.name, workspace?.title)
             .joinToString(" · ").replace('\n', ' ').take(60)
         val item = parsed.copy(location = location)
         val route = item.route
-        val focused = focus()
-        if (visible && route.target == (if (route.terminal) focused.terminal else focused.agent)) return
+        fun focused() = visible && route.isFocused(model.active?.uid, model.workspaceId, focus())
+        if (focused()) return
         if (!item.review) {
             runCatching { alerts.show(item) }.onFailure(model::report)
             return
         }
         // Attention messages omit the request id. Never infer an actionable id from preview text.
-        model.act {
-            val a = d.rpc("fetch_agent_request", json("agentId" to route.target)).obj("agent")
-            if (model.daemon !== d || !model.notify || !route.matchesAgent(a) ||
-                visible && focus().agent == route.target) return@act
+        model.hostAction(owner) { socket ->
+            val a = socket.rpc("fetch_agent_request", json("agentId" to route.target)).obj("agent")
+            if (owner.daemon !== socket || !model.notify || !canAlert || !route.matchesAgent(a) ||
+                focused()) return@hostAction
             val pending = a.rows("pendingPermissions")
-            if (pending.isEmpty()) return@act
+            if (pending.isEmpty()) return@hostAction
             val request = pending.singleOrNull()?.id.orEmpty()
             alerts.show(item.copy(route = route.copy(request = request)))
         }
@@ -212,6 +224,7 @@ internal class NotificationController(private val model: PaseoModel) {
             val saved = model.hosts.singleOrNull { it.uid == route.host }
             if (saved != null && !model.sending && !model.uploading && !model.tabs.submitting) {
                 model.connect(saved)
+                if (model.active?.uid != route.host) return
                 ticket = route
                 return
             }

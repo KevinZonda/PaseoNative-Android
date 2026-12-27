@@ -77,10 +77,16 @@ fun Commands(m: PaseoModel) {
 
 @Composable
 fun Archive(m: PaseoModel) {
-    var q by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Json?>(null) }
-    Screen(m, "归档会话") {
+    var q by remember(m.active?.uid) { mutableStateOf("") }
+    var section by remember(m.active?.uid) { mutableIntStateOf(0) }
+    var selected by remember(m.daemon) { mutableStateOf<Json?>(null) }
+    Screen(m, "已归档") {
+        SelectRow("", listOf("会话", "工作区"), section) { section = it }
         Field(q, "搜索归档", Modifier.padding(horizontal = 16.dp)) { q = it }
+        if (section == 1) {
+            ArchivedWorkspaces(m, q.trim())
+            return@Screen
+        }
         Request(
             m,
             q,
@@ -111,13 +117,26 @@ fun Archive(m: PaseoModel) {
             }
         }
     }
-    selected?.let { a ->
-        Confirm("恢复会话？", a.title, { selected = null }, "恢复") {
-            m.act {
-                m.client().rpc("agent.unarchive.request", json("agentId" to a.id))
-                m.refresh()
-                m.agents.find { it.id == a.id }?.let { m.open(it) } ?: m.back()
-            }
+    selected?.let { RestoreAgentDialog(m, it) { selected = null } }
+}
+
+@Composable
+internal fun RestoreAgentDialog(m: PaseoModel, a: Json, dismiss: () -> Unit) {
+    val client = m.daemon ?: return
+    val page = m.page
+    Confirm("恢复会话？", "${client.host.name} · ${a.title}", dismiss, "恢复") {
+        if (m.daemon !== client || m.page != page) return@Confirm
+        if (!m.info.workspaceAllows("workspace.write", hub = true)) {
+            m.error = "当前账号没有恢复会话的权限"
+            return@Confirm
+        }
+        m.act {
+            val result = client.rpc("agent.unarchive.request", json("agentId" to a.id))
+            check(result.str("agentId") == a.id) { "主机未确认恢复会话" }
+            if (m.daemon !== client) return@act
+            m.refresh(client)
+            if (m.daemon !== client || m.page != page) return@act
+            m.agents.find { it.id == a.id }?.let { m.open(it) } ?: m.back()
         }
     }
 }
@@ -293,6 +312,7 @@ fun Schedules(m: PaseoModel) {
                 Modifier.padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
+                item { OtherHostSchedules(m) }
                 if (list.isEmpty()) item { Empty(I.Schedule, "暂无计划任务", "点右上角加号，为现有会话设置定时提示。") }
                 items(list) { s ->
                     Panel {

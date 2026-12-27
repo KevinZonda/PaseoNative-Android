@@ -15,7 +15,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         private set
 
     var submitting by mutableStateOf(false)
-    private val commands = mutableStateMapOf<String, String>()
+    private val commands = mutableStateMapOf<Pair<String, String>, String>()
     private val exits = mutableStateMapOf<String, Boolean>()
     var terminalId by mutableStateOf("")
         private set
@@ -32,10 +32,14 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun size(workspace: String) = book[workspace].tabs.size
 
-    fun command(id: String) = commands[id].orEmpty()
+    fun forgetCommands(uid: String) {
+        commands.keys.filter { it.first == uid }.forEach { commands.remove(it) }
+    }
+
+    fun command(id: String) = commands[host to id].orEmpty()
 
     fun command(id: String, text: String) {
-        if (text == "") commands.remove(id) else commands[id] = text
+        if (text == "") commands.remove(host to id) else commands[host to id] = text
     }
 
     fun ended(id: String) = exits[id] == true
@@ -63,7 +67,6 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         host = ""
         legacy = emptyList()
         book = TabBook()
-        commands.clear()
         exits.clear()
         terminalId = ""
         lastTab = null

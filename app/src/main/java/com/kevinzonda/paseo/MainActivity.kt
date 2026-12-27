@@ -86,6 +86,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun NativeApp(m: PaseoModel) {
+    // Host switches recreate the page subtree. Keep cross-host restore confirmation outside it.
+    var restore by remember { mutableStateOf<CommandRestoreTarget?>(null) }
     BackHandler(enabled = m.page != Page.Home) { m.back() }
     Box(Modifier.fillMaxSize().background(palette.background)) {
         Box(
@@ -93,6 +95,7 @@ fun NativeApp(m: PaseoModel) {
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             val motion = LocalMotion.current
+            key(m.active?.uid) {
             AnimatedContent(
                 m.page,
                 transitionSpec = {
@@ -111,6 +114,7 @@ fun NativeApp(m: PaseoModel) {
                     Page.Chat -> Chat(m)
                     Page.NewChat -> NewChat(m)
                     Page.Search -> Search(m)
+                    Page.CommandCenter -> CommandCenter(m) { restore = it }
                     Page.Commands -> Commands(m)
                     Page.Files -> FilesScreen(m)
                     Page.Git -> GitScreen(m)
@@ -122,6 +126,8 @@ fun NativeApp(m: PaseoModel) {
                     Page.Usage -> Usage(m)
                 }
             }
+            }
+            restore?.let { CommandRestore(m, it) { restore = null } }
             RichLinkHost(m)
             Notice(
                 m,

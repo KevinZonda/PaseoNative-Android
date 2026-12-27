@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 
@@ -22,6 +21,7 @@ enum class Page {
     Schedules,
     Plugins,
     Commands,
+    CommandCenter,
     Search,
     Archive,
     Usage,
@@ -48,14 +48,17 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { error = "无法打开已保存的主机" }
                 .getOrDefault(emptyList())
         )
-    var active by mutableStateOf<Host?>(null)
-    var daemon by mutableStateOf<Daemon?>(null)
-        private set
-
-    var status by mutableStateOf("未连接")
-    var info by mutableStateOf(Json())
-    var agents by mutableStateOf(listOf<Json>())
-    var spaces by mutableStateOf(listOf<Json>())
+    private val pool = mutableStateMapOf<String, HostSession>()
+    private var selected by mutableStateOf<HostSession?>(null)
+    internal val connections get() = pool.values.sortedWith(
+        compareByDescending<HostSession> { it === selected }.thenBy { it.host.name }.thenBy { it.host.uid }
+    )
+    val active get() = selected?.host
+    val daemon get() = selected?.daemon
+    val status get() = selected?.status ?: "未连接"
+    val info get() = selected?.info ?: Json()
+    val agents get() = selected?.agents.orEmpty()
+    val spaces get() = selected?.spaces.orEmpty()
     var reports by mutableStateOf(listOf<Json>())
     var providers by mutableStateOf(listOf<Json>())
     var forkContext by mutableStateOf<Json?>(null)
@@ -115,7 +118,6 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var motion by mutableStateOf(prefs.getBoolean("motion", true))
     var notify by mutableStateOf(prefs.getBoolean("notify", false))
     var terminalSink: ((Int, ByteArray, Boolean) -> Unit)? = null
-    private var connectionJob: Job? = null
     private var session = SupervisorJob()
     private val scope
         get() = CoroutineScope(session + Dispatchers.Main.immediate)
@@ -124,31 +126,19 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     private var timeline = Timeline()
     private var subscription: String? = null
     private var publishJob: Job? = null
-    private val watchLock = Mutex()
-    private var refreshSerial = 0
-    private var wire: Daemon? = null
     private val history = mutableListOf<Page>()
 
     private val cache =
         OfflineStore(java.io.File(app.noBackupFilesDir, "offline-v1"), storage.cipher)
     private val cacheWrites = CoroutineScope(SupervisorJob() + cacheIO)
-    private var generation = 0L
-    private var pendingDirectory: Job? = null
     private var pendingHistory: Job? = null
     private var openedKey: Conversation? = null
-    private val directoryEvents = mutableListOf<Pair<String, Json>>()
-    private var refreshing = false
-    var cachedIds by mutableStateOf(emptySet<String>())
-        private set
-
-    var directoryTime by mutableLongStateOf(0L)
-        private set
-
+    val cachedIds get() = selected?.cachedIds.orEmpty()
+    val directoryTime get() = selected?.directoryTime ?: 0L
     var messageTime by mutableLongStateOf(0L)
         private set
 
-    var cacheError by mutableStateOf(false)
-        private set
+    val cacheError get() = selected?.cacheError == true
 
     internal var restoreSpot by mutableStateOf<ReadingSpot?>(null)
     private var lastSpot: ReadingSpot? = null
@@ -156,20 +146,22 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     // Reads, snapshots, eviction and removals are serialized across host switches. Never let
     // a callback from a previous connection repaint an unrelated directory.
     private fun writeCache(host: String, operation: () -> Set<String>?) {
-        val token = generation
+        val owner = pool[host] ?: return
+        val token = owner.cacheGeneration
         cacheWrites.launch {
             val outcome = runCatching { operation() }
             withContext(Dispatchers.Main.immediate) {
-                if (generation != token || host != active?.uid) return@withContext
+                if (owner.cacheGeneration != token || owner !== pool[host]) return@withContext
                 outcome
-                    .onSuccess { ids -> if (ids != null) cachedIds = ids }
-                    .onFailure { cacheError = true }
+                    .onSuccess { ids -> if (ids != null) owner.cachedIds = ids }
+                    .onFailure { owner.cacheError = true }
             }
         }
     }
 
-    private suspend fun restoreDirectory(uid: String) {
-        val token = generation
+    private suspend fun restoreDirectory(owner: HostSession) {
+        val uid = owner.host.uid
+        val token = owner.cacheGeneration
         val result = runCatching {
             withContext(cacheIO) {
                 val data = cache.loadDirectory(uid) ?: return@withContext null
@@ -177,32 +169,34 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             }
         }
         currentCoroutineContext().ensureActive()
-        if (token != generation || active?.uid != uid || daemon != null) return
-        val (data, ids) = result.onFailure { cacheError = true }.getOrNull() ?: return
-        spaces = data.work
-        agents = data.agents
-        cachedIds = ids
-        directoryTime = data.time
-        workspaceId = spaces.firstOrNull()?.id.orEmpty()
-        tabs.reconcile(false)
+        if (token != owner.cacheGeneration || pool[uid] !== owner || owner.daemon != null) return
+        val (data, ids) = result.onFailure { owner.cacheError = true }.getOrNull() ?: return
+        owner.spaces = data.work
+        owner.agents = data.agents
+        owner.cachedIds = ids
+        owner.directoryTime = data.time
+        if (owner === selected) {
+            workspaceId = spaces.firstOrNull()?.id.orEmpty()
+            tabs.reconcile(false)
+        }
     }
 
-    private fun saveDirectory() {
-        val uid = active?.uid ?: return
-        if (daemon == null) return
-        pendingDirectory?.cancel()
-        pendingDirectory = null
-        val data = Directory(spaces, agents)
-        directoryTime = data.time
+    private fun saveDirectory(owner: HostSession? = selected) {
+        if (owner?.daemon == null) return
+        val uid = owner.host.uid
+        owner.pendingDirectory?.cancel()
+        owner.pendingDirectory = null
+        val data = Directory(owner.spaces, owner.agents)
+        owner.directoryTime = data.time
         writeCache(uid) { cache.saveDirectory(uid, data) }
     }
 
-    private fun directoryChanged() {
-        if (daemon == null || pendingDirectory != null || refreshing) return
-        pendingDirectory = scope.launch {
+    private fun directoryChanged(owner: HostSession) {
+        if (owner.daemon == null || owner.pendingDirectory != null || owner.refreshing) return
+        owner.pendingDirectory = viewModelScope.launch {
             delay(300)
-            pendingDirectory = null
-            saveDirectory()
+            owner.pendingDirectory = null
+            saveDirectory(owner)
         }
     }
 
@@ -256,31 +250,36 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val uid = active?.uid ?: return
         forgetNavigationHost(this, uid)
         subagents.clear()
-        generation++
-        pendingDirectory?.cancel()
-        pendingDirectory = null
+        val owner = selected ?: return
+        owner.cacheGeneration++
+        owner.pendingDirectory?.cancel()
+        owner.pendingDirectory = null
         pendingHistory?.cancel()
         pendingHistory = null
-        cachedIds = emptySet()
-        cacheError = false
-        directoryTime = 0
+        owner.cachedIds = emptySet()
+        owner.cacheError = false
+        owner.directoryTime = 0
         messageTime = 0
         if (daemon == null) {
             home()
-            agents = emptyList()
-            spaces = emptyList()
+            owner.agents = emptyList()
+            owner.spaces = emptyList()
             workspaceId = ""
         }
         purge(uid)
     }
 
-    internal fun removeAgent(id: String) {
-        notices.resolved(id, "")
-        tabs.removeAgent(id)
-        discardFiles("agent/$id")
-        agents = agents.filterNot { it.id == id }
-        if (agentId == id) home()
-        if (!refreshing) saveDirectory()
+    internal fun removeAgent(id: String, owner: HostSession? = selected) {
+        if (owner == null) return
+        notices.resolved(owner.host.uid, id, "")
+        filesByChat.remove(owner.host.uid to "agent/$id")
+        queueDrafts.keys.removeAll { it.host == owner.host.uid && it.agent == id }
+        owner.agents = owner.agents.filterNot { it.id == id }
+        if (selected === owner) {
+            tabs.removeAgent(id)
+            if (agentId == id) home()
+        }
+        if (!owner.refreshing) saveDirectory(owner)
     }
 
     private companion object {
@@ -291,13 +290,15 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     init {
         notices.observe(viewModelScope)
-        hosts.find { it.uid == prefs.getString("host", null) }?.let { connect(it) }
+        val started = startupHosts(hosts, prefs.getString("host", null), prefs.getStringSet("online-hosts", null))
+        started.forEach { start(it) }
+        started.firstOrNull()?.let { select(pool.getValue(it.uid)) }
     }
 
     fun navigate(to: Page) {
         if (
             daemon == null &&
-                to !in listOf(Page.Home, Page.Chat, Page.Search, Page.Settings, Page.Hosts)
+                to !in listOf(Page.Home, Page.Chat, Page.Search, Page.CommandCenter, Page.Settings, Page.Hosts)
         ) {
             error = "请先连接主机"
             return
@@ -378,58 +379,116 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         try {
             task()
         } catch (e: Exception) {
-            report(e)
+            if (isActive) report(e)
         }
     }
 
     fun client() = daemon ?: throw IOException("尚未连接到主机")
 
-    private fun reset() {
+    // A screen change only retires the foreground timeline and the jobs launched by that UI.
+    private fun detach() {
         rich.link = null
         rich.refused = false
-        if (pendingDirectory != null) saveDirectory()
-        pendingDirectory?.cancel()
-        pendingDirectory = null
-        refreshing = false
-        directoryEvents.clear()
-        generation++
-        directoryTime = 0
-        cachedIds = emptySet()
-        cacheError = false
-        notices.reset()
-        connectionJob?.cancel()
+        notices.leaveHost()
         session.cancel()
         session = SupervisorJob()
-        wire?.close()
-        wire = null
-        daemon = null
+        daemon?.release(subscription)
         subscription = null
         terminalSink = null
         sending = false
         clearSelection()
+        tabs.detach()
         workspaceId = ""
-        agents = emptyList()
-        spaces = emptyList()
         reports = emptyList()
         providers = emptyList()
-        info = Json()
+        forkContext = null
         error = ""
-        status = "未连接"
-        tabs.detach()
-        active = null
-        navigate(Page.Home)
+        selected?.let { old ->
+            // An unsuccessful initial pairing has no saved host entry to disconnect from.
+            if (hosts.none { it.uid == old.host.uid }) {
+                pool.remove(old.host.uid)
+                old.stop()
+            }
+        }
+        selected = null
+        history.clear()
+        page = Page.Home
+        previous = Page.Home
     }
 
-    fun disconnect() {
-        reset()
-        prefs.edit().remove("host").apply()
+    private fun rememberHosts() {
+        val saved = hosts.mapTo(mutableSetOf()) { it.uid }
+        val ids = pool.keys.intersect(saved)
+        val current = active?.uid?.takeIf { it in ids } ?: ids.firstOrNull()
+        prefs.edit().putString("host", current).putStringSet("online-hosts", ids).apply()
+    }
+
+    private fun select(owner: HostSession) {
+        if (owner !== selected) {
+            detach()
+            selected = owner
+            rich.refused = owner.status == "连接被拒绝"
+            tabs.attach(owner.host.uid)
+            workspaceId = spaces.firstOrNull()?.id.orEmpty()
+            tabs.reconcile(daemon != null)
+            if (daemon != null) loadProviders()
+        }
+        rememberHosts()
+    }
+
+    private fun canSwitch(): Boolean {
+        if (!sending && !uploading && !tabs.submitting && !tabs.creatingTerminal) return true
+        error = "请等待当前操作完成"
+        return false
+    }
+
+    internal fun activateHost(host: Host): Boolean {
+        val owner = pool[host.uid]
+        if (owner?.daemon == null || !canSwitch()) return false
+        select(owner)
+        return true
+    }
+
+    internal fun openOnHost(host: Host, workspaceId: String, agentId: String = ""): Boolean {
+        val owner = pool[host.uid] ?: return false
+        if (!canSwitch()) return false
+        val agent = owner.findAgent(workspaceId, agentId)
+        if (agentId.isNotBlank() && agent == null ||
+            agentId.isBlank() && workspaceId.isNotBlank() && owner.spaces.none { it.id == workspaceId }
+        ) {
+            error = "工作区或会话已变更，请刷新"
+            return false
+        }
+        select(owner)
+        if (agent != null) open(agent)
+        else {
+            home()
+            this.workspaceId = workspaceId
+        }
+        return true
+    }
+
+    fun disconnect(host: Host? = active) {
+        val owner = pool[host?.uid ?: return] ?: return
+        if (owner === selected) {
+            if (!canSwitch()) return
+            detach()
+        }
+        if (owner.pendingDirectory != null) saveDirectory(owner)
+        pool.remove(owner.host.uid)
+        tabs.forgetCommands(owner.host.uid)
+        owner.stop()
+        val next = connections.firstOrNull { it.daemon != null } ?: connections.firstOrNull()
+        if (selected == null && next != null) select(next) else rememberHosts()
+        if (pool.isEmpty()) notices.reset()
     }
 
     fun removeHost(host: Host) {
+        if (host.uid == active?.uid && !canSwitch()) return
+        disconnect(host)
         notices.removeHost(host.uid)
         filesByChat.keys.removeAll { it.first == host.uid }
         queueDrafts.keys.removeAll { it.host == host.uid }
-        if (host.uid == active?.uid) disconnect()
         forgetNavigationHost(this, host.uid)
         hosts = hosts.filterNot { it.uid == host.uid }
         storage.store(hosts)
@@ -441,109 +500,136 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connect(initial: Host) {
-        reset()
-        active = initial
-        tabs.attach(initial.uid)
-        status = "正在连接"
-        connectionJob = viewModelScope.launch {
-            if (hosts.any { it.uid == initial.uid }) {
-                prefs.edit().putString("host", initial.uid).apply()
-                restoreDirectory(initial.uid)
-            }
+        if (!canSwitch()) return
+        val current = pool[initial.uid]
+        if (current != null && current.host != initial && current === selected) detach()
+        val owner = start(initial)
+        if (owner === selected) home() else select(owner)
+    }
+
+    fun retry() {
+        val owner = selected ?: return
+        if (owner.daemon == null) start(owner.host, force = true)
+    }
+
+    private fun start(host: Host, force: Boolean = false): HostSession {
+        val old = pool[host.uid]
+        if (old?.host == host && !force && old.loop?.isActive == true) return old
+        if (old?.pendingDirectory != null) saveDirectory(old)
+        old?.stop()
+        val owner = old?.takeIf { it.host == host } ?: HostSession(host)
+        pool[host.uid] = owner
+        owner.loop = viewModelScope.launch {
+            if (owner.directoryTime == 0L && hosts.any { it.uid == host.uid })
+                restoreDirectory(owner)
             var retry = 0
             while (isActive) {
-                val target = active ?: break
+                val target = owner.host
                 lateinit var c: Daemon
-                c =
-                    Daemon(
-                        target,
-                        { type, p -> launch { if (wire === c) onEvent(type, p) } },
-                        { slot, data, restore ->
-                            launch { if (wire === c) terminalSink?.invoke(slot, data, restore) }
-                        },
-                    )
-                wire = c
+                c = Daemon(
+                    target,
+                    { type, p -> launch { if (owner.wire === c) onEvent(owner, type, p) } },
+                    { slot, data, restore ->
+                        launch { if (daemon === c) terminalSink?.invoke(slot, data, restore) }
+                    },
+                )
+                owner.wire = c
                 try {
-                    status = if (retry > 0) "正在重连" else "正在连接"
+                    owner.status = if (retry > 0) "正在重连" else "正在连接"
                     val hello = withContext(Dispatchers.IO) { c.connect() }
-                    val saved =
-                        target.copy(
-                            endpoint = target.endpoint.copy(id = hello.str("serverId"), invite = "")
-                        )
-                    active = saved
-                    hosts = listOf(saved) + hosts.filterNot { it.uid == saved.uid }
-                    storage.store(hosts)
-                    prefs.edit().putString("host", saved.uid).apply()
-                    info = hello
-                    subscription = null
+                    val saved = target.copy(
+                        endpoint = target.endpoint.copy(id = hello.str("serverId"), invite = "")
+                    )
+                    if (hosts.none { it == saved }) {
+                        val updated = listOf(saved) + hosts.filterNot { it.uid == saved.uid }
+                        storage.store(updated)
+                        hosts = updated
+                    }
+                    owner.host = saved
+                    rememberHosts()
+                    owner.info = hello
                     c.subscribeSession()
                     refresh(c, true)
-                    rich.refused = false
-                    daemon = c
+                    owner.daemon = c
                     if (TrackAccess(hello).live) launch { c.tracks.subscribe(c) }
-                    saveDirectory()
+                    saveDirectory(owner)
                     retry = 0
-                    status = "已连接"
-                    if (agent != null) watch(agentId) else if (agentId.isNotEmpty()) home()
-                    loadProviders()
-                    throw c.closed.await()
+                    owner.status = "已连接"
+                    if (selected === owner) {
+                        rich.refused = false
+                        if (agent != null) watch(agentId) else if (agentId.isNotEmpty()) home()
+                        loadProviders()
+                    }
+                    coroutineScope {
+                        launch { notices.subscribe(owner, c) }
+                        throw c.closed.await()
+                    }
                 } catch (e: Throwable) {
                     currentCoroutineContext().ensureActive()
-                    status = if (e is Refused) "连接被拒绝" else "连接中断"
-                    if (e is Refused) rich.refused = true
-                    if (e is Refused || (target.uid !in hosts.map { it.uid } && retry == 0)) {
-                        error =
-                            if (e is TimeoutCancellationException) "连接超时" else e.message ?: "无法连接"
+                    owner.status = if (e is Refused) "连接被拒绝" else "连接中断"
+                    if (selected === owner && e is Refused) rich.refused = true
+                    if (e is Refused || hosts.none { it.uid == host.uid }) {
+                        if (selected === owner)
+                            error = if (e is TimeoutCancellationException) "连接超时" else e.message ?: "无法连接"
+                        else if (hosts.none { it.uid == host.uid }) pool.remove(host.uid)
                         break
                     }
                 } finally {
                     c.close()
-                    if (wire === c) {
-                        if (pendingDirectory != null) saveDirectory()
-                        if (pendingHistory != null) saveHistory()
-                        daemon = null
-                        wire = null
+                    if (owner.wire === c) {
+                        if (owner.pendingDirectory != null) saveDirectory(owner)
+                        if (selected === owner) {
+                            if (pendingHistory != null) saveHistory()
+                            subscription = null
+                            terminalSink = null
+                        }
+                        owner.daemon = null
+                        owner.wire = null
+                        owner.refreshing = false
+                        owner.directoryEvents.clear()
                     }
                 }
                 retry++
                 delay((1000L shl retry.coerceAtMost(4)))
             }
         }
-    }
-
-    fun retry() {
-        active?.let { connect(it) }
+        return owner
     }
 
     suspend fun refresh(c: Daemon = client(), subscribe: Boolean = false) {
-        val serial = ++refreshSerial
-        refreshing = true
+        val owner = pool[c.host.uid]?.takeIf { it.wire === c } ?: return
+        val serial = ++owner.refreshSerial
+        owner.refreshing = true
         try {
             val work = fetchPages(c, true, subscribe)
             val list = fetchPages(c, false, subscribe)
-            if (c !== wire || serial != refreshSerial) return
-            spaces = work
-            agents = list
-            tabs.reconcile(true)
+            if (c !== owner.wire || serial != owner.refreshSerial) return
+            owner.spaces = work
+            owner.agents = list
+            if (selected === owner) tabs.reconcile(true)
         } finally {
-            if (c === wire && serial == refreshSerial) {
-                refreshing = false
-                val pending = directoryEvents.toList()
-                directoryEvents.clear()
-                pending.forEach { (type, p) -> onEvent(type, p) }
-                if (agentId.isNotBlank()) {
-                    val current = agent
-                    if (current == null) home()
-                    else if (workspaceId != current.str("workspaceId")) {
-                        workspaceId = current.str("workspaceId")
-                        tabs.agent(current)
-                        if (daemon === c) watch(agentId)
-                    }
-                } else if (space == null && page != Page.NewChat && page != Page.Terminal)
-                    workspaceId = spaces.firstOrNull()?.id.orEmpty()
-                if (daemon === c) saveDirectory()
+            if (c === owner.wire && serial == owner.refreshSerial) {
+                owner.refreshing = false
+                val pending = owner.directoryEvents.toList()
+                owner.directoryEvents.clear()
+                pending.forEach { (type, p) -> onEvent(owner, type, p) }
+                if (selected === owner) reconcileSelection(c)
+                if (owner.daemon === c) saveDirectory(owner)
             }
         }
+    }
+
+    private fun reconcileSelection(c: Daemon) {
+        if (agentId.isNotBlank()) {
+            val current = agent
+            if (current == null) home()
+            else if (workspaceId != current.str("workspaceId")) {
+                workspaceId = current.str("workspaceId")
+                tabs.agent(current)
+                if (daemon === c) watch(agentId)
+            }
+        } else if (space == null && page != Page.NewChat && page != Page.Terminal)
+            workspaceId = spaces.firstOrNull()?.id.orEmpty()
     }
 
     private suspend fun fetchPages(c: Daemon, work: Boolean, subscribe: Boolean): List<Json> {
@@ -587,17 +673,14 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     internal fun refreshNotificationAgent(a: Json) = upsert(a)
 
-    private fun upsert(a: Json) {
-        if (a.id.isBlank()) return
+    private fun upsert(a: Json, owner: HostSession? = selected) {
+        if (a.id.isBlank() || owner == null) return
         if (a.str("archivedAt").isNotBlank()) {
-            removeAgent(a.id)
+            removeAgent(a.id, owner)
             return
         }
-        directoryChanged()
-        agents =
-            (listOf(a) + agents.filterNot { it.id == a.id }).sortedByDescending {
-                it.str("updatedAt")
-            }
+        directoryChanged(owner)
+        owner.upsert(a)
     }
 
     fun reloadAgent(id: String) = act {
@@ -606,42 +689,62 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (c === daemon) upsert(result.obj("agent"))
     }
 
-    private fun onEvent(type: String, p: Json) {
-        if (refreshing && (type == "agent_update" || type == "workspace_update")) {
-            directoryEvents.add(type to p)
+    internal fun hostAction(owner: HostSession, task: suspend (Daemon) -> Unit) {
+        val c = owner.daemon ?: return
+        viewModelScope.launch {
+            try {
+                task(c)
+            } catch (e: Exception) {
+                if (owner.daemon === c && selected === owner) report(e)
+            }
+        }
+    }
+
+    private fun onEvent(owner: HostSession, type: String, p: Json) {
+        if (owner.refreshing && (type == "agent_update" || type == "workspace_update")) {
+            owner.directoryEvents.add(type to p)
             return
         }
         val id = p.str("agentId")
+        val uid = owner.host.uid
+        when (type) {
+            "agent.background_work.update", "heartbeat.live.update" -> owner.daemon?.tracks?.accept(type, p)
+            "agent_update" ->
+                if (p.str("kind") == "remove") removeAgent(id, owner)
+                else upsert(p.obj("agent"), owner)
+            "workspace_update" -> {
+                directoryChanged(owner)
+                val w = p.obj("workspace")
+                if (p.str("kind") == "remove") {
+                    owner.removeWorkspace(p.id)
+                    notices.removeWorkspace(uid, p.id)
+                    if (selected === owner && workspaceId == p.id) home()
+                    saveDirectory(owner)
+                } else if (w.id.isNotBlank())
+                    owner.spaces = listOf(w) + owner.spaces.filterNot { it.id == w.id }
+            }
+            "agent_permission_request", "agent_permission_resolved" -> {
+                if (type == "agent_permission_resolved")
+                    notices.resolved(uid, id, p.str("requestId"))
+                hostAction(owner) { c ->
+                    val result = c.rpc("fetch_agent_request", json("agentId" to id))
+                    if (owner.daemon === c) upsert(result.obj("agent"), owner)
+                }
+            }
+            "agent_attention_required", "terminal_attention_required" -> notices.event(owner, type, p)
+            else -> if (selected === owner) onSelectedEvent(type, p, id)
+        }
+    }
+
+    private fun onSelectedEvent(type: String, p: Json, id: String) {
         when (type) {
             "terminal_stream_exit" -> tabs.exited(p.str("terminalId"))
             "agent.provider_subagents.update" -> subagents.accept(p)
-            "agent.background_work.update", "heartbeat.live.update" -> daemon?.tracks?.accept(type, p)
             "checkout_diff_update" -> explorer.feed?.accept(p)
             "usage.list_reports.update" -> {
                 val report = p.obj("report")
                 reports = reports.filterNot { it.id == report.id } + report
             }
-            "agent_update" ->
-                if (p.str("kind") == "remove") {
-                    removeAgent(id)
-                } else upsert(p.obj("agent"))
-            "workspace_update" -> {
-                directoryChanged()
-                val w = p.obj("workspace")
-                if (p.str("kind") == "remove") {
-                    spaces = spaces.filterNot { it.id == p.id }
-                    agents = agents.filterNot { it.str("workspaceId") == p.id }
-                    if (workspaceId == p.id) home()
-                    saveDirectory()
-                } else if (w.id.isNotBlank())
-                    spaces = listOf(w) + spaces.filterNot { it.id == w.id }
-            }
-            "agent_permission_request", "agent_permission_resolved" -> {
-                if (type == "agent_permission_resolved")
-                    notices.resolved(id, p.str("requestId"))
-                if (daemon != null) reloadAgent(id)
-            }
-            "agent_attention_required", "terminal_attention_required" -> notices.event(type, p)
             "providers_snapshot_update" ->
                 if (p.rows("entries").isNotEmpty()) providers = p.rows("entries")
             "agent.timeline.replacement" -> if (id == agentId && daemon != null) watch(id, true)
@@ -696,17 +799,24 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private fun replaceSubscription(id: String) = act { subscribe(id) }
 
-    private suspend fun subscribe(id: String) = watchLock.withLock {
-        val c = daemon ?: return@withLock
-        if (agentId != id) return@withLock
-        val old = subscription
-        val ids = JSONArray()
-        if (id.isNotEmpty()) ids.put(id)
-        val response = c.rpc("agent.timeline.set_subscription.request", json("agentIds" to ids))
-        if (c !== daemon) return@withLock
-        subscription = response.str("subscriptionId")
-        if (!old.isNullOrBlank() && subscription != old)
-            act { c.rpc("subscription.release.request", json("subscriptionId" to old)) }
+    private suspend fun subscribe(id: String) {
+        val c = daemon ?: return
+        c.timelineLock.withLock {
+            if (daemon !== c || agentId != id) return@withLock
+            val old = subscription
+            val ids = JSONArray()
+            if (id.isNotEmpty()) ids.put(id)
+            val response = withContext(NonCancellable) {
+                c.rpc("agent.timeline.set_subscription.request", json("agentIds" to ids))
+            }
+            val created = response.str("subscriptionId")
+            if (c !== daemon || !currentCoroutineContext().isActive) {
+                c.release(created)
+                return@withLock
+            }
+            subscription = created
+            if (old != created) c.release(old)
+        }
     }
 
     private suspend fun catchUp(
@@ -764,7 +874,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         timeline = target
         loading = true
         paging = false
-        val token = generation
+        val token = selected?.cacheGeneration
         val c = daemon
         selection = act {
             var saved = prior
@@ -779,8 +889,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     }
                     currentCoroutineContext().ensureActive()
                     if (target !== timeline) return@act
-                    if (token == generation) {
-                        val pair = read.onFailure { cacheError = true }.getOrNull()
+                    if (token == selected?.cacheGeneration) {
+                        val pair = read.onFailure { selected?.cacheError = true }.getOrNull()
                         saved = pair?.first
                         if (saved != null) {
                             sentDocuments.restore(saved)
@@ -959,10 +1069,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         notices.reset()
         tabs.flush()
-        if (pendingDirectory != null) saveDirectory()
         if (pendingHistory != null) saveHistory()
-        connectionJob?.cancel()
         session.cancel()
-        wire?.close()
+        for (owner in connections) {
+            if (owner.pendingDirectory != null) saveDirectory(owner)
+            owner.stop()
+        }
     }
 }

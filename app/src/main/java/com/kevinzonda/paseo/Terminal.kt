@@ -207,6 +207,7 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             if (index == slot) display(bytes, restore)
             else if (slot < 0 && early.size < 64) early.add(Triple(index, bytes, restore))
         }
+        if (m.daemon !== c || m.tabs.terminalId != id) return@LaunchedEffect
         m.terminalSink = sink
         var subscription = ""
         try {
@@ -232,10 +233,7 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             if (e !is CancellationException) failure = e.message ?: "无法连接终端"
         } finally {
             if (m.terminalSink === sink) m.terminalSink = null
-            if (subscription.isNotBlank() && c === m.daemon)
-                m.act {
-                    c.rpc("subscription.release.request", json("subscriptionId" to subscription))
-                }
+            c.release(subscription)
         }
     }
     if (failure.isNotEmpty()) Line(I.ErrorOutline, "重新连接终端", failure) { exit() }
@@ -326,9 +324,11 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Field(command, "命令", Modifier.weight(1f)) { m.tabs.command(id, it) }
+            Field(command, "命令", Modifier.weight(1f)) {
+                if (m.daemon === c && m.tabs.terminalId == id) m.tabs.command(id, it)
+            }
             Action(I.Send, "发送命令") {
-                if (attached && command.isNotEmpty()) {
+                if (attached && command.isNotEmpty() && m.daemon === c && m.tabs.terminalId == id) {
                     send(command + "\r")
                     m.tabs.command(id, "")
                 }
