@@ -95,6 +95,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var page by mutableStateOf(Page.Home)
     var previous by mutableStateOf(Page.Home)
     val subagents = Subagents()
+    internal val explorer = ExplorerHistory()
     var darkTone by mutableIntStateOf(prefs.getInt("darkTone", 0))
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var glass by mutableIntStateOf(prefs.getInt("glass", 1))
@@ -226,6 +227,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun purge(uid: String) {
+        explorer.forget(uid)
         rich.cache.invalidate()
         if (rich.link?.uid == uid) rich.link = null
         cacheWrites.launch {
@@ -561,6 +563,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val id = p.str("agentId")
         when (type) {
             "agent.provider_subagents.update" -> subagents.accept(p)
+            "checkout_diff_update" -> explorer.feed?.accept(p)
             "usage.list_reports.update" -> {
                 val report = p.obj("report")
                 reports = reports.filterNot { it.id == report.id } + report

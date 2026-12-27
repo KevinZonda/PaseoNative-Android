@@ -137,7 +137,7 @@ internal fun RichCodeBlock(
             val viewport = maxWidth
             val layout =
                 if (wrap) Modifier.fillMaxWidth()
-                else Modifier.horizontalScroll(scroll).width(maxOf(viewport, width))
+                else Modifier.keepPanelStill().horizontalScroll(scroll).width(maxOf(viewport, width))
             SelectionContainer {
                 if (full) {
                     LazyColumn(

@@ -233,7 +233,7 @@ private fun MediaSlider(
     val drag =
         if (!enabled) Modifier
         else
-            Modifier.semantics {
+            Modifier.keepPanelStill().semantics {
                     setProgress {
                         onSeek(it.coerceIn(0f, 1f))
                         true

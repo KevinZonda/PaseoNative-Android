@@ -105,7 +105,7 @@ internal fun richInlineMath(tex: String, size: Float): InlineTextContent? {
     }
     return remember(bitmap, placeholder) {
         InlineTextContent(placeholder) {
-            Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize().keepPanelStill().horizontalScroll(rememberScrollState())) {
                 Image(bitmap.asImageBitmap(), tex)
             }
         }
@@ -115,7 +115,7 @@ internal fun richInlineMath(tex: String, size: Float): InlineTextContent? {
 @Composable
 internal fun RichFormulaBlock(tex: String, size: Float) {
     val bitmap = rememberFormula(tex, size * 1.18f, display = true)
-    Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+    Box(Modifier.fillMaxWidth().keepPanelStill().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
         if (bitmap != null) Image(bitmap.asImageBitmap(), tex)
         else RichSourceText(tex, size)
     }

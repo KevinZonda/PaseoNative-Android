@@ -1,34 +1,95 @@
 package com.kevinzonda.paseo
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
-import kotlin.math.roundToInt
+import kotlin.math.*
 import kotlinx.coroutines.launch
 
+// Signed normalized offset avoids stale pixel anchors after a resize. One drag can
+// reveal or hide one panel, never cross through chat into the opposite panel.
+internal enum class PanelSide(val sign: Int) {
+    Chat(0),
+    Sessions(1),
+    Files(-1),
+}
+
+internal fun panelDestination(
+    side: PanelSide,
+    closing: Boolean,
+    position: Float,
+    travel: Float,
+    velocityDp: Float,
+): PanelSide {
+    val direction = side.sign
+    val open =
+        when {
+            velocityDp * direction > 500f -> true
+            velocityDp * direction < -500f -> false
+            closing -> travel * direction >= -1f / 3 && position * direction >= .5f
+            else -> travel * direction > 1f / 3 || position * direction > .5f
+        }
+    return if (open) side else PanelSide.Chat
+}
+
 @Stable
-internal class SidePanelState(initial: Boolean) {
-    val anchor = AnchoredDraggableState(initial)
+internal class SidePanelState(initial: PanelSide) {
+    var target by mutableStateOf(initial)
+        private set
+
+    var offset by mutableFloatStateOf(initial.sign.toFloat())
+        private set
+
+    val side by derivedStateOf {
+        when {
+            offset > 0 -> PanelSide.Sessions
+            offset < 0 -> PanelSide.Files
+            else -> target
+        }
+    }
+    val isOpen by derivedStateOf { side != PanelSide.Chat }
     var motion = true
-    val isOpen by derivedStateOf { anchor.targetValue || anchor.currentValue || anchor.offset > 0f }
+    private var generation = 0
 
-    suspend fun open() = moveTo(true)
+    suspend fun open() = move(PanelSide.Sessions)
 
-    suspend fun close() = moveTo(false)
+    suspend fun files() = move(PanelSide.Files)
 
-    private suspend fun moveTo(target: Boolean) {
-        if (motion)
-            anchor.animateTo(target, tween(if (target) 285 else 220, easing = FastOutSlowInEasing))
-        else anchor.snapTo(target)
+    suspend fun close() = move(PanelSide.Chat)
+
+    fun begin() = ++generation
+
+    fun drag(id: Int, side: PanelSide, value: Float) {
+        if (id == generation) offset = (value * side.sign).coerceIn(0f, 1f) * side.sign
+    }
+
+    suspend fun move(destination: PanelSide, velocity: Float = 0f, id: Int = generation) {
+        if (id != generation) return
+        val token = ++generation
+        val sign = if (destination == PanelSide.Chat) side.sign else destination.sign
+        target = destination
+        val end = destination.sign.toFloat()
+        if (motion && offset != end) {
+            animate(offset, end, velocity.coerceIn(-6f, 6f), spring(.9f, 490f, .001f)) { x, _ ->
+                drag(token, if (sign > 0) PanelSide.Sessions else PanelSide.Files, x)
+            }
+        }
+        if (token == generation) offset = end
     }
 }
 
@@ -37,85 +98,189 @@ internal fun rememberSidePanel(): SidePanelState {
     val state =
         rememberSaveable(
             saver =
-                androidx.compose.runtime.saveable.Saver(
-                    save = { value: SidePanelState -> value.anchor.targetValue },
-                    restore = { SidePanelState(it) },
+                Saver(
+                    save = { s: SidePanelState -> s.target.name },
+                    restore = { SidePanelState(PanelSide.valueOf(it)) },
                 )
         ) {
-            SidePanelState(false)
+            SidePanelState(PanelSide.Chat)
         }
     val motion = LocalMotion.current
     SideEffect { state.motion = motion }
     return state
 }
 
+// Record exclusions without consuming the tap or the child's gesture. This is also
+// needed at the end of a horizontal scroller where no more delta can be consumed.
+private class PanelExclusion {
+    var down: PointerId? = null
+}
+
+private val LocalPanelExclusion = staticCompositionLocalOf<PanelExclusion?> { null }
+
+@Composable
+internal fun Modifier.keepPanelStill(): Modifier {
+    val exclusion = LocalPanelExclusion.current ?: return this
+    return pointerInput(exclusion) {
+        awaitEachGesture {
+            exclusion.down = awaitFirstDown(false, PointerEventPass.Initial).id
+        }
+    }
+}
+
+@Composable
+private fun Modifier.panelGestures(
+    state: SidePanelState,
+    left: Float,
+    right: Float,
+    exclusion: PanelExclusion,
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val edge = WindowInsets.systemGestures
+    val start = edge.getLeft(density, LayoutDirection.Ltr)
+    val end = edge.getRight(density, LayoutDirection.Ltr)
+    val bottom = edge.getBottom(density)
+    return pointerInput(state, left, right, start, end, bottom) {
+        val slop = max(15.dp.toPx(), viewConfiguration.touchSlop)
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (
+                down.type != PointerType.Touch ||
+                    exclusion.down == down.id ||
+                    down.position.x < start ||
+                    down.position.x >= size.width - end ||
+                    down.position.y >= size.height - bottom
+            )
+                return@awaitEachGesture
+            val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            var side = PanelSide.Chat
+            var origin = 0f
+            var width = 0f
+            var token = 0
+            var travel = 0f
+            var cancelled = true
+            try {
+                while (true) {
+                    val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                    if (change.id != down.id || change.isConsumed) break
+                    if (!change.pressed) {
+                        cancelled = false
+                        break
+                    }
+                    val delta = change.position - down.position
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    if (side == PanelSide.Chat) {
+                        if (
+                            abs(delta.y) > 10.dp.toPx() && abs(delta.y) >= abs(delta.x) ||
+                                change.uptimeMillis - down.uptimeMillis >=
+                                    viewConfiguration.longPressTimeoutMillis
+                        )
+                            break
+                        if (abs(delta.x) < slop) continue
+                        side =
+                            when {
+                                state.isOpen -> state.side
+                                delta.x > 0 -> PanelSide.Sessions
+                                else -> PanelSide.Files
+                            }
+                        origin = state.offset
+                        width = if (side == PanelSide.Sessions) left else right
+                        token = state.begin()
+                    }
+                    change.consume()
+                    travel = delta.x / width
+                    state.drag(token, side, origin + travel)
+                }
+            } finally {
+                if (side != PanelSide.Chat) {
+                    val velocity = if (cancelled) 0f else tracker.calculateVelocity().x
+                    val target =
+                        if (cancelled) state.target
+                        else
+                            panelDestination(
+                                side,
+                                abs(origin) > .5f,
+                                state.offset,
+                                travel,
+                                velocity / density.density,
+                            )
+                    scope.launch { state.move(target, velocity / width, token) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun SidePanel(
     drawerContent: @Composable () -> Unit,
     drawerState: SidePanelState,
+    filesContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val close: () -> Unit = { scope.launch { drawerState.close() } }
+    val exclusion = remember { PanelExclusion() }
+    LaunchedEffect(drawerState.target) {
+        if (drawerState.target != PanelSide.Chat) focus.clearFocus()
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val width = minOf(maxWidth * .89f, 410.dp)
-        val px = with(androidx.compose.ui.platform.LocalDensity.current) { width.toPx() }
-        val drag = drawerState.anchor
-        val anchors =
-            remember(px) {
-                DraggableAnchors {
-                    false at 0f
-                    true at px
-                }
-            }
-        SideEffect { drag.updateAnchors(anchors, drag.targetValue) }
-        val fling =
-            AnchoredDraggableDefaults.flingBehavior(
-                state = drag,
-                positionalThreshold = { it * .45f },
-                animationSpec = if (LocalMotion.current) tween(220) else snap(),
-            )
-        val open = drawerState.isOpen
-        Box(
-            Modifier.fillMaxSize()
-                .anchoredDraggable(drag, Orientation.Horizontal, flingBehavior = fling)
-        ) {
-            Box(if (open) Modifier.clearAndSetSemantics {} else Modifier) { content() }
-            if (open) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .drawBehind {
-                            drawRect(
-                                Color.Black.copy(
-                                    alpha = .46f * (drag.requireOffset() / px).coerceIn(0f, 1f)
-                                )
-                            )
-                        }
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClickLabel = "关闭侧栏",
-                            onClick = close,
-                        )
-                        .semantics { contentDescription = "关闭侧栏" }
-                )
-                Box(
-                    Modifier.width(width)
-                        .fillMaxHeight()
-                        .offset { IntOffset((drag.requireOffset() - px).roundToInt(), 0) }
-                        .graphicsLayer {
-                            shape = CouiShape(26.dp)
-                            clip = true
-                        }
-                        .semantics {
-                            paneTitle = "工作区与会话"
-                            dismiss {
-                                close()
-                                true
+        val left = minOf(maxWidth * .89f, 410.dp)
+        val right = minOf(maxWidth, 480.dp)
+        val edgeToEdge = right == maxWidth
+        val density = LocalDensity.current
+        val leftPx = with(density) { left.toPx() }
+        val rightPx = with(density) { right.toPx() }
+        val side = drawerState.side
+        val open = side != PanelSide.Chat
+        val files = side == PanelSide.Files
+        val width = if (files) right else left
+        val px = if (files) rightPx else leftPx
+        CompositionLocalProvider(LocalPanelExclusion provides exclusion) {
+            Box(Modifier.fillMaxSize().panelGestures(drawerState, leftPx, rightPx, exclusion)) {
+                Box(if (open) Modifier.clearAndSetSemantics {} else Modifier) { content() }
+                BackHandler(open) { close() }
+                if (open) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .drawBehind {
+                                drawRect(Color.Black.copy(alpha = .46f * abs(drawerState.offset)))
                             }
-                        }
-                ) {
-                    drawerContent()
+                            .clickable(
+                                interactionSource = null,
+                                indication = null,
+                                onClickLabel = "关闭侧栏",
+                                onClick = close,
+                            )
+                            .semantics { contentDescription = "关闭侧栏" }
+                    )
+                    Box(
+                        Modifier.width(width)
+                            .fillMaxHeight()
+                            .align(
+                                if (files) AbsoluteAlignment.CenterRight
+                                else AbsoluteAlignment.CenterLeft
+                            )
+                            .absoluteOffset {
+                                IntOffset(((drawerState.offset - side.sign) * px).roundToInt(), 0)
+                            }
+                            .graphicsLayer {
+                                shape = CouiShape(if (files && edgeToEdge) 0.dp else 26.dp)
+                                clip = true
+                            }
+                            .semantics {
+                                paneTitle = if (files) "文件与改动" else "工作区与会话"
+                                dismiss {
+                                    close()
+                                    true
+                                }
+                            }
+                    ) {
+                        if (files) filesContent() else drawerContent()
+                    }
                 }
             }
         }

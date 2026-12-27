@@ -135,7 +135,6 @@ fun Chat(m: PaseoModel) {
                 m.jumpTo = ""
             }
         }
-        BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
         SidePanel(
             drawerContent = {
                 NavigationDrawerContent(
@@ -146,6 +145,9 @@ fun Chat(m: PaseoModel) {
                 }
             },
             drawerState = drawer,
+            filesContent = {
+                WorkspaceDrawer(m) { scope.launch { drawer.close() } }
+            },
         ) {
             Box(Modifier.fillMaxSize().imePadding()) {
                 Box(
@@ -233,7 +235,6 @@ fun Chat(m: PaseoModel) {
                             )
                         )
                 )
-                val wide = LocalConfiguration.current.screenWidthDp >= 400
                 ChatIsland(
                     m,
                     a,
@@ -243,12 +244,11 @@ fun Chat(m: PaseoModel) {
                     { menu.value = "info" },
                 ) {
                     NavigationTabs(m)
-                    if (connected && wide)
-                        Action(I.FolderOpen, "浏览文件", Modifier.width(40.dp)) {
-                            m.navigate(Page.Files)
-                        }
                     Action(I.MoreHoriz, "更多操作", Modifier.width(40.dp)) {
                         menu.value = "more"
+                    }
+                    Action(I.ViewSidebar, "文件与改动", Modifier.width(40.dp)) {
+                        scope.launch { drawer.files() }
                     }
                 }
                 AnimatedVisibility(
@@ -284,7 +284,7 @@ fun Chat(m: PaseoModel) {
                     m,
                     a,
                     backdrop,
-                    Modifier.align(Alignment.BottomCenter).onSizeChanged { dockHeight = it.height },
+                    Modifier.align(Alignment.BottomCenter).keepPanelStill().onSizeChanged { dockHeight = it.height },
                 ) {
                     following = true
                     scope.launch { list.scrollToItem(0) }

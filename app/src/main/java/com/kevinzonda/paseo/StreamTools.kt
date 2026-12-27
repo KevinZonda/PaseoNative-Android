@@ -509,7 +509,7 @@ private fun DiffText(text: String) {
         }
     Text(
         lines,
-        Modifier.horizontalScroll(rememberScrollState()),
+        Modifier.keepPanelStill().horizontalScroll(rememberScrollState()),
         fontFamily = FontFamily.Monospace,
         fontSize = 12.sp,
         lineHeight = 18.sp,

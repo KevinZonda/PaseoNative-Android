@@ -59,7 +59,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
         if (formats)
             Row(
                 Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .keepPanelStill().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 4.dp)
             ) {
                 for (format in BlockCopyFormat.entries) {
@@ -190,7 +190,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
                             if (current < pageCount - 1) accent else muted,
                         )
                     }
-                val layout = Modifier.horizontalScroll(scroll).width(width)
+                val layout = Modifier.keepPanelStill().horizontalScroll(scroll).width(width)
                 if (full)
                     LazyColumn(layout.fillMaxHeight()) {
                         if (table.row(0).any { it.length > 100 }) item { TableRow(0) }

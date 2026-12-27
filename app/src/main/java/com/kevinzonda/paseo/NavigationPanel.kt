@@ -130,7 +130,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Field(query, "搜索会话、项目或模型", Modifier.weight(1f).focusRequester(requester)) {
+                    Field(query, "搜索会话、项目或模型", Modifier.weight(1f).keepPanelStill().focusRequester(requester)) {
                         query = it
                     }
                     Action(I.Close, "清除搜索") { hideSearch() }

@@ -26,19 +26,18 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
 @Composable
-fun FilesScreen(m: PaseoModel) {
+fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit = { m.back() }) {
     val cwd = m.space?.cwd ?: m.agent?.cwd ?: return
-    var path by rememberSaveable(cwd) { mutableStateOf(".") }
-    var file by rememberSaveable { mutableStateOf(false) }
+    var path by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath ?: ".") }
+    var file by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath != null) }
     var version by remember { mutableIntStateOf(0) }
     var target by remember { mutableStateOf<Json?>(null) }
-    var op by remember { mutableStateOf("") }
     var creating by remember { mutableStateOf("") }
     var dirty by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     fun up() {
-        if (path == ".") m.back()
+        if (path == "." || previewPath != null) onExit()
         else {
             path = path.replace('\\', '/').substringBeforeLast('/', ".")
             file = false
@@ -51,7 +50,7 @@ fun FilesScreen(m: PaseoModel) {
     BackHandler { leave() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Action(I.ArrowBack, "上一级") { leave() }
+            Action(I.ArrowBack, if (previewPath != null) "返回文件树" else "上一级") { leave() }
             Column(Modifier.weight(1f)) {
                 Text(
                     if (file) path.substringAfterLast('/') else "文件",
@@ -239,66 +238,90 @@ fun FilesScreen(m: PaseoModel) {
         }
     }
     target?.let { entry ->
-        val name = entry.str("name")
-        val selectedPath = entry.str("path")
-        val close = {
-            target = null
-            op = ""
-        }
-        fun apply(operation: String, newName: String? = null) {
-            m.act {
-                m.client()
-                    .rpc(
-                        "fs.entry.$operation.request",
-                        json("cwd" to cwd, "path" to selectedPath, "name" to newName),
-                    )
-                version++
-            }
-        }
-        when (op) {
-            "rename" -> Prompt("重命名", name, close = close) { apply("rename", it) }
-            "delete" ->
-                Confirm("删除主机上的文件或目录？", "此操作会删除 " + selectedPath + " 及其内容，无法在这里撤销。", close, "删除") {
-                    apply("delete")
-                }
-            else ->
-                Sheet(name, close) {
-                    if (m.agent != null)
-                        Line(I.AlternateEmail, "插入聊天") {
-                            m.insertText = "@" + selectedPath + " "
-                            close()
-                            m.back()
-                        }
-                    Line(I.Edit, "重命名") { op = "rename" }
-                    Line(I.ContentCopy, "创建副本") {
-                        apply("duplicate")
-                        close()
-                    }
-                    Line(I.DeleteOutline, "删除", color = palette.error) { op = "delete" }
-                }
-        }
+        FileOperations(m, cwd, entry, { target = null }, { m.back() }) { version++ }
     }
-    if (creating != "")
-        Prompt(
-            if (creating == "file") "新建文件" else "新建文件夹",
-            placeholder = "名称",
-            close = { creating = "" },
-        ) { name ->
-            val kind = creating
-            m.act {
-                m.client()
-                    .rpc(
-                        "fs.entry.create.request",
-                        json("cwd" to cwd, "parentPath" to path, "kind" to kind, "name" to name),
-                    )
-                version++
-            }
-        }
+    if (creating.isNotEmpty()) CreateEntry(m, cwd, path, creating, { creating = "" }) { version++ }
     if (discard)
         Confirm("放弃未保存的修改？", path, { discard = false }, "放弃") {
             dirty = false
             up()
         }
+}
+
+@Composable
+internal fun FileOperations(
+    m: PaseoModel,
+    cwd: String,
+    entry: Json,
+    dismiss: () -> Unit,
+    toChat: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    var op by remember { mutableStateOf("") }
+    val name = entry.str("name")
+    val selectedPath = entry.str("path")
+    val close = {
+        dismiss()
+        op = ""
+    }
+    fun apply(operation: String, newName: String? = null) {
+        m.act {
+            m.client()
+                .rpc(
+                    "fs.entry.$operation.request",
+                    json("cwd" to cwd, "path" to selectedPath, "name" to newName),
+                )
+            onChanged()
+        }
+    }
+    when (op) {
+        "rename" -> Prompt("重命名", name, close = close) { apply("rename", it) }
+        "delete" ->
+            Confirm("删除主机上的文件或目录？", "此操作会删除 " + selectedPath + " 及其内容，无法在这里撤销。", close, "删除") {
+                apply("delete")
+            }
+        else ->
+            Sheet(name, close) {
+                if (m.agent != null)
+                    Line(I.AlternateEmail, "插入聊天") {
+                        m.insertText = "@" + selectedPath + " "
+                        close()
+                        toChat()
+                    }
+                Line(I.Edit, "重命名") { op = "rename" }
+                Line(I.ContentCopy, "创建副本") {
+                    apply("duplicate")
+                    close()
+                }
+                Line(I.DeleteOutline, "删除", color = palette.error) { op = "delete" }
+            }
+    }
+}
+
+@Composable
+internal fun CreateEntry(
+    m: PaseoModel,
+    cwd: String,
+    path: String,
+    creating: String,
+    dismiss: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    Prompt(
+        (if (creating == "file") "新建文件" else "新建文件夹") + if (path == ".") "" else " · $path",
+        placeholder = "名称",
+        close = dismiss,
+    ) { name ->
+        val kind = creating
+        m.act {
+            m.client()
+                .rpc(
+                    "fs.entry.create.request",
+                    json("cwd" to cwd, "parentPath" to path, "kind" to kind, "name" to name),
+                )
+            onChanged()
+        }
+    }
 }
 
 fun decodePreview(data: Json): ImageBitmap? = runCatching {
@@ -535,7 +558,7 @@ private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () ->
 
 @Composable
 fun DiffFile(f: Json, initial: Boolean) {
-    var open by remember { mutableStateOf(initial) }
+    var open by remember(f.str("path")) { mutableStateOf(initial) }
     Panel {
         Line(
             if (open) I.ExpandMore else I.ChevronRight,
@@ -546,7 +569,15 @@ fun DiffFile(f: Json, initial: Boolean) {
         }
         if (open) {
             val hunks = f.rows("hunks")
-            if (hunks.isEmpty()) Hint(f.str("status", "无文本差异"), Modifier.padding(14.dp))
+            if (hunks.isEmpty())
+                Hint(
+                    when (f.str("status")) {
+                        "binary" -> "二进制文件"
+                        "too_large" -> "文件过大，无法显示文本差异"
+                        else -> "无文本差异"
+                    },
+                    Modifier.padding(14.dp),
+                )
             val fg = ink
             val plus = green
             val minus = palette.error
@@ -585,7 +616,9 @@ fun DiffFile(f: Json, initial: Boolean) {
             SelectionContainer {
                 Text(
                     lines,
-                    Modifier.padding(12.dp).horizontalScroll(rememberScrollState()),
+                    Modifier.padding(12.dp)
+                        .keepPanelStill()
+                        .horizontalScroll(rememberScrollState()),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
