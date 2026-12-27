@@ -365,6 +365,7 @@ private fun ToolEntry(
                                 section.text,
                                 language = if (section.diff) "diff" else "",
                                 streaming = status == "running",
+                                copyPending = false, // Tool output is readable as it arrives, even during execution.
                                 fontSize = 15f,
                                 title = section.title,
                                 initialWrap = !section.diff && section.text.length <= 1024,

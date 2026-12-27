@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo
 
-import android.content.ClipData
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,15 +13,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 // A zero-height neighbor gives even the oldest disclosure an anchor.
@@ -97,7 +96,10 @@ internal fun TranscriptDetails(
 
 @Composable
 fun Message(m: PaseoModel, row: Entry) {
-    StreamMessage(m, StreamRow(listOf(row)))
+    // Standalone replies have no surrounding turn from which to infer a fork boundary.
+    if (row.type == "assistant_message")
+        StreamMessage(m, streamRows(listOf(row)).single(), readOnly = true, running = m.agent?.busy)
+    else StreamMessage(m, StreamRow(listOf(row)))
 }
 
 // Reverse-layout keeps the bottom edge fixed when a reply grows. While the reader is
@@ -140,18 +142,14 @@ internal fun StreamMessage(
     val item = entry.item
     val connected = m.daemon != null
     val mutable = connected && !readOnly
-    val footer =
-        row.footer?.takeUnless {
-            it.latest &&
-                it.status.isBlank() &&
-                (it.hasRunning || (running ?: (!readOnly && m.agent?.busy == true)))
-        }
+    val active = running ?: (!readOnly && m.agent?.busy == true)
+    val footer = row.settledFooter(active)
     Column(Modifier.fillMaxWidth()) {
         when (row.type) {
             "user_message" -> UserBubble(m, entry, mutable)
             "assistant_message" -> key(m.active?.uid, m.agentId, entry.id) {
                 val streaming = connected && row.footer?.latest == true &&
-                    row.footer.status.isBlank() && (running ?: (!readOnly && m.agent?.busy == true))
+                    row.footer.status.isBlank() && active
                 if (streaming && listState != null) KeepReadingPosition(listState, row.id)
                 RichMarkdown(m, entry.text, m.font, entry.id, streaming)
             }
@@ -222,8 +220,7 @@ internal fun StreamMessage(
                 }
             "compaction" -> CompactionMarker(
                 row,
-                active = connected && row.pendingCompaction &&
-                    (running ?: (!readOnly && m.agent?.busy == true)),
+                active = connected && row.pendingCompaction && active,
             )
             "provider_switch" -> Hint(ui("已切换至 ") + item.str("toModel", item.str("toProvider")))
             "plugin" ->
@@ -237,10 +234,7 @@ internal fun StreamMessage(
                 )
             else -> Hint(entry.text.ifBlank { ui("有一条暂不支持的消息") })
         }
-        if (row.type == "assistant_message" || footer != null) {
-            val response = if (row.type == "assistant_message") entry else null
-            ReplyActions(m, response, footer, mutable, readOnly)
-        }
+        if (footer != null) ReplyActions(m, footer, mutable, readOnly)
     }
 }
 
@@ -264,7 +258,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
             ) {
                 RichUploadedImages(m, item.rows("images"))
                 UploadedDocuments(m, entry)
-                if (entry.text.isNotEmpty())
+                if (entry.text.isNotBlank())
                     TranscriptSelection {
                         Text(
                             entry.text,
@@ -298,7 +292,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
             ) {
                 SmallAction(I.Restore, ui("回退到这条消息")) { rewind = true }
             }
-            if (entry.text.isNotEmpty()) CopyText(entry.text)
+            entry.userCopyText()?.let { CopyText(it, ui("复制消息")) }
         }
     }
     if (rewind && mutable)
@@ -324,26 +318,21 @@ private fun SmallAction(
 }
 
 @Composable
-private fun CopyText(text: String) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
+private fun CopyText(text: String, label: String) = key(text) {
+    var copies by remember { mutableIntStateOf(0) }
+    val copied = copies > 0
+    val copy = rememberBlockCopy(text) { copies++ }
+    LaunchedEffect(copies) {
         if (copied) {
-            delay(1350)
-            copied = false
+            delay(1500)
+            copies = 0
         }
     }
     SmallAction(
         if (copied) I.Check else I.ContentCopy,
-        if (copied) ui("已复制") else ui("复制消息"),
+        if (copied) ui("已复制") else label,
         if (copied) green else muted,
-    ) {
-        scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Paseo", text)))
-            copied = true
-        }
-    }
+    ) { copy(BlockCopyFormat.Markdown) }
 }
 
 internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, String>> =
@@ -377,33 +366,41 @@ internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, S
 @Composable
 private fun ReplyActions(
     m: PaseoModel,
-    response: Entry?,
-    footer: StreamFooter?,
+    footer: StreamFooter,
     mutable: Boolean,
     readOnly: Boolean,
 ) {
     val agent = m.agent
     val featureFlags = m.info.obj("features")
-    val fork = footer?.takeIf { mutable }?.forkArgs(featureFlags)
+    val fork = footer.takeIf { mutable }?.forkArgs(featureFlags)
+    // A prepend may reveal an earlier part of this same turn. Never leave the previous
+    // clipboard payload clickable while rechecking the new Markdown on a worker.
+    val response = key(footer.responses) {
+        produceState<String?>(null) {
+            value = withContext(Dispatchers.Default) { footer.replyCopyText() }
+        }.value
+    }
     var busy by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
-    val elapsed = remember(footer) { footer?.elapsedMillis?.let { streamDuration(it) } }
+    val elapsed = remember(footer) { footer.elapsedMillis?.let { streamDuration(it) } }
     val lastUsage =
         agent?.optJSONObject("lastUsage")?.takeIf {
             !readOnly &&
                 agent.busy.not() &&
-                footer?.latest == true &&
+                footer.latest &&
                 footer.status !in setOf("turn_failed", "turn_canceled")
         }
-    val usage = footer?.usage ?: lastUsage
-    val stats = remember(footer, usage) { streamStats(usage, footer?.metrics.orEmpty()) }
-    if (response == null && fork == null && stats.isEmpty() && elapsed == null) return
+    val usage = footer.usage ?: lastUsage
+    val stats = remember(footer, usage) { streamStats(usage, footer.metrics) }
+    if (response == null && fork == null && stats.isEmpty() && elapsed == null &&
+        footer.status != "turn_failed" && footer.status != "turn_canceled"
+    ) return
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        if (response != null && response.text.isNotEmpty()) CopyText(response.text)
+        if (response != null) CopyText(response, ui("复制本轮回复"))
         if (fork != null && agent != null)
             SmallAction(I.ForkRight, ui("从此处派生会话")) {
                 if (!busy) {
@@ -434,8 +431,8 @@ private fun ReplyActions(
         val label =
             when {
                 busy -> ui("正在准备历史…")
-                footer?.status == "turn_failed" -> ui("本轮失败")
-                footer?.status == "turn_canceled" -> ui("已停止")
+                footer.status == "turn_failed" -> ui("本轮失败")
+                footer.status == "turn_canceled" -> ui("已停止")
                 elapsed != null -> ui("用时 {0}", elapsed)
                 else -> ""
             }
@@ -452,7 +449,7 @@ private fun ReplyActions(
     if (info)
         Sheet(ui("执行详情"), { info = false }) {
             if (elapsed != null) Line(I.Schedule, ui("用时"), elapsed)
-            if (footer?.usage == null && lastUsage != null)
+            if (footer.usage == null && lastUsage != null)
                 Hint(ui("下方 Token 数据来自主机最近一次用量报告。"), Modifier.padding(16.dp))
             stats.forEach { (label, value) ->
                 UsageLine(label, value, Modifier.padding(horizontal = 18.dp, vertical = 10.dp))

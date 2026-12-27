@@ -2,7 +2,6 @@ package com.kevinzonda.paseo
 
 import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -12,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,30 +47,6 @@ internal fun richTextLines(file: RichData): List<String> {
 }
 
 @Composable
-private fun LinkedImage(m: PaseoModel, target: RichTarget, title: String, initialData: RichData?) {
-    // RichLinkHost has already confirmed the exact file. Share one tile with the zoom viewer.
-    val tile = remember(target) { ImageTile(target, title).apply { request() } }
-    DisposableEffect(tile) { onDispose { tile.release() } }
-    tile.Fetch(m, initialData)
-    var fullscreen by remember { mutableStateOf(false) }
-    Box(
-        Modifier.fillMaxWidth().heightIn(max = 440.dp).aspectRatio(1f)
-            .clip(CouiShape(16.dp)).background(ink.copy(alpha = .06f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        RichImageContent(
-            tile,
-            full = false,
-            modifier = Modifier.fillMaxSize().clickable(
-                role = Role.Button,
-                onClickLabel = ui("全屏查看图片"),
-            ) { fullscreen = true },
-        )
-    }
-    if (fullscreen) RichImageViewer(m, listOf(tile), 0) { fullscreen = false }
-}
-
-@Composable
 private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)?) {
     val target = link.target
     val title = if (target.path.startsWith("data:", true)) ui("图片") else target.path.substringAfterLast('/')
@@ -100,7 +74,10 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
     var revision by remember { mutableIntStateOf(0) }
     val preview = binary?.let { target.withPreviewType(it.mime) } ?: target
     when (preview.kind) {
-        RichKind.IMAGE -> LinkedImage(m, preview, title, binary)
+        RichKind.IMAGE -> FileImagePreview(
+            m, preview, title, Modifier.fillMaxWidth().heightIn(max = 440.dp).aspectRatio(1f),
+            initialData = binary, confirmed = true,
+        )
         RichKind.AUDIO, RichKind.VIDEO, RichKind.PDF ->
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 MediaContent(m, preview, title, initialData = binary)

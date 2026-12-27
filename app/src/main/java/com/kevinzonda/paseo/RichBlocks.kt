@@ -35,8 +35,14 @@ internal enum class BlockGlyph(private val source: String) {
 }
 
 @Composable
-internal fun BlockButton(glyph: BlockGlyph, active: Boolean? = null, click: () -> Unit) {
+internal fun BlockButton(
+    glyph: BlockGlyph,
+    active: Boolean? = null,
+    enabled: Boolean = true,
+    click: () -> Unit,
+) {
     val color = when {
+        !enabled -> muted.copy(alpha = .38f)
         active == true -> accent
         glyph == BlockGlyph.Close -> ink
         else -> muted
@@ -47,8 +53,9 @@ internal fun BlockButton(glyph: BlockGlyph, active: Boolean? = null, click: () -
                 contentDescription = glyph.label
                 role = Role.Button
                 if (active != null) selected = active
+                if (!enabled) disabled()
             }
-            .tactile(click),
+            .then(if (enabled) Modifier.tactile(click) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         if (active == true || glyph == BlockGlyph.Close)
@@ -139,10 +146,11 @@ internal fun BlockFooter(label: String, click: () -> Unit) {
 // Android shows the system clipboard preview on supported builds. Keep clipboard work behind
 // explicit taps and avoid binder failures for multi-megabyte generated source files.
 @Composable
-internal fun rememberBlockCopy(source: String): (BlockCopyFormat) -> Unit {
+internal fun rememberBlockCopy(source: String, onCopied: () -> Unit = {}): (BlockCopyFormat) -> Unit {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
+    val notifyCopied by rememberUpdatedState(onCopied)
     return { format ->
         scope.launch {
             try {
@@ -156,9 +164,12 @@ internal fun rememberBlockCopy(source: String): (BlockCopyFormat) -> Unit {
                 throw cancelled
             } catch (_: IllegalArgumentException) {
                 Toast.makeText(context, ui("内容过长，无法复制到剪贴板"), Toast.LENGTH_SHORT).show()
+                return@launch
             } catch (_: RuntimeException) {
                 Toast.makeText(context, ui("复制失败，请重试"), Toast.LENGTH_SHORT).show()
+                return@launch
             }
+            notifyCopied()
         }
     }
 }

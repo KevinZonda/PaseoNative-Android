@@ -6,12 +6,16 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -40,6 +44,7 @@ internal fun AttachmentPicker(
     var closing by rememberSaveable { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
+    var standalone by rememberSaveable { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var generation by remember { mutableIntStateOf(0) }
@@ -61,18 +66,17 @@ internal fun AttachmentPicker(
             )
         }
     val cameraAllowed = remember(generation) { context.hasAttachmentPermission(CAMERA) }
-    val galleryResult by
-        produceState<Result<List<GalleryItem>>?>(null, generation, active) {
-            value = null
-            if (!active || access == GalleryAccess.None) return@produceState
-            value =
-                withContext(Dispatchers.IO) {
-                    loadRecentGallery(resolver::recentAttachments)
-                }
+    // Drop the previous generation synchronously, before rendering any cached preview.
+    val galleryResult by key(generation, active) {
+        produceState<Result<List<GalleryItem>>?>(null) {
+            if (active && access != GalleryAccess.None)
+                value = withContext(Dispatchers.IO) { loadRecentGallery(resolver::recentAttachments) }
         }
+    }
     val recent = galleryResult?.getOrNull().orEmpty()
-    val selectedInfo by
-        produceState<List<GalleryItem>>(emptyList(), selected, generation) {
+    val selectedInfo by key(generation, active) {
+        produceState<List<GalleryItem>?>(null, selected) {
+            if (!active) return@produceState
             value =
                 withContext(Dispatchers.IO) {
                     selected.map { uri ->
@@ -81,9 +85,20 @@ internal fun AttachmentPicker(
                     }
                 }
         }
-    val viewing = preview?.let { uri ->
-        (recent.firstOrNull { it.uri == uri } ?: selectedInfo.firstOrNull { it.uri == uri })
-            ?.takeIf { it.visual }
+    }
+    val anchor = preview
+    val source = if (standalone) selectedInfo else galleryResult?.getOrNull()
+    val pages = remember(source, anchor, standalone) {
+        if (anchor == null || source == null) emptyList()
+        else galleryPreviewPages(source, anchor, standalone)
+    }
+    val ready = active && if (standalone) selectedInfo != null
+        else access == GalleryAccess.None || galleryResult != null
+    LaunchedEffect(anchor, ready, pages) {
+        if (anchor != null && ready && pages.isEmpty()) {
+            preview = null
+            notice = ui("附件无法读取或授权已过期，请重新选择")
+        }
     }
 
     DisposableEffect(Unit) {
@@ -200,7 +215,10 @@ internal fun AttachmentPicker(
 
     var importJob by remember { mutableStateOf<Job?>(null) }
     fun close() {
-        if (viewing != null) preview = null
+        if (preview != null) {
+            preview = null
+            notice = null
+        }
         else {
             importJob?.cancel()
             closing = true
@@ -233,63 +251,91 @@ internal fun AttachmentPicker(
                 decorFitsSystemWindows = false,
             ),
     ) {
-        AttachmentSheet(closing, working || viewing != null, ::close, dismiss) {
-            expanded,
-            changeSize,
-            handle,
-            backdrop ->
-            AttachmentGrid(
-                list = list,
-                items = recent,
-                access = access,
-                loading = access != GalleryAccess.None && galleryResult == null,
-                failed = galleryResult?.isFailure == true,
-                retry = { generation++ },
+        Box(if (anchor != null) Modifier.clearAndSetSemantics {} else Modifier) {
+            AttachmentSheet(closing, working || anchor != null, ::close, dismiss) {
+                expanded,
+                changeSize,
+                handle,
+                backdrop ->
+                AttachmentGrid(
+                    list = list,
+                    items = recent,
+                    access = access,
+                    loading = access != GalleryAccess.None && galleryResult == null,
+                    failed = galleryResult?.isFailure == true,
+                    retry = { generation++ },
+                    loader = loader,
+                    selected = selected,
+                    liveCamera =
+                        active && cameraAllowed && anchor == null && pending == null && !closing,
+                    expanded = expanded,
+                    changeSize = changeSize,
+                    modifier = handle,
+                    backdrop = backdrop,
+                    close = ::close,
+                    preview = { uri ->
+                        if (!working && !closing && active && preview == null) {
+                            standalone = recent.none { it.uri == uri }
+                            if (!standalone || uri in selected) {
+                                notice = null
+                                preview = uri
+                            }
+                        }
+                    },
+                    toggle = ::toggle,
+                    authorize = { mediaPermission.launch(mediaPermissions) },
+                    system = {
+                        launchPicker { slots ->
+                            val media = PickVisualMedia.ImageAndVideo
+                            if (slots == 1) singleMedia.launch(PickVisualMediaRequest(media))
+                            else gallery.launch(PickVisualMediaRequest(media, maxItems = slots))
+                        }
+                    },
+                    shoot = {
+                        launchPicker { if (cameraAllowed) shoot() else cameraPermission.launch(CAMERA) }
+                    },
+                    files = {
+                        launchPicker { slots ->
+                            if (slots == 1) document.launch(arrayOf("*/*"))
+                            else documents.launch(arrayOf("*/*"))
+                        }
+                    },
+                    selectedInfo = selectedInfo.orEmpty(),
+                    glass = glass,
+                    notice = notice,
+                    working = working,
+                    confirm = ::confirm,
+                )
+            }
+        }
+        if (anchor != null) {
+            if (pages.isEmpty())
+                Box(Modifier.fillMaxSize().background(Color.Black).clickable { close() },
+                    contentAlignment = Alignment.Center) { Spinner(color = Color.White) }
+            else AttachmentPreview(
+                pages = pages,
+                anchor = anchor,
                 loader = loader,
                 selected = selected,
-                liveCamera =
-                    active && cameraAllowed && viewing == null && pending == null && !closing,
-                expanded = expanded,
-                changeSize = changeSize,
-                modifier = handle,
-                backdrop = backdrop,
-                close = ::close,
-                preview = { if (!working) preview = it },
-                toggle = ::toggle,
-                authorize = { mediaPermission.launch(mediaPermissions) },
-                system = {
-                    launchPicker { slots ->
-                        val media = PickVisualMedia.ImageAndVideo
-                        if (slots == 1) singleMedia.launch(PickVisualMediaRequest(media))
-                        else gallery.launch(PickVisualMediaRequest(media, maxItems = slots))
-                    }
-                },
-                shoot = {
-                    launchPicker { if (cameraAllowed) shoot() else cameraPermission.launch(CAMERA) }
-                },
-                files = {
-                    launchPicker { slots ->
-                        if (slots == 1) document.launch(arrayOf("*/*"))
-                        else documents.launch(arrayOf("*/*"))
-                    }
-                },
-                selectedInfo = selectedInfo,
-                glass = glass,
                 notice = notice,
-                working = working,
-                confirm = ::confirm,
+                back = ::close,
+                onPage = { uri ->
+                    if (preview != null && preview != uri) {
+                        preview = uri
+                        notice = null
+                    }
+                },
+                toggle = { uri ->
+                    if (active && preview == uri && !working && !closing) {
+                        if (uri !in selected && pickerSlots(remaining, selected.size) == 0)
+                            notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
+                        else {
+                            toggle(uri)
+                            if (standalone && uri !in selected) preview = null
+                        }
+                    }
+                },
             )
         }
-        if (viewing != null)
-            AttachmentPreview(
-                viewing,
-                loader,
-                active,
-                viewing.uri in selected,
-                { preview = null },
-            ) {
-                toggle(viewing.uri)
-                preview = null
-            }
     }
 }

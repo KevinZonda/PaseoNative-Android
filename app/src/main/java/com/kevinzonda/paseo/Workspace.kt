@@ -35,9 +35,10 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
 @Composable
 private fun WorkspaceFileMedia(m: PaseoModel, target: RichTarget) {
     val label = target.path.substringAfterLast('/')
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-        if (target.kind == RichKind.IMAGE) RichImage(m, target, label)
-        else RichMedia(m, target, label, showDownload = false)
+    if (target.kind == RichKind.IMAGE) {
+        FileImagePreview(m, target, label, Modifier.fillMaxSize().padding(12.dp))
+    } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+        RichMedia(m, target, label, showDownload = false)
     }
 }
 
@@ -268,8 +269,13 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                     }
                     "image" -> {
                         val bmp = remember(data) { decodePreview(data) }
-                        if (bmp != null) Image(bmp, path, Modifier.fillMaxSize())
-                        else Empty(I.Image, ui("无法预览图片"))
+                        if (bmp != null) {
+                            var controls by remember(data) { mutableStateOf(true) }
+                            ZoomableImage(toggle = { controls = !controls }, chromeVisible = controls) { image, aspect ->
+                                LaunchedEffect(bmp) { aspect(bmp.width.toFloat() / bmp.height) }
+                                Image(bmp, path, image)
+                            }
+                        } else Empty(I.Image, ui("无法预览图片"))
                     }
                     else -> Empty(I.InsertDriveFile, ui("无法预览二进制文件"), data.str("mimeType"))
                 }

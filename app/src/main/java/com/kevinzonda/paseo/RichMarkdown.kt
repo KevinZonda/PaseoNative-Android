@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -80,11 +81,19 @@ internal fun RichMarkdown(
         )
     } else {
         TranscriptSelection(modifier) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                blocks.forEachIndexed { index, block -> key(index) { MarkdownBlock(m, block, size) } }
+            WithMarkdownGallery(m, blocks) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    blocks.forEachIndexed { index, block -> key(index) { MarkdownBlock(m, block, size) } }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun QuoteCopy(body: String) {
+    val copy = rememberBlockCopy(body)
+    BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) }
 }
 
 @Composable
@@ -109,9 +118,20 @@ private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float) {
                         style = TextStyle(if (block.marker == "☑") green else muted, size.sp, lineHeight = (size * 1.54f).sp),
                     )
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val body = block.quoteBody
+                val simpleQuote = body != null && block.children.singleOrNull() is MdBlock.Body
+                Column(
+                    Modifier.weight(1f).then(if (simpleQuote) Modifier.align(Alignment.CenterVertically) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // A separate action row would more than double the height of a short quote.
+                    // Nested code and tables still need the whole column width.
+                    if (body != null && !simpleQuote) {
+                        Box(Modifier.align(Alignment.End)) { QuoteCopy(body) }
+                    }
                     block.children.forEach { MarkdownBlock(m, it, size) }
                 }
+                if (body != null && simpleQuote) QuoteCopy(body)
             }
         }
         is MdBlock.Body -> {

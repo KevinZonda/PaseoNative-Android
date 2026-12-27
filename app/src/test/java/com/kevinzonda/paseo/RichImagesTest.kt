@@ -80,8 +80,8 @@ class RichImagesTest {
             RichZoom().move(IntSize(400, 800), 2f, Offset(200f, 400f), 2f, Offset(600f, 600f))
         assertEquals(Offset(200f, 0f), zoom.offset)
         val max = zoom.move(IntSize(400, 800), 2f, Offset.Zero, 20f, Offset(-9999f, -9999f))
-        assertEquals(6f, max.scale)
-        assertEquals(Offset(-1000f, -200f), max.offset)
+        assertEquals(8f, max.scale)
+        assertEquals(Offset(-1400f, -400f), max.offset)
     }
 
     @Test

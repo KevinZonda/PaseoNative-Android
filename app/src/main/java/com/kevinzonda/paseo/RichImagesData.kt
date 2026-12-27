@@ -8,6 +8,8 @@ internal data class RichImageFile(
     val bytes: ByteArray,
     val mime: String,
     val name: String,
+    val width: Int,
+    val height: Int,
 )
 
 private val imageExtensions =
@@ -76,5 +78,5 @@ internal fun inspectRichImage(resource: RichData): RichImageFile {
         }
     require(mime in imageExtensions) { ui("不支持的图片格式") }
     val name = resource.name.takeUnless { it.startsWith("data:", true) } ?: "paseo"
-    return RichImageFile(bytes, mime, richImageName(name, mime))
+    return RichImageFile(bytes, mime, richImageName(name, mime), bounds.outWidth, bounds.outHeight)
 }

@@ -115,6 +115,25 @@ internal data class GalleryItem(
         get() = video || mime.startsWith("image/")
 }
 
+// A saved index can point to a different image after a refresh or a permission change.
+// A picker-only URI has a separate grant and must never fall back to a different recent item.
+internal fun galleryPreviewPages(
+    source: List<GalleryItem>,
+    anchor: String,
+    standalone: Boolean,
+): List<GalleryItem> {
+    if (source.none { it.uri == anchor && it.visual }) return emptyList()
+    return source.filter { it.visual && (!standalone || it.uri == anchor) }.distinctBy { it.uri }
+}
+
+internal fun galleryPageMatches(
+    pages: List<GalleryItem>,
+    uri: String,
+    current: Int,
+    settled: Int,
+    scrolling: Boolean,
+): Boolean = !scrolling && current == settled && pages.getOrNull(current)?.uri == uri
+
 internal fun Context.hasAttachmentPermission(name: String) =
     checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 

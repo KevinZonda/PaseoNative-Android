@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import android.content.Context
+import android.graphics.ImageDecoder
 import android.util.Size
 import android.media.MediaMetadataRetriever
 import androidx.camera.core.CameraSelector
@@ -9,12 +10,14 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -137,7 +140,6 @@ internal fun AttachmentArtwork(
     loader: ImageLoader,
     modifier: Modifier,
     large: Boolean = false,
-    onAspect: ((Float) -> Unit)? = null,
 ) {
     val uri = remember(item.uri) { item.uri.toUri() }
     if (item.video) LocalVideoArtwork(item, modifier, large)
@@ -155,11 +157,6 @@ internal fun AttachmentArtwork(
                 contentDescription = item.name,
                 modifier = modifier,
                 contentScale = if (large) ContentScale.Fit else ContentScale.Crop,
-                onSuccess = { state ->
-                    val image = state.result.image
-                    if (image.width > 0 && image.height > 0)
-                        onAspect?.invoke(image.width.toFloat() / image.height)
-                },
                 onError = { failed = true },
             )
     } else
@@ -168,34 +165,97 @@ internal fun AttachmentArtwork(
         }
 }
 
+// Avoid decoding several full-size images concurrently during a fast fling. A screen-sized
+// Coil request would discard most of a long screenshot's detail before the user could zoom.
+private val previewDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+@Composable
+private fun GalleryImage(
+    item: GalleryItem,
+    modifier: Modifier,
+    onAspect: (Float) -> Unit,
+) {
+    val resolver = LocalContext.current.contentResolver
+    val result by produceState<Result<ImageBitmap>?>(null, item.uri) {
+        value = withContext(previewDispatcher) {
+            runCatching {
+                val source = ImageDecoder.createSource(resolver, item.uri.toUri())
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    val size = previewDecodeSize(info.size.width, info.size.height)
+                    decoder.setTargetSize(size.width, size.height)
+                }.asImageBitmap()
+            }
+        }
+    }
+    val image = result?.getOrNull()
+    when {
+        image != null -> {
+            SideEffect { onAspect(image.width.toFloat() / image.height) }
+            Image(image, item.name, modifier, contentScale = ContentScale.Fit)
+        }
+        result == null -> Spinner(color = Color.White)
+        else -> Text(ui("无法预览此图片"), color = Color.White)
+    }
+}
+
 @Composable
 internal fun AttachmentPreview(
-    item: GalleryItem,
+    pages: List<GalleryItem>,
+    anchor: String,
     loader: ImageLoader,
-    active: Boolean,
-    checked: Boolean,
+    selected: List<String>,
+    notice: String?,
     back: () -> Unit,
-    toggle: () -> Unit,
+    onPage: (String) -> Unit,
+    toggle: (String) -> Unit,
 ) {
     DarkPreviewBars()
-    key(item.uri) {
-        var visible by remember(active) { mutableStateOf(true) }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // Persist the settled URI in the picker. Restoring PagerState's numeric index would be
+    // incorrect when a permission change, deletion or new capture shifts the recent window.
+    val start = pages.indexOfFirst { it.uri == anchor }
+    if (start < 0) return
+    val pager = remember(pages) { PagerState(currentPage = start, pageCount = { pages.size }) }
+    val current = pages.getOrNull(pager.currentPage) ?: return
+    var visible by remember(current.uri) { mutableStateOf(true) }
+    var decoded by remember(current.uri) { mutableStateOf(false) }
+    fun settled(uri: String) = galleryPageMatches(
+        pages, uri, pager.currentPage, pager.settledPage, pager.isScrollInProgress,
+    )
+    if (current.uri != anchor && settled(current.uri)) SideEffect { onPage(current.uri) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages[it].uri }) { index ->
+            val item = pages[index]
+            val focused = index == pager.settledPage && index == pager.currentPage
             when {
-                item.video && active ->
-                    LocalVideoPreview(item, Modifier.fillMaxSize().safeDrawingPadding()) {
-                        visible = it
+                !focused -> AttachmentArtwork(item, loader, Modifier.fillMaxSize(), large = true)
+                item.video -> LocalVideoPreview(item, Modifier.fillMaxSize().safeDrawingPadding()) {
+                    if (settled(item.uri)) visible = it
+                }
+                else -> ZoomableImage(
+                    toggle = { if (settled(item.uri)) visible = !visible },
+                    onDismiss = { if (settled(item.uri)) back() },
+                    chromeVisible = visible && !pager.isScrollInProgress,
+                ) { modifier, aspect ->
+                    GalleryImage(item, modifier) { ratio ->
+                        aspect(ratio)
+                        decoded = true
                     }
-                item.video -> LocalVideoArtwork(item, Modifier.fillMaxSize(), large = true)
-                else -> ZoomableImage(toggle = { visible = !visible }) { modifier, aspect ->
-                    AttachmentArtwork(item, loader, modifier, large = true, onAspect = aspect)
                 }
             }
-            if (visible)
-                MediaPreviewHeader(item.name, back) {
+        }
+        if (visible) {
+            MediaPreviewHeader(
+                current.name,
+                back,
+                if (pages.size > 1) "${pager.currentPage + 1} / ${pages.size}" else null,
+            ) {
+                val checked = current.uri in selected
+                if (!settled(current.uri) || current.uri != anchor || !(current.video || decoded || checked))
+                    Spacer(Modifier.width(64.dp))
+                else key(current.uri) {
                     Box(
                         Modifier.background(if (checked) Color.DarkGray else accent, CircleShape)
-                            .tactile(toggle)
+                            .tactile { if (settled(current.uri)) toggle(current.uri) }
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -206,6 +266,16 @@ internal fun AttachmentPreview(
                         )
                     }
                 }
+            }
         }
+        if (notice != null)
+            Text(
+                notice,
+                Modifier.align(Alignment.TopCenter).safeDrawingPadding()
+                    .padding(top = 76.dp).previewPill().padding(14.dp, 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = Color.White,
+                fontSize = 14.sp,
+            )
     }
 }

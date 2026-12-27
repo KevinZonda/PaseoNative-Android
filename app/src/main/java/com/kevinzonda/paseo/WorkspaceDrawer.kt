@@ -508,7 +508,8 @@ private fun WorkspacePreview(m: PaseoModel, path: String, exit: () -> Unit) {
             )
             Action(I.Download, ui("下载文件")) { m.downloadFile(m.richCwd, path) }
         }
-        if (target.kind == RichKind.IMAGE) RichImage(m, target, label)
+        if (target.kind == RichKind.IMAGE)
+            FileImagePreview(m, target, label, Modifier.fillMaxSize().padding(bottom = 12.dp))
         else RichMedia(m, target, label, showDownload = false)
     }
 }

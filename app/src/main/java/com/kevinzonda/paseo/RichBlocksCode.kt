@@ -28,12 +28,14 @@ internal fun RichCodeBlock(
     title: String? = null,
     initialWrap: Boolean = false,
     error: Boolean = false,
+    copyPending: Boolean = streaming,
     inlinePreview: (@Composable () -> Unit)? = null,
 ) {
     val id = remember(language) { blockLanguage(language) }
     val diff = id == "diff" || id == "patch" || id == "udiff" || id == "diffs"
     val dark = LocalDark.current
     val copy = rememberBlockCopy(code)
+    val canCopy = remember(code, copyPending) { !copyPending && code.isNotBlank() }
     var wrap by rememberSaveable { mutableStateOf(initialWrap) }
     var numbers by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -67,7 +69,7 @@ internal fun RichCodeBlock(
                 BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
                 BlockButton(BlockGlyph.Wrap, wrap) { wrap = !wrap }
             }
-            BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) }
+            BlockButton(BlockGlyph.Copy, enabled = canCopy) { copy(BlockCopyFormat.Markdown) }
         },
     ) { full, open ->
         if (!full && inlinePreview != null) {

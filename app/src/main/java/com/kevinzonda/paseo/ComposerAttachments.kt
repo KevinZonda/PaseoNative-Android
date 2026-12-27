@@ -59,13 +59,9 @@ private fun PendingImage(
                 }
                 val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
                 ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    val longest = maxOf(info.size.width, info.size.height)
-                    val limit = if (full) 2400L else 200L
-                    if (longest > limit)
-                        decoder.setTargetSize(
-                            (info.size.width * limit / longest).toInt().coerceAtLeast(1),
-                            (info.size.height * limit / longest).toInt().coerceAtLeast(1),
-                        )
+                    val size = previewDecodeSize(info.size.width, info.size.height, full)
+                    if (size.width != info.size.width || size.height != info.size.height)
+                        decoder.setTargetSize(size.width, size.height)
                 }.asImageBitmap()
             }
         }
@@ -333,7 +329,11 @@ private fun PendingMediaViewer(
                     LocalVideoPreview(item, modifier) { chrome = it }
                 else LocalVideoArtwork(item, modifier, large = true)
             } else {
-                ZoomableImage({ chrome = !chrome }) { modifier, onRatio ->
+                ZoomableImage(
+                    toggle = { chrome = !chrome },
+                    onDismiss = close,
+                    chromeVisible = chrome && !pager.isScrollInProgress,
+                ) { modifier, onRatio ->
                     PendingImage(file, modifier, full = true, onRatio = onRatio)
                 }
             }

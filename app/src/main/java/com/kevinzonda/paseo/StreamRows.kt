@@ -110,6 +110,7 @@ internal data class StreamFooter(
     val latest: Boolean,
     val nextSeq: Long?,
     val hasRunning: Boolean,
+    val responses: List<String>,
 ) {
     val status
         get() = entry.stamp?.str("status").orEmpty()
@@ -147,6 +148,30 @@ internal data class StreamFooter(
                 ?.let { args.put("boundaryMessageId", it) }
         }
         return args.takeIf { it.length() > 0 }
+    }
+}
+
+// Only the last visual row owns the turn actions. Old pages can lack completion events,
+// while a terminal event for the latest turn can arrive before the agent becomes idle.
+internal fun StreamRow.settledFooter(running: Boolean): StreamFooter? =
+    footer?.takeUnless { it.latest && it.status.isBlank() && (it.hasRunning || running) }
+
+// The native timeline is host-backed. A client-only placeholder has neither a sequence
+// nor an acknowledged message ID. Legacy history may legitimately have just the sequence.
+internal fun Entry.userCopyText(): String? {
+    if (type != "user_message" || text.isBlank()) return null
+    if (seq < 0 && item.str("messageId").isEmpty()) return null
+    return text
+}
+
+// Called only for mounted, settled turns. Keep the Markdown source and its whitespace,
+// including code indentation, but skip rows that rendered solely as media.
+internal fun StreamFooter.replyCopyText(): String? {
+    val parts = responses.filter { it.isNotBlank() && hasCopyableMarkdown(it) }
+    return when (parts.size) {
+        0 -> null
+        1 -> parts.first()
+        else -> parts.joinToString("\n\n")
     }
 }
 
@@ -219,8 +244,10 @@ internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
         val first = entries[start]
         var footerAt = -1
         var running = false
+        val responses = mutableListOf<String>()
         for (i in start until end) {
             val row = entries[i]
+            if (row.type == "assistant_message") responses.add(row.text)
             if (
                 row.type == "assistant_message" ||
                     (row.type == "tool_call" &&
@@ -241,6 +268,7 @@ internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
                     end == entries.size,
                     entries.getOrNull(end)?.seq,
                     running,
+                    responses,
                 )
             } else null
         var i = start

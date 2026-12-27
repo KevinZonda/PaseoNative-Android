@@ -60,11 +60,49 @@ internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
 
 private const val TILE_LIMIT = 4
 
+private val LocalMarkdownImages = compositionLocalOf<((ImageTile) -> List<ImageTile>)?> { null }
+
+@Composable
+internal fun WithMarkdownGallery(m: PaseoModel, blocks: List<MdBlock>, content: @Composable () -> Unit) {
+    val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
+    val images: (ImageTile) -> List<ImageTile> = remember(blocks, cwd) {
+        { opened -> markdownImagePages(blocks, cwd, opened) }
+    }
+    CompositionLocalProvider(LocalMarkdownImages provides images, content = content)
+}
+
+// Only build a gallery on open. A page from outside the workspace requires its own consent.
+// The tapped tile keeps its original fetch and permission for as long as the viewer is open.
+internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: ImageTile): List<ImageTile> {
+    val pages = linkedMapOf<RichTarget, ImageTile>()
+    fun visit(block: MdBlock) {
+        when (block) {
+            is MdBlock.Group -> block.children.forEach(::visit)
+            is MdBlock.Body -> if (block.runs.any { it.url != null }) {
+                for (piece in mdPieces(block.runs, cwd)) {
+                    if (piece is MdPiece.Preview && piece.target.kind == RichKind.IMAGE) {
+                        pages.getOrPut(piece.target) {
+                            if (piece.target == opened.target) opened
+                            else ImageTile(piece.target, piece.label, viewerOnly = true)
+                        }
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+    blocks.forEach(::visit)
+    return if (opened.target in pages) pages.values.toList() else listOf(opened)
+}
+
 @Composable
 private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
     if (sources.isEmpty()) return
     key(m.active?.uid, m.workspaceId, m.agentId, sources) {
-        val tiles = remember { sources.map { ImageTile(it.target, it.label) } }
+        val tiles = remember {
+            sources.mapIndexed { i, it -> ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT) }
+        }
+        val gallery = LocalMarkdownImages.current
         var selected by remember { mutableIntStateOf(-1) }
         val count = minOf(tiles.size, TILE_LIMIT)
         var visible by remember { mutableStateOf(false) }
@@ -128,12 +166,54 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                 }
             }
         }
-        if (selected >= 0) RichImageViewer(m, tiles, selected) { selected = -1 }
+        if (selected >= 0) {
+            // Freeze the page order while the assistant is still streaming.
+            val pages = remember {
+                if (gallery != null && tiles.size == 1) gallery(tiles.first()) else tiles
+            }
+            RichImageViewer(m, pages, pages.indexOf(tiles[selected])) { selected = -1 }
+        }
     }
 }
 
+// Workspace previews and confirmed file links already have a dedicated pane. Allow
+// inspection in place and hand the same authenticated bytes to the full-screen viewer.
+@Composable
+internal fun FileImagePreview(
+    m: PaseoModel,
+    target: RichTarget,
+    title: String,
+    modifier: Modifier,
+    initialData: RichData? = null,
+    confirmed: Boolean = false,
+) = key(m.active?.uid, m.workspaceId, m.agentId, target) {
+    val tile = remember { ImageTile(target, title).apply { if (confirmed) request() } }
+    DisposableEffect(tile) { onDispose { tile.release() } }
+    tile.Fetch(m, initialData)
+    var fullscreen by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf(true) }
+    Box(modifier.clip(CouiShape(16.dp)).background(Color(0xff131315))) {
+        if (!fullscreen) key(tile.revision) {
+            ZoomableImage(
+                toggle = { controls = !controls },
+                chromeVisible = controls,
+                actions = {
+                    Action(I.OpenInFull, ui("全屏查看图片"), tint = Color.White) { fullscreen = true }
+                },
+            ) { image, aspect ->
+                RichImageContent(tile, true, image, onRatio = aspect)
+            }
+        }
+    }
+    if (fullscreen) RichImageViewer(m, listOf(tile), 0) { fullscreen = false }
+}
+
 @Stable
-internal class ImageTile(val target: RichTarget, val label: String) {
+internal class ImageTile(
+    val target: RichTarget,
+    val label: String,
+    private val viewerOnly: Boolean = false,
+) {
     val blocked = target.raw.isBlank() || target.kind == RichKind.BLOCKED
     private val confirm = target.external || target.outside
     var granted by mutableStateOf(false)
@@ -205,8 +285,8 @@ internal class ImageTile(val target: RichTarget, val label: String) {
     }
 
     @Composable
-    fun FetchViewerPage(m: PaseoModel, index: Int) {
-        if (index >= TILE_LIMIT) {
+    fun FetchViewerPage(m: PaseoModel) {
+        if (viewerOnly) {
             Fetch(m)
             DisposableEffect(Unit) { onDispose { release() } }
         }
@@ -247,9 +327,20 @@ internal fun RichImageContent(
     val failed = state == "error" || tile.error != null
     if (file != null && !failed) {
         val request =
-            remember(file, tile.revision) {
+            remember(file, tile.revision, full) {
                 ImageRequest.Builder(context)
                     .data(file.bytes)
+                    .apply {
+                        // Share the original bytes, not the small grid decode. Keep animation and
+                        // vector sizing with Coil rather than allocating a large bitmap per frame.
+                        if (full && file.width > 0 && file.height > 0 &&
+                            file.mime in listOf("image/jpeg", "image/png", "image/bmp", "image/heic", "image/heif")
+                        ) {
+                            val size = previewDecodeSize(file.width, file.height)
+                            size(size.width, size.height)
+                            precision(coil3.size.Precision.EXACT)
+                        }
+                    }
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .build()
@@ -286,14 +377,17 @@ internal fun RichImageContent(
                 else -> ui("加载图片…")
             }
         Column(
-            Modifier.fillMaxSize()
+            // Empty space in a full-screen pager must never grant remote access or retry.
+            (if (full) Modifier.widthIn(max = 320.dp)
+                .clip(CouiShape(20.dp)).background(Color.White.copy(alpha = .12f))
+             else Modifier.fillMaxSize())
                 .then(
                     if (tile.oversized && onDownload != null)
                         Modifier.clickable(role = Role.Button, onClickLabel = ui("下载文件"), onClick = onDownload)
                     else if (actionable && !tile.oversized) Modifier.clickable(role = Role.Button) { tile.request() }
                     else Modifier
                 )
-                .padding(8.dp),
+                .padding(if (full) 18.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {

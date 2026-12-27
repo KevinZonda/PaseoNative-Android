@@ -33,7 +33,12 @@ internal sealed interface MdBlock {
     data class Body(val runs: List<MdRun>, val heading: Int = 0) : MdBlock
     data class Fence(val code: String, val language: String, val open: Boolean) : MdBlock
     data class Table(val source: String) : MdBlock
-    data class Group(val children: List<MdBlock>, val marker: String? = null, val quote: Boolean = false) : MdBlock
+    data class Group(
+        val children: List<MdBlock>,
+        val marker: String? = null,
+        val quote: Boolean = false,
+        val quoteBody: String? = null,
+    ) : MdBlock
     data object Rule : MdBlock
 }
 
@@ -131,10 +136,10 @@ private class MarkdownBlocks(
     private val links: Map<String, String>,
     private val checkActive: () -> Unit,
 ) {
-    fun block(node: ASTNode, streaming: Boolean, depth: Int = 0): MdBlock? {
+    fun block(node: ASTNode, streaming: Boolean, depth: Int = 0, quoteDepth: Int = 0): MdBlock? {
         checkActive()
         if (depth > 18) return MdBlock.Body(listOf(MdRun(node.raw(text))))
-        fun children() = node.children.mapNotNull { block(it, streaming, depth + 1) }
+        fun children(quotes: Int = quoteDepth) = node.children.mapNotNull { block(it, streaming, depth + 1, quotes) }
         return when (node.type) {
             T.EOL, T.WHITE_SPACE, E.LINK_DEFINITION, T.BLOCK_QUOTE, T.LIST_NUMBER,
             T.LIST_BULLET, GT.CHECK_BOX -> null
@@ -146,7 +151,14 @@ private class MarkdownBlocks(
             )
             E.HTML_BLOCK -> MdBlock.Fence(node.raw(text), "html", streaming)
             G.TABLE -> MdBlock.Table(node.raw(text).replace(Regex("""(?m)^ {0,3}(?:> ?)+"""), ""))
-            E.BLOCK_QUOTE -> MdBlock.Group(children(), quote = true)
+            E.BLOCK_QUOTE -> {
+                val blocks = children(quoteDepth + 1)
+                // GFM alerts have their own node type. Only ordinary quotes get a local action.
+                val body = if (blocks.any { it.hasCopyableContent() }) {
+                    quoteMarkdown(node.raw(text), quoteDepth)
+                } else null
+                MdBlock.Group(blocks, quote = true, quoteBody = body)
+            }
             E.UNORDERED_LIST, E.ORDERED_LIST -> MdBlock.Group(children())
             E.LIST_ITEM -> {
                 val task = node.children.find { it.type == GT.CHECK_BOX }
@@ -187,5 +199,22 @@ private class MarkdownBlocks(
             if (closed && endsWith('\n')) setLength(length - 1)
         }
         return MdBlock.Fence(code, lang, streaming && !closed)
+    }
+}
+
+// A nested quote node starts at its own marker. Subsequent lines also include its ancestors'
+// markers. Keep any deeper quotes, lazy continuation lines, indentation and inline markup intact.
+private fun quoteMarkdown(raw: String, ancestors: Int): String = buildString {
+    raw.lineSequence().forEachIndexed { index, line ->
+        if (index > 0) append('\n')
+        var start = 0
+        for (level in 0..(if (index == 0) 0 else ancestors)) {
+            var marker = start
+            while (marker < line.length && (line[marker] == ' ' || line[marker] == '\t')) marker++
+            if (line.getOrNull(marker) != '>') break
+            start = marker + 1
+            if (line.getOrNull(start) == ' ' || line.getOrNull(start) == '\t') start++
+        }
+        append(line, start, line.length)
     }
 }

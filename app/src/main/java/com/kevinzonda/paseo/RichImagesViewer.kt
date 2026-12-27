@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.runtime.*
@@ -15,8 +14,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 
 internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
@@ -32,13 +32,12 @@ internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.
                 zoom <= 0f
         )
             return this
-        val next = (scale * zoom).coerceIn(1f, 6f)
+        val image = ImageViewport(viewport, ratio)
+        val next = (scale * zoom).coerceIn(1f, image.maxZoom)
         if (next == 1f) return RichZoom()
-        val width = viewport.width.toFloat()
-        val height = viewport.height.toFloat()
-        val maxX = ((min(width, height * ratio) * next - width) / 2f).coerceAtLeast(0f)
-        val maxY = ((min(height, width / ratio) * next - height) / 2f).coerceAtLeast(0f)
-        val center = focus - Offset(width / 2f, height / 2f)
+        val maxX = ((image.width * next - viewport.width) / 2f).coerceAtLeast(0f)
+        val maxY = ((image.height * next - viewport.height) / 2f).coerceAtLeast(0f)
+        val center = focus - image.center
         val wanted = center + (offset - center) * (next / scale) + pan
         return RichZoom(
             next,
@@ -51,14 +50,26 @@ internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.
 internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, close: () -> Unit) {
     val pager = rememberPagerState(initialPage = start, pageCount = { tiles.size })
     val selected = tiles[pager.currentPage]
-    var chrome by remember { mutableStateOf(true) }
+    var chrome by remember(selected) { mutableStateOf(true) }
     MediaPreviewDialog(close) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
             val tile = tiles[index]
-            tile.FetchViewerPage(m, index)
+            tile.FetchViewerPage(m)
             key(tile.revision) {
-                ZoomableImage({ chrome = !chrome }) { modifier, onRatio ->
-                    RichImageContent(tile, true, modifier, onRatio = onRatio)
+                ZoomableImage(
+                    toggle = { chrome = !chrome },
+                    onDismiss = close,
+                    chromeVisible = chrome && !pager.isScrollInProgress,
+                    actions = {
+                        val file = tile.file
+                        if (file != null && tile.decoded) key(file) { ImageActions(file) }
+                    },
+                ) { modifier, onRatio ->
+                    RichImageContent(
+                        tile, true, modifier,
+                        onDownload = if (tile.oversized) mediaDownload(m, tile.target) else null,
+                        onRatio = onRatio,
+                    )
                 }
             }
         }
@@ -68,20 +79,6 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
                 close,
                 if (tiles.size > 1) "${pager.currentPage + 1} / ${tiles.size}" else null,
             )
-            val file = selected.file
-            if (file != null && selected.decoded && !pager.isScrollInProgress) {
-                Box(
-                    Modifier.align(Alignment.BottomCenter)
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                            )
-                        )
-                        .padding(bottom = 18.dp)
-                ) {
-                    key(file) { ImageActions(file) }
-                }
-            }
         }
     }
 }
@@ -91,74 +88,106 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
 @Composable
 internal fun ZoomableImage(
     toggle: () -> Unit,
+    onDismiss: (() -> Unit)? = null,
+    chromeVisible: Boolean = true,
+    actions: (@Composable () -> Unit)? = null,
     content: @Composable (Modifier, (Float) -> Unit) -> Unit,
 ) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var ratio by remember { mutableFloatStateOf(0f) }
-    var zoom by remember(viewport) { mutableStateOf(RichZoom()) }
+    val motion = LocalMotion.current
+    val scope = rememberCoroutineScope()
+    val controller = remember(viewport, ratio, motion) {
+        ImageGestureState(ImageViewport(viewport, ratio), scope, motion)
+    }
     val onToggle by rememberUpdatedState(toggle)
-    Box(
-        Modifier.fillMaxSize()
-            .clipToBounds()
-            .onSizeChanged { viewport = it }
-            .pointerInput(viewport) {
-                detectTapGestures(
-                    onTap = { onToggle() },
-                    onDoubleTap = { focus ->
-                        if (ratio > 0f)
-                            zoom =
-                                if (zoom.scale > 1f) RichZoom()
-                                else zoom.move(viewport, ratio, focus, 2.5f, Offset.Zero)
-                    },
-                )
-            }
-            .pointerInput(viewport) {
-                // A single unzoomed pointer belongs to HorizontalPager. Consume pinches and panning
-                // before the pager can start a fling, including the last finger after a pinch.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var pinching = false
-                    var dragging = false
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.count { it.pressed } >= 2) pinching = true
-                        if (zoom.scale > 1f && !dragging)
-                            dragging = event.changes.any {
-                                (it.position - down.position).getDistance() > viewConfiguration.touchSlop
-                            }
-                        if (
-                            ratio > 0f &&
-                                (pinching || dragging) &&
-                                event.changes.any { it.positionChanged() }
-                        ) {
-                            val focus = event.calculateCentroid(useCurrent = false)
-                            if (focus.isSpecified)
-                                zoom =
-                                    zoom.move(
-                                        viewport,
-                                        ratio,
-                                        focus,
-                                        event.calculateZoom(),
-                                        event.calculatePan(),
-                                    )
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+    val dismiss = rememberUpdatedState(onDismiss)
+    DisposableEffect(controller) { onDispose { controller.stop() } }
+    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }) {
+        // The controls are siblings of the pointer target, so pressing them can't also
+        // toggle the chrome, zoom the image, or dismiss the viewer.
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(controller) { imageGestures(controller, dismiss) { onToggle() } }
+                .semantics {
+                    if (controller.image.ready) {
+                        onClick(ui("切换工具栏")) { onToggle(); true }
+                        customActions = buildList {
+                            add(CustomAccessibilityAction(ui("放大")) { controller.step(true); true })
+                            add(CustomAccessibilityAction(ui("缩小")) { controller.step(false); true })
+                            add(CustomAccessibilityAction(ui("适应屏幕")) { controller.zoomTo(1f); true })
+                            if (onDismiss != null)
+                                add(CustomAccessibilityAction(ui("关闭图片")) { onDismiss(); true })
                         }
-                    } while (event.changes.any { it.pressed })
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        content(
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = zoom.scale
-                scaleY = zoom.scale
-                translationX = zoom.offset.x
-                translationY = zoom.offset.y
-            },
+                    }
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            ratio = it
+            content(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val drag = (controller.pull / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    scaleX = controller.zoom.scale * (1f - .25f * drag)
+                    scaleY = scaleX
+                    translationX = controller.zoom.offset.x
+                    translationY = controller.zoom.offset.y + controller.pull
+                    alpha = 1f - drag
+                },
+            ) { ratio = it }
+        }
+        if (chromeVisible && controller.image.ready) {
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                        )
+                    )
+                    .padding(bottom = 18.dp)
+                    .previewPill()
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val scale = controller.zoom.scale
+                val percent = "${(scale * 100).roundToInt()}%"
+                ZoomButton(ui("缩小"), scale > 1f, { controller.step(false) }) {
+                    Icon(I.ZoomOut, null, Modifier.size(22.dp), Color.White)
+                }
+                ZoomButton(
+                    ui("适应屏幕"), scale > 1f, { controller.zoomTo(1f) },
+                    Modifier.widthIn(min = 64.dp, max = 80.dp).semantics { stateDescription = percent },
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(I.FullscreenExit, null, Modifier.size(16.dp), Color.White)
+                        Text(percent, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                    }
+                }
+                ZoomButton(ui("放大"), scale < controller.image.maxZoom, { controller.step(true) }) {
+                    Icon(I.ZoomIn, null, Modifier.size(22.dp), Color.White)
+                }
+                actions?.invoke()
+            }
         }
     }
+}
+
+@Composable
+private fun ZoomButton(
+    label: String,
+    enabled: Boolean,
+    press: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = label; role = Role.Button }
+            .then(if (enabled) Modifier.tactile(press) else Modifier.clickable(enabled = false) {})
+            .graphicsLayer { alpha = if (enabled) 1f else .54f },
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 @Composable
@@ -185,11 +214,8 @@ private fun ImageActions(file: RichImageFile) {
                     }
                 }
         }
-    Row(
-        Modifier.previewPill().padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Spacer(Modifier.padding(horizontal = 5.dp).size(1.dp, 21.dp).background(Color.White.copy(.22f)))
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Action(I.Download, ui("保存原图"), tint = Color.White) {
             runCatching { save.launch(file.name) }.onFailure { notify(ui("无法打开保存位置")) }
         }
