@@ -30,162 +30,193 @@ import kotlinx.coroutines.flow.first
 @Composable
 fun Chat(m: PaseoModel) {
     val a = m.agent ?: return
-    key(m.active?.uid, a.id) {
-        val connected = m.daemon != null
-        val approvals = if (connected) a.rows("pendingPermissions") else emptyList()
-        val review = m.notices.reviewFor(a)
-        if (review.isNotEmpty()) {
-            val req = approvals.firstOrNull { it.id == review }
-            if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
-                Column(Modifier.padding(12.dp)) {
-                    Approval(m, req)
-                }
-            } else LaunchedEffect(review) { m.notices.finishReview() }
-        }
-        val running = connected && a.busy && approvals.isEmpty()
-        val drawer = rememberSidePanel()
-        val scope = rememberCoroutineScope()
-        val list = rememberLazyListState(m.chatPosition.first, m.chatPosition.second)
-        val origin = m.active?.uid
-        DisposableEffect(origin, a.id) {
-            onDispose {
-                if (m.active?.uid == origin && m.agentId == a.id)
-                    m.chatPosition = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+    val drawer = rememberSidePanel()
+    val split = LocalWorkspaceLayout.current.split
+    val scope = rememberCoroutineScope()
+    SidePanel(
+        drawerContent = {
+            NavigationDrawerContent(
+                m,
+                visible = split || drawer.isOpen,
+            ) {
+                if (!split) scope.launch { drawer.close() }
             }
-        }
-        val backdrop = rememberCouiBackdrop()
-        var dockHeight by remember { mutableIntStateOf(0) }
-        val density = LocalDensity.current
-        val motion = LocalMotion.current
-        var chipHeight by remember { mutableIntStateOf(0) }
-        val chipDp =
-            if (chipHeight == 0) 0.dp
-            else with(density) { chipHeight.toDp() }.coerceAtLeast(38.dp) + 10.dp
-        val dockDp = with(density) { dockHeight.toDp() }.coerceAtLeast(142.dp)
-        val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-        val menu = remember { mutableStateOf("") }
-        val bottom by remember {
-            derivedStateOf {
-                list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 24
+        },
+        drawerState = drawer,
+        filesContent = {
+            val insert: (String) -> Unit = { text ->
+                m.insertText = text
+                if (!split) scope.launch { drawer.close() }
             }
-        }
-        val distance = with(density) { 40.dp.toPx() }
-        val progress by
-            remember(distance) {
-                derivedStateOf {
-                    val layout = list.layoutInfo
-                    val first = layout.visibleItemsInfo.lastOrNull()
-                    when {
-                        first == null || !list.canScrollForward -> 0f
-                        first.index < layout.totalItemsCount - 1 -> 1f
-                        else ->
-                            ((first.offset + first.size -
-                                    (layout.viewportEndOffset - layout.afterContentPadding)) /
-                                    distance)
-                                .coerceIn(0f, 1f)
-                    }
-                }
-            }
-        val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
-        var streamTarget by remember { mutableStateOf("") }
-        var following by rememberSaveable {
-            mutableStateOf(
-                list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
-            )
-        }
-        val pendingSpot = m.restoreSpot
-        LaunchedEffect(pendingSpot, rows.size, approvals.size, running) {
-            val spot = pendingSpot ?: return@LaunchedEffect
-            if (rows.isEmpty()) return@LaunchedEffect
-            val index = rows.indexOfFirst { it.containsId(spot.row) }
-            if (index >= 0 && m.jumpTo.isEmpty()) {
-                following = false
-                // A freshly composed list may still have the empty placeholder's item count.
-                // Wait for the hydrated rows before restoring the stable anchor and offset.
-                snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size }
-                list.scrollToItem(index + approvals.size + if (running) 1 else 0, spot.offset)
-                following = false
-            }
-            if (m.restoreSpot == spot) m.restoreSpot = null
-        }
-        LaunchedEffect(list) {
-            var moved = false
-            snapshotFlow { list.isScrollInProgress to bottom }
-                .collect { (moving, atEnd) ->
-                    if (origin != m.active?.uid || m.restoreSpot != null) return@collect
-                    if (moving) moved = true
-                    if (moved) following = atEnd
-                    if (!moving && moved && m.page == Page.Chat) {
-                        moved = false
-                        val id =
-                            list.layoutInfo.visibleItemsInfo
-                                .firstOrNull { it.index == list.firstVisibleItemIndex }
-                                ?.key as? String
-                        if (atEnd) m.savePosition(a.id, null)
-                        else if (id != null && m.entries.any { it.id == id })
-                            m.savePosition(a.id, ReadingSpot(id, list.firstVisibleItemScrollOffset))
-                    }
-                }
-        }
-        LaunchedEffect(rows.firstOrNull()?.id, running, approvals.size) {
-            if (following && m.restoreSpot == null && !list.isScrollInProgress && rows.isNotEmpty())
-                list.requestScrollToItem(0)
-        }
-        LaunchedEffect(m.jumpTo) {
-            val target = m.jumpTo
-            if (target != "") {
-                streamTarget = target
-                val index = rows.indexOfFirst { it.containsId(target) }
-                val extra = approvals.size + if (running) 1 else 0
-                if (index >= 0) {
-                    following = false
-                    list.scrollToItem(index + extra)
-                }
-                m.jumpTo = ""
-            }
-        }
-        SidePanel(
-            drawerContent = {
-                NavigationDrawerContent(
-                    m,
-                    visible = drawer.isOpen,
-                ) {
-                    scope.launch { drawer.close() }
-                }
-            },
-            drawerState = drawer,
-            filesContent = {
+            CompositionLocalProvider(LocalInsertReview provides insert) {
                 WorkspaceDrawer(m) { scope.launch { drawer.close() } }
-            },
-        ) {
-            Box(Modifier.fillMaxSize().imePadding()) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .couiBackdrop(backdrop)
-                        .background(if (LocalDark.current) palette.background else palette.surface)
+            }
+        },
+    ) {
+        key(m.active?.uid, a.id) { Conversation(m, a, drawer) }
+    }
+}
+
+@Composable
+private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
+    val scope = rememberCoroutineScope()
+    val connected = m.daemon != null
+    val approvals = if (connected) a.rows("pendingPermissions") else emptyList()
+    val review = m.notices.reviewFor(a)
+    if (review.isNotEmpty()) {
+        val req = approvals.firstOrNull { it.id == review }
+        if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
+            Column(Modifier.padding(12.dp)) {
+                Approval(m, req)
+            }
+        } else LaunchedEffect(review) { m.notices.finishReview() }
+    }
+    val running = connected && a.busy && approvals.isEmpty()
+    val changesRow = remember(m.entries) {
+        m.entries.lastOrNull { entry ->
+            entry.type == "tool_call" && when (toolKind(entry)) {
+                ToolKind.Write, ToolKind.Edit -> true
+                else -> false
+            }
+        }?.id
+    }
+    fun reviewChanges() {
+        val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, m.space?.cwd ?: a.cwd)
+        m.explorer.position(owner).tab = ExplorerTab.Changes
+        scope.launch { drawer.files() }
+    }
+    val list = rememberLazyListState(m.chatPosition.first, m.chatPosition.second)
+    val origin = m.active?.uid
+    DisposableEffect(origin, a.id) {
+        onDispose {
+            if (m.active?.uid == origin && m.agentId == a.id)
+                m.chatPosition = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        }
+    }
+    val backdrop = rememberCouiBackdrop()
+    var dockHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val motion = LocalMotion.current
+    var chipHeight by remember { mutableIntStateOf(0) }
+    val chipDp =
+        if (chipHeight == 0) 0.dp
+        else with(density) { chipHeight.toDp() }.coerceAtLeast(38.dp) + 10.dp
+    val dockDp = with(density) { dockHeight.toDp() }.coerceAtLeast(142.dp)
+    val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val menu = remember { mutableStateOf("") }
+    val bottom by remember {
+        derivedStateOf {
+            list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 24
+        }
+    }
+    val distance = with(density) { 40.dp.toPx() }
+    val progress by
+        remember(distance) {
+            derivedStateOf {
+                val layout = list.layoutInfo
+                val first = layout.visibleItemsInfo.lastOrNull()
+                when {
+                    first == null || !list.canScrollForward -> 0f
+                    first.index < layout.totalItemsCount - 1 -> 1f
+                    else ->
+                        ((first.offset + first.size -
+                                (layout.viewportEndOffset - layout.afterContentPadding)) /
+                                distance)
+                            .coerceIn(0f, 1f)
+                }
+            }
+        }
+    val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
+    var streamTarget by remember { mutableStateOf("") }
+    var following by rememberSaveable {
+        mutableStateOf(
+            list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+        )
+    }
+    val pendingSpot = m.restoreSpot
+    LaunchedEffect(pendingSpot, rows.size, approvals.size, running) {
+        val spot = pendingSpot ?: return@LaunchedEffect
+        if (rows.isEmpty()) return@LaunchedEffect
+        val index = rows.indexOfFirst { it.containsId(spot.row) }
+        if (index >= 0 && m.jumpTo.isEmpty()) {
+            following = false
+            // A freshly composed list may still have the empty placeholder's item count.
+            // Wait for the hydrated rows before restoring the stable anchor and offset.
+            snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size }
+            list.scrollToItem(index + approvals.size + if (running) 1 else 0, spot.offset)
+            following = false
+        }
+        if (m.restoreSpot == spot) m.restoreSpot = null
+    }
+    LaunchedEffect(list) {
+        var moved = false
+        snapshotFlow { list.isScrollInProgress to bottom }
+            .collect { (moving, atEnd) ->
+                if (origin != m.active?.uid || m.restoreSpot != null) return@collect
+                if (moving) moved = true
+                if (moved) following = atEnd
+                if (!moving && moved && m.page == Page.Chat) {
+                    moved = false
+                    val id =
+                        list.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == list.firstVisibleItemIndex }
+                            ?.key as? String
+                    if (atEnd) m.savePosition(a.id, null)
+                    else if (id != null && m.entries.any { it.id == id })
+                        m.savePosition(a.id, ReadingSpot(id, list.firstVisibleItemScrollOffset))
+                }
+            }
+    }
+    LaunchedEffect(rows.firstOrNull()?.id, running, approvals.size) {
+        if (following && m.restoreSpot == null && !list.isScrollInProgress && rows.isNotEmpty())
+            list.requestScrollToItem(0)
+    }
+    LaunchedEffect(m.jumpTo) {
+        val target = m.jumpTo
+        if (target != "") {
+            streamTarget = target
+            val index = rows.indexOfFirst { it.containsId(target) }
+            val extra = approvals.size + if (running) 1 else 0
+            if (index >= 0) {
+                following = false
+                list.scrollToItem(index + extra)
+            }
+            m.jumpTo = ""
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .couiBackdrop(backdrop)
+                    .background(if (LocalDark.current) palette.background else palette.surface)
+            ) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = list,
+                    reverseLayout = true,
+                    contentPadding =
+                        PaddingValues(18.dp, top + 82.dp, 18.dp, dockDp + chipDp + 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
                 ) {
-                    LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = list,
-                        reverseLayout = true,
-                        contentPadding =
-                            PaddingValues(18.dp, top + 82.dp, 18.dp, dockDp + chipDp + 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
-                    ) {
-                        approvals.filterNot { it.id == review }.forEach { req ->
-                            item("permission:" + req.id) { Approval(m, req) }
-                        }
-                        if (running)
-                            item("running") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Spinner(
-                                        Modifier.size(15.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                    Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
-                                }
+                    approvals.filterNot { it.id == review }.forEach { req ->
+                        item("permission:" + req.id) { Approval(m, req) }
+                    }
+                    if (running)
+                        item("running") {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spinner(
+                                    Modifier.size(15.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
-                        items(rows, key = { it.id }, contentType = { it.type }) {
+                        }
+                    items(rows, key = { it.id }, contentType = { it.type }) {
+                        Column {
                             StreamMessage(
                                 m,
                                 it,
@@ -193,118 +224,130 @@ fun Chat(m: PaseoModel) {
                                 highlight = streamTarget,
                                 listState = list,
                             )
-                        }
-                        if (m.older)
-                            item("more") {
-                                LinkButton(
-                                    onClick = { m.more() },
-                                    enabled = connected && !m.paging,
-                                    modifier = Modifier.fillMaxWidth(),
+                            if (connected && changesRow != null && it.containsId(changesRow)) {
+                                Row(
+                                    Modifier.padding(top = 6.dp).fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp)).background(accent.copy(.08f))
+                                        .clickable { reviewChanges() }.padding(horizontal = 14.dp).heightIn(min = 50.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        if (!connected) ui("更早的消息需联网加载")
-                                        else if (m.paging) ui("正在加载…") else ui("加载更早的消息")
-                                    )
+                                    Icon(I.Difference, null, Modifier.size(19.dp), accent)
+                                    Text(ui("查看工作区改动"), Modifier.weight(1f).padding(horizontal = 10.dp),
+                                        fontSize = 14.sp, color = accent, fontWeight = FontWeight.Medium)
+                                    Icon(I.ChevronRight, null, Modifier.size(17.dp), accent)
                                 }
                             }
+                        }
                     }
-                    if (m.loading && rows.isEmpty())
-                        Spinner(Modifier.align(Alignment.Center))
-                    if (!m.loading && rows.isEmpty() && !running && approvals.isEmpty())
-                        Box(Modifier.align(Alignment.Center)) {
-                            if (!connected)
-                                Empty(
-                                    I.CloudOff,
-                                    if (m.messageTime == 0L) ui("尚未缓存此会话") else ui("暂无消息"),
-                                    ui("恢复连接后自动同步，草稿会保存在本机。"),
+                    if (m.older)
+                        item("more") {
+                            LinkButton(
+                                onClick = { m.more() },
+                                enabled = connected && !m.paging,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    if (!connected) ui("更早的消息需联网加载")
+                                    else if (m.paging) ui("正在加载…") else ui("加载更早的消息")
                                 )
-                            else Empty(I.ChatBubbleOutline, ui("开始对话"))
+                            }
                         }
                 }
-                val bg = if (LocalDark.current) palette.background else palette.surface
-                Box(
-                    Modifier.fillMaxWidth()
-                        .height(top + 85.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to bg,
-                                .56f to bg,
-                                .77f to bg.copy(alpha = .58f),
-                                1f to bg.copy(alpha = 0f),
+                if (m.loading && rows.isEmpty())
+                    Spinner(Modifier.align(Alignment.Center))
+                if (!m.loading && rows.isEmpty() && !running && approvals.isEmpty())
+                    Box(Modifier.align(Alignment.Center)) {
+                        if (!connected)
+                            Empty(
+                                I.CloudOff,
+                                if (m.messageTime == 0L) ui("尚未缓存此会话") else ui("暂无消息"),
+                                ui("恢复连接后自动同步，草稿会保存在本机。"),
                             )
+                        else Empty(I.ChatBubbleOutline, ui("开始对话"))
+                    }
+            }
+            val bg = if (LocalDark.current) palette.background else palette.surface
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(top + 85.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to bg,
+                            .56f to bg,
+                            .77f to bg.copy(alpha = .58f),
+                            1f to bg.copy(alpha = 0f),
                         )
-                )
-                Box(
-                    Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(dockDp + 14.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(bg.copy(alpha = 0f), bg.copy(alpha = .76f), bg, bg)
-                            )
+                    )
+            )
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(dockDp + 14.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(bg.copy(alpha = 0f), bg.copy(alpha = .76f), bg, bg)
                         )
-                )
+                    )
+            )
+            NavigationTabs(m) { count, openTabs ->
                 ChatIsland(
-                    m,
-                    a,
-                    backdrop,
-                    progress,
-                    { scope.launch { drawer.open() } },
-                    { menu.value = "info" },
+                    m, a, backdrop, progress,
+                    { scope.launch { drawer.open() } }, openTabs, count,
                 ) {
-                    NavigationTabs(m)
-                    Action(I.MoreHoriz, ui("更多操作"), Modifier.width(40.dp)) {
-                        menu.value = "more"
-                    }
-                    Action(I.ViewSidebar, ui("文件与改动"), Modifier.width(40.dp)) {
-                        scope.launch { drawer.files() }
-                    }
-                }
-                AnimatedVisibility(
-                    !bottom,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = dockDp + 12.dp),
-                    enter =
-                        if (motion)
-                            fadeIn() + scaleIn(initialScale = .76f) + slideInVertically { it / 3 }
-                        else EnterTransition.None,
-                    exit =
-                        if (motion) fadeOut() + scaleOut(targetScale = .8f)
-                        else ExitTransition.None,
-                ) {
+                    val showingFiles = drawer.target == PanelSide.Files
                     Action(
-                        I.ArrowDownward,
-                        ui("回到底部"),
-                        Modifier.size(46.dp).glass(backdrop, 23.dp, m.glass),
+                        I.ViewSidebar, ui("文件与改动"), Modifier.size(48.dp),
+                        tint = if (showingFiles) accent else ink,
                     ) {
-                        scope.launch {
-                            if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
-                        }
+                        scope.launch { if (showingFiles) drawer.close() else drawer.files() }
                     }
-                }
-                Row(
-                    Modifier.align(Alignment.BottomStart)
-                        .padding(start = 16.dp, end = 80.dp, bottom = dockDp + 12.dp)
-                        .onSizeChanged { chipHeight = it.height }
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SubagentDock(m, a, backdrop)
-                    AgentTaskTracks(m, a, backdrop, menu)
-                }
-                Composer(
-                    m,
-                    a,
-                    backdrop,
-                    Modifier.align(Alignment.BottomCenter).keepPanelStill().onSizeChanged { dockHeight = it.height },
-                ) {
-                    following = true
-                    scope.launch { list.scrollToItem(0) }
+                    Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
                 }
             }
+            AnimatedVisibility(
+                !bottom,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = dockDp + 12.dp),
+                enter =
+                    if (motion)
+                        fadeIn() + scaleIn(initialScale = .76f) + slideInVertically { it / 3 }
+                    else EnterTransition.None,
+                exit =
+                    if (motion) fadeOut() + scaleOut(targetScale = .8f)
+                    else ExitTransition.None,
+            ) {
+                Action(
+                    I.ArrowDownward,
+                    ui("回到底部"),
+                    Modifier.size(46.dp).glass(backdrop, 23.dp, m.glass),
+                ) {
+                    scope.launch {
+                        if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
+                    }
+                }
+            }
+            Row(
+                Modifier.align(Alignment.BottomStart)
+                    .padding(start = 16.dp, end = 80.dp, bottom = dockDp + 12.dp)
+                    .onSizeChanged { chipHeight = it.height }
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SubagentDock(m, a, backdrop)
+                AgentTaskTracks(m, a, backdrop, menu)
+            }
+            Composer(
+                m,
+                a,
+                backdrop,
+                Modifier.align(Alignment.BottomCenter).keepPanelStill().onSizeChanged { dockHeight = it.height },
+            ) {
+                following = true
+                scope.launch { list.scrollToItem(0) }
+            }
         }
-        ChatMenus(m, a, menu)
     }
+    ChatMenus(m, a, menu)
 }
 
 @Composable

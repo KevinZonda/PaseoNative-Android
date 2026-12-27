@@ -112,36 +112,38 @@ fun NativeApp(m: PaseoModel) {
         ) {
             val motion = LocalMotion.current
             key(m.active?.uid) {
-            AnimatedContent(
-                m.page,
-                transitionSpec = {
-                    val ms = if (motion) 245 else 0
-                    (fadeIn(tween(ms)) +
-                        slideInHorizontally(if (motion) spring(dampingRatio = .92f, stiffness = 540f) else snap()) {
-                            if (targetState == Page.Home) -it / 10 else it / 9
-                        }) togetherWith fadeOut(tween(ms / 2))
-                },
-                label = "navigation",
-            ) { screen ->
-                when (screen) {
-                    Page.Home -> Home(m)
-                    Page.Hosts -> Hosts(m)
-                    Page.Settings -> Settings(m)
-                    Page.Chat -> Chat(m)
-                    Page.NewChat -> NewChat(m)
-                    Page.Search -> Search(m)
-                    Page.CommandCenter -> CommandCenter(m) { restore = it }
-                    Page.Commands -> Commands(m)
-                    Page.Files -> FilesScreen(m)
-                    Page.Git -> GitScreen(m)
-                    Page.Terminal -> TerminalScreen(m)
-                    Page.Archive -> Archive(m)
-                    Page.Schedules -> Schedules(m)
-                    Page.Plugins -> Plugins(m)
-                    Page.Scripts -> Scripts(m)
-                    Page.Usage -> Usage(m)
+                WorkspaceWindow(m) {
+                    AnimatedContent(
+                        m.page,
+                        transitionSpec = {
+                            val ms = if (motion) 245 else 0
+                            (fadeIn(tween(ms)) +
+                                slideInHorizontally(if (motion) spring(dampingRatio = .92f, stiffness = 540f) else snap()) {
+                                    if (targetState == Page.Home) -it / 10 else it / 9
+                                }) togetherWith fadeOut(tween(ms / 2))
+                        },
+                        label = "navigation",
+                    ) { screen ->
+                        when (screen) {
+                            Page.Home -> Home(m)
+                            Page.Hosts -> Hosts(m)
+                            Page.Settings -> Settings(m)
+                            Page.Chat -> Chat(m)
+                            Page.NewChat -> NewChat(m)
+                            Page.Search -> Search(m)
+                            Page.CommandCenter -> CommandCenter(m) { restore = it }
+                            Page.Commands -> Commands(m)
+                            Page.Files -> FilesScreen(m)
+                            Page.Git -> GitScreen(m)
+                            Page.Terminal -> TerminalScreen(m)
+                            Page.Archive -> Archive(m)
+                            Page.Schedules -> Schedules(m)
+                            Page.Plugins -> Plugins(m)
+                            Page.Scripts -> Scripts(m)
+                            Page.Usage -> Usage(m)
+                        }
+                    }
                 }
-            }
             }
             restore?.let { CommandRestore(m, it) { restore = null } }
             RichLinkHost(m)

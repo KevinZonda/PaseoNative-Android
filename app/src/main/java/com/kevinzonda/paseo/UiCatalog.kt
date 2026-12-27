@@ -4,6 +4,16 @@ package com.kevinzonda.paseo
 internal fun englishText(source: String): String = english[source] ?: source
 
 private val english = buildMap {
+    put("搜索会话或项目", "Search chats or projects")
+    put("引用到聊天草稿", "Insert into chat draft")
+    put("还原文件栏", "Restore file pane")
+    put("加宽文件栏", "Widen file pane")
+    put("查看工作区改动", "Review workspace changes")
+    put("还没有会话", "No chats yet")
+    put("需要关注", "Needs attention")
+    put("会话概览", "Overview")
+    put("待批准", "Pending")
+    put("搜索会话或命令", "Search chats or commands")
     put("  ·  输出 ", "  ·  Output ")
     put("  拍码", "  Scan QR")
     put("  新建会话", "  New chat")

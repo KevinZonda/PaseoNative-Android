@@ -46,7 +46,17 @@ internal fun stamp(time: String) = runCatching {
 @Composable
 fun Home(m: PaseoModel) {
     val host = m.active
-    if (host == null) Welcome(m) else key(host.uid) { NavigationPanel(m, host, drawer = false) {} }
+    if (host == null) return Welcome(m)
+    val layout = LocalWorkspaceLayout.current
+    Row(Modifier.fillMaxSize()) {
+        Box(if (layout.split) Modifier.width(layout.navigation.dp) else Modifier.fillMaxSize()) {
+            NavigationPanel(m, host, drawer = false) {}
+        }
+        if (layout.split) {
+            PaneRule()
+            SessionOverview(m, Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable

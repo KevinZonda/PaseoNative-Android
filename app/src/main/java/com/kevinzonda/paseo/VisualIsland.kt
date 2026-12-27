@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawWithCache
@@ -18,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.*
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.shape.CouiShape
 
@@ -32,7 +32,8 @@ fun ChatIsland(
     backdrop: CouiBackdrop,
     progress: Float,
     onDrawer: () -> Unit,
-    onInfo: () -> Unit,
+    onTabs: () -> Unit,
+    tabCount: Int,
     actions: @Composable RowScope.() -> Unit,
 ) {
     val motion = LocalMotion.current
@@ -107,24 +108,33 @@ fun ChatIsland(
             Modifier.fillMaxSize().padding(horizontal = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Action(I.Menu, ui("切换会话"), Modifier.background(fill, CircleShape), click = onDrawer)
+            if (!LocalWorkspaceLayout.current.split)
+                Action(I.Menu, ui("切换会话"), Modifier.size(48.dp).background(fill, CircleShape), click = onDrawer)
+            val tabsLabel = ui("{0}，{1} 个标签", ui("工作区标签"), tabCount)
             Column(
-                Modifier.weight(1f).fillMaxHeight().tactile(onInfo).padding(horizontal = 8.dp),
+                Modifier.weight(1f).fillMaxHeight().tactile(onTabs)
+                    .semantics { stateDescription = tabsLabel }.padding(horizontal = 8.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
-                    a.title,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    autoSize =
-                        TextAutoSize.StepBased(
-                            minFontSize = 14.sp,
-                            maxFontSize = 16.sp,
-                            stepSize = .5.sp,
-                        ),
-                    lineHeight = 20.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        a.title, Modifier.weight(1f, fill = false),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = if (LocalWorkspaceLayout.current.split) 18.sp else 16.sp,
+                        lineHeight = 22.sp,
+                    )
+                    if (tabCount > 1)
+                        Text(
+                            tabCount.coerceAtMost(99).toString(),
+                            Modifier.padding(start = 6.dp).background(accent.copy(.12f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            color = accent, fontSize = 11.sp, lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        )
+                    Icon(I.ExpandMore, null, Modifier.padding(start = 3.dp).size(16.dp), tint = muted)
+                }
                 val cached = m.messageTime
                 val connected = m.daemon != null
                 val project = m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty()
@@ -150,7 +160,7 @@ fun ChatIsland(
                 )
             }
             Row(
-                Modifier.background(fill, CircleShape),
+                Modifier.background(if (LocalWorkspaceLayout.current.split) Color.Transparent else fill, CircleShape),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )

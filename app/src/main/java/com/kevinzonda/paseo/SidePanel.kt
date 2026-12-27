@@ -222,64 +222,91 @@ internal fun SidePanel(
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
+    val layout = LocalWorkspaceLayout.current
+    val enlarged = rememberSaveable { mutableStateOf(false) }
+    val editor = remember { mutableStateOf(false) }
+    val savedNavigation = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val close: () -> Unit = { scope.launch { drawerState.close() } }
     val exclusion = remember { PanelExclusion() }
     LaunchedEffect(drawerState.target) {
-        if (drawerState.target != PanelSide.Chat) focus.clearFocus()
+        if (!layout.split && drawerState.target != PanelSide.Chat) focus.clearFocus()
+        if (drawerState.target != PanelSide.Files) enlarged.value = false
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val left = minOf(maxWidth * .89f, 410.dp)
-        val right = minOf(maxWidth, 480.dp)
-        val edgeToEdge = right == maxWidth
+        val wide = layout.split
+        val modal = !wide && drawerState.isOpen
+        val files = if (wide) drawerState.target == PanelSide.Files else drawerState.side == PanelSide.Files
+        val expanded = files && wide && enlarged.value
+        val right = layout.fileWidth(maxWidth.value.toInt(), expanded).dp
+        val start = if (expanded) 0.dp else layout.sessionsWidth(files).dp
+        val end = if (files && wide) right else 0.dp
         val density = LocalDensity.current
         val leftPx = with(density) { left.toPx() }
         val rightPx = with(density) { right.toPx() }
-        val side = drawerState.side
-        val open = side != PanelSide.Chat
-        val files = side == PanelSide.Files
-        val width = if (files) right else left
-        val px = if (files) rightPx else leftPx
+        val locked = editor.value && files
+        val gesture = if (wide || locked) Modifier else
+            Modifier.panelGestures(drawerState, leftPx, rightPx, exclusion)
+        LaunchedEffect(wide) {
+            if (wide && drawerState.target == PanelSide.Sessions) drawerState.close()
+        }
         CompositionLocalProvider(LocalPanelExclusion provides exclusion) {
-            Box(Modifier.fillMaxSize().panelGestures(drawerState, leftPx, rightPx, exclusion)) {
-                Box(if (open) Modifier.clearAndSetSemantics {} else Modifier) { content() }
-                BackHandler(open) { close() }
-                if (open) {
+            Box(Modifier.fillMaxSize().then(gesture)) {
+                Box(
+                    Modifier.fillMaxSize().padding(start = start, end = end)
+                        .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
+                ) { content() }
+                // Register before the editor so unsaved changes get the first Back event.
+                BackHandler(modal || files) { close() }
+                if (modal) {
                     Box(
                         Modifier.fillMaxSize()
                             .drawBehind {
                                 drawRect(Color.Black.copy(alpha = .46f * abs(drawerState.offset)))
                             }
                             .clickable(
-                                interactionSource = null,
-                                indication = null,
-                                onClickLabel = ui("关闭侧栏"),
-                                onClick = close,
+                                interactionSource = null, indication = null,
+                                onClickLabel = ui("关闭侧栏"), onClick = close,
                             )
                             .semantics { contentDescription = ui("关闭侧栏") }
                     )
-                    Box(
-                        Modifier.width(width)
-                            .fillMaxHeight()
-                            .align(
-                                if (files) AbsoluteAlignment.CenterRight
-                                else AbsoluteAlignment.CenterLeft
-                            )
-                            .absoluteOffset {
-                                IntOffset(((drawerState.offset - side.sign) * px).roundToInt(), 0)
-                            }
-                            .graphicsLayer {
-                                shape = CouiShape(if (files && edgeToEdge) 0.dp else 26.dp)
-                                clip = true
-                            }
-                            .semantics {
-                                paneTitle = if (files) ui("文件与改动") else ui("工作区与会话")
-                                dismiss {
-                                    close()
-                                    true
-                                }
-                            }
-                    ) {
-                        if (files) filesContent() else drawerContent()
+                }
+                if (start > 0.dp || modal && !files) {
+                    val position = if (wide) Modifier.width(start).align(Alignment.CenterStart)
+                    else Modifier.width(left).align(AbsoluteAlignment.CenterLeft)
+                        .absoluteOffset { IntOffset(((drawerState.offset - 1) * leftPx).roundToInt(), 0) }
+                        .graphicsLayer { shape = CouiShape(26.dp); clip = true }
+                    Box(position.fillMaxHeight().semantics {
+                        paneTitle = ui("工作区与会话")
+                        if (!wide) dismiss { close(); true }
+                    }.then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) {
+                        savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
+                        if (wide) PaneRule(Modifier.align(Alignment.CenterEnd))
+                    }
+                }
+                // A file editor owns focus until its existing save/discard flow completes.
+                if (wide && locked) Box(
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = .20f))
+                        .clickable(interactionSource = null, indication = null) {}
+                        .clearAndSetSemantics {}
+                )
+                if (files) {
+                    val position = if (wide) Modifier.align(Alignment.CenterEnd)
+                    else Modifier.align(AbsoluteAlignment.CenterRight)
+                        .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
+                        .graphicsLayer {
+                            shape = CouiShape(if (right == this@BoxWithConstraints.maxWidth) 0.dp else 26.dp)
+                            clip = true
+                        }
+                    Box(position.width(right).fillMaxHeight().semantics {
+                        paneTitle = ui("文件与改动")
+                        if (!locked) dismiss { close(); true }
+                    }) {
+                        CompositionLocalProvider(
+                            LocalExpandPanel provides if (wide) enlarged else null,
+                            LocalPanelEditor provides editor,
+                        ) { filesContent() }
+                        if (wide) PaneRule(Modifier.align(Alignment.CenterStart))
                     }
                 }
             }

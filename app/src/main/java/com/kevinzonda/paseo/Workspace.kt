@@ -161,6 +161,11 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                                 }
                         }
                         if (editing) {
+                            val panelEditor = LocalPanelEditor.current
+                            DisposableEffect(panelEditor) {
+                                panelEditor?.value = true
+                                onDispose { panelEditor?.value = false }
+                            }
                             BasicTextField(
                                 content,
                                 {

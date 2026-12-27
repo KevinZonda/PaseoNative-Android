@@ -25,6 +25,7 @@ internal fun ReviewFiles(
     mode: String,
     files: List<Json>,
     drawerList: LazyListState? = null,
+    position: ExplorerPosition? = null,
     refresh: () -> Unit,
 ) {
     val client = m.daemon ?: return
@@ -37,12 +38,9 @@ internal fun ReviewFiles(
     var editor by remember(scope) { mutableStateOf<ReviewLine?>(null) }
     var summary by remember(scope) { mutableStateOf(false) }
     var discard by remember(scope, client) { mutableStateOf<Json?>(null) }
-    var open by remember(scope) {
-        mutableStateOf(
-            if (drawerList == null || files.size == 1) setOfNotNull(files.firstOrNull()?.str("path"))
-            else emptySet()
-        )
-    }
+    var localOpen by remember(scope) { mutableStateOf(setOfNotNull(files.firstOrNull()?.str("path"))) }
+    val open = if (position == null) localOpen else
+        position.openChanges ?: setOfNotNull(files.singleOrNull()?.str("path"))
     val expanded = remember(files, open) {
         files.filter { it.str("path") in open }.associateWith { reviewHunks(it).flatten() }
     }
@@ -83,7 +81,10 @@ internal fun ReviewFiles(
                                     discard = file
                                 }
                         },
-                    ) { open = if (path in open) open - path else open + path }
+                    ) {
+                        val updated = if (path in open) open - path else open + path
+                        if (position != null) position.openChanges = updated else localOpen = updated
+                    }
                     if (lines != null && lines.isEmpty())
                         Hint(
                             when (file.str("status")) {
@@ -113,6 +114,14 @@ internal fun ReviewFiles(
                 fontSize = 13.sp, fontFamily = FontFamily.Monospace,
             )
             Field(body, ui("写下审阅意见"), multi = true) { body = it }
+            LocalInsertReview.current?.let { insert ->
+                LinkButton(onClick = {
+                    if (scope.matches(m.agent) && m.daemon === client) {
+                        insert(line.location + " " + body.trim())
+                        editor = null
+                    }
+                }) { Text(ui("引用到聊天草稿")) }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (existing != null)
                     LinkButton(onClick = {

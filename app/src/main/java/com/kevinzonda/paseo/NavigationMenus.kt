@@ -21,7 +21,7 @@ import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
 import kotlinx.coroutines.*
 
-private fun PaseoModel.filterCounts(): List<Pair<NavigationFilter, Int>> {
+internal fun PaseoModel.filterCounts(): List<Pair<NavigationFilter, Int>> {
     val hosts = connections
     val online = hosts.any { it.daemon != null }
     return NavigationFilter.entries
@@ -130,8 +130,21 @@ internal fun NavigationMenus(
                     }
                 if (online)
                     Line(I.History, ui("导入历史会话"), ui("浏览当前主机上保存的会话")) { setMenu("importHost") }
-                Line(I.Dns, ui("切换主机")) { setMenu("hosts") }
-                Line(I.Tune, ui("筛选会话")) { setMenu("filter") }
+                Line(I.Settings, ui("设置")) {
+                    dismiss()
+                    go(Page.Settings)
+                }
+                Line(I.Search, ui("搜索与命令")) {
+                    dismiss()
+                    guard { go(Page.CommandCenter) }
+                }
+                if (!LocalWorkspaceLayout.current.split)
+                    Line(I.ManageSearch, ui("筛选侧栏列表")) { setMenu("search") }
+                if (m.page == Page.Chat)
+                    Line(I.GridView, ui("所有工作区")) {
+                        dismiss()
+                        guard { close(); m.home() }
+                    }
                 if (online)
                     HostTools(m) {
                         dismiss()

@@ -18,8 +18,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.itos.coui.floatingactionbutton.Fab
-import com.itos.coui.floatingtoolbar.CouiFloatingToolbarItem
-import com.itos.coui.floatingtoolbar.FloatingToolbar
 import kotlinx.coroutines.*
 
 private val logoColors =
@@ -193,138 +191,130 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
 }
 
 @Composable
-internal fun NavigationHeader(
-    m: PaseoModel,
-    host: Host,
-    drawer: Boolean,
-    filter: NavigationFilter,
-    changeFilter: (NavigationFilter) -> Unit,
-    hosts: () -> Unit,
-    home: () -> Unit,
-) {
+internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more: () -> Unit) {
+    val split = LocalWorkspaceLayout.current.split
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp, top = 9.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier.weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { if (drawer) home() else hosts() }
-                .padding(vertical = 6.dp),
+            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(
+                onClickLabel = ui("切换主机"), onClick = hosts
+            ).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (drawer) Icon(I.GridView, ui("所有工作区"), Modifier.size(24.dp), tint = ink)
-            else
-                Image(
-                    painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(33.dp),
-                )
+            Image(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
+                contentDescription = "Paseo",
+                modifier = Modifier.size(if (split) 34.dp else 39.dp),
+            )
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(
-                    if (drawer) ui("会话") else "Paseo",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = if (drawer) 21.sp else 24.sp,
-                    lineHeight = 27.sp,
-                    letterSpacing = (-.45).sp,
-                )
+                Text(ui("会话"), fontWeight = FontWeight.SemiBold,
+                    fontSize = if (split) 22.sp else 25.sp, lineHeight = 30.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(6.dp)
-                            .background(if (m.daemon != null) green else muted, CircleShape)
-                    )
+                    Box(Modifier.size(6.dp).background(if (m.daemon != null) green else muted, CircleShape))
+                    val status = if (m.connections.size > 1)
+                        ui("{0}/{1} 在线", m.connections.count { it.daemon != null }, m.connections.size)
+                    else m.status
                     Text(
-                        "  " + host.name + " · " + m.status +
-                                if (m.connections.size > 1)
-                                    ui(" · {0}/{1} 在线", m.connections.count { it.daemon != null }, m.connections.size)
-                                else "",
-                        Modifier.weight(1f, false),
-                        fontSize = 12.sp,
-                        color = muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        host.name + " · " + status,
+                        Modifier.weight(1f, false).padding(horizontal = 6.dp),
+                        fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    Icon(I.ExpandMore, null, Modifier.size(15.dp), tint = muted)
                 }
             }
         }
-        Row(
-            Modifier.background(palette.surfaceVariant, CircleShape)
-                .padding(horizontal = 5.dp, vertical = 2.dp)
-        ) {
-            SessionFilterButton(m, filter, changeFilter)
-            Action(I.Dns, ui("切换主机"), click = hosts)
+        Action(I.MoreHoriz, ui("更多操作"),
+            Modifier.size(48.dp).background(if (split) Color.Transparent else palette.surface, CircleShape),
+            click = more)
+    }
+}
+
+@Composable
+internal fun SessionFilters(
+    m: PaseoModel, filter: NavigationFilter, change: (NavigationFilter) -> Unit,
+) {
+    val counts by remember(m) { derivedStateOf { m.filterCounts().toMap() } }
+    val choices = if (NavigationFilter.Active in counts)
+        listOf(NavigationFilter.All, NavigationFilter.Active, NavigationFilter.Approval)
+    else listOf(NavigationFilter.All, NavigationFilter.Cached)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        choices.forEach { option ->
+            val chosen = option == filter
+            val label = when (option) {
+                NavigationFilter.All -> ui("全部")
+                NavigationFilter.Active -> ui("运行中")
+                NavigationFilter.Approval -> ui("待批准")
+                else -> option.label
+            }
+            val fill by animateColorAsState(
+                if (chosen) accent.copy(.14f) else palette.surface,
+                tween(if (LocalMotion.current) 170 else 0), label = "session filter",
+            )
+            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                .semantics { selected = chosen }.tactile { change(option) },
+                contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 38.dp).background(fill, CircleShape)
+                    .padding(horizontal = 3.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text("$label ${counts[option] ?: 0}",
+                        fontSize = 13.sp, lineHeight = 17.sp, color = if (chosen) accent else muted,
+                        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
+        SessionFilterButton(m, filter, change)
     }
 }
 
 @Composable
 internal fun NavigationDock(
-    m: PaseoModel,
-    backdrop: CouiBackdrop,
-    search: () -> Unit,
-    settings: () -> Unit,
-    more: () -> Unit,
-    create: () -> Unit,
-    retry: () -> Unit,
+    m: PaseoModel, backdrop: CouiBackdrop,
+    search: () -> Unit, create: () -> Unit, retry: () -> Unit,
 ) {
-    Box(
-        Modifier.fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, palette.background.copy(.65f), palette.background)
-                )
-            )
+    val online = m.daemon != null
+    val label = if (online) ui("新建会话") else ui("重新连接")
+    val action = if (online) create else retry
+    val icon = if (online) I.Add else I.Refresh
+    val split = LocalWorkspaceLayout.current.split
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(end = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val online = m.daemon != null
-            val label = if (online) ui("新建会话") else ui("重新连接")
-            val action = if (online) create else retry
-            val icon = if (online) I.Add else I.Refresh
-            if (useFloatingControls()) {
-                val items = listOf(
-                    CouiFloatingToolbarItem(DockAction.Search, ui("搜索"), I.Search),
-                    CouiFloatingToolbarItem(DockAction.Settings, ui("设置"), I.Settings),
-                    CouiFloatingToolbarItem(DockAction.More, ui("更多操作"), I.MoreHoriz),
-                )
-                FloatingToolbar(
-                    modifier = Modifier.widthIn(max = 236.dp).weight(1f, fill = false),
-                    items = items,
-                    onItemClick = {
-                        when (it) {
-                            DockAction.Search -> search()
-                            DockAction.Settings -> settings()
-                            DockAction.More -> more()
-                        }
-                    },
-                    backdrop = backdrop,
-                )
-                Fab(
-                    modifier = Modifier.padding(bottom = 8.dp),
-                    backdrop = backdrop,
-                    onClick = action,
-                    contentColor = palette.onPrimary,
-                ) {
-                    Icon(icon, label, Modifier.size(27.dp), tint = palette.onPrimary)
-                }
-            } else {
-                Row(
-                    Modifier.padding(start = 16.dp, top = 16.dp, bottom = 24.dp)
-                        .height(44.dp).glass(backdrop, 22.dp, m.glass).padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Action(I.Search, ui("搜索"), click = search)
-                    Action(I.Settings, ui("设置"), click = settings)
-                    Action(I.MoreHoriz, ui("更多操作"), click = more)
-                }
-                Action(icon, label, Modifier.padding(bottom = 8.dp).size(56.dp)
-                    .background(accent, CircleShape), tint = palette.onPrimary, click = action)
+        if (split) {
+            Row(
+                Modifier.fillMaxWidth().height(50.dp).background(accent, CircleShape).tactile(action),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, Modifier.size(21.dp), palette.onPrimary)
+                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = palette.onPrimary)
             }
+        } else {
+            Row(
+                Modifier.weight(1f).height(56.dp).glass(backdrop, 28.dp, m.glass)
+                    .tactile(search).padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(I.Search, null, Modifier.size(21.dp), muted)
+                Text(ui("搜索会话或命令"), color = muted, fontSize = 15.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (useFloatingControls())
+                Fab(modifier = Modifier.size(56.dp), backdrop = backdrop,
+                    onClick = action, contentColor = palette.onPrimary) {
+                    Icon(icon, label, Modifier.size(26.dp), tint = palette.onPrimary)
+                }
+            else Action(icon, label, Modifier.size(56.dp).background(accent, CircleShape),
+                tint = palette.onPrimary, click = action)
         }
     }
 }
-
-private enum class DockAction { Search, Settings, More }

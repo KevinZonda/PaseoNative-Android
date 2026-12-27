@@ -37,7 +37,11 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     val guard = navigationGuard(m)
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var filter by remember { mutableStateOf(NavigationFilter.All) }
+    var filter by LocalSessionFilter.current
+    val split = LocalWorkspaceLayout.current.split
+    val warning = remember(m.reports) {
+        navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
+    }
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
     var menu by remember(m.daemon) { mutableStateOf("") }
     var target by remember(m.daemon) { mutableStateOf<Json?>(null) }
@@ -62,14 +66,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         focus.clearFocus()
     }
     fun end() {
-        hideSearch()
+        if (!split) hideSearch() else focus.clearFocus()
         close()
-    }
-    fun goHome() {
-        guard {
-            end()
-            m.home()
-        }
     }
     fun showPage(to: Page) {
         end()
@@ -97,9 +95,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         }
         if (change) guard(action) else action()
     }
-    BackHandler(searching) { hideSearch() }
+    BackHandler(searching || split && query.isNotEmpty()) { hideSearch() }
     LaunchedEffect(searching, filter, query) {
-        if (searching || filter != NavigationFilter.All) list.scrollToItem(0)
+        if (searching || query.isNotEmpty() || filter != NavigationFilter.All) list.scrollToItem(0)
     }
     LaunchedEffect(m.daemon, anyOnline) {
         if (!online) {
@@ -127,30 +125,27 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .couiBackdrop(backdrop)
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
+                .padding(bottom = if (searching && !split) 0.dp else if (split) 74.dp else 80.dp)
         ) {
-            if (searching) {
+            if (!searching || split) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
+            if (searching || split) {
                 SearchField(
-                    query,
-                    ui("搜索会话、项目、标签或模型"),
+                    query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
                     Modifier.keepPanelStill(),
-                    autoFocus = true,
-                    onCancel = ::hideSearch,
+                    autoFocus = searching, onCancel = ::hideSearch,
                 ) { query = it }
-            } else {
-                NavigationHeader(
-                    m,
-                    host,
-                    drawer,
-                    filter,
-                    { filter = it },
-                    { menu = "hosts" },
-                    { goHome() },
-                )
+                Spacer(Modifier.height(6.dp))
             }
+            SessionFilters(m, filter) { filter = it }
+            if (filter == NavigationFilter.Cached || filter == NavigationFilter.Attention)
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Hint(filter.label + " · " + total, Modifier.weight(1f))
+                    Action(I.Close, ui("取消筛选")) { filter = NavigationFilter.All }
+                }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = list,
-                contentPadding = PaddingValues(bottom = 106.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 if (!online)
                     item("offline") {
@@ -180,42 +175,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     item("cacheWarning") {
                         Hint(ui("本机离线缓存不可用，请检查设备存储。"), Modifier.padding(12.dp))
                     }
-                if (online && !searching) item("usage") { NavigationUsage(m, drawer, ::end) }
-                item("sections") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 42.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            Modifier.weight(1f, false).tactile { menu = "filter" }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                if (filter != NavigationFilter.All) filter.label
-                                else if (others.isEmpty()) ui("工作区") else ui("{0} · 工作区", host.name),
-                                Modifier.weight(1f, false),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (filter == NavigationFilter.All) muted else accent,
-                            )
-                            Icon(I.ExpandMore, null, Modifier.size(17.dp), tint = muted)
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (!searching)
-                            Action(I.ManageSearch, ui("筛选侧栏列表"), Modifier.size(40.dp), muted) {
-                                searching = true
-                            }
-                        if (filter != NavigationFilter.All || query.isNotBlank()) {
-                            Hint(ui("{0} 个会话", total))
-                            if (filter != NavigationFilter.All)
-                                Action(I.Close, ui("取消筛选"), Modifier.size(36.dp), muted) {
-                                    filter = NavigationFilter.All
-                                }
-                        }
-                    }
-                }
+                if (online && warning && !searching) item("usage") { NavigationUsage(m, drawer, ::end) }
                 if (m.tabs.size("") > 0 && projects.none { it.first.id.isEmpty() })
                     item("new-project-tabs") {
                         Line(
@@ -363,13 +323,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         w.values("labels").forEach { Tag(it) }
                                     }
                                 }
-                            items(section.agents, key = { "agent/" + it.id }) { a ->
+                            itemsIndexed(section.agents, key = { _, a -> "agent/" + a.id }) { index, a ->
                                 Row(if (LocalMotion.current) Modifier.animateItem() else Modifier) {
                                     NavigationSession(
                                         a,
                                         a.id == current,
                                         online,
                                         a.id in m.cachedIds,
+                                        first = index == 0, last = index == section.agents.lastIndex,
                                         open = { open(a) },
                                         more = {
                                             target = a
@@ -395,14 +356,17 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 otherHosts(m, others, filtered, guard, ::end)
             }
         }
-        if (!searching)
-            Box(Modifier.align(Alignment.BottomCenter)) {
+        if (!searching || split)
+            Column(Modifier.align(Alignment.BottomCenter)) {
+                Box(
+                    Modifier.fillMaxWidth().height(18.dp).background(
+                        Brush.verticalGradient(listOf(palette.background.copy(0f), palette.background))
+                    )
+                )
                 NavigationDock(
                     m,
                     backdrop,
                     { guard { showPage(Page.CommandCenter) } },
-                    { showPage(Page.Settings) },
-                    { menu = "more" },
                     { showPage(Page.NewChat) },
                     {
                         guard {
@@ -419,7 +383,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         target,
         filter,
         changeFilter = { filter = it },
-        setMenu = { menu = it },
+        setMenu = {
+            if (it == "search") {
+                searching = true
+                menu = ""
+            } else menu = it
+        },
         go = ::showPage,
         close = ::end,
         open = ::open,
@@ -436,30 +405,35 @@ internal fun NavigationSession(
     cached: Boolean,
     open: () -> Unit,
     more: (() -> Unit)? = null,
+    first: Boolean = true,
+    last: Boolean = true,
 ) {
     val status = navigationStatus(a, online)
     val label = navigationStatusLabel(status, cached)
+    val split = LocalWorkspaceLayout.current.split
+    val top = if (first) 19.dp else 0.dp
+    val bottom = if (last) 19.dp else 0.dp
     Row(
         Modifier.fillMaxWidth()
-            .clip(com.itos.coui.shape.CouiShape(15.dp))
-            .background(if (selected) palette.surfaceVariant else Color.Transparent)
+            .clip(if (split) com.itos.coui.shape.CouiShape(14.dp) else RoundedCornerShape(top, top, bottom, bottom))
+            .background(if (selected) accent.copy(.12f) else if (split) Color.Transparent else palette.surface)
             .clickable(onClick = open)
             .semantics {
                 stateDescription = label
                 this.selected = selected
             }
             .padding(start = 14.dp)
-            .heightIn(min = 49.dp),
+            .heightIn(min = if (split) 50.dp else 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(status, size = 14.dp)
         Text(
             a.title,
             Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
-            fontSize = 16.sp,
+            fontSize = if (split) 14.sp else 16.sp,
             fontWeight =
                 if (selected || status == "unread") FontWeight.Medium else FontWeight.Normal,
-            color = if (!online && !cached) muted else ink,
+            color = if (!online && !cached) muted else if (selected) accent else ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

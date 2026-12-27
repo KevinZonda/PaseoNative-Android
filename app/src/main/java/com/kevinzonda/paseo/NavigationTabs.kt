@@ -42,7 +42,12 @@ internal fun TabCount(count: Int, label: String, click: () -> Unit) {
 }
 
 @Composable
-fun NavigationTabs(m: PaseoModel) {
+fun NavigationTabs(
+    m: PaseoModel,
+    trigger: @Composable (Int, () -> Unit) -> Unit = { count, open ->
+        TabCount(count, ui("工作区标签"), open)
+    },
+) {
     val host = m.active?.uid ?: return
     val group = m.tabs.group
     var show by remember(host, m.workspaceId) { mutableStateOf(false) }
@@ -62,7 +67,7 @@ fun NavigationTabs(m: PaseoModel) {
             m.tabs.close(keys)
         }
     }
-    TabCount(group.tabs.size, ui("工作区标签")) { guard { show = true } }
+    trigger(group.tabs.size) { guard { show = true } }
     if (!show) return
     val workspace = m.space
     val selected = group.tabs.find { it.key == menu }

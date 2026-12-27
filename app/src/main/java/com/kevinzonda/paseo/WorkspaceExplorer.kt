@@ -32,6 +32,7 @@ internal class ExplorerPosition {
     var descending by mutableStateOf(false)
     var treeScroll = PanelPosition()
     var changesScroll = PanelPosition()
+    var openChanges by mutableStateOf<Set<String>?>(null)
 
     fun toggle(path: String) {
         if (path in expanded) {

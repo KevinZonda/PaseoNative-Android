@@ -71,6 +71,13 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
                             focus.clearFocus()
                             position.tab = ExplorerTab.entries[it]
                         }
+                        LocalExpandPanel.current?.let { expanded ->
+                            Action(
+                                if (expanded.value) I.CloseFullscreen else I.OpenInFull,
+                                if (expanded.value) ui("还原文件栏") else ui("加宽文件栏"),
+                                tint = muted,
+                            ) { expanded.value = !expanded.value }
+                        }
                         Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                     }
                     Box(
@@ -143,7 +150,7 @@ private fun ExplorerDiff(
                     fontSize = 13.sp,
                 )
             }
-            ReviewFiles(m, cwd, "uncommitted", files, drawerList = list, refresh = refresh)
+            ReviewFiles(m, cwd, "uncommitted", files, drawerList = list, position = state, refresh = refresh)
         }
     }
 }
@@ -171,7 +178,7 @@ private fun ExplorerFiles(
     val focus = LocalFocusManager.current
     var revision by remember { mutableIntStateOf(0) }
     val tree = remember(revision) { WorkspaceTree(client, cwd) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var creating by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<ExplorerEntry?>(null) }
     var reveal by remember { mutableStateOf("") }
