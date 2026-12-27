@@ -27,6 +27,7 @@ class Daemon(
     private val stopped = AtomicBoolean()
     private val scopedUsage = ConcurrentHashMap<String, LinkedHashMap<String, Json>>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Json>>()
+    private val updateProgress = ConcurrentHashMap<String, (String) -> Unit>()
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var relay: Relay? = null
     private lateinit var socket: WebSocket
@@ -182,13 +183,20 @@ class Daemon(
         transmit(json("type" to "session", "message" to fields.put("type", type)))
     }
 
-    suspend fun rpc(type: String, fields: Json = Json(), timeout: Long = 30000): Json =
+    suspend fun rpc(
+        type: String,
+        fields: Json = Json(),
+        timeout: Long = 30000,
+        onUpdateProgress: ((String) -> Unit)? = null,
+    ): Json =
         withContext(Dispatchers.IO) {
             val scoped = type == "usage.list_reports.request" && fields.str("agentId").isNotBlank()
             val id = if (scoped) "agent-usage-" + uuid() else uuid()
             val reply = CompletableDeferred<Json>()
             if (scoped) scopedUsage[id] = linkedMapOf()
             pending[id] = reply
+            if (type == "daemon.update.request" && onUpdateProgress != null)
+                updateProgress[id] = onUpdateProgress
             try {
                 send(type, fields.put("requestId", id))
                 val p =
@@ -208,6 +216,7 @@ class Daemon(
                 p
             } finally {
                 if (scoped) scopedUsage.remove(id)
+                if (onUpdateProgress != null) updateProgress.remove(id)
                 pending.remove(id)
             }
         }
@@ -328,6 +337,10 @@ class Daemon(
                 // Keep agent-specific account data out of the global usage strip. Even
                 // an update after cancellation must never escape to the shared listener.
                 val requestId = p.str("requestId")
+                if (type == "daemon.update.progress") {
+                    updateProgress[requestId]?.invoke(p.str("phase"))
+                    return
+                }
                 if (richTransfers.response(requestId, p)) return
                 if (requestId.startsWith("agent-usage-")) {
                     val reports = scopedUsage[requestId] ?: return

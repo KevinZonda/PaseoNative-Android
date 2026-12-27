@@ -270,7 +270,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         update(book.put(workspace, current.copy(tabs = tabs)))
     }
 
-    fun createTerminal() {
+    fun createTerminal(profile: Json? = null) {
         val workspace = m.space ?: return
         val c = m.daemon ?: return
         if (creatingTerminal) return
@@ -285,7 +285,10 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
                             json(
                                 "workspaceId" to workspace.id,
                                 "cwd" to workspace.cwd,
-                                "terminalId" to uuid(),
+                                "terminalId" to uuid().takeIf { m.info.obj("features").optBoolean("terminalCreateWithId") },
+                                "name" to profile?.getString("name"),
+                                "command" to profile?.getString("command"),
+                                "args" to profile?.getJSONArray("args"),
                             ),
                         )
                         .getJSONObject("terminal")

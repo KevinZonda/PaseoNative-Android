@@ -42,7 +42,8 @@ fun TerminalScreen(m: PaseoModel) {
     var refresh by remember { mutableIntStateOf(0) }
     var kill by remember(current) { mutableStateOf(false) }
     var rename by remember(current) { mutableStateOf(false) }
-    var chooser by remember(current) { mutableStateOf(false) }
+    var chooser by remember(c, workspace.id, current) { mutableStateOf(false) }
+    var profiles by remember(c, workspace.id, current) { mutableStateOf(false) }
     var terminals by
         remember(c, workspace.id, current, refresh) { mutableStateOf<List<Json>?>(null) }
     var problem by remember(c, workspace.id, current, refresh) { mutableStateOf("") }
@@ -112,6 +113,8 @@ fun TerminalScreen(m: PaseoModel) {
                 }
         }
     }
+    if (profiles && c != null)
+        TerminalProfileLauncher(m, c, workspace.id) { profiles = false }
     if (chooser)
         Sheet("工作区终端", { chooser = false }) {
             terminals.orEmpty().forEach { t ->
@@ -121,6 +124,10 @@ fun TerminalScreen(m: PaseoModel) {
                 }
             }
             Line(I.Refresh, "刷新列表") { refresh++ }
+            if (c != null) Line(I.Tune, "用配置新建终端") {
+                chooser = false
+                profiles = true
+            }
             Line(I.Add, "新建终端") {
                 chooser = false
                 tabs.createTerminal()

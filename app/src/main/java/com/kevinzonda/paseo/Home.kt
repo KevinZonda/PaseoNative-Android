@@ -319,6 +319,8 @@ fun Settings(m: PaseoModel) {
     Screen(m, "设置") {
         Form {
             Panel { Line(I.Dns, "主机", m.active?.name ?: "未连接") { m.navigate(Page.Hosts) } }
+            DeviceAccessEntry(m)
+            m.active?.let { host -> key(host.uid) { HostSettings(m, host) } }
             Section("外观")
             Panel {
                 SelectRow("主题", listOf("系统", "浅色", "深色"), m.theme) {
@@ -408,6 +410,7 @@ fun Settings(m: PaseoModel) {
                 }
             }
             if (m.daemon != null) {
+                HostAgentSettings(m)
                 Section("主机工具")
                 Panel { HostTools(m) {} }
             }

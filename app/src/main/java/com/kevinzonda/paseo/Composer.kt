@@ -613,8 +613,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
         m.providers.filter { it.optBoolean("enabled", true) && it.str("status") != "unavailable" }
-    val provider = available.find { it.str("provider") == providerId } ?: available.firstOrNull()
-    val models = provider?.rows("models").orEmpty().filter { it.optBoolean("isSelectable", true) }
+    val provider = available.find { it.str("provider") == providerId }
+        ?: available.firstOrNull()?.takeUnless { data.has("profileHost") }
+    val profileIssue = profileUnavailable(data, provider, m.active?.uid)
+    val models = provider?.orderedModels().orEmpty()
     val choices = provider?.rows("modes").orEmpty()
     val selectedModel =
         if (modelId.isBlank()) models.find { it.optBoolean("isDefault") }
@@ -634,6 +636,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             WorkspacePlacementForm(m, tab, placement, registering, ::update)
             Section("智能体")
             Panel {
+                DraftProfilePicker(m, tab, data, available, profileIssue)
                 Line(I.AutoAwesome, provider?.str("label", provider.str("provider")) ?: "选择提供方") {
                     menu = "provider"
                 }
@@ -679,6 +682,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 !busy &&
                     m.daemon != null &&
                     provider != null &&
+                    profileIssue == null &&
                     prompt.isNotBlank() &&
                     placement.ready && !registering.value,
             ) {
@@ -707,6 +711,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                         thinking.any { it.id == selected }
                                     },
                             )
+                        config.addProfileToLaunch(data, c.host.uid)
                         val (images, docs) =
                             prepareComposerFiles(
                                 files.toList(),
@@ -766,10 +771,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             Sheet("提供方", close) {
                 available.forEach { p ->
                     Line(I.AutoAwesome, p.str("label", p.str("provider")), p.str("status")) {
-                        update("provider", p.str("provider"))
-                        update("model", "")
-                        update("mode", "")
-                        update("thinking", "")
+                        if (p.str("provider") != providerId)
+                            m.tabs.editDraft(tab.id, data.withDraftProfile(null, "").put("provider", p.str("provider")))
                         close()
                     }
                 }

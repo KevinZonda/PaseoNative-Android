@@ -59,6 +59,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     val info get() = selected?.info ?: Json()
     val agents get() = selected?.agents.orEmpty()
     val spaces get() = selected?.spaces.orEmpty()
+    internal var accessRevision by mutableIntStateOf(0)
+        private set
     var reports by mutableStateOf(listOf<Json>())
     var providers by mutableStateOf(listOf<Json>())
     var forkContext by mutableStateOf<Json?>(null)
@@ -709,6 +711,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val uid = owner.host.uid
         when (type) {
             "agent.background_work.update", "heartbeat.live.update" -> owner.daemon?.tracks?.accept(type, p)
+            "status" -> if (p.str("status") == "server_info" &&
+                p.str("serverId").isNotBlank() && p.str("serverId") == owner.info.str("serverId")
+            ) owner.info = p
+            "access.accounts.changed" -> if (selected === owner) accessRevision++
             "agent_update" ->
                 if (p.str("kind") == "remove") removeAgent(id, owner)
                 else upsert(p.obj("agent"), owner)
