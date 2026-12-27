@@ -167,13 +167,13 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                                     "+" + (tiles.size - TILE_LIMIT),
                                     Modifier.align(Alignment.BottomEnd)
                                         .padding(6.dp)
+                                        .floatingClick(label = ui("查看其余图片")) {
+                                            selected = TILE_LIMIT
+                                        }
                                         .background(
                                             Color.Black.copy(alpha = .65f),
                                             CouiShape(20.dp),
                                         )
-                                        .clickable(onClickLabel = ui("查看其余图片")) {
-                                            selected = TILE_LIMIT
-                                        }
                                         .padding(14.dp, 9.dp),
                                     style = TextStyle(color = Color.White, fontSize = 15.sp),
                                 )

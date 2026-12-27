@@ -180,19 +180,18 @@ internal fun AttachmentPreview(
                 }
             }
         }
-        if (visible) {
-            MediaPreviewHeader(
-                current.name,
-                back,
-                if (pages.size > 1) "${pager.currentPage + 1} / ${pages.size}" else null,
-            ) {
-                val order = selected.indexOf(current.uri) + 1
-                val ready = settled(current.uri) && current.uri == anchor &&
-                    (current.video || decoded || order > 0)
-                key(current.uri) {
-                    AttachmentSelection(current, order, Modifier.size(48.dp), enabled = ready) {
-                        if (settled(current.uri)) toggle(current.uri)
-                    }
+        MediaPreviewHeader(
+            current.name,
+            back,
+            if (pages.size > 1) "${pager.currentPage + 1} / ${pages.size}" else null,
+            visible = visible,
+        ) {
+            val order = selected.indexOf(current.uri) + 1
+            val ready = settled(current.uri) && current.uri == anchor &&
+                (current.video || decoded || order > 0)
+            key(current.uri) {
+                AttachmentSelection(current, order, Modifier.size(48.dp), enabled = ready) {
+                    if (settled(current.uri)) toggle(current.uri)
                 }
             }
         }

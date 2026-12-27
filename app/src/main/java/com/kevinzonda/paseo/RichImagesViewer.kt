@@ -73,13 +73,12 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
                 }
             }
         }
-        if (chrome) {
-            MediaPreviewHeader(
-                selected.title,
-                close,
-                if (tiles.size > 1) "${pager.currentPage + 1} / ${tiles.size}" else null,
-            )
-        }
+        MediaPreviewHeader(
+            selected.title,
+            close,
+            if (tiles.size > 1) "${pager.currentPage + 1} / ${tiles.size}" else null,
+            visible = chrome,
+        )
     }
 }
 
@@ -134,15 +133,18 @@ internal fun ZoomableImage(
                 },
             ) { ratio = it }
         }
-        if (chromeVisible && controller.image.ready) {
-            Row(
-                Modifier.align(Alignment.BottomCenter)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                        )
+        FloatingVisibility(
+            visible = chromeVisible && controller.image.ready,
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
                     )
-                    .padding(bottom = 18.dp)
+                )
+                .padding(bottom = 18.dp),
+        ) {
+            Row(
+                Modifier.floatingMotion(motion)
                     .previewPill()
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,

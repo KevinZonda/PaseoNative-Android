@@ -338,24 +338,23 @@ private fun PendingMediaViewer(
                 }
             }
         }
-        if (chrome) {
-            MediaPreviewHeader(
-                current.name,
-                close,
-                if (media.size > 1) "${pager.currentPage + 1} / ${media.size}" else null,
-            ) {
-                if (locked || pager.isScrollInProgress) Spacer(Modifier.width(44.dp))
-                else
-                    Action(
-                        I.RemoveCircleOutline,
-                        ui("移除 ") + current.name,
-                        Modifier.previewPill(),
-                        Color.White,
-                    ) {
-                        close()
-                        remove(current)
-                    }
-            }
+        MediaPreviewHeader(
+            current.name,
+            close,
+            if (media.size > 1) "${pager.currentPage + 1} / ${media.size}" else null,
+            visible = chrome,
+        ) {
+            if (locked || pager.isScrollInProgress) Spacer(Modifier.width(44.dp))
+            else
+                FloatingAction(
+                    I.RemoveCircleOutline,
+                    ui("移除 ") + current.name,
+                    Modifier.previewPill(),
+                    Color.White,
+                ) {
+                    close()
+                    remove(current)
+                }
         }
     }
 }

@@ -4,21 +4,16 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.effect.*
-import com.itos.coui.motion.*
 
 // Keep the last non-empty label while closing. Animate the occupied width, so
 // the other controls on the same horizontally scrolling row also move with it.
@@ -85,21 +80,8 @@ internal fun TaskDockButton(
             .defaultMinSize(minWidth = CouiButtonDefaults.minHeight, minHeight = CouiButtonDefaults.minHeight)
             .then(lightInput)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
-            .pointerInput(Unit) {
-                // Cancel a drag that finishes over its starting button. Leave moves
-                // unconsumed so the horizontal scroller can still take ownership.
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var dragged = false
-                    do {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop)
-                            dragged = true
-                        if (dragged && !change.pressed) change.consume()
-                    } while (change.pressed)
-                }
-            }
-            .dockMotion(motion)
+            .cancelClickOnDrag()
+            .floatingMotion(motion)
             .glassButton(backdrop, glass)
             .clip(shape)
             .runningGlow(running)
@@ -114,30 +96,4 @@ internal fun TaskDockButton(
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
-}
-
-// COUI Button owns drags by default. Use the same springs but let the parent
-// claim horizontal moves, and cancel the deformation when scrolling takes over.
-@Composable
-private fun Modifier.dockMotion(enabled: Boolean): Modifier {
-    if (!enabled) return this
-    val touch = rememberCouiTouchMotion(expanded = true)
-    val press = rememberCouiPressMotion()
-    return couiTouchMotion(touch, expanded = true)
-        .couiPressMotion(press, cancelOnConsumedMove = true)
-        .pointerInput(touch) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    if (event.changes.any { it.pressed && it.isConsumed && it.position != it.previousPosition })
-                        touch.release(Offset.Zero)
-                }
-            }
-        }
-        .graphicsLayer {
-            translationX = touch.translationX.value
-            translationY = touch.translationY.value
-            scaleX = touch.scaleX.value + press.scale.value - 1f
-            scaleY = touch.scaleY.value + press.scale.value - 1f
-        }
 }

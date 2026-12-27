@@ -55,17 +55,29 @@ internal fun BoxScope.MediaPreviewHeader(
     title: String,
     back: () -> Unit,
     counter: String? = null,
+    visible: Boolean = true,
     action: (@Composable () -> Unit)? = null,
 ) {
+    FloatingVisibility(visible, Modifier.align(Alignment.TopCenter), Alignment.Top) {
+        PreviewHeaderLayout(title, back, counter, action)
+    }
+}
+
+@Composable
+private fun PreviewHeaderLayout(
+    title: String,
+    back: () -> Unit,
+    counter: String?,
+    action: (@Composable () -> Unit)?,
+) {
     Layout(
-        modifier = Modifier.align(Alignment.TopCenter)
-            .fillMaxWidth()
+        modifier = Modifier.fillMaxWidth()
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
         content = {
-            Action(I.ArrowBack, ui("返回"), Modifier.previewPill(), Color.White, back)
+            FloatingAction(I.ArrowBack, ui("返回"), Modifier.previewPill(), Color.White, back)
             Row(
                 Modifier.widthIn(max = 360.dp).previewPill().padding(14.dp, 9.dp),
                 verticalAlignment = Alignment.CenterVertically,

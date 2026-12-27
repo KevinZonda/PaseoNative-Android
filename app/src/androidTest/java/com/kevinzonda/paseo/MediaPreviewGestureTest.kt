@@ -82,6 +82,18 @@ class MediaPreviewGestureTest {
     }
 
     @Test
+    fun swipeFromZoomBarPagesWithoutTriggeringTheButton() {
+        showPreview(pages = 2)
+        val zoom = compose.onNodeWithContentDescription(ui("放大")).fetchSemanticsNode().boundsInRoot
+        val viewport = compose.onNodeWithTag("preview").fetchSemanticsNode().boundsInRoot
+        val start = zoom.center - viewport.topLeft
+        gesture { swipe(start, Offset(1f, start.y), 240) }
+        compose.runOnIdle { assertEquals(1, pager.settledPage) }
+        assertEquals(100, zoomPercent())
+        assertEvents()
+    }
+
+    @Test
     fun doubleTapMakesALongScreenshotAtLeastAsWideAsTheViewport() {
         val ratio = .08f
         showPreview(ratio = ratio)

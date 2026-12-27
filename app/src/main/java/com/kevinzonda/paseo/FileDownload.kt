@@ -147,23 +147,27 @@ internal suspend fun ContentResolver.saveDownload(
 
 @Composable
 internal fun DownloadStatus(m: PaseoModel, modifier: Modifier) {
-    val task = m.download ?: return
-    if (m.error.isNotBlank()) return
-    Row(
-        modifier.navigationBarsPadding().imePadding().padding(16.dp)
-            .widthIn(max = 480.dp).shadow(6.dp, CouiShape(24.dp))
-            .background(palette.surface).padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            ui("正在下载 · {0}", task.name),
-            Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontSize = 14.sp,
-        )
-        Text("  ${task.percent}%", color = muted, fontSize = 14.sp)
-        Action(I.Close, ui("取消下载")) { task.job.cancel() }
+    val active = m.download.takeIf { m.error.isBlank() }
+    FloatingVisibility(active != null, modifier.navigationBarsPadding().imePadding().padding(16.dp)) {
+        // Retain the last task for the exit only. Progress updates never replay the entrance.
+        var previous by remember { mutableStateOf(active) }
+        if (active != null) SideEffect { previous = active }
+        val task = active ?: previous ?: return@FloatingVisibility
+        Row(
+            Modifier.widthIn(max = 480.dp).shadow(6.dp, CouiShape(24.dp))
+                .background(palette.surface).padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                ui("正在下载 · {0}", task.name),
+                Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 14.sp,
+            )
+            Text("  ${task.percent}%", color = muted, fontSize = 14.sp)
+            Action(I.Close, ui("取消下载")) { if (m.download === task && m.error.isBlank()) task.job.cancel() }
+        }
     }
 }
 

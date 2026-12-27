@@ -326,14 +326,18 @@ private fun VideoPanel(
         )
         if (buffering)
             Spinner(Modifier.semantics { contentDescription = ui("缓冲中…") }, color = Color.White)
-        else if (!playing && controls && maxHeight >= 180.dp)
-            Action(
+        FloatingVisibility(
+            visible = !buffering && !playing && controls && maxHeight >= 180.dp,
+            edge = Alignment.CenterVertically,
+        ) {
+            FloatingAction(
                 if (playback.ended) I.Refresh else I.PlayArrow,
                 if (playback.ended) ui("重新播放") else ui("播放视频"),
                 Modifier.size(56.dp).background(Color.Black.copy(alpha = .56f), CircleShape),
                 Color.White,
                 playback::toggle,
             )
+        }
         skipForward?.let { forward ->
             MediaText(
                 if (forward) "+10 s" else "−10 s",
@@ -343,8 +347,8 @@ private fun VideoPanel(
                 strong = true,
             )
         }
-        if (fullscreenTitle != null && controls && changeFullscreen != null)
-            MediaPreviewHeader(fullscreenTitle, changeFullscreen)
+        if (fullscreenTitle != null && changeFullscreen != null)
+            MediaPreviewHeader(fullscreenTitle, changeFullscreen, visible = controls)
         androidx.compose.animation.AnimatedVisibility(
             visible = controls,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -382,7 +386,7 @@ private fun PlaybackControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Action(
+        FloatingAction(
             when {
                 playback.ended -> I.Refresh
                 playback.playing -> I.Pause

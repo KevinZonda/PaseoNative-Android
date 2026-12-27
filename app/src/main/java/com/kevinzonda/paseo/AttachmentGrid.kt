@@ -88,7 +88,7 @@ internal fun AttachmentGrid(
                     ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Action(I.Close, ui("关闭附件"), Modifier.size(40.dp)
+                    FloatingAction(I.Close, ui("关闭附件"), Modifier.size(40.dp)
                         .background(palette.surface.copy(.85f), CircleShape), click = close)
                     Column(
                         Modifier.weight(1f).heightIn(min = if (compact) 42.dp else 48.dp).tactile(system)
@@ -107,10 +107,10 @@ internal fun AttachmentGrid(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (granted && access != GalleryAccess.Full)
-                        Action(I.Settings, ui("管理访问"), Modifier.size(40.dp)
+                        FloatingAction(I.Settings, ui("管理访问"), Modifier.size(40.dp)
                             .background(palette.surface.copy(.85f), CircleShape), click = authorize)
                     else
-                        Action(if (expanded) I.ExpandMore else I.ExpandLess,
+                        FloatingAction(if (expanded) I.ExpandMore else I.ExpandLess,
                             if (expanded) ui("收起相册") else ui("展开相册"),
                             Modifier.size(40.dp).background(palette.surface.copy(.85f), CircleShape),
                             click = changeSize)
@@ -166,8 +166,8 @@ internal fun AttachmentGrid(
                                     }
                                 Box(
                                     Modifier.padding(top = 15.dp)
-                                        .background(accent.copy(alpha = .14f), CircleShape)
                                         .tactile(action)
+                                        .background(accent.copy(alpha = .14f), CircleShape)
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
                                     Text(label, color = accent, fontSize = 14.sp)
@@ -298,8 +298,8 @@ internal fun AttachmentGrid(
                     }
                     Box(
                         Modifier.padding(start = 7.dp)
+                            .floatingClick(enabled, click = confirm)
                             .background(accent, CircleShape)
-                            .tactile { if (enabled) confirm() }
                             .height(46.dp)
                             .widthIn(min = 96.dp)
                             .padding(horizontal = 14.dp),
