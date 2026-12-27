@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.runtime.mutableStateListOf
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -110,6 +111,20 @@ class SendFeedbackTest {
         assertSame(next, delivery.attempt)
         assertTrue(delivery.visible)
         assertEquals(ui("已追加到当前任务"), steered.notice(next.choice))
+    }
+
+    @Test
+    fun unchangedComposerStateKeepsRetryAvailableWithOrWithoutFiles() {
+        val files = mutableStateListOf<PendingFile>()
+        val photo = PendingFile.Photo("photo.png", "image/png", "AA==")
+        repeat(2) {
+            val attempt = delivery.begin(ComposerAction.SEND, "draft", files.toList(), null, "")
+            delivery.failed = true
+            assertTrue(attempt.matches("draft", files, null))
+            assertFalse(attempt.matches("edited", files, null))
+            files.add(photo)
+            assertFalse(attempt.matches("draft", files, null))
+        }
     }
 
     @Test

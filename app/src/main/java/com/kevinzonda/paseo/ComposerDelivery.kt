@@ -28,8 +28,11 @@ internal class Outgoing(
     val id: String = "msg_" + uuid().replace("-", ""),
 ) {
     var prepared: Pair<JSONArray, JSONArray>? = null
+    // The editor uses SnapshotStateList, whose equality is identity-based.
+    // Compare its contents with the snapshot captured when Send was pressed.
     fun matches(draft: String, files: List<PendingFile>, staged: Json?) =
-        draft == text && files == attachments && switch === staged
+        draft == text && switch === staged && files.size == attachments.size &&
+            attachments.indices.all { files[it] == attachments[it] }
 
     // The logical message is the same but any old timer or confirmation belongs to the
     // previous submission. Give each try its own identity, even if Compose skips a frame.
