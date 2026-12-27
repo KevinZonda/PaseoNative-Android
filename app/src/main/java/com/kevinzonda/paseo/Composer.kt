@@ -3,7 +3,6 @@ package com.kevinzonda.paseo
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -28,8 +27,6 @@ import com.itos.coui.menu.CouiMenuItem
 import com.itos.coui.menu.Menu
 import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
-import com.itos.coui.motion.couiPressMotion
-import com.itos.coui.motion.rememberCouiPressMotion
 import kotlinx.coroutines.*
 
 internal val PaseoModel.composerReady get() = daemon != null && !loading
@@ -733,22 +730,7 @@ internal fun ComposerSendButton(
     val touch = when {
         !enabled -> Modifier
         choose == null -> Modifier.tactile(send)
-        else -> {
-            val source = remember { MutableInteractionSource() }
-            val held by source.collectIsPressedAsState()
-            val motion = LocalMotion.current
-            val press = rememberCouiPressMotion()
-            Modifier.couiPressMotion(press, enabled = motion, cancelOnConsumedMove = true)
-                .combinedClickable(
-                    interactionSource = source, indication = null, onClick = send,
-                    onLongClick = choose, onLongClickLabel = ui("选择方式并发送"),
-                )
-                .graphicsLayer {
-                    scaleX = if (motion) press.scale.value else 1f
-                    scaleY = scaleX
-                    alpha = if (held) .84f else 1f
-                }
-        }
+        else -> Modifier.tactile(send, ui("选择方式并发送"), choose)
     }
     Box(
         Modifier.size(size)

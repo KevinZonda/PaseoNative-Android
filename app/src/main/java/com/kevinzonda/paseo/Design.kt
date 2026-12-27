@@ -153,13 +153,26 @@ fun Modifier.tactile(click: () -> Unit): Modifier =
     tactile(remember { MutableInteractionSource() }, click)
 
 @Composable
-internal fun Modifier.tactile(source: MutableInteractionSource, click: () -> Unit): Modifier {
+internal fun Modifier.tactile(source: MutableInteractionSource, click: () -> Unit): Modifier =
+    tactileFeedback(source, Modifier.clickable(interactionSource = source, indication = null, onClick = click))
+
+@Composable
+internal fun Modifier.tactile(click: () -> Unit, longClickLabel: String, longClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return tactileFeedback(source, Modifier.combinedClickable(
+        interactionSource = source, indication = null, onClick = click,
+        onLongClick = longClick, onLongClickLabel = longClickLabel,
+    ))
+}
+
+@Composable
+private fun Modifier.tactileFeedback(source: MutableInteractionSource, gesture: Modifier): Modifier {
     val held by source.collectIsPressedAsState()
     val motion = LocalMotion.current
     val press = rememberCouiPressMotion()
     // Keep the hit target stable and cancel the press when a scroll consumes the gesture.
     return couiPressMotion(press, enabled = motion, cancelOnConsumedMove = true)
-        .clickable(interactionSource = source, indication = null, onClick = click)
+        .then(gesture)
         .graphicsLayer {
             scaleX = if (motion) press.scale.value else 1f
             scaleY = scaleX

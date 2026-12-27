@@ -48,6 +48,7 @@ fun ChatIsland(
     onDrawer: () -> Unit,
     onTabs: () -> Unit,
     tabCount: Int,
+    onConnection: () -> Unit,
     draftTitle: String = "",
     draftProject: String = "",
     actions: @Composable RowScope.() -> Unit,
@@ -124,62 +125,75 @@ fun ChatIsland(
         ) {
             if (!LocalWorkspaceLayout.current.split)
                 Action(I.Menu, ui("切换会话"), Modifier.size(48.dp).background(fill, CircleShape), click = onDrawer)
-            val tabsLabel = ui("{0}，{1} 个标签", ui("工作区标签"), tabCount)
-            Column(
-                Modifier.weight(1f).fillMaxHeight().tactile(onTabs)
-                    .semantics { stateDescription = tabsLabel }.padding(horizontal = 8.dp),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        a?.title ?: draftTitle.ifBlank { ui("新建会话") }, Modifier.weight(1f, fill = false),
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontSize = if (LocalWorkspaceLayout.current.split) 18.sp else 16.sp,
-                        lineHeight = 22.sp,
-                    )
-                    if (tabCount > 1)
-                        Text(
-                            tabCount.coerceAtMost(99).toString(),
-                            Modifier.padding(start = 6.dp).background(accent.copy(.12f), CircleShape)
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                            color = accent, fontSize = 11.sp, lineHeight = 14.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        )
-                    Icon(I.ExpandMore, null, Modifier.padding(start = 3.dp).size(16.dp), tint = muted)
-                }
-                val project = if (a == null) draftProject
-                    else m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty()
-                val owner = m.activeSession
-                val host = owner?.host?.name.orEmpty()
-                val showStatus = !LocalWorkspaceLayout.current.split && owner != null
-                var details by remember(owner) { mutableStateOf(false) }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 22.dp)
-                        .then(if (showStatus) Modifier.tactile { details = true }
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                stateDescription = ui("连接状态")
-                            } else Modifier),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (showStatus && owner != null) {
-                        ConnectionIcon(owner)
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    Text(
-                        listOf(project, host).filter(String::isNotBlank).distinct().joinToString(" · "),
-                        fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, color = muted,
-                    )
-                }
-                if (details && showStatus) ConnectionSheet(m) { details = false }
-            }
+            ChatIslandTitle(
+                title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
+                project = if (a == null) draftProject
+                    else m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty(),
+                owner = m.activeSession, tabCount = tabCount, onTabs = onTabs, onConnection = onConnection,
+                modifier = Modifier.weight(1f),
+            )
             Row(
                 Modifier.background(if (LocalWorkspaceLayout.current.split) Color.Transparent else fill, CircleShape),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
+            )
+        }
+    }
+}
+
+// Both lines, including the status icon, share one tap and long-press target.
+@Composable
+internal fun ChatIslandTitle(
+    title: String,
+    project: String,
+    owner: HostSession?,
+    tabCount: Int,
+    onTabs: () -> Unit,
+    onConnection: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tabsLabel = ui("{0}，{1} 个标签", ui("工作区标签"), tabCount)
+    Column(
+        modifier.fillMaxHeight().tactile(onTabs, ui("连接状态"), onConnection)
+            .semantics {
+                role = Role.Button
+                stateDescription = tabsLabel
+            }
+            .padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title, Modifier.weight(1f, fill = false),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = if (LocalWorkspaceLayout.current.split) 18.sp else 16.sp,
+                lineHeight = 22.sp,
+            )
+            if (tabCount > 1)
+                Text(
+                    tabCount.coerceAtMost(99).toString(),
+                    Modifier.padding(start = 6.dp).background(accent.copy(.12f), CircleShape)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    color = accent, fontSize = 11.sp, lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                )
+            Icon(I.ExpandMore, null, Modifier.padding(start = 3.dp).size(16.dp), tint = muted)
+        }
+        val host = owner?.host?.name.orEmpty()
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!LocalWorkspaceLayout.current.split && owner != null) {
+                ConnectionIcon(owner)
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                listOf(project, host).filter(String::isNotBlank).distinct().joinToString(" · "),
+                fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, color = muted,
             )
         }
     }

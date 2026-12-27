@@ -242,7 +242,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     if (!singleRow) ChatIsland(
                         m, null, backdrop, progress = 1f,
                         onDrawer = { scope.launch { drawer.open() } }, onTabs = open, tabCount = count,
-                        draftTitle = title, draftProject = project,
+                        onConnection = { menu = "connection" }, draftTitle = title, draftProject = project,
                     ) {
                         if (canBrowse) ChatFilesAction(drawer, scope)
                         Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) {
@@ -303,6 +303,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             }
         }
     }
+    if (menu == "connection") {
+        ConnectionSheet(m, close)
+        return
+    }
     if (!connected && menu.isNotEmpty() && menu != "more" && menu != "title") {
         LaunchedEffect(menu) { close() }
         return
@@ -315,6 +319,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             Line(I.Edit, ui("会话标题（可选）"), title) { menu = "title" }
             Line(I.FolderOpen, ui("工作区"), placement.cwd.ifBlank { project }) { remoteMenu("options") }
             Line(I.Tune, ui("模型与权限"), config.label) { remoteMenu(settings) }
+            Line(I.Cloud, ui("连接状态")) { menu = "connection" }
         }
         "title" -> Prompt(ui("会话标题（可选）"), title, close = close) { update("title", it) }
         "model", "thinking", "mode" -> ModelSettings(

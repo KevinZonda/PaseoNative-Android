@@ -339,6 +339,7 @@ private fun Conversation(
                 if (!singleRow) ChatIsland(
                     m, a, backdrop, progress,
                     { scope.launch { drawer.open() } }, openTabs, count,
+                    onConnection = { menu.value = "connection" },
                 ) {
                     ChatFilesAction(drawer, scope)
                     Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
@@ -398,6 +399,10 @@ private fun Conversation(
 @Composable
 private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue: LiveQueue) {
     val close = { menu.value = "" }
+    if (menu.value == "connection") {
+        ConnectionSheet(m, close)
+        return
+    }
     if (m.daemon == null && menu.value != "info" && menu.value != "queue") {
         if (menu.value.isNotBlank())
             Sheet(ui("会话操作"), close) {
@@ -411,6 +416,7 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
                 }
                 Line(I.Queue, ui("消息队列")) { menu.value = "queue" }
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
+                Line(I.Cloud, ui("连接状态")) { menu.value = "connection" }
                 Line(I.Settings, ui("设置")) {
                     close()
                     m.navigate(Page.Settings)
@@ -462,6 +468,7 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
                     m.reloadAgent(a.id)
                 }
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
+                Line(I.Cloud, ui("连接状态")) { menu.value = "connection" }
                 Line(I.Archive, ui("归档会话"), color = palette.error) { menu.value = "archive" }
                 if (m.info.workspaceAllows("workspace.write"))
                     Line(I.DeleteOutline, ui("永久删除会话"), color = palette.error) { menu.value = "permanent-delete" }
