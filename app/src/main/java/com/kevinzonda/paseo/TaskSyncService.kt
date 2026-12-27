@@ -24,6 +24,7 @@ class TaskSyncService : Service() {
     internal companion object {
         private var instance: TaskSyncService? = null
         private var progress: TaskProgress? = null
+        private var starting = false
         private var onStopSync: (() -> Unit)? = null
 
         // All entry points run on the main thread. A first start requires a resumed activity.
@@ -31,19 +32,26 @@ class TaskSyncService : Service() {
             if (next == null) {
                 onStopSync = null
                 progress = null
+                if (starting) Diagnostics.record(LogStep.TrackingCancelled)
                 instance?.shutdown()
                 return
             }
             val live = instance
             if (live == null && progress == null && (!visible || next.reconnecting)) return
-            val first = progress == null
             progress = next
             onStopSync = onStop
             if (live != null) live.render(next)
-            else if (first) {
+            else if (!starting) {
+                // New starts only come from a visible activity. A task can end before
+                // onStartCommand. startForegroundService would still require promotion
+                // even in that case, and Android crashes the process on early stopSelf().
                 try {
-                    app.startForegroundService(Intent(app, TaskSyncService::class.java))
-                } catch (_: RuntimeException) {
+                    starting = true
+                    checkNotNull(app.startService(Intent(app, TaskSyncService::class.java)))
+                    Diagnostics.record(LogStep.TrackingRequested)
+                } catch (e: RuntimeException) {
+                    Diagnostics.record(LogStep.TrackingFailed, failure = e)
+                    starting = false
                     progress = null
                     onStopSync = null
                     onStop()
@@ -55,6 +63,7 @@ class TaskSyncService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        starting = false
         instance = this
         val current = progress
         when {
@@ -71,11 +80,13 @@ class TaskSyncService : Service() {
         if (current.reconnecting) timer.postDelayed(timeout, 60_000)
         try {
             val note = build(current)
-            if (previous == null)
+            if (previous == null) {
                 startForeground(SYNC_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            else getSystemService(NotificationManager::class.java).notify(SYNC_ID, note)
+                Diagnostics.record(LogStep.TrackingActive)
+            } else getSystemService(NotificationManager::class.java).notify(SYNC_ID, note)
             previous = current
-        } catch (_: RuntimeException) {
+        } catch (e: RuntimeException) {
+            Diagnostics.record(LogStep.TrackingFailed, failure = e)
             disable()
         }
     }
@@ -115,7 +126,11 @@ class TaskSyncService : Service() {
     private fun shutdown() {
         if (instance === this) instance = null
         timer.removeCallbacks(timeout)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (previous != null) {
+            previous = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            Diagnostics.record(LogStep.TrackingStopped)
+        }
         stopSelf()
     }
 

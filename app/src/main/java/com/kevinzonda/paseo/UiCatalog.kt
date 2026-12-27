@@ -4,6 +4,11 @@ package com.kevinzonda.paseo
 internal fun englishText(source: String): String = english[source] ?: source
 
 private val english = buildMap {
+    put("请求启动任务跟踪", "Task tracking requested")
+    put("任务在跟踪启动前结束", "Task ended before tracking started")
+    put("任务跟踪已进入前台", "Task tracking promoted to foreground")
+    put("任务跟踪已停止", "Task tracking stopped")
+    put("任务跟踪启动或更新失败", "Task tracking failed to start or update")
     put("应用崩溃", "App crash")
     put("原生代码崩溃", "Native crash")
     put("应用无响应", "App not responding")
