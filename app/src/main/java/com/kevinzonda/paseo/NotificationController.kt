@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.*
 internal class NotificationController(private val model: PaseoModel) {
     private val app = model.getApplication<Application>()
     private val alerts = SessionNotifications(app, model.storage)
+    val cloud = CloudPush(model)
     private val presence = MobilePresence()
     private var visible by mutableStateOf(false)
     private var canAlert by mutableStateOf(alerts.canReceive())
@@ -41,7 +42,8 @@ internal class NotificationController(private val model: PaseoModel) {
 
     // Called in the socket's own scope. A slow or unsupported subscription on this host
     // must never delay notification changes on the other sockets.
-    suspend fun subscribe(owner: HostSession, d: Daemon) {
+    suspend fun subscribe(owner: HostSession, d: Daemon) = coroutineScope {
+        launch { cloud.subscribe(owner, d) { model.notify && canAlert } }
         snapshotFlow { model.notify && canAlert }.collect { allowed ->
             if (owner.daemon !== d) return@collect
             try {
@@ -77,6 +79,7 @@ internal class NotificationController(private val model: PaseoModel) {
             ticket = null
             checking?.cancel()
             finishReview()
+            cloud.disableAll()
             alerts.cancel { true }
             track(false)
         }
@@ -140,7 +143,7 @@ internal class NotificationController(private val model: PaseoModel) {
         return hosts.flatMap { owner ->
             if (owner.daemon == null) return@flatMap emptyList()
             val prefix = if (hosts.size > 1) owner.host.name.replace('\n', ' ').take(30) + " · " else ""
-            owner.agents.filter { it.busy && it.rows("pendingPermissions").isEmpty() }.map { a ->
+            owner.foregroundAgents.filter { it.busy && it.rows("pendingPermissions").isEmpty() }.map { a ->
                 val runningTool = if (owner.daemon === model.daemon && a.id == model.agentId)
                     model.entries.takeLast(12).lastOrNull {
                         it.type == "tool_call" && it.item.str("status") in listOf("running", "in_progress")
@@ -179,7 +182,10 @@ internal class NotificationController(private val model: PaseoModel) {
         stopSync()
     }
 
-    fun removeHost(host: String) = alerts.cancel { it.host == host }
+    suspend fun removeHost(host: String) {
+        cloud.remove(host)
+        alerts.cancel { it.host == host }
+    }
 
     fun removeWorkspace(host: String, id: String) =
         alerts.cancel { it.host == host && it.space == id }
@@ -194,7 +200,9 @@ internal class NotificationController(private val model: PaseoModel) {
         val d = owner.daemon ?: return
         if (!model.notify || !canAlert) return
         val parsed = Attention.parse(type, payload, d.host.uid, owner.info.str("serverId"),
-            owner.agents, owner.spaces) ?: return
+            owner.foregroundAgents, owner.spaces) ?: return
+        if (!parsed.route.terminal && owner.agents.any { it.id == parsed.route.target } &&
+            owner.foregroundAgents.none { it.id == parsed.route.target }) return
         val workspace = owner.spaces.firstOrNull { it.id == parsed.route.space }
         val location = listOfNotNull(d.host.name, workspace?.title)
             .joinToString(" · ").replace('\n', ' ').take(60)

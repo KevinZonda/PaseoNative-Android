@@ -1,0 +1,122 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
+
+private data class PendingGit(val title: String, val detail: String, val write: GitWrite)
+
+@Composable
+internal fun GitActions(
+    m: PaseoModel,
+    cwd: String,
+    status: Json,
+    busy: Boolean,
+    submit: (GitWrite) -> Unit,
+) {
+    val current = status.str("currentBranch")
+    val branch = current.ifBlank { "Detached HEAD" }
+    val dirty = status.optBoolean("isDirty")
+    val writable = m.info.reviewWriteAllowed() && !busy
+    var page by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<PendingGit?>(null) }
+    val close = { page = "" }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        listOf("commit" to ui("提交"), "pull" to ui("拉取"), "push" to ui("推送")).forEach { (op, title) ->
+            val remote = status.gitRemote(op)
+            LinkButton(
+                onClick = {
+                    if (op == "commit") page = op
+                    else pending = PendingGit(
+                        if (op == "pull") ui("拉取远端更新？") else ui("推送当前分支？"),
+                        (if (op == "pull") "$remote → $branch" else "$branch → $remote"),
+                        GitWrite("checkout_${op}_request"),
+                    )
+                },
+                enabled = writable && if (op == "commit") dirty else current.isNotBlank() && remote.isNotBlank(),
+            ) { Text(title) }
+        }
+        Action(I.MoreHoriz, ui("分支与贮藏")) { page = "more" }
+    }
+    when (page) {
+        "commit" -> Prompt(ui("暂存并提交全部改动"), placeholder = ui("提交说明"), close = close) {
+            submit(GitWrite("checkout_commit_request", json("message" to it, "addAll" to true)))
+        }
+        "rename" -> Prompt(ui("重命名当前分支"), current, ui("分支名称"), close) {
+            if (it.trim().isNotEmpty() && it.trim() != current)
+                pending = PendingGit(ui("重命名当前分支"), "$branch → ${it.trim()}",
+                    GitWrite("checkout.rename_branch.request", json("branch" to it.trim())))
+        }
+        "switch" -> Sheet(ui("切换分支"), close) {
+            var query by remember { mutableStateOf("") }
+            SearchField(query, ui("分支名称")) { query = it }
+            Request(m, cwd, query, load = {
+                delay(280)
+                it.rpc("branch_suggestions_request", json("cwd" to cwd, "query" to query.trim(), "limit" to 40))
+            }) { result ->
+                val branches = result.branchOptions(true).filter { it != current }
+                if (branches.isEmpty()) Empty(I.AccountTree, ui("没有其他分支"))
+                branches.forEach { name ->
+                    Line(I.AccountTree, name) {
+                        pending = PendingGit(ui("切换分支"), "$branch → $name",
+                            GitWrite("checkout_switch_branch_request", json("branch" to name)))
+                    }
+                }
+            }
+        }
+        "more" -> Sheet(ui("分支与贮藏"), close) {
+            if (!writable) Hint(if (busy) ui("请稍候") else ui("当前连接仅可查看改动"))
+            else {
+                if (dirty) {
+                    Line(I.Archive, ui("贮藏改动"), ui("包括尚未跟踪的文件")) {
+                        pending = PendingGit(ui("贮藏改动"), ui("保存并清空工作区改动，包括尚未跟踪的文件。"),
+                            GitWrite("stash_save_request", json("branch" to branch)))
+                    }
+                    Hint(ui("请先提交或贮藏改动，再切换分支、合并或恢复贮藏。"))
+                } else {
+                    Line(I.AccountTree, ui("切换分支"), branch) { page = "switch" }
+                    val base = status.gitBase()
+                    if (base != null) {
+                        val direction = "${base.ref} → $branch"
+                        Line(I.Merge, ui("从基线合并"), direction) {
+                            pending = PendingGit(ui("从基线合并"), direction, base.merge(fromBase = true))
+                        }
+                        if (base.target != null) {
+                            val target = "$branch → ${base.target}"
+                            Line(I.Merge, ui("合并到本地基线"), target) {
+                                pending = PendingGit(ui("合并到本地基线"), target, base.merge(fromBase = false))
+                            }
+                            Line(I.Merge, ui("压缩合并到本地基线"), target) {
+                                pending = PendingGit(ui("压缩合并到本地基线"), target,
+                                    base.merge(fromBase = false, squash = true))
+                            }
+                        }
+                    }
+                }
+                if (current.isNotBlank())
+                    Line(I.AccountTree, ui("重命名当前分支"), current) { page = "rename" }
+            }
+            Section(ui("贮藏记录"))
+            Request(m, cwd, load = { it.listGitStashes(cwd) }) { result ->
+                val stashes = result.gitStashes()
+                if (stashes.isEmpty()) Empty(I.Archive, ui("暂无贮藏"))
+                stashes.forEach { stash ->
+                    val name = "stash@{${stash.index}} · ${stash.message}"
+                    Line(I.Unarchive, name, stash.branch, click = if (dirty || !writable) null else ({
+                        pending = PendingGit(ui("恢复并移除贮藏？"),
+                            ui("将 {0} 应用到 {1}，成功后从贮藏列表移除。", name, branch),
+                            GitWrite("stash_pop_request", json("stashIndex" to stash.index), stashes))
+                    }))
+                }
+            }
+        }
+    }
+    pending?.let { choice ->
+        Confirm(choice.title, "${choice.detail}\n$cwd", { pending = null }) {
+            close()
+            submit(choice.write)
+        }
+    }
+}

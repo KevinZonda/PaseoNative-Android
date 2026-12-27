@@ -31,6 +31,7 @@ internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, men
         TaskDockSlot(session) {
             TaskChip(I.AccountTree, ui("父会话"), m, backdrop) { if (session != null) m.open(session) }
         }
+        WorkspaceSetupDock(m, m.space, backdrop)
         if (access.canListBackgroundWork(a)) TaskTrack(m, client, a, access, backdrop, menu, false)
         if (access.schedules) TaskTrack(m, client, a, access, backdrop, menu, true)
     }

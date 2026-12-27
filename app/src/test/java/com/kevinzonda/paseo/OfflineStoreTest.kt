@@ -48,6 +48,19 @@ class OfflineStoreTest {
     private fun history() = Timeline().apply { replace(page(5, 5, row(5))) }.history()!!
 
     @Test
+    fun coldReadKeepsVisibilityFlagsWithoutRestoringLiveWaitCounts() {
+        val w = index.work.single().put("background", true).put("waitingOn", 2)
+        agent.put("background", true).put("waitingOn", 1)
+        store().saveDirectory(a.host, index)
+        val saved = store().loadDirectory(a.host)!!
+        assertEquals(w.id, saved.work.single().id)
+        assertTrue(saved.work.foregroundSpaces().isEmpty())
+        assertTrue(saved.agents.single().getBoolean("background"))
+        assertFalse(saved.work.single().has("waitingOn"))
+        assertFalse(saved.agents.single().has("waitingOn"))
+    }
+
+    @Test
     fun coldReadAndHostIsolation() {
         val one = store()
         one.saveDirectory(a.host, index)

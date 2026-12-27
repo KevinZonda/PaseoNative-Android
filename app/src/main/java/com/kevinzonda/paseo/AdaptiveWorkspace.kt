@@ -68,14 +68,15 @@ internal fun PaneRule(modifier: Modifier = Modifier) {
 @Composable
 internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
     val online = m.daemon != null
-    val agents = m.agents
+    val agents = m.foregroundAgents
     val groups = remember(agents) {
         agents.groupBy { a ->
             when (navigationStatus(a)) {
                 "approval" -> 0
                 "running" -> 1
-                "error", "unread" -> 2
-                else -> 3
+                "waiting" -> 2
+                "error", "unread" -> 3
+                else -> 4
             }
         }.toSortedMap()
     }
@@ -96,12 +97,12 @@ internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
             }
             groups.forEach { (index, rows) ->
                 item {
-                    Section(listOf(ui("等待批准"), ui("正在运行"), ui("需要关注"), ui("其他会话"))[index] + " · " + rows.size)
+                    Section(listOf(ui("等待批准"), ui("正在运行"), ui("等待中"), ui("需要关注"), ui("其他会话"))[index] + " · " + rows.size)
                 }
                 items(rows, key = { it.id }) { a ->
                     val space = m.spaces.firstOrNull { it.id == a.str("workspaceId") }
                     val status = navigationStatus(a)
-                    val detail = listOfNotNull(space?.title, navigationStatusLabel(status))
+                    val detail = listOfNotNull(space?.title, navigationStatusLabel(status, a))
                     Line(
                         if (index == 0) I.RateReview else I.ChatBubbleOutline,
                         a.title, detail.joinToString(" · "),

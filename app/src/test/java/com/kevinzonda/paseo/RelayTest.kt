@@ -17,14 +17,22 @@ class RelayTest {
                 .readText()
         val endpoint = parseEndpoint(offer)
         require(endpoint.host == "127.0.0.1")
-        val c = Daemon(Host.create("relay", endpoint), { _, _ -> })
-        runBlocking {
-            try {
-                assertEquals("fixture", c.connect().str("serverId"))
-                val value = "多字节 ✓ ".repeat(25000)
-                assertEquals(value, c.rpc("echo", json("data" to value)).str("data"))
-            } finally {
-                c.close()
+        for (framed in listOf(false, true)) {
+            val target = if (framed) endpoint.copy(url = endpoint.url + "&frames=1") else endpoint
+            val c = Daemon(Host.create("relay", target), { _, _ -> })
+            runBlocking {
+                try {
+                    assertEquals("fixture", c.connect().str("serverId"))
+                    // Enough entropy to require multiple chunks even after raw DEFLATE.
+                    val value = if (framed) kotlin.random.Random(9).nextBytes(1200000).b64()
+                        else "多字节 ✓ ".repeat(25000)
+                    val echo = c.rpc("echo", json("data" to value))
+                    assertTrue(value == echo.str("data"))
+                    if (framed) assertTrue(echo.getInt("encoded") > 1)
+                    else assertEquals(0, echo.getInt("encoded"))
+                } finally {
+                    c.close()
+                }
             }
         }
     }

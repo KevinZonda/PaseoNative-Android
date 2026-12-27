@@ -114,6 +114,8 @@ internal class OfflineStore(
             data.work.map {
                 it.select(
                     "id",
+                    "background",
+                    "internal",
                     "title",
                     "name",
                     "projectDisplayName",
@@ -126,6 +128,8 @@ internal class OfflineStore(
             data.agents.map {
                 it.select(
                     "id",
+                    "background",
+                    "internal",
                     "title",
                     "name",
                     "workspaceId",

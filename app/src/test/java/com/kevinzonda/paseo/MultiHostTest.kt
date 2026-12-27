@@ -1,6 +1,8 @@
 package com.kevinzonda.paseo
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import okhttp3.Protocol
 import okhttp3.Request
@@ -77,6 +79,39 @@ class MultiHostTest {
         assertEquals(1, b.projects("", NavigationFilter.Cached).single().count)
     }
 
+    @Test fun backgroundDirectoryStaysOutOfDefaultSearchCountsAndLegacyTabs() {
+        val first = session("first")
+        val second = session("second")
+        val hosts = listOf(first, second)
+        assertFalse(navigationCounts(hosts).toMap().containsKey(NavigationFilter.Background))
+        val bg = json("id" to "b", "workspaceId" to "w", "title" to "hidden",
+            "background" to true, "status" to "running", "requiresAttention" to true)
+        first.upsert(bg)
+        first.upsert(json("id" to "i", "workspaceId" to "w", "internal" to true, "background" to true))
+        first.cachedIds = setOf("b")
+        second.spaces = listOf(json("id" to "w", "background" to true))
+        assertTrue(second.spaces.foregroundSpaces().isEmpty())
+        assertTrue(second.foregroundAgents.isEmpty())
+        assertTrue(first.projects("hidden", NavigationFilter.All).isEmpty())
+        assertTrue(second.projects("", NavigationFilter.All).isEmpty())
+        assertEquals("b", first.projects("hidden", NavigationFilter.Background)
+            .single().workspaces.single().agents.single().id)
+        assertEquals(1, second.projects("", NavigationFilter.Background).single().count)
+        val counts = navigationCounts(hosts).toMap()
+        assertEquals(1, counts[NavigationFilter.All])
+        assertEquals(2, counts[NavigationFilter.Background])
+        assertEquals(0, counts[NavigationFilter.Cached])
+        assertEquals(0, counts[NavigationFilter.Active])
+        assertEquals(0, counts[NavigationFilter.Attention])
+        assertTrue(TabBook.migrate(listOf("b", "i"), first.foregroundAgents).groups.isEmpty())
+
+        second.spaces = listOf(json("id" to "w"))
+        second.upsert(json("id" to "a", "workspaceId" to "w", "waitingOn" to 3))
+        assertEquals(1, second.foregroundAgents.size)
+        assertEquals(1, navigationCounts(hosts).toMap()[NavigationFilter.Waiting])
+        assertEquals(1, second.projects("", NavigationFilter.Waiting).single().count)
+    }
+
     @Test fun scheduleAccessCheckedOnTheOwningHost() {
         assertTrue(allowsSchedules(Json()))
         assertTrue(allowsSchedules(json("permissions" to JSONArray().put("automation.manage"))))
@@ -86,7 +121,9 @@ class MultiHostTest {
 
     // Drive the real socket listener without connecting to any devices or requiring credentials.
     private class Socket(private val owner: HostSession) : WebSocket {
-        val sent = mutableListOf<Json>()
+        val sent = java.util.concurrent.CopyOnWriteArrayList<Json>()
+        private val releases = Channel<String>(Channel.UNLIMITED)
+        suspend fun nextRelease() = withTimeout(5000) { releases.receive() }
         val ids = mutableListOf<String>()
         val client = Daemon(owner.host, { _, payload -> ids.add(payload.str("agentId")) })
         init {
@@ -109,6 +146,8 @@ class MultiHostTest {
             if (frame.str("type") == "hello") return frame.str("clientId") == owner.host.uid
             val msg = frame.obj("message")
             sent.add(msg)
+            if (msg.str("type") == "subscription.release.request")
+                releases.trySend(msg.getString("subscriptionId"))
             if (msg.str("type") == "session.events.set_subscription.request") {
                 receive("session.events.set_subscription.response", json(
                     "requestId" to msg.str("requestId"), "subscriptionId" to "sub-${owner.host.uid}",
@@ -134,7 +173,7 @@ class MultiHostTest {
                 assertEquals(listOf(false, true), socket.sent.map { it.getBoolean("notifications") })
             }
             first.client.release("foreground")
-            assertEquals("foreground", first.sent.last().str("subscriptionId"))
+            assertEquals("foreground", first.nextRelease())
             assertEquals(2, second.sent.size)
             a.stop()
             assertTrue(first.client.closed.isCompleted)
@@ -144,7 +183,7 @@ class MultiHostTest {
             assertTrue(first.ids.isEmpty())
             assertEquals(listOf("a"), second.ids)
             second.client.release("sub-second")
-            assertEquals("sub-second", second.sent.last().str("subscriptionId"))
+            assertEquals("sub-second", second.nextRelease())
             val restored = Socket(a)
             restored.client.subscribeSession()
             restored.client.subscribeAttention(true)

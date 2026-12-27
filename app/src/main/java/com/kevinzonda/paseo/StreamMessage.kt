@@ -210,15 +210,7 @@ internal fun StreamMessage(
                 CompactionMarker(row, active = row.pendingCompaction && active)
             }
             "provider_switch" -> Hint(ui("已切换至 ") + item.str("toModel", item.str("toProvider")))
-            "plugin" ->
-                Hint(
-                    item
-                        .obj("data")
-                        .str(
-                            "title",
-                            item.obj("data").str("message", ui("插件消息 · ") + item.str("pluginId")),
-                        )
-                )
+            "plugin" -> PluginTimelineRow(item) { pin(row.id, it) }
             else -> Hint(entry.text.ifBlank { ui("有一条暂不支持的消息") })
         }
         if (footer != null && !compact) ReplyActions(m, footer, readOnly)

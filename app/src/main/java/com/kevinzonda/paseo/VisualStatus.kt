@@ -38,6 +38,7 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
     val name =
         when (status) {
             "running" -> ui("运行中")
+            "waiting" -> ui("等待中")
             "approval" -> ui("等待审批")
             "unread" -> ui("未读")
             "offline" -> ui("离线")
@@ -48,6 +49,7 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
     val color =
         when (status) {
             "running",
+            "waiting",
             "unread" -> activityBlue
             "approval" -> if (LocalDark.current) Color(0xffffb849) else Color(0xffac5700)
             "error" -> palette.error
@@ -79,6 +81,11 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
                 val breath = 1f - kotlin.math.abs(2f * p.value - 1f)
                 drawCircle(color.copy(alpha = .12f + .14f * breath), r * (.84f + .16f * breath))
                 drawCircle(color, r * .54f)
+            }
+            "waiting" -> {
+                drawCircle(color, r * .86f, style = Stroke(width))
+                drawLine(color, center, point(.5f, .26f), width, StrokeCap.Round)
+                drawLine(color, center, point(.68f, .61f), width, StrokeCap.Round)
             }
             "completed" -> {
                 drawLine(color, point(.11f, .53f), point(.39f, .79f), width, StrokeCap.Round)

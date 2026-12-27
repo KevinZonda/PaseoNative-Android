@@ -165,6 +165,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 }
             }
             if (filter == NavigationFilter.Cached || filter == NavigationFilter.Attention ||
+                filter == NavigationFilter.Waiting || filter == NavigationFilter.Background ||
                 (!split && !searching && filter != NavigationFilter.All))
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Hint(filter.label + " · " + total, Modifier.weight(1f))
@@ -250,6 +251,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (!project.nested)
+                                    project.first.workspaceWaitingLabel()?.let { Hint(it) }
                                 if (project.first.str("pinnedAt").isNotBlank())
                                     Icon(I.PushPin, ui("已置顶"), Modifier.size(14.dp), tint = accent)
                                 if (canFold)
@@ -313,6 +316,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        w.workspaceWaitingLabel()?.let { Hint(it) }
                                         val count = m.tabs.size(w.id)
                                         if (count > 0)
                                             TabCount(count, ui("恢复工作区标签")) {
@@ -435,7 +439,7 @@ internal fun LazyItemScope.NavigationSession(
     startPadding: Dp = 14.dp,
 ) {
     val status = navigationStatus(a)
-    val label = navigationStatusLabel(status)
+    val label = navigationStatusLabel(status, a)
     val split = LocalWorkspaceLayout.current.split
     Row(
         Modifier.navigationRow(this, closing).fillMaxWidth()
@@ -461,7 +465,7 @@ internal fun LazyItemScope.NavigationSession(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (status == "error" || status == "approval")
+        if (status == "error" || status == "approval" || status == "waiting")
             Text(
                 label,
                 fontSize = 11.sp,

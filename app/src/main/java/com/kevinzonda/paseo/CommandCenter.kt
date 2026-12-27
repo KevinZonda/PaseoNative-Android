@@ -48,7 +48,10 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         buildList {
             for (session in connections) key(session.host.uid) {
                 val rows = remember(session.host, session.spaces, session.agents, session.daemon, session.cachedIds, words) {
-                    commandWorkspaces(session.host, session.spaces, session.agents, session.daemon == null, session.cachedIds, words)
+                    commandWorkspaces(
+                        session.host, session.spaces.foregroundSpaces(), session.foregroundAgents,
+                        session.daemon == null, session.cachedIds, words,
+                    )
                 }
                 addAll(rows)
             }
@@ -100,9 +103,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 Line(if (agent == null) I.FolderOpen else I.ChatBubbleOutline, agent?.title ?: space.title, detail) {
                     guard {
                         if (m.openOnHost(result.host, space.id, agent?.id.orEmpty()) && agent == null) {
-                            val recent = m.agents.firstOrNull { it.str("workspaceId") == space.id }
+                            val recent = m.foregroundAgents.firstOrNull { it.str("workspaceId") == space.id }
                             when {
-                                m.tabs.selected(space.id) != null -> m.tabs.resume(space.id)
+                                m.tabs.canResumeForeground(space.id) -> m.tabs.resume(space.id)
                                 recent != null -> m.open(recent)
                                 m.daemon != null && m.info.workspaceAllows("workspace.write", hub = true) ->
                                     m.navigate(Page.NewChat)

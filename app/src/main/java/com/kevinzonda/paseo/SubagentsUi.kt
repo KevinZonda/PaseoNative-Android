@@ -52,7 +52,8 @@ fun SubagentDock(
     LaunchedEffect(state.visible) { if (state.visible) keyboard?.hide() }
     val children = state.all
     val server = m.info.str("serverId")
-    val managed = remember(m.agents, server, id) { m.agents.filter { it.managedChild(server, id) } }
+    val agents = m.foregroundAgents
+    val managed = remember(agents, server, id) { agents.filter { it.managedChild(server, id) } }
     val running = children.count { it.runningChild } + managed.count { it.busy }
     val failed = children.count { it.str("status") == "failed" } + managed.count { it.str("status") == "error" }
     var flash by remember(uid, id) { mutableStateOf(false) }

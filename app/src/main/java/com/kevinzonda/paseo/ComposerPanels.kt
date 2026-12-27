@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -162,7 +163,12 @@ internal class ComposerModel(
         if (staged != null && modelId.isBlank()) models.find { it.optBoolean("isDefault") }
         else findComposerModel(models, modelId)
     val label = selected?.str("label", selected.id) ?: target.str("model", providerLabel)
-    val modes = target.rows("availableModes").ifEmpty { provider?.rows("modes").orEmpty() }
+    private val providerModes = provider?.rows("modes").orEmpty()
+    val modes = target.rows("availableModes").ifEmpty { providerModes }
+    fun modeIcon(option: Json): ImageVector {
+        val fallback = providerModes.find { it.id == option.id }?.str("icon").orEmpty()
+        return providerModeIcon(option.str("icon", fallback))
+    }
     val mode = staged?.str("modeId", provider?.str("defaultModeId").orEmpty()) ?: agent.str("currentModeId")
     val thinking = selected?.rows("thinkingOptions").orEmpty()
     val effort =
@@ -286,21 +292,49 @@ internal fun ModelSettings(
         if (values.isEmpty())
             Line(I.Refresh, ui("重新检测模型"), ui("主机还没有返回可选模型"), end = {}) { refresh() }
         key(config.agent.id, config.providerId, currentTab) {
-            ModelChoices(values, current) { id ->
+            ModelChoices(values, current, modeIcon = if (currentTab == "mode") config::modeIcon else null) { id ->
                 if (id == current) close() else apply(currentTab, id)
             }
         }
     }
 }
 
+internal fun providerModeIcon(name: String) =
+    when (name.replace("-", "").lowercase()) {
+        "shield" -> I.Shield
+        "shieldalert" -> I.ShieldAlert
+        "shieldcheck" -> I.Security
+        "shieldellipsis" -> I.ShieldEllipsis
+        "shieldoff" -> I.ShieldOff
+        "shieldplus" -> I.ShieldPlus
+        "shieldquestion", "shieldquestionmark" -> I.ShieldQuestion
+        "brain" -> I.Psychology
+        "zap" -> I.Bolt
+        "terminal" -> I.Terminal
+        "lock" -> I.Lock
+        "eye" -> I.Visibility
+        "rocket" -> I.RocketLaunch
+        "listtodo", "listchecks" -> I.Checklist
+        else -> I.SmartToy
+    }
+
 @Composable
-internal fun ModelChoices(items: List<Json>, current: String, choose: (String) -> Unit) {
+internal fun ModelChoices(
+    items: List<Json>,
+    current: String,
+    modeIcon: ((Json) -> ImageVector)? = null,
+    choose: (String) -> Unit,
+) {
     var confirmId by remember(current) { mutableStateOf<String?>(null) }
     ChoiceGroup {
         items.forEach { opt ->
             val selected = current == opt.id
             val unattended = opt.optBoolean("isUnattended")
-            ChoiceRow(opt.str("label", opt.id), selected, opt.str("description"), dangerous = unattended) {
+            ChoiceRow(
+                opt.str("label", opt.id), selected, opt.str("description"),
+                dangerous = unattended,
+                icon = modeIcon?.invoke(opt),
+            ) {
                 if (unattended && !selected) confirmId = opt.id else choose(opt.id)
             }
         }

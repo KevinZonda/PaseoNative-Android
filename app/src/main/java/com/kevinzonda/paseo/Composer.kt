@@ -510,6 +510,13 @@ internal fun ComposerSurface(
                     )
                     Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                 }
+                val client = m.daemon
+                if (client != null && online && editable && !waiting &&
+                    LocalPageActive.current && m.info.allowsDictation()) {
+                    key(input, client) {
+                        DictationButton(m, client, iconSize, editor, current, change)
+                    }
+                }
                 actions(iconSize, narrow)
             })
         }

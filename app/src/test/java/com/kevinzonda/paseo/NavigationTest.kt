@@ -80,6 +80,51 @@ class NavigationTest {
     }
 
     @Test
+    fun subscriptionScopeMatchesAcrossBothListsAndOmitsUnknownFieldsOnOldHosts() {
+        for (workspaces in listOf(false, true)) {
+            val legacy = Json().apply { applyDirectoryScope(workspaces, Json()) }
+            assertFalse(legacy.has("includeBackground"))
+            assertEquals(!workspaces, legacy.has("scope"))
+            for (flag in listOf("backgroundWorkspaces", "backgroundAgents")) {
+                val info = json("features" to json(flag to true))
+                val params = Json().apply { applyDirectoryScope(workspaces, info) }
+                assertTrue(params.getBoolean("includeBackground"))
+                assertFalse(params.has("includeInternal"))
+                if (workspaces) assertFalse(params.has("scope"))
+                else assertEquals("active", params.getString("scope"))
+            }
+        }
+    }
+
+    @Test
+    fun waitingIsSeparateFromActiveAndApprovalAndDoesNotCountHeartbeats() {
+        val workSummary = json("count" to 3)
+        val a = agent("a", "main").put("backgroundWork", workSummary)
+        assertEquals(3, a.waitingCount)
+        workSummary.put("runningCount", 0)
+        assertEquals("idle", navigationStatus(a))
+        workSummary.put("runningCount", 2)
+        assertEquals(2, a.waitingCount)
+        a.put("waitingOn", 0)
+        assertEquals("idle", navigationStatus(a))
+        a.put("waitingOn", 4)
+        assertEquals("waiting", navigationStatus(a))
+        assertTrue(NavigationFilter.Waiting.accepts(a, emptySet()))
+        assertFalse(NavigationFilter.Active.accepts(a, emptySet()))
+        assertFalse(NavigationFilter.Approval.accepts(a, emptySet()))
+        assertEquals("running", navigationStatus(a.put("status", "running")))
+        a.put("requiresAttention", true)
+        assertEquals("error", navigationStatus(a.put("attentionReason", "error")))
+        assertEquals("approval", navigationStatus(a.put("attentionReason", "permission")))
+
+        val w = space("main").put("status", "waiting")
+        assertEquals(ui("等待中"), w.workspaceWaitingLabel())
+        w.put("waitingOn", 4)
+        assertEquals(ui("等待中 · {0}", 4), w.workspaceWaitingLabel())
+        assertNull(w.put("status", "done").put("waitingOn", 0).workspaceWaitingLabel())
+    }
+
+    @Test
     fun initialsAreWholeUnicodeCodePoints() {
         assertEquals("中", projectInitial("  中文名"))
         assertEquals("K", projectInitial("kevin"))

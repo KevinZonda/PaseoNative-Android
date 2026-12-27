@@ -2,6 +2,14 @@ package com.kevinzonda.paseo
 
 import org.json.JSONArray
 
+private fun Json.pluginRowId(): String? {
+    if (str("type") != "plugin") return null
+    val plugin = str("pluginId")
+    val id = str("id")
+    if (plugin.isBlank() || id.isBlank()) return null
+    return "plugin:${plugin.length}:$plugin:$id"
+}
+
 /**
  * Persist both the rendered rows and the last daemon-confirmed page cursor. Live deltas can be
  * displayed immediately offline, then reprojected authoritatively on reconnect.
@@ -39,16 +47,22 @@ internal data class History(
                 j.getLong("checkpoint"),
                 j.getLong("head"),
                 j.optJSONObject("older"),
-                j.getJSONArray("rows").objects().map {
-                    Entry(
-                        it.getString("id"),
-                        it.getJSONObject("item"),
-                        it.getString("turn"),
-                        it.getLong("seq"),
-                    )
-                },
+                decodeEntries(j.getJSONArray("rows")),
                 j.getLong("time"),
             )
+
+        // Older caches stored a separate sequence-keyed row per plugin update. Keep the first
+        // anchor and the newest payload, just as we do for live updates.
+        private fun decodeEntries(rows: JSONArray): List<Entry> {
+            val entries = linkedMapOf<String, Entry>()
+            for (row in rows.objects()) {
+                val item = row.getJSONObject("item")
+                val id = item.pluginRowId() ?: row.getString("id")
+                val anchor = entries[id]?.seq ?: row.getLong("seq")
+                entries[id] = Entry(id, item, row.getString("turn"), anchor)
+            }
+            return entries.values.toList()
+        }
     }
 }
 
@@ -71,9 +85,12 @@ class Timeline {
     private val buffer = mutableListOf<Entry>()
     private val backlog = mutableListOf<Json>()
     private var epoch = ""
+    val currentEpoch get() = epoch
     private var last = 0L
     private var checkpoint = 0L
     private var loading = true
+    // A "before" page may have been read before a live rewind retired part of it.
+    private var retiredBefore: Long? = null
     var cursor: Json? = null
         private set
 
@@ -84,6 +101,7 @@ class Timeline {
         else History(epoch, checkpoint, last, cursor, snapshot())
 
     internal fun restore(history: History) {
+        retiredBefore = null
         epoch = history.epoch
         checkpoint = history.checkpoint
         last = history.head
@@ -120,7 +138,10 @@ class Timeline {
                 return false
             if (page.optBoolean("hasNewer") && end <= head) return false
             page.rows("retirements").forEach { retirement ->
-                val range = retirement.getLong("retireFromSeq") until retirement.getLong("seq")
+                val seq = retirement.optLong("seq", -1)
+                val from = retirement.optLong("retireFromSeq", -1)
+                if (seq <= head || seq > end || from !in 0..seq) return false
+                val range = from until seq
                 rows.entries.removeAll { it.value.seq in range }
             }
             for (row in page.rows("entries")) {
@@ -141,11 +162,13 @@ class Timeline {
         last = head
         checkpoint = head
         cursor = history.older
+        retiredBefore = null
         return replay()
     }
 
     fun replace(page: Json): Boolean {
         buffer.clear()
+        retiredBefore = null
         epoch = page.str("epoch")
         last = page.obj("endCursor").optLong("seq", 0L)
         checkpoint = last
@@ -178,19 +201,36 @@ class Timeline {
             page.rows("entries").mapNotNull { row ->
                 if (row.optJSONObject("item") == null) return@mapNotNull null
                 val seq = row.optLong("seqStart", row.optLong("seq", 0))
+                if (prepend && seq >= (retiredBefore ?: Long.MAX_VALUE)) return@mapNotNull null
                 val entry =
                     entry(streamItem(row, epoch = page.str("epoch")), row.str("turnId"), seq)
                 if (existing.add(entry.id)) entry else null
             }
         if (prepend) buffer.addAll(0, rows) else buffer.addAll(rows)
         cursor = page.optJSONObject("startCursor")?.takeIf { page.optBoolean("hasOlder") }
+        retiredBefore = null
     }
 
     private fun entry(item: Json, turn: String, seq: Long): Entry {
         val call = item.str("callId", item.str("toolCallId"))
         val id =
-            if (item.str("type") == "tool_call" && call.isNotBlank()) "tool:$call" else "seq:$seq"
+            if (item.str("type") == "tool_call" && call.isNotBlank()) "tool:$call"
+            else item.pluginRowId() ?: "seq:$seq"
         return Entry(id, item, turn, seq)
+    }
+
+    /** Preserve wire order with deltas that raced the initial snapshot or a cache catch-up. */
+    fun rewind(p: Json): Boolean {
+        val seq = p.optLong("seq", -1)
+        val from = p.optLong("retireFromSeq", -1)
+        if (p.str("epoch").isEmpty() || from !in 0..seq) return false
+        return delta(
+            json(
+                "epoch" to p.str("epoch"),
+                "seq" to seq,
+                "event" to json("type" to "rewind", "retireFromSeq" to from),
+            )
+        )
     }
 
     fun delta(p: Json): Boolean {
@@ -202,16 +242,25 @@ class Timeline {
         val seq = p.optLong("seq", -1)
         if (p.str("epoch", epoch) != epoch || (seq > last + 1 && last > 0)) return false
         if (seq >= 0 && seq <= last) return true
+        if (event.str("type") == "rewind") {
+            val from = event.optLong("retireFromSeq", -1)
+            if (seq != last + 1 || from !in 0..seq) return false
+            buffer.removeAll { it.seq in from until seq }
+            if (from < (cursor?.optLong("seq") ?: 0L))
+                retiredBefore = minOf(retiredBefore ?: from, from)
+            last = seq
+            return true
+        }
         if (seq >= 0) last = seq
         if (event.str("type").startsWith("turn_"))
             streamTurnEvent(buffer, event, p.str("timestamp"))
         if (event.str("type") != "timeline") return true
         val item = event.optJSONObject("item") ?: return true
         if (seq < 0) return false
+        val anchor = p.optLong("seqStart", seq)
         val next =
-            entry(streamItem(event, p.str("timestamp"), epoch, seq), event.str("turnId"), seq)
-        val prev = buffer.lastOrNull()
-        if (next.type == "tool_call") {
+            entry(streamItem(event, p.str("timestamp"), epoch, seq), event.str("turnId"), anchor)
+        if (next.type == "tool_call" || next.type == "plugin") {
             val index = buffer.indexOfLast { it.id == next.id }
             if (index >= 0) {
                 buffer[index] =
@@ -222,6 +271,11 @@ class Timeline {
                 return true
             }
         }
+        // New hosts name the stable row, even when another event split two text chunks.
+        val index =
+            if (p.isNull("seqStart")) buffer.lastIndex
+            else buffer.indexOfLast { it.seq == anchor }
+        val prev = buffer.getOrNull(index)
         val message = item.str("messageId")
         if (
             prev != null &&
@@ -231,11 +285,13 @@ class Timeline {
                     (next.type == "assistant_message" &&
                         (message.isBlank() || prev.item.str("messageId", message) == message)))
         ) {
-            buffer[buffer.lastIndex] =
+            buffer[index] =
                 prev.copy(
                     text = prev.text + next.text,
                     item = streamMergedItem(prev.item, next.item),
                 )
+        } else if (prev != null && prev.id == next.id) {
+            buffer[index] = next.copy(item = streamMergedItem(prev.item, next.item))
         } else buffer.add(next)
         return true
     }

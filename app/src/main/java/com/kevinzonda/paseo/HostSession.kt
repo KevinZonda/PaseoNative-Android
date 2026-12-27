@@ -14,6 +14,11 @@ internal class HostSession(initial: Host) {
     var info by mutableStateOf(Json())
     var spaces by mutableStateOf(emptyList<Json>())
     var agents by mutableStateOf(emptyList<Json>())
+    val workspacesById by derivedStateOf { spaces.associateBy { it.id } }
+    val foregroundAgents by derivedStateOf {
+        val index = workspacesById
+        agents.filter { NavigationFilter.All.accepts(it, emptySet(), index[it.str("workspaceId")]) }
+    }
     var cachedIds by mutableStateOf(emptySet<String>())
     var directoryTime by mutableLongStateOf(0L)
     var cacheError by mutableStateOf(false)
@@ -60,3 +65,4 @@ internal fun startupHosts(hosts: List<Host>, active: String?, enabled: Set<Strin
         .distinctBy { it.uid }
         .sortedByDescending { it.uid == active }
 
+internal val PaseoModel.foregroundAgents get() = activeSession?.foregroundAgents.orEmpty()

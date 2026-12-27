@@ -11,10 +11,11 @@ import kotlinx.coroutines.launch
 internal fun ScheduleEditor(
     m: PaseoModel, daemon: Daemon, original: Json?, close: () -> Unit, saved: () -> Unit,
 ) {
+    val available = m.foregroundAgents
     val initial = remember(original) {
         original?.let { ScheduleForm.from(it) } ?: ScheduleForm(
-            agentId = (m.agent ?: m.agents.firstOrNull())?.id.orEmpty(),
-            project = if (m.agents.isEmpty()) ScheduleProject() else null,
+            agentId = (available.find { it.id == m.agentId } ?: available.firstOrNull())?.id.orEmpty(),
+            project = if (available.isEmpty()) ScheduleProject() else null,
         )
     }
     var form by remember { mutableStateOf(initial) }
@@ -88,10 +89,10 @@ internal fun ScheduleEditor(
             }
 
             if (project == null) {
-                val target = m.agents.find { it.id == form.agentId }
+                val target = (if (create) available else m.agents).find { it.id == form.agentId }
                 if (create) {
-                    if (m.agents.isEmpty()) Hint(ui("暂无可选会话，可切换到项目新会话"))
-                    else OptionPicker(ui("会话"), form.agentId, m.agents.map { PickerOption(it.id, it.title) }, inset = 0.dp) {
+                    if (available.isEmpty()) Hint(ui("暂无可选会话，可切换到项目新会话"))
+                    else OptionPicker(ui("会话"), form.agentId, available.map { PickerOption(it.id, it.title) }, inset = 0.dp) {
                         form = form.copy(agentId = it)
                     }
                 } else Line(I.ChatBubbleOutline, target?.title ?: form.agentId, ui("会话目标不可更换"))
@@ -132,7 +133,7 @@ private fun ProjectOptions(
         Hint(ui("当前设备无权读取项目或模型"))
         return
     }
-    Request(m, m.daemon, resultSpacing = 10.dp, load = { it.rpc("project.list.request") }) { data ->
+    Request(m, m.daemon, m.daemon?.projects?.revision, resultSpacing = 10.dp, load = { it.rpc("project.list.request") }) { data ->
         val roots = scheduleRoots(data.rows("projects"))
         val options = roots.map {
             val path = it.str("projectRootPath").trim()

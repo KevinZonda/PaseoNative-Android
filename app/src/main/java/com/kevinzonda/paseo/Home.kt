@@ -69,7 +69,23 @@ fun HostTools(m: PaseoModel, close: () -> Unit) {
                 m.navigate(page)
             }
         }
+    var tool by remember(m.daemon) { mutableStateOf<HostService?>(null) }
+    val info = m.info
+    if (McpAccess(info).let { it.status || it.manage })
+        Line(I.Dns, ui("MCP 服务器")) { tool = HostService.Mcp }
+    if (info.supportsTunnels())
+        Line(I.Share, ui("隧道管理")) { tool = HostService.Tunnels }
+    if (info.hostAllows("tunnel.manage") || info.canReadHostDirectory())
+        Line(I.Cloud, ui("Hub 管理")) { tool = HostService.Hub }
+    when (tool) {
+        HostService.Mcp -> McpManagement(m) { tool = null }
+        HostService.Tunnels -> TunnelManagement(m) { tool = null }
+        HostService.Hub -> HubManagement(m) { tool = null }
+        null -> Unit
+    }
 }
+
+private enum class HostService { Mcp, Tunnels, Hub }
 
 @Composable
 fun Welcome(m: PaseoModel) {
@@ -448,7 +464,7 @@ fun Settings(m: PaseoModel) {
                         ui("任务运行时同步进度。点通知中的停止跟踪可随时关闭，远端任务会继续运行。"),
                         end = { Toggle(ui("后台跟踪任务"), m.notices.tracking, m.notices::track) },
                     )
-                    Hint(ui("仅在连接期间接收提醒。主机会优先提醒最近 3 分钟内活跃的设备，长时间离开或应用退出后可能收不到。"), Modifier.padding(16.dp))
+                    CloudPushSettings(m)
                 }
             }
             if (m.daemon != null) {

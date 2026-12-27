@@ -147,21 +147,30 @@ internal fun WorkspaceSummary(
     val counts by remember(m) { derivedStateOf { m.filterCounts().toMap() } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).tactile(filters),
+        Row(Modifier.heightIn(min = 48.dp).tactile(filters),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(ui("工作区"), Modifier.weight(1f, false), fontSize = 15.sp, color = muted,
+            Text(ui("工作区"), fontSize = 15.sp, color = muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(I.ExpandMore, ui("筛选会话"), Modifier.size(18.dp), muted)
         }
-        for (option in listOf(NavigationFilter.Active, NavigationFilter.Approval)) {
-            val count = counts[option] ?: 0
-            if (count > 0) {
-                val label = if (option == NavigationFilter.Active) ui("运行中") else ui("待批准")
-                Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).tactile { change(option) }
-                    .padding(start = 10.dp), contentAlignment = Alignment.Center) {
-                    Text("$label $count", fontSize = 13.sp, color =
-                        if (option == NavigationFilter.Approval) accent else muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            for (option in listOf(NavigationFilter.Active, NavigationFilter.Waiting, NavigationFilter.Approval)) {
+                val count = counts[option] ?: 0
+                if (count > 0) {
+                    val label = when (option) {
+                        NavigationFilter.Active -> ui("运行中")
+                        NavigationFilter.Approval -> ui("待批准")
+                        else -> option.label
+                    }
+                    Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).tactile { change(option) }
+                        .padding(start = 10.dp), contentAlignment = Alignment.Center) {
+                        Text("$label $count", fontSize = 13.sp, color =
+                            if (option == NavigationFilter.Approval) accent else muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

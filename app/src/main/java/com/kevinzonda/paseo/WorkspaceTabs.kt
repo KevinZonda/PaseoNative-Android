@@ -105,7 +105,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     fun reconcile(complete: Boolean) {
         var next = book
         if (legacy.isNotEmpty()) {
-            for ((space, old) in TabBook.migrate(legacy, m.agents).groups) {
+            for ((space, old) in TabBook.migrate(legacy, m.foregroundAgents).groups) {
                 val already = next[space]
                 val merged = (already.tabs + old.tabs).distinctBy { it.key }
                 next =
@@ -153,6 +153,14 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         update(book.enter(a.str("workspaceId"), WorkspaceTab(TabKind.Agent, a.id)))
     }
 
+    // A workspace shortcut may restore a draft or foreground session. Background sessions
+    // are still accessible from the explicit session list or a user-selected tab.
+    fun canResumeForeground(workspace: String): Boolean {
+        val tab = selected(workspace) ?: return false
+        return tab.kind != TabKind.Agent ||
+            m.foregroundAgents.any { it.id == tab.id && it.str("workspaceId") == workspace }
+    }
+
     fun resume(workspace: String) {
         val tab = selected(workspace) ?: return
         if (m.workspaceId != workspace) m.home()
@@ -192,7 +200,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun newDraft() {
         rememberReturn()
-        val recent = m.agent ?: m.agents
+        val recent = m.agent ?: m.foregroundAgents
             .filter { it.str("workspaceId") == m.workspaceId && it.str("archivedAt").isBlank() }
             .maxByOrNull { it.str("updatedAt") }
         val data =

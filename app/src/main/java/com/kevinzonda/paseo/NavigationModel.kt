@@ -3,42 +3,96 @@ package com.kevinzonda.paseo
 import kotlin.math.roundToInt
 import org.json.JSONArray
 
+// Agent and workspace subscriptions need the same scope so moves and reconnects agree.
+internal fun Json.applyDirectoryScope(work: Boolean, info: Json) {
+    if (!work) put("scope", "active")
+    if (info.supportsBackgroundDirectory()) put("includeBackground", true)
+}
+
+internal fun Json.supportsBackgroundDirectory(): Boolean {
+    val features = obj("features")
+    return features.optBoolean("backgroundWorkspaces") || features.optBoolean("backgroundAgents")
+}
+
+internal fun List<Json>.foregroundSpaces() =
+    filterNot { it.optBoolean("internal") || it.optBoolean("background") }
+
 internal enum class NavigationFilter(private val source: String) {
     All("全部会话"),
     Active("正在运行"),
+    Waiting("等待中"),
     Approval("等待批准"),
     Attention("有新消息"),
+    Background("后台会话"),
     Cached("离线可读");
 
     val label get() = ui(source)
 
-    fun accepts(a: Json, cached: Set<String>): Boolean =
-        when (this) {
-            All -> true
+    fun accepts(a: Json, cached: Set<String>, workspace: Json? = null): Boolean {
+        if (a.optBoolean("internal") || workspace?.optBoolean("internal") == true) return false
+        val background = a.optBoolean("background") || workspace?.optBoolean("background") == true
+        if (background != (this == Background)) return false
+        return when (this) {
+            All, Background -> true
             Cached -> a.id in cached
             Active -> navigationStatus(a) == "running"
+            Waiting -> navigationStatus(a) == "waiting"
             Approval -> navigationStatus(a) == "approval"
             Attention -> a.optBoolean("requiresAttention")
         }
+    }
 }
+
+internal fun navigationCounts(hosts: List<HostSession>): List<Pair<NavigationFilter, Int>> {
+    val showBackground = hosts.any { owner ->
+        owner.info.supportsBackgroundDirectory() || owner.spaces.any { it.optBoolean("background") } ||
+            owner.agents.any { it.optBoolean("background") }
+    }
+    return NavigationFilter.entries
+        .filter { it != NavigationFilter.Background || showBackground }
+        .map { option ->
+            option to hosts.sumOf { owner ->
+                val spaces = owner.workspacesById
+                val cached = owner.cachedIds
+                owner.agents.count { option.accepts(it, cached, spaces[it.str("workspaceId")]) }
+            }
+        }
+}
+
+// An explicit zero supersedes legacy counts. A heartbeat alone is not a wait.
+internal val Json.waitingCount: Int
+    get() {
+        if (!isNull("waitingOn")) return optInt("waitingOn", 0)
+        val work = optJSONObject("backgroundWork") ?: return 0
+        return work.optInt("runningCount", work.optInt("count", 0))
+    }
 
 internal fun navigationStatus(a: Json): String {
     val attention = a.optBoolean("requiresAttention")
     return when {
         a.optJSONArray("pendingPermissions")?.length()?.let { it > 0 } == true ||
-            (attention && a.str("attentionReason") == "permission") -> "approval"
+            a.str("attentionReason") == "permission" -> "approval"
+        attention && a.str("attentionReason") == "error" -> "error"
         a.busy -> "running"
-        a.str("status") == "error" || (attention && a.str("attentionReason") == "error") -> "error"
+        a.waitingCount > 0 || a.str("status") == "waiting" -> "waiting"
+        a.str("status") == "error" -> "error"
         attention -> "unread"
         a.str("status") == "closed" -> "completed"
         else -> "idle"
     }
 }
 
-internal fun navigationStatusLabel(status: String) =
+internal fun waitingLabel(count: Int) =
+    if (count > 0) ui("等待中 · {0}", count) else ui("等待中")
+
+internal fun Json.workspaceWaitingLabel(): String? =
+    if (str("status") == "waiting" || waitingCount > 0) waitingLabel(waitingCount) else null
+
+internal fun navigationStatusLabel(status: String, agent: Json) =
     when (status) {
         "approval" -> ui("等待批准")
         "running" -> ui("正在运行")
+        "waiting" -> waitingLabel(agent.waitingCount)
         "error" -> ui("出错")
         "unread" -> ui("有新消息")
         "completed" -> ui("已结束")
@@ -68,10 +122,11 @@ internal fun navigationProjects(
     filter: NavigationFilter,
 ): List<NavigationProject> {
     val needle = query.trim()
+    val workspaces = spaces.associateBy { it.id }
     val bySpace =
         agents
             .asSequence()
-            .filter { filter.accepts(it, cached) }
+            .filter { filter.accepts(it, cached, workspaces[it.str("workspaceId")]) }
             .groupBy { it.str("workspaceId") }
             .toMutableMap()
     val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()
@@ -89,8 +144,11 @@ internal fun navigationProjects(
                         it.contains(needle, true)
                     }
                 }
-        if (visible.isEmpty() && (!matches || filter != NavigationFilter.All || w.id.isEmpty()))
-            return
+        if (visible.isEmpty()) {
+            if (!matches || w.id.isEmpty() || w.optBoolean("internal")) return
+            val emptyFilter = if (w.optBoolean("background")) NavigationFilter.Background else NavigationFilter.All
+            if (filter != emptyFilter) return
+        }
         projects.getOrPut(key) { mutableListOf() }.add(NavigationWorkspace(w, visible))
         names[key] = name
     }

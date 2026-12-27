@@ -192,6 +192,7 @@ private fun PluginDetails(
                 if (id == "local-example") key(m.workspaceId) { PluginCounter(m, id) }
                 if (access.supports("pluginSettings")) PluginSettings(m, id)
                 else Hint(ui("请升级主机以使用主机设置。"))
+                if (access.supports("pluginSubscriptions")) key(id) { PluginRpc(m, id) }
             } else Hint(ui("需要管理权限和正在运行的插件。"))
             Hint(ui("仅支持原生适配页面和标准主机设置。设备设置及其他 React Native 页面请在官方客户端打开。"))
         }

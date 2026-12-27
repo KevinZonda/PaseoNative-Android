@@ -275,6 +275,7 @@ internal fun ChoiceRow(
     subtitle: String = "",
     multiple: Boolean = false,
     dangerous: Boolean = false,
+    icon: ImageVector? = null,
     select: () -> Unit,
 ) {
     val interaction =
@@ -290,6 +291,7 @@ internal fun ChoiceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = if (selected || dangerous) tint else muted)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 label,

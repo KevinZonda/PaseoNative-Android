@@ -109,7 +109,7 @@ internal fun WorkspacePlacementSheet(
                 if (p.multiple && p.features.optBoolean("projectList"))
                     Line(I.Folder, ui("全部项目")) { picker = "project" }
             }
-            val spaces = m.spaces.filter { it.str("archivingAt").isBlank() }
+            val spaces = m.spaces.foregroundSpaces().filter { it.str("archivingAt").isBlank() }
                 .sortedByDescending { it.str("activityAt", it.str("updatedAt")) }
             if (spaces.isNotEmpty()) Section(ui("最近使用"))
             spaces.forEachIndexed { index, w ->
@@ -124,7 +124,7 @@ internal fun WorkspacePlacementSheet(
                 HostDirectory.parse(if (custom && p.cwd.isNotBlank()) p.cwd else saved)
                     ?: HostDirectory.home
             }
-            val known = m.spaces.mapNotNull { w ->
+            val known = m.spaces.foregroundSpaces().mapNotNull { w ->
                 HostDirectory.parse(w.str("projectRootPath", w.cwd))?.let { it to (w.str("projectKind") == "git") }
             }.toMap()
             HostDirectoryPicker(
@@ -147,7 +147,7 @@ internal fun WorkspacePlacementSheet(
             }
         } else LaunchedEffect(Unit) { close() }
         "project" -> Sheet(ui("选择项目"), close) {
-            Request(m, client, load = { it.rpc("project.list.request") }) { result ->
+            Request(m, client, client?.projects?.revision, load = { it.rpc("project.list.request") }) { result ->
                 val projects = result.rows("projects")
                 if (projects.isEmpty()) Hint(ui("暂无项目"))
                 projects.forEach { project ->

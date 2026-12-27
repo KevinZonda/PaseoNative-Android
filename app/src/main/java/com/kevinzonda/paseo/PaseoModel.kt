@@ -136,13 +136,16 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     )
     var autoPreviewImages by mutableStateOf(prefs.getBoolean("autoPreviewImages", false))
     var notify by mutableStateOf(prefs.getBoolean("notify", false))
-    var terminalSink: ((Int, ByteArray, Boolean) -> Unit)? = null
+    internal var terminalSink: TerminalSlot? = null
     private var session = SupervisorJob()
     private val scope
         get() = CoroutineScope(session + Dispatchers.Main.immediate)
 
     private var selection: Job? = null
     private var timeline = Timeline()
+    internal var timelineEpoch by mutableStateOf("")
+    internal var timelineRevision by mutableIntStateOf(0)
+    internal val timelineBefore get() = timeline.cursor?.optLong("seq")
     private var subscription: String? = null
     private var publishJob: Job? = null
     private val history = mutableStateListOf<Page>()
@@ -213,7 +216,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         owner.cachedIds = ids
         owner.directoryTime = data.time
         if (owner === selected) {
-            workspaceId = spaces.firstOrNull()?.id.orEmpty()
+            workspaceId = spaces.foregroundSpaces().firstOrNull()?.id.orEmpty()
             tabs.reconcile(false)
         }
     }
@@ -415,6 +418,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         loading = false
         paging = false
         timeline = Timeline()
+        timelineEpoch = ""
     }
 
     fun report(e: Throwable) {
@@ -476,7 +480,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             selected = owner
             rich.refused = owner.status == "连接被拒绝"
             tabs.attach(owner.host.uid)
-            workspaceId = spaces.firstOrNull()?.id.orEmpty()
+            workspaceId = spaces.foregroundSpaces().firstOrNull()?.id.orEmpty()
             tabs.reconcile(daemon != null)
             if (daemon != null) loadProviders()
         }
@@ -531,13 +535,15 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (pool.isEmpty()) notices.reset()
     }
 
-    fun removeHost(host: Host) {
-        if (host.uid == active?.uid && !canSwitch()) return
-        disconnect(host)
+    fun removeHost(host: Host) = viewModelScope.launch {
+        if (host.uid == active?.uid && !canSwitch()) return@launch
+        val saved = hosts.find { it.uid == host.uid } ?: return@launch
         notices.removeHost(host.uid)
+        if (saved !in hosts || (host.uid == active?.uid && !canSwitch())) return@launch
+        disconnect(host)
         filesByChat.keys.removeAll { it.first == host.uid }
         queueDrafts.keys.removeAll { it.host == host.uid }
-        forgetNavigationHost(this, host.uid)
+        forgetNavigationHost(this@PaseoModel, host.uid)
         hosts = hosts.filterNot { it.uid == host.uid }
         storage.store(hosts)
         purge(host.uid)
@@ -598,8 +604,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 c = Daemon(
                     target,
                     { type, p -> launch { if (owner.wire === c) onEvent(owner, type, p) } },
-                    { slot, data, restore ->
-                        launch { if (daemon === c) terminalSink?.invoke(slot, data, restore) }
+                    { slot, data, opcode ->
+                        launch { if (daemon === c) terminalSink?.invoke(slot, data, opcode) }
                     },
                 )
                 owner.wire = c
@@ -699,8 +705,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val serial = ++owner.refreshSerial
         owner.refreshing = true
         try {
-            val work = fetchPages(c, true, subscribe)
-            val list = fetchPages(c, false, subscribe)
+            val work = fetchPages(c, true, subscribe, owner.info)
+            val list = fetchPages(c, false, subscribe, owner.info)
             if (c !== owner.wire || serial != owner.refreshSerial) return
             owner.spaces = work
             owner.agents = list
@@ -728,10 +734,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 if (daemon === c) watch(agentId)
             }
         } else if (space == null && page != Page.NewChat && page != Page.Terminal)
-            workspaceId = spaces.firstOrNull()?.id.orEmpty()
+            workspaceId = spaces.foregroundSpaces().firstOrNull()?.id.orEmpty()
     }
 
-    private suspend fun fetchPages(c: Daemon, work: Boolean, subscribe: Boolean): List<Json> {
+    private suspend fun fetchPages(c: Daemon, work: Boolean, subscribe: Boolean, info: Json): List<Json> {
         val set = linkedMapOf<String, Json>()
         var cursor: String? = null
         do {
@@ -747,7 +753,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                                 )
                             ),
                 )
-            if (!work) params.put("scope", "active") else params.put("includeBackground", false)
+            params.applyDirectoryScope(work, info)
             if (subscribe && cursor == null) params.put("subscribe", Json())
             val page =
                 c.rpc(if (work) "fetch_workspaces_request" else "fetch_agents_request", params)
@@ -764,11 +770,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         return set.values.toList()
     }
 
-    fun loadProviders(cwd: String? = null) = act {
-        val c = client()
-        val result = c.rpc("get_providers_snapshot_request", json("cwd" to cwd))
-        if (c === daemon) providers = result.rows("entries")
-    }
+    private val activeCatalog = ActiveProviderCatalog()
+    fun loadProviders(cwd: String? = null) = activeCatalog.load(this, cwd)
 
     internal fun refreshNotificationAgent(a: Json) = upsert(a)
 
@@ -801,7 +804,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onEvent(owner: HostSession, type: String, p: Json) {
-        if (owner.refreshing && (type == "agent_update" || type == "workspace_update")) {
+        if (owner.refreshing && (type == "agent_update" || type == "workspace_update" || type == "project.update")) {
             owner.directoryEvents.add(type to p)
             return
         }
@@ -817,6 +820,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             "agent_update" ->
                 if (p.str("kind") == "remove") removeAgent(id, owner)
                 else upsert(p.obj("agent"), owner)
+            "project.update" -> {
+                owner.wire?.projects?.changed(p)
+                owner.spaces = applyProjectUpdate(owner.spaces, p)
+                directoryChanged(owner)
+            }
             "workspace_update" -> {
                 directoryChanged(owner)
                 val w = p.obj("workspace")
@@ -844,16 +852,22 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private fun onSelectedEvent(type: String, p: Json, id: String) {
         when (type) {
-            "terminal_stream_exit" -> tabs.exited(p.str("terminalId"))
+            "terminal_stream_exit" -> handleTerminalExit(p, terminalSink, tabs::exited)
             "agent.provider_subagents.update" -> subagents.accept(p)
             "checkout_diff_update" -> explorer.feed?.accept(p)
             "usage.list_reports.update" -> {
                 val report = p.obj("report")
                 reports = reports.filterNot { it.id == report.id } + report
             }
-            "providers_snapshot_update" ->
-                if (p.rows("entries").isNotEmpty()) providers = p.rows("entries")
+            "providers_snapshot_update" -> activeCatalog.update(this, p)
             "agent.timeline.replacement" -> if (id == agentId && daemon != null) watch(id, true)
+            "agent.timeline.rewind" -> if (id == agentId && daemon != null) {
+                if (!timeline.rewind(p)) watch(id, true)
+                else {
+                    timelineRevision++
+                    if (!loading) publish(true)
+                }
+            }
             "agent_stream" ->
                 if (id == agentId && daemon != null) {
                     if (!timeline.delta(p)) {
@@ -875,6 +889,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publish(immediate: Boolean = false) {
+        timelineEpoch = timeline.currentEpoch
         entries = timeline.snapshot()
         older = timeline.cursor != null
         if (immediate) saveHistory() else scheduleSave()
@@ -971,6 +986,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             sentDocuments.clear()
             restoreSpot = null
             lastSpot = null
+            timelineEpoch = ""
             entries = emptyList()
             messageTime = 0
             older = false
@@ -991,6 +1007,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         // the live Timeline empty until catch-up has merged events racing the subscription.
         fun show(history: History, spot: ReadingSpot?) {
             sentDocuments.restore(history)
+            timelineEpoch = history.epoch
             entries = history.entries
             messageTime = history.savedAt
             older = history.older != null

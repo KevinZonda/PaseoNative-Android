@@ -25,7 +25,7 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     fun valid() = client != null && client === m.daemon && m.agentId == id &&
         m.page == Page.Chat && m.workspaceId == parent.str("workspaceId")
     fun current() = finishedChildren(
-        m.agents.filter { it.managedChild(server, id) }, state.all, TrackAccess(m.info)
+        m.foregroundAgents.filter { it.managedChild(server, id) }, state.all, TrackAccess(m.info)
     )
     fun execute(block: suspend (Daemon) -> String) {
         if (client == null || !valid() || busy) return
@@ -56,9 +56,7 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         items(managed, key = { "managed/${it.id}" }) { child ->
-            val waiting = child.optInt("waitingOn", 0) > 0 || child.obj("backgroundWork").optInt("count", 0) > 0
-            val status = if (!child.busy && waiting) ui("等待任务")
-                else navigationStatusLabel(navigationStatus(child))
+            val status = navigationStatusLabel(navigationStatus(child), child)
             Line(I.AccountTree, child.title, "$status · ${child.cwd}", end = {
                 if (client != null && !busy) Row {
                     if (access.detach) Action(I.CallSplit, ui("分离 {0}", child.title)) { detach = child }

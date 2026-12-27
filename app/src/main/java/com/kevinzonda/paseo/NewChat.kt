@@ -233,6 +233,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         }
                     }
                     if (!busy && !input.expanded && !short) {
+                        if (canBrowse) WorkspaceSetupDock(m, workspace, backdrop, draft = true)
                         if (profileIssue != null && (connected || provider != null))
                             Text(profileIssue, Modifier.tactile { remoteMenu("model") }.padding(horizontal = 18.dp),
                                 color = palette.error, fontSize = 13.sp, maxLines = 2)

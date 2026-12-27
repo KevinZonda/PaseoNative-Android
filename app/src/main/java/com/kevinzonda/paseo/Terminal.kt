@@ -13,13 +13,20 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 
 private const val ORIGIN = "https://appassets.androidplatform.net/"
 
-private class TerminalBridge(val sendData: (String, String) -> Unit, val onSize: (Int, Int) -> Unit) {
+private class TerminalBridge(
+    val sendData: (String, String) -> Unit,
+    val onSize: (Int, Int) -> Unit,
+    val onReplay: (String, Boolean) -> Unit,
+) {
     @JavascriptInterface fun send(epoch: String, data: String) = sendData(epoch, data)
 
     @JavascriptInterface fun resize(cols: Int, rows: Int) = onSize(cols, rows)
+
+    @JavascriptInterface fun replayed(token: String, success: Boolean) = onReplay(token, success)
 }
 
 @Composable
@@ -174,6 +181,8 @@ private fun ColumnScope.TerminalView(
     var size by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val epoch = remember(c) { uuid() }
     var attached by remember(c) { mutableStateOf(false) }
+    var pendingReplay by remember(c) { mutableStateOf(epoch) }
+    val streamFailure = remember(c) { CompletableDeferred<String>() }
     val command = m.tabs.command(id)
     var commandMode by remember { mutableStateOf(true) }
     var control by remember(c) { mutableStateOf(TerminalControl.Off) }
@@ -192,7 +201,7 @@ private fun ColumnScope.TerminalView(
         }
     }
     fun send(s: String): Boolean {
-        if (!attached || s.isEmpty()) return false
+        if (!attached || pendingReplay.isNotEmpty() || s.isEmpty()) return false
         val sent = input(json("type" to "input", "data" to control.encode(s)))
         if (sent) control = control.afterKey()
         return sent
@@ -202,36 +211,45 @@ private fun ColumnScope.TerminalView(
     val receiveKey by rememberUpdatedState<(String, String) -> Unit> { source, text ->
         if (source == epoch) send(text)
     }
+    val receiveReplay by rememberUpdatedState<(String, Boolean) -> Unit> { token, success ->
+        if (token == pendingReplay && !streamFailure.isCompleted) {
+            if (success) {
+                pendingReplay = ""
+                attached = true
+            } else streamFailure.complete("")
+        }
+    }
     LaunchedEffect(web, size != null, epoch, attached) {
         if (size != null) web?.evaluateJavascript(
             "window.setInputEpoch('${if (attached) epoch else ""}')", null,
         )
     }
-    LaunchedEffect(c, size, attached) {
-        if (c == null) return@LaunchedEffect
-        val (cols, rows) = size ?: return@LaunchedEffect
-
+    fun resize(cols: Int, rows: Int, intent: String) {
         input(
             json(
                 "type" to "resize",
                 "cols" to cols,
                 "rows" to rows,
-                "intent" to if (attached) "update" else "claim",
+                "intent" to intent,
             )
         )
     }
+    LaunchedEffect(c, size, attached, pendingReplay) {
+        val (cols, rows) = size ?: return@LaunchedEffect
+        if (attached && pendingReplay.isEmpty()) resize(cols, rows, "update")
+    }
     LaunchedEffect(c, web, size != null) {
         val view = web ?: return@LaunchedEffect
-        if (c == null || size == null || m.daemon !== c || !current()) return@LaunchedEffect
-        var slot = -1
-        val early = mutableListOf<Triple<Int, ByteArray, Boolean>>()
-        fun display(bytes: ByteArray, restore: Boolean) {
-            view.evaluateJavascript("window.frame('${bytes.b64()}',$restore)", null)
-        }
-        val sink: (Int, ByteArray, Boolean) -> Unit = sink@{ index, bytes, restore ->
-            if (!isActive || m.daemon !== c || !current()) return@sink
-            if (index == slot) display(bytes, restore)
-            else if (slot < 0 && early.size < 64) early.add(Triple(index, bytes, restore))
+        val (cols, rows) = size ?: return@LaunchedEffect
+        if (c == null || m.daemon !== c || !current()) return@LaunchedEffect
+        resize(cols, rows, "claim")
+        val sink = TerminalSlot(
+            terminalId = id,
+            current = { isActive && m.daemon === c && current() && !streamFailure.isCompleted },
+            fail = { streamFailure.complete(it) },
+        ) { bytes, opcode ->
+            val token = if (opcode in 4..6) uuid().also { pendingReplay = it } else ""
+            view.evaluateJavascript("window.frame('${bytes.b64()}',$opcode,'$token')", null)
         }
         m.terminalSink = sink
         var subscription = ""
@@ -243,20 +261,32 @@ private fun ColumnScope.TerminalView(
                             json(
                                 "terminalId" to id,
                                 "restore" to
-                                    json("mode" to "visible-snapshot", "scrollbackLines" to 500),
+                                    json(
+                                        "mode" to "visible-snapshot",
+                                        "scrollbackLines" to 500,
+                                        "size" to json("cols" to cols, "rows" to rows),
+                                    ),
                             ),
                         )
                         .also { subscription = it.str("subscriptionId") }
                 }
             ensureActive()
             if (m.terminalSink !== sink || m.daemon !== c || !current()) return@LaunchedEffect
-            slot = result.getInt("slot")
-            early.filter { it.first == slot }.forEach { display(it.second, it.third) }
-            early.clear()
-            attached = true
-            awaitCancellation()
+            if (!streamFailure.isCompleted) sink.bind(result.getInt("slot"), subscription)
+            val watchdog = launch {
+                snapshotFlow { pendingReplay }.collectLatest { token ->
+                    if (token.isNotEmpty()) {
+                        delay(30_000)
+                        streamFailure.complete("")
+                    }
+                }
+            }
+            val message = streamFailure.await()
+            watchdog.cancel()
+            error(message.ifBlank { ui("终端画面恢复失败，请重试") })
         } catch (e: Exception) {
             ensureActive()
+            attached = false
             failure = e.message.orEmpty().ifBlank { ui("无法连接终端") }
         } finally {
             if (m.terminalSink === sink) m.terminalSink = null
@@ -310,6 +340,7 @@ private fun ColumnScope.TerminalView(
                         { x, y ->
                             scope.launch { size = x.coerceIn(2, 600) to y.coerceIn(1, 500) }
                         },
+                        { token, success -> scope.launch { receiveReplay(token, success) } },
                     ),
                     "Session",
                 )
@@ -352,7 +383,7 @@ private fun ColumnScope.TerminalView(
             Field(command, ui("命令"), Modifier.weight(1f)) {
                 if (current()) m.tabs.command(id, it)
             }
-            val canSend = attached && command.isNotEmpty()
+            val canSend = attached && pendingReplay.isEmpty() && command.isNotEmpty()
             Box(
                 Modifier.size(44.dp).semantics {
                     role = Role.Button

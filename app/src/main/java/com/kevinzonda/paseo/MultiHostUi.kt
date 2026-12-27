@@ -10,12 +10,14 @@ import kotlinx.coroutines.CancellationException
 
 internal fun HostSession.summary(): String {
     if (daemon == null) return ui(status)
-    val running = agents.count { navigationStatus(it) == "running" }
-    val waiting = agents.count { navigationStatus(it) == "approval" }
+    val running = foregroundAgents.count { navigationStatus(it) == "running" }
+    val waiting = foregroundAgents.count { navigationStatus(it) == "waiting" }
+    val approvals = foregroundAgents.count { navigationStatus(it) == "approval" }
     return listOfNotNull(
         ui(status),
         if (running > 0) ui("{0} 个运行中", running) else null,
-        if (waiting > 0) ui("{0} 个待批准", waiting) else null,
+        if (waiting > 0) ui("{0} 个等待中", waiting) else null,
+        if (approvals > 0) ui("{0} 个待批准", approvals) else null,
     ).joinToString(" · ")
 }
 
@@ -65,14 +67,16 @@ internal fun LazyListScope.otherHosts(
             if (w.id.isNotBlank()) item("$prefix/workspace/${w.id}") {
                 val name = if (project.nested) "${project.name} · ${w.title}" else project.name
                 Box(Modifier.navigationRow(this)) {
-                    Line(I.FolderOpen, name, end = { Hint(displayCount(section.agents.size)) }) {
+                    Line(I.FolderOpen, name, w.workspaceWaitingLabel().orEmpty(), end = { Hint(displayCount(section.agents.size)) }) {
                         guard {
                             close()
-                            if (m.openOnHost(host, w.id)) {
-                                if (m.tabs.size(w.id) > 0) m.tabs.resume(w.id)
-                                else if (section.agents.isNotEmpty())
-                                    m.openOnHost(host, w.id, section.agents.first().id)
-                                else if (owner.daemon != null) m.navigate(Page.NewChat)
+                            if (m.openOnHost(host, w.id) && !w.optBoolean("background")) {
+                                val recent = section.agents.firstOrNull { !it.optBoolean("background") }
+                                when {
+                                    m.tabs.canResumeForeground(w.id) -> m.tabs.resume(w.id)
+                                    recent != null -> m.openOnHost(host, w.id, recent.id)
+                                    section.agents.isEmpty() && owner.daemon != null -> m.navigate(Page.NewChat)
+                                }
                             }
                         }
                     }

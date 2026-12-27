@@ -24,6 +24,7 @@ internal fun workspaceAttentionRequest(info: Json, status: String): String? =
 internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (String) -> Unit) {
     val client = m.daemon ?: return
     val guard = navigationGuard(m)
+    WorkspaceSetupEntry(m, w)
     if (m.info.obj("features").optBoolean("workspaceLabels") && m.info.workspaceAllows("workspace.read"))
         Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(" · ")) {
             setMenu("workspaceLabels")

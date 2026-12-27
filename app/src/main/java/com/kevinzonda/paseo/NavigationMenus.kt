@@ -21,15 +21,7 @@ import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
 import kotlinx.coroutines.*
 
-internal fun PaseoModel.filterCounts(): List<Pair<NavigationFilter, Int>> {
-    val hosts = connections
-    return NavigationFilter.entries
-        .map { option ->
-            option to hosts.sumOf { owner ->
-                owner.agents.count { option.accepts(it, owner.cachedIds) }
-            }
-        }
-}
+internal fun PaseoModel.filterCounts() = navigationCounts(connections)
 
 @Composable
 internal fun SessionFilterButton(
@@ -230,7 +222,7 @@ internal fun NavigationMenus(
                     "agent" ->
                         Sheet(a.title, dismiss) {
                             val status = navigationStatus(a)
-                            val label = navigationStatusLabel(status)
+                            val label = navigationStatusLabel(status, a)
                             Row(
                                 Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,

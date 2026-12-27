@@ -9,6 +9,9 @@ const fromSource=(name:string)=>import(pathToFileURL(path.resolve("packages/rela
 const {WebSocketServer}=createRequire(path.resolve("package.json"))("ws");
 const { openDaemonSecureChannel }=await fromSource("secure-channel");
 const { exportPublicKey, generateKeyPair }=await fromSource("crypto");
+const protocol=(name:string)=>import(pathToFileURL(path.resolve("packages/protocol/src",name+".ts")).href);
+const { FrameTransport }=await protocol("frame-transport");
+const { createNodeDeflateRawCodec }=await protocol("node-frame-codec");
 const daemonKeyPair=generateKeyPair();
 const key=exportPublicKey(daemonKeyPair.publicKey);
 const port = Number(process.env.PN_RELAY_PORT || 7865);
@@ -27,20 +30,37 @@ server.on("connection",async (socket,req)=>{
   const nonce=randomBytes(16).toString("base64");
   let device;
   let proved=false;
-  const channel=await openDaemonSecureChannel(transport,{daemonKeyPair,minimumMode:"protected",events:{
-    onmessage:(data:string)=>{
+  const negotiate=req.url.includes("&frames=1");
+  let encoded=0;
+  const frames=new FrameTransport({
+    frameBytes:65536,
+    send:(frame:string|Uint8Array)=>channel.send(typeof frame==="string" ? frame : Uint8Array.from(frame).buffer),
+    deliver:(data:string)=>{
       const j=JSON.parse(data);
       if(j.type==="hello"){
+        if(negotiate && !(j.capabilities?.binary_chunking_v1 && j.capabilities?.frame_codecs?.includes("deflate-raw")))return socket.close();
         device=j.device.publicKeyB64;
         channel.send(JSON.stringify({type:"hello.challenge",daemonPublicKeyB64:key,nonce,serverId:"fixture"}));
       } else if(j.type==="hello.proof"){
         const pub=createPublicKey({key:{kty:"OKP",crv:"Ed25519",x:Buffer.from(device,"base64").toString("base64url")},format:"jwk"});
         proved=verify(null,Buffer.from(["paseo-device-auth/1","fixture",key,nonce].join("\0")),pub,Buffer.from(j.signatureB64,"base64"));
         if(!proved)return socket.close();
-        channel.send(JSON.stringify({type:"session",message:{type:"status",payload:{status:"server_info",serverId:"fixture"}}}));
+        const features=negotiate ? {binaryChunkingV1:true,frameCodecs:["deflate-raw"]} : undefined;
+        channel.send(JSON.stringify({type:"session",message:{type:"status",payload:{status:"server_info",serverId:"fixture",features}}}));
+        if(negotiate){
+          frames.enabled=true;
+          frames.codec=createNodeDeflateRawCodec();
+        }
       } else if(proved){
-        channel.send(JSON.stringify({type:"session",message:{type:"echo.response",payload:j.message}}));
+        frames.send(JSON.stringify({type:"session",message:{type:"echo.response",payload:{...j.message,encoded}}}));
       }
+    }
+  });
+  const channel=await openDaemonSecureChannel(transport,{daemonKeyPair,minimumMode:"protected",events:{
+    onmessage:(data:string|ArrayBuffer)=>{
+      const frame=typeof data==="string" ? data : new Uint8Array(data);
+      if(typeof frame!=="string" && frame[0]===0x31 && (frame[3]&4)) encoded++;
+      frames.receive(frame);
     }
   }});
 });

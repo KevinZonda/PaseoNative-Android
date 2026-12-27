@@ -430,29 +430,39 @@ fun GitScreen(m: PaseoModel) {
     key(m.daemon, m.workspaceId, cwd) { GitDetails(m, cwd) }
 }
 
+private class PrDraft {
+    var title by mutableStateOf("")
+    var body by mutableStateOf("")
+    var base by mutableStateOf("")
+}
+
 @Composable
 private fun GitDetails(m: PaseoModel, cwd: String) {
     var refresh by remember { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var action by remember { mutableStateOf("") }
     val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, cwd)
     val busy = owner in m.explorer.gitWrites
-    fun run(op: String, message: String = "") {
-        if (owner in m.explorer.gitWrites) return
-        m.explorer.gitWrites[owner] = true
-        m.act {
-            try {
-                val fields = json("cwd" to cwd)
-                if (op == "commit") fields.put("message", message).put("addAll", true)
-                m.client().rpc("checkout_" + op + "_request", fields, 180000)
-                m.error = ui("Git 操作完成")
-                refresh++
-            } finally {
-                m.explorer.gitWrites.remove(owner)
+    var fileDiff by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    val drafts = remember { mutableMapOf<String, PrDraft>() }
+    Screen(m, ui("Git 与改动"), buttons = {
+        if (refreshing) Spinner(Modifier.size(22.dp), strokeWidth = 2.dp)
+        else Action(I.Refresh, ui("刷新")) {
+            val client = m.daemon
+            if (client == null || !m.info.obj("features").optBoolean("checkoutRefresh")) refresh++
+            else {
+                refreshing = true
+                m.act {
+                    try {
+                        client.refreshGit(cwd)
+                        refresh++
+                    } finally {
+                        refreshing = false
+                    }
+                }
             }
         }
-    }
-    Screen(m, ui("Git 与改动"), buttons = { Action(I.Refresh, ui("刷新")) { refresh++ } }) {
+    }) {
         Request(
             m,
             cwd,
@@ -464,6 +474,9 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                 Empty(I.Folder, ui("当前目录不是 Git 仓库"))
                 return@Request
             }
+            val submit: (GitWrite) -> Unit = { write ->
+                m.writeGit(owner, status, write) { refresh++ }
+            }
             Panel(Modifier.padding(horizontal = 14.dp)) {
                 Line(
                     I.AccountTree,
@@ -471,25 +484,13 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                     status.str("upstreamRef", cwd),
                     end = { Tag(if (status.optBoolean("isDirty")) ui("有改动") else ui("干净")) },
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf("commit" to ui("提交"), "pull" to ui("拉取"), "push" to ui("推送")).forEach { (op, title)
-                        ->
-                        LinkButton(
-                            onClick = { action = op },
-                            enabled =
-                                !busy &&
-                                    (if (op == "commit") status.optBoolean("isDirty")
-                                    else status.optBoolean("hasRemote")),
-                        ) {
-                            Text(title)
-                        }
-                    }
-                }
+                GitActions(m, cwd, status, busy, submit)
             }
             if (busy) BusyLine(Modifier.fillMaxWidth())
             SelectRow(ui("对比"), listOf(ui("本地"), ui("基线"), ui("历史"), "PR"), tab) { tab = it }
             if (tab == 3) {
-                PullRequest(m, cwd, refresh) { refresh++ }
+                val draft = drafts.getOrPut(status.str("currentBranch")) { PrDraft() }
+                PullRequest(m, cwd, refresh, status, draft, busy, submit)
                 return@Request
             }
             val mode = if (tab == 1) "base" else "uncommitted"
@@ -533,7 +534,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                                             I.Description,
                                             f.str("path"),
                                             gitLineCounts(f),
-                                        )
+                                        ) { fileDiff = commit.str("sha") to f.str("path") }
                                     }
                                 }
                             }
@@ -542,54 +543,46 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
             }
         }
     }
-    if (action == "commit")
-        Prompt(ui("暂存并提交全部改动"), placeholder = ui("提交说明"), close = { action = "" }) { run("commit", it) }
-    if (action == "pull" || action == "push") {
-        val selected = action
-        Confirm(if (selected == "pull") ui("拉取远端更新？") else ui("推送当前分支？"), cwd, { action = "" }) {
-            run(selected)
+    fileDiff?.let { (sha, path) ->
+        PaseoSheet({ fileDiff = null }, sha.take(8)) {
+            Request(m, cwd, sha, path, load = {
+                it.rpc("checkout.commits.file_diff.request", json("cwd" to cwd, "sha" to sha, "path" to path))
+            }) { result ->
+                val file = result.optJSONObject("file")
+                if (file == null) Empty(I.Description, ui("没有文本差异"), path)
+                else ReviewFiles(m, cwd, "commit:$sha", listOf(file), readOnly = true) {}
+            }
         }
     }
 }
 
 @Composable
-private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var base by remember { mutableStateOf("") }
+private fun PullRequest(
+    m: PaseoModel,
+    cwd: String,
+    version: Int,
+    checkout: Json,
+    draft: PrDraft,
+    busy: Boolean,
+    submit: (GitWrite) -> Unit,
+) {
     var confirm by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
     Request(m, cwd, version, load = { it.rpc("checkout_pr_status_request", json("cwd" to cwd)) }) {
         p ->
         val status = p.optJSONObject("status")
         Form {
             if (status != null) {
-                Panel {
-                    Line(
-                        I.Merge,
-                        status.str("title"),
-                        status.str("headRefName") + " → " + status.str("baseRefName"),
-                        end = { Tag(status.str("state")) },
-                    )
-                    Line(I.OpenInNew, ui("在浏览器中打开"), status.str("url")) {
-                        val url = status.str("url")
-                        if (url.startsWith("https://")) openRichLink(m, url)
-                    }
-                }
-                Section(ui("检查 · ") + status.str("checksStatus", status.str("mergeable")))
-                Panel {
-                    status.rows("checks").forEach { check ->
-                        Line(I.TaskAlt, check.str("name"), check.str("status"))
-                    }
-                }
+                PrDetails(m, cwd, checkout, status, p.optBoolean("githubFeaturesEnabled") && !busy, submit)
+            } else if (p.optBoolean("githubFeaturesEnabled") && !m.info.reviewWriteAllowed()) {
+                Empty(I.Merge, ui("当前连接仅可查看改动"))
             } else if (p.optBoolean("githubFeaturesEnabled")) {
                 Section(ui("创建拉取请求"))
-                Field(title, ui("标题")) { title = it }
-                Field(base, ui("目标分支（可选）"), Modifier.padding(vertical = 12.dp)) { base = it }
-                Field(body, ui("说明"), multi = true) { body = it }
+                Field(draft.title, ui("标题")) { draft.title = it }
+                Field(draft.base, ui("目标分支（可选）"), Modifier.padding(vertical = 12.dp)) { draft.base = it }
+                Field(draft.body, ui("说明"), multi = true) { draft.body = it }
                 Cta(
                     if (busy) ui("正在创建…") else ui("创建 PR"),
-                    !busy && title.isNotBlank(),
+                    !busy && draft.title.isNotBlank(),
                     Modifier.padding(top = 12.dp),
                 ) {
                     confirm = true
@@ -598,27 +591,16 @@ private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () ->
         }
     }
     if (confirm)
-        Confirm(ui("发布拉取请求？"), ui("主机可能会推送当前分支并在远程仓库创建 PR。\n{0}", title), { confirm = false }, ui("发布")) {
-            busy = true
-            m.act {
-                try {
-                    val p =
-                        m.client()
-                            .rpc(
-                                "checkout_pr_create_request",
-                                json(
-                                    "cwd" to cwd,
-                                    "title" to title,
-                                    "body" to body.ifBlank { null },
-                                    "baseRef" to base.trim().ifBlank { null },
-                                ),
-                                120000,
-                            )
-                    m.error = p.str("url", ui("已创建 PR"))
-                    refresh()
-                } finally {
-                    busy = false
-                }
-            }
+        Confirm(ui("发布拉取请求？"), ui("主机可能会推送当前分支并在远程仓库创建 PR。\n{0}", draft.title), { confirm = false }, ui("发布")) {
+            submit(
+                GitWrite(
+                    "checkout_pr_create_request",
+                    json(
+                        "title" to draft.title,
+                        "body" to draft.body.ifBlank { null },
+                        "baseRef" to draft.base.trim().ifBlank { null },
+                    ),
+                )
+            )
         }
 }

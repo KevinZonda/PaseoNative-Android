@@ -21,6 +21,14 @@
 
 点「使用此目录」后，主机会登记项目，草稿随即切换到该项目。支持新建文件夹的主机还可在当前目录下「创建并使用」。确认前关闭面板会保留原来的草稿和工作区。Git 项目可继续选择分支或工作树，发送首条消息时才创建工作区。
 
+## 主机协议与工具
+
+- 会话列表可单独筛选后台会话，工作区会显示等待状态，项目名称和图标随主机更新。工作区菜单可查看初始化输出。仅在确认信任工作区后解除初始化阻止。
+- 聊天页搜索可按主机返回的位置加载较早的消息，离线时搜索缓存。历史回退后会更新列表和搜索结果。语音听写需要主机支持，转写结果放入草稿，切到后台即停止录音。
+- 主机支持时，连接使用分片和压缩，提供方快照按连接缓存，终端分块恢复并随窗口宽度重排。旧版主机仍可走普通消息和终端快照。
+- Git 详情可切换和重命名分支、合并、管理贮藏、查看历史文件差异及处理 PR。恢复贮藏前会核对列表，主机没有提供稳定的贮藏 ID。
+- 「主机工具」根据权限显示 MCP 服务器、隧道管理和 Hub 管理。开放公网服务前请核对端口与访问范围。插件详情可按方法订阅消息或调用 RPC，聊天中可展开插件消息。
+
 ## 0.33.0 断联时继续工作
 
 聊天和工作区保留最近的状态。点聊天标题下的云图标可查看连接状态、上次同步时间或立即重连。断联时可以继续编写草稿，联网后需手动发送。
@@ -157,7 +165,7 @@
 - 设备锁定时提供隐藏内容的通知版本，最终显示取决于系统锁屏设置。点「核对请求」需要解锁，应用重新向主机确认请求仍有效后才展示审批详情。通知本身没有批准权限，有多个待处理请求时进入会话选择。
 - 「后台跟踪任务」默认关闭。开启后，在应用前台检测到运行任务时使用 [Android dataSync 前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types) 继续同步当前连接。点击进度中的「停止跟踪」、关闭提醒、从最近任务移除应用或长时间断线会停止跟踪。全部任务结束时服务自动退出。服务遵循 [Android 后台同步时间上限](https://developer.android.com/develop/background-work/services/fgs/timeout)，断网最多保留进度 60 秒。停止跟踪不会取消远端任务。
 - 跟踪时会在支持的 Android 16 QPR2（API 36.1）及以上系统请求 [Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update)，由系统决定是否提升显示。其他系统使用普通进度通知。没有接入 [OPPO 流体云卡片](https://open.oppomobile.com/documentation/page/info?id=12965) 的独立项目和卡片模板。
-- 主机根据可见性、当前会话和实际交互分配提醒。当前上游只向最近约 3 分钟内活跃的客户端分配在线通知。保活心跳不会伪造新的交互时间。应用退出、连接断开或长时间不操作时可能漏收。上游原版推送依赖 [Expo 项目及设备令牌](https://docs.expo.dev/push-notifications/push-notifications-setup/) 与 [FCM 凭据](https://docs.expo.dev/push-notifications/fcm-credentials/)，本项目未配置云推送。
+- 主机根据可见性、当前会话和实际交互分配提醒。当前上游只向最近约 3 分钟内活跃的客户端分配在线通知。保活心跳不会伪造新的交互时间。应用退出、连接断开或长时间不操作时可能漏收。上游原版推送依赖 [Expo 项目及设备令牌](https://docs.expo.dev/push-notifications/push-notifications-setup/) 与 [FCM 凭据](https://docs.expo.dev/push-notifications/fcm-credentials/)，默认构建不含云推送配置，启用方式见下文。
 
 本地复现时可在下方演示主机启动前设置 `$env:PN_ALERTS="1"`，连接演示主机后在该终端输入 `finish`、`approval` 或 `monitor`，分别生成完成、审批和持续 45 秒的测试任务。测试仅使用本地临时目录和脚本化模型。
 
@@ -251,6 +259,22 @@
 
 `signing.properties` 需要包含 `storeFile`、`keyAlias`、`storePassword`、`keyPassword`。密钥库路径相对于该配置文件。自行创建签名时请将密钥库和配置一起保存在安全位置，后续覆盖升级必须沿用原签名。发布后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 一起私下保存，供 R8 Retrace 还原异常堆栈。
 
+### 可选的离线推送
+
+默认关闭。请在自己的 Firebase 项目中注册对应的 Android 包名（调试包带 `.debug` 后缀），在 Expo EAS 项目中配置匹配的 FCM v1 凭据。服务账号密钥不得放入仓库、客户端或 Gradle 属性。以下均为客户端配置，可在用户级 `~/.gradle/gradle.properties` 中填写。
+
+| 属性 | 含义 |
+| --- | --- |
+| `PN_FIREBASE_PROJECT_ID` | Firebase 项目 ID |
+| `PN_FIREBASE_APP_ID` | Firebase Android 应用 ID |
+| `PN_FIREBASE_API_KEY` | Android 客户端 API 密钥，请限制包名和签名证书 |
+| `PN_FIREBASE_SENDER_ID` | Firebase 项目编号 |
+| `PN_EXPO_PROJECT_ID` | 对应的 EAS 项目 UUID |
+
+重新构建并安装到具备 Google Play 服务的设备。授予通知权限，选择使用 WSS 或加密中继的可信主机，在「设置 → 会话提醒」中按主机启用。主机须支持令牌撤销、提醒偏好和隐藏预览。客户端通过 Expo 将 FCM 令牌换为 Expo 令牌后向主机注册。Expo 和 FCM 会处理设备及任务标识。推送只显示通用提醒，点击只打开应用。
+
+保持连接时每日续期。关闭后本地立即停止展示，连接条件允许时向主机撤销注册。离线移除主机后，旧注册最多保留 48 小时。
+
 ## 复现集成测试
 
 在连接 Android 设备或模拟器后，可运行 `./gradlew :app:connectedDebugAndroidTest`，覆盖聊天展开、文本选择和配对码识别。图片测试使用生成的 JPEG，无需访问真实相册。
@@ -298,7 +322,7 @@ node --import tsx ../PaseoNative-Android/tools/locale-smoke.mts emulator-5554 re
 
 - 本版针对 Paseo 0.22.4。提供方和主机权限决定可用操作。界面可选择简体中文或英语，部分错误与模型名称沿用主机返回的原文。
 - 测试用上游演示主机和脚本化模型，未覆盖真实模型账号、互联网中继、真实远程仓库发布以及全部厂商系统。聊天附件拍照依赖设备上可用的相机应用。
-- 提醒只在应用进程和连接存活时生效。未集成云推送、完整语音通话、任意自定义插件 UI 或桌面多窗。
+- 默认构建只接收在线提醒，离线推送需要单独配置。听写仅生成文字草稿。未提供完整语音通话、任意自定义插件 UI 或桌面多窗。
 - 每次最多 6 个附件，内联图片每张不超过 3 MiB，其他文件每个不超过 16 MiB。文本草稿保存在设备，待发附件和临时选择的提供方只保存在内存中，应用进程退出后需要重新添加或选择。
 - 终端建议使用底部原生命令框。直接点击终端逐键输入的表现取决于系统输入法和 WebView。终端编码遵循主机 Shell。
 - 依赖说明见 [NOTICE](app/src/main/assets/NOTICE.txt)。没有在项目中存放签名密钥、连接凭据或真实会话数据。

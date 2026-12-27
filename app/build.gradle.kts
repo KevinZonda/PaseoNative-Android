@@ -13,6 +13,14 @@ android {
         targetSdk = 37
         versionCode = 33
         versionName = "0.33.0"
+        listOf(
+            "PN_FIREBASE_PROJECT_ID", "PN_FIREBASE_APP_ID", "PN_FIREBASE_API_KEY",
+            "PN_FIREBASE_SENDER_ID", "PN_EXPO_PROJECT_ID",
+        ).forEach { key ->
+            val value = providers.gradleProperty(key).orElse("").get()
+            require(value.matches(Regex("[A-Za-z0-9_.:-]*"))) { "Invalid $key" }
+            buildConfigField("String", key, "\"$value\"")
+        }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->
@@ -41,6 +49,7 @@ android {
     packaging.resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF","META-INF/INDEX.LIST")
 }
 dependencies {
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
     implementation("androidx.camera:camera-camera2:1.6.0")
     implementation("androidx.camera:camera-lifecycle:1.6.0")
     implementation("androidx.camera:camera-view:1.6.0")

@@ -16,9 +16,15 @@ class Refused(message: String) : IOException(message)
 class Daemon(
     val host: Host,
     private val event: (String, Json) -> Unit,
-    private val terminal: (Int, ByteArray, Boolean) -> Unit = { _, _, _ -> },
+    private val terminal: (Int, ByteArray, Int) -> Unit = { _, _, _ -> },
 ) : WebSocketListener() {
     internal val richTransfers = RichTransfers(::send)
+    internal val projects = ProjectEvents()
+    internal val providerCatalog = ProviderCatalog()
+    internal val pluginStreams = PluginStreams(::send, ::release)
+    internal val dictation = DictationEvents()
+    internal val mcpEvents = McpEvents()
+    internal val tunnelEvents = TunnelEvents()
     internal val tracks = AgentTracks()
     internal val timelineLock = kotlinx.coroutines.sync.Mutex()
     private val endpoint = host.endpoint
@@ -31,6 +37,7 @@ class Daemon(
     private val updateProgress = ConcurrentHashMap<String, (String) -> Unit>()
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var relay: Relay? = null
+    private val frames = FrameTransport()
     private lateinit var socket: WebSocket
     private var challenged = false
     private var provedId = ""
@@ -50,6 +57,7 @@ class Daemon(
 
     override fun onOpen(webSocket: WebSocket, response: Response) {
         socket = webSocket
+        worker.launch { guarded { frames.pump(::writeFrame) } }
         val secure = relay
         if (secure == null) guarded { greet() }
         else
@@ -69,6 +77,8 @@ class Daemon(
                 "hello_rejection" to true,
                 "evolvable_hello_rejection" to true,
                 "device_auth" to true,
+                "keeps_host_password" to (endpoint.password.isNotEmpty() &&
+                    host.alternatives.all { it.password == endpoint.password }),
                 "selective_agent_timeline" to true,
                 "owned_subscriptions" to true,
                 "explicit_event_subscriptions" to true,
@@ -79,6 +89,22 @@ class Daemon(
                 "projectless_workspaces" to true,
                 "workspace_archive_warnings" to true,
                 "all_providers" to true,
+                "background_agents" to true,
+                "workspace_waiting_status" to true,
+                "project_updates" to true,
+                "workspace_setup_observation" to true,
+                "workspace_setup_blocked" to true,
+                "timeline_rewind_operations" to true,
+                "binary_chunking_v1" to true,
+                "frame_codecs" to org.json.JSONArray().put("deflate-raw"),
+                "terminal_chunked_replay" to true,
+                "terminal_reflowable_snapshot" to true,
+                "compact_provider_snapshots" to true,
+                "provider_snapshot_references" to true,
+                "custom_mode_icons" to true,
+                "plugin_timeline_items" to true,
+                "plugin_binary_payloads" to true,
+                "reasoning_merge_enum" to true,
                 "timeline_notifications" to true,
                 "timeline_provider_switches" to true,
                 "timeline_replacement_invalidation" to true,
@@ -109,7 +135,8 @@ class Daemon(
 
     // This subscription belongs to the socket. Reconnect recreates it once for all screens.
     suspend fun subscribeSession() {
-        val access = TrackAccess(connected.await())
+        val info = connected.await()
+        val access = TrackAccess(info)
         rpc(
             "session.events.set_subscription.request",
             json(
@@ -118,6 +145,10 @@ class Daemon(
                         listOfNotNull(
                             "agent.provider_subagents.update".takeIf { access.provider },
                             "agent.background_work.update".takeIf { access.background },
+                            "project.update".takeIf { info.hostAllows("workspace.read") },
+                            "workspace_setup_progress".takeIf {
+                                !info.canObserveSetup() && info.hostAllows("workspace.read")
+                            },
                             "providers_snapshot_update",
                             "agent_permission_request",
                             "agent_permission_resolved",
@@ -178,11 +209,9 @@ class Daemon(
         )
     }
 
-    @Synchronized
     private fun transmit(j: Json) {
         check(!stopped.get()) { ui("连接已断开") }
-        val text = j.toString()
-        check(socket.send(relay?.seal(text.toByteArray(), false)?.b64() ?: text)) { ui("消息未发送") }
+        frames.enqueue(false, j.toString().toByteArray())
     }
 
     fun send(type: String, fields: Json) {
@@ -197,14 +226,22 @@ class Daemon(
     ): Json =
         withContext(Dispatchers.IO) {
             val scoped = type == "usage.list_reports.request" && fields.str("agentId").isNotBlank()
-            val id = if (scoped) "agent-usage-" + uuid() else uuid()
+            val id = when {
+                scoped -> "agent-usage-" + uuid()
+                type == "plugin.rpc.invoke.request" -> "plugin-rpc-" + uuid()
+                else -> uuid()
+            }
             val reply = CompletableDeferred<Json>()
             if (scoped) scopedUsage[id] = linkedMapOf()
             pending[id] = reply
             if (type == "daemon.update.request" && onUpdateProgress != null)
                 updateProgress[id] = onUpdateProgress
             try {
-                send(type, fields.put("requestId", id))
+                val catalog =
+                    if (type == "get_providers_snapshot_request") providerCatalog.prepare(fields) else null
+                if (type == "plugin.rpc.invoke.request" && fields.opt("input") is ByteArray)
+                    binary(pluginInputFrame(id, fields))
+                else send(type, fields.put("requestId", id))
                 val p =
                     withTimeoutOrNull(timeout) { reply.await() }
                         ?: throw IOException(ui("请求超时 · {0}", type))
@@ -219,7 +256,7 @@ class Daemon(
                         else -> throw IOException(result.str("error", ui("写入未成功")))
                     }
                 }
-                p
+                catalog?.decode(p) ?: p
             } finally {
                 if (scoped) scopedUsage.remove(id)
                 if (onUpdateProgress != null) updateProgress.remove(id)
@@ -227,15 +264,22 @@ class Daemon(
             }
         }
 
-    @Synchronized
     private fun binary(data: ByteArray) {
+        check(!stopped.get()) { ui("连接已断开") }
+        frames.enqueue(true, data)
+    }
+
+    private suspend fun writeFrame(binary: Boolean, data: ByteArray) {
+        while (socket.queueSize() > 2097152) delay(12)
+        check(!stopped.get()) { ui("连接已断开") }
         val r = relay
-        val payload = r?.seal(data, true) ?: data
+        val payload = r?.seal(data, binary) ?: data
         check(
-            if (r == null || r.binary) socket.send(payload.toByteString())
+            if (r?.binary ?: binary) socket.send(payload.toByteString())
+            else if (r == null) socket.send(data.decodeToString())
             else socket.send(payload.b64())
         ) {
-            ui("上传队列已满")
+            ui("消息未发送")
         }
     }
 
@@ -274,7 +318,7 @@ class Daemon(
                 withTimeout(120000) {
                     for (offset in bytes.indices step 131072) {
                         if (reply.isCompleted) break
-                        while (socket.queueSize() > 2097152 && !closed.isCompleted) delay(12)
+                        while (socket.queueSize() + frames.queuedBytes > 2097152 && !closed.isCompleted) delay(12)
                         frame(17, bytes.copyOfRange(offset, minOf(bytes.size, offset + 131072)))
                     }
                     if (!reply.isCompleted) frame(18)
@@ -298,7 +342,7 @@ class Daemon(
 
     override fun onMessage(webSocket: WebSocket, text: String) = guarded {
         val r = relay
-        if (r == null) message(Json(text))
+        if (r == null) message(Json(frames.receiveText(text)))
         else if (!r.ready) {
             if (text.trimStart().startsWith("{"))
                 synchronized(this) {
@@ -316,12 +360,14 @@ class Daemon(
     }
 
     private fun receive(frame: Pair<Boolean, ByteArray>) {
-        val b = frame.second
-        if (!frame.first) message(Json(b.decodeToString()))
+        val (binary, b) = frames.receive(frame) ?: return
+        if (!binary) message(Json(b.decodeToString(throwOnInvalidSequence = true)))
         else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in 0x10..0x12)
             richTransfers.frame(b)
-        else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in listOf(1, 5)) {
-            terminal(b[1].toInt() and 255, b.copyOfRange(2, b.size), b[0].toInt() == 5)
+        else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in 0x20..0x21)
+            pluginStreams.frame(b) { id, payload -> pending[id]?.complete(payload) }
+        else if (connected.isCompleted && b.size >= 2 && (b[0].toInt() == 1 || b[0].toInt() in 4..8)) {
+            terminal(b[1].toInt() and 255, b.copyOfRange(2, b.size), b[0].toInt())
         }
     }
 
@@ -336,6 +382,7 @@ class Daemon(
                 if (!connected.isCompleted) {
                     if (type == "status" && p.str("status") == "server_info") {
                         verifyIdentity(p.str("serverId"))
+                        frames.negotiate(p.obj("features"))
                         connected.complete(p)
                     }
                     return
@@ -343,6 +390,17 @@ class Daemon(
                 // Keep agent-specific account data out of the global usage strip. Even
                 // an update after cancellation must never escape to the shared listener.
                 val requestId = p.str("requestId")
+                if (pluginStreams.message(type, p)) return
+                when (type) {
+                    "workspace_setup_progress" -> return projects.progress(p)
+                    "mcp_server.status.changed", "mcp_server.access.changed" -> return mcpEvents.emit(type, p)
+                    "tunnel.exposure.changed" -> return tunnelEvents.accept(p)
+                    "status" -> if (p.str("status") == "server_info") frames.negotiate(p.obj("features"))
+                }
+                if (type.startsWith("dictation_stream_")) {
+                    dictation.accept(type, p)
+                    return
+                }
                 if (type == "fs.file.update") {
                     fileEvents.forEach { it.trySend(p) }
                     return
@@ -380,6 +438,8 @@ class Daemon(
 
     fun close(error: Throwable = IOException(ui("已断开"))) {
         if (!stopped.compareAndSet(false, true)) return
+        frames.close()
+        pluginStreams.close(error)
         richTransfers.close()
         worker.cancel()
         connected.completeExceptionally(error)

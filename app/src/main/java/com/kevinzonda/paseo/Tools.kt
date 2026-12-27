@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -20,35 +19,6 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-
-@Composable
-fun Search(m: PaseoModel) {
-    var q by rememberSaveable { mutableStateOf("") }
-    Screen(m, ui("查找消息")) {
-        SearchField(q, ui("搜索正文或工具调用")) { q = it }
-        val matches =
-            remember(m.entries, q) {
-                m.entries.filter { e ->
-                    if (q.isBlank()) e.type == "user_message"
-                    else e.text.contains(q, true) || e.item.str("name").contains(q, true)
-                }
-            }
-        LazyColumn(Modifier.padding(horizontal = 12.dp)) {
-            item { Section(if (q.isBlank()) ui("对话提纲") else ui("匹配 ") + displayCount(matches.size) + ui(" 条")) }
-            if (m.older && m.daemon != null)
-                item { Line(I.History, if (m.paging) ui("加载中…") else ui("加载更早的消息")) { m.more() } }
-            items(matches, key = { it.id }) { e ->
-                Line(
-                    if (e.type == "user_message") I.PersonOutline else I.AutoAwesome,
-                    e.text.ifBlank { e.item.str("name", e.type) },
-                ) {
-                    m.jumpTo = e.id
-                    m.back()
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun Commands(m: PaseoModel) {
