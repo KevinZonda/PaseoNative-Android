@@ -118,6 +118,12 @@ internal fun Composer(
         if (!waiting && staged != null && providerId == a.str("provider") && state.staged === staged)
             state.staged = null
     }
+    LaunchedEffect(state.annotated) {
+        if (state.annotated && current()) {
+            state.annotated = false
+            input.filesOpen = true
+        }
+    }
     LaunchedEffect(state.restored) {
         if (state.restored && current()) {
             state.restored = false
@@ -425,6 +431,12 @@ internal fun ComposerSurface(
                 waiting,
                 { filesOpen = !filesOpen },
                 collapse.progress,
+                replace = { old, result ->
+                    val index = files.indexOf(old)
+                    check(current() && !waiting && index >= 0) { ui("会话已更改，请重新选择") }
+                    result.checkFits(files, old)
+                    files[index] = result
+                },
             ) {
                 files.remove(it)
                 if (files.isEmpty()) filesOpen = false
@@ -525,10 +537,11 @@ internal fun ComposerSurface(
         AttachmentPicker(
             remaining = (FILE_LIMIT - files.size).coerceAtLeast(0),
             glass = m.glass,
+            existing = files,
             dismiss = { picking = false },
-        ) { selected, captures ->
+        ) { selected, captures, edits ->
             val before = files.toList()
-            val batch = context.stageAttachments(before, selected, captures)
+            val batch = context.stageAttachments(before, selected, captures, edits)
             check(current() && files.toList() == before) {
                 ui("会话已更改，请重新选择")
             }

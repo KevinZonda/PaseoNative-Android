@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 // Lucide 0.468.0, ISC/MIT. See assets/lucide-LICENSE.txt. SVG shapes are flattened
 // to path data and resolved once per glyph. The surrounding COUI control supplies tint.
-private fun glyph(name: String, path: String, mirror: Boolean = false): Lazy<ImageVector> = lazy {
+internal fun glyph(name: String, path: String, mirror: Boolean = false): Lazy<ImageVector> = lazy {
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror)
         .addPath(
             pathData = PathParser().parsePathString(path).toNodes(),

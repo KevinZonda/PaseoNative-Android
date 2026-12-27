@@ -52,13 +52,25 @@ internal fun String.safeAttachmentName() =
 
 internal fun fileLimit(mime: String) = (if (mime in imageMimes) 3 else 16) * FILE_MIB
 
+private const val INLINE_IMAGE_LIMIT = 10 * FILE_MIB
+
+internal fun photoBudget(files: List<PendingFile>, replacing: PendingFile? = null): Int {
+    val used = files.filterIsInstance<PendingFile.Photo>().sumOf { if (it === replacing) 0 else it.data.length }
+    // Base64 expands each group of three input bytes to four characters.
+    return minOf(fileLimit("image/png"), (INLINE_IMAGE_LIMIT - used).coerceAtLeast(0) / 4 * 3)
+}
+
+internal fun PendingFile.Photo.checkFits(files: List<PendingFile>, replacing: PendingFile? = null) {
+    require(data.length <= photoBudget(files, replacing) / 3 * 4) { ui("图片总量过大，请减少附件") }
+}
+
 internal fun readAttachment(input: InputStream, mime: String, inlineBytes: Int = 0): ByteArray {
     val limit = fileLimit(mime)
     val bytes = input.readNBytes(limit + 1)
     require(bytes.isNotEmpty()) { ui("文件为空，请重新选择") }
     require(bytes.size <= limit) { ui("单个附件上限为 {0} MiB", limit / FILE_MIB) }
     if (mime in imageMimes) {
-        require(inlineBytes + 4 * ((bytes.size + 2) / 3) <= 10 * FILE_MIB) { ui("图片总量过大，请减少附件") }
+        require(inlineBytes + 4 * ((bytes.size + 2) / 3) <= INLINE_IMAGE_LIMIT) { ui("图片总量过大，请减少附件") }
     }
     return bytes
 }
@@ -80,7 +92,7 @@ internal sealed class PendingFile(val name: String, val mime: String) {
     // so removing one doesn't restart every image decoder after it.
     val previewKey = uuid()
 
-    class Photo(name: String, mime: String, val data: String) : PendingFile(name, mime)
+    class Photo(name: String, mime: String, val data: String, val edit: PhotoEdit? = null) : PendingFile(name, mime)
 
     // Already on this host. Preserve the full attachment, including image role and review context.
     class Remote(val attachment: Json) :
@@ -107,6 +119,7 @@ internal data class GalleryItem(
     val mime: String,
     val size: Long,
     val durationMs: Long = 0,
+    val edited: PendingFile.Photo? = null,
 ) {
     val video
         get() = mime.startsWith("video/")
@@ -255,6 +268,7 @@ internal suspend fun Context.stageAttachments(
     existing: List<PendingFile>,
     chosen: List<String>,
     captures: List<String>,
+    edits: Map<String, PendingFile.Photo> = emptyMap(),
 ): List<PendingFile> =
     withContext(Dispatchers.IO) {
         require(existing.size + chosen.size <= FILE_LIMIT) { ui("最多可添加 {0} 个附件", FILE_LIMIT) }
@@ -263,6 +277,11 @@ internal suspend fun Context.stageAttachments(
         val cameraUris = captures.map { photoUri(it).toString() }
         chosen.map { uri ->
             ensureActive()
+            edits[uri]?.let { edited ->
+                used += edited.data.length
+                require(used <= INLINE_IMAGE_LIMIT) { ui("图片总量过大，请减少附件") }
+                return@map edited
+            }
             val captured = uri in cameraUris
             require(captured || pickerUriAllowed(uri.toUri())) { ui("请选择有效的本地文件") }
             val meta = resolver.describeAttachment(uri)

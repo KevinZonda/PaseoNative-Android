@@ -9,9 +9,18 @@ internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) 
     var editor by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     var staged by mutableStateOf<Json?>(null)
     var withdrawing by mutableStateOf(false)
+    var annotated by mutableStateOf(false)
     var restored by mutableStateOf(false)
     var recovered by mutableStateOf<Json?>(null)
         private set
+
+    fun attachAnnotation(photo: PendingFile.Photo) {
+        check(!withdrawing) { ui("正在处理上一条消息") }
+        check(files.size < FILE_LIMIT) { ui("已达 {0} 个附件上限", FILE_LIMIT) }
+        photo.checkFits(files)
+        files.add(photo)
+        annotated = true
+    }
 
     fun empty() = editor.text.isEmpty() && files.isEmpty() && staged == null
 

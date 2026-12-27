@@ -50,6 +50,11 @@ internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.
 internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, close: () -> Unit) {
     val pager = rememberPagerState(initialPage = start, pageCount = { tiles.size })
     val selected = tiles[pager.currentPage]
+    val route = remember { Conversation(m.active?.uid.orEmpty(), m.workspaceId, m.agentId) }
+    var editing by remember { mutableStateOf<RichImageFile?>(null) }
+    val context = LocalContext.current
+    val reply = route.agent.isNotBlank() && m.page == Page.Chat && m.agentId == route.agent &&
+        m.active?.uid == route.host && m.workspaceId == route.workspace
     var chrome by remember(selected) { mutableStateOf(true) }
     MediaPreviewDialog(close) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
@@ -78,7 +83,35 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
             close,
             if (tiles.size > 1) "${pager.currentPage + 1} / ${tiles.size}" else null,
             visible = chrome,
-        )
+        ) {
+            val file = selected.file
+            if (reply && file != null && selected.decoded && !pager.isScrollInProgress &&
+                file.mime != "image/gif" && file.mime != "image/svg+xml") {
+                FloatingAction(I.EditNote, ui("标注后回复"), Modifier.previewPill(), Color.White) {
+                    val draft = m.queueDraft(route)
+                    val reason = when {
+                        m.sending || m.uploading || draft.withdrawing -> ui("正在处理上一条消息")
+                        draft.files.size >= FILE_LIMIT -> ui("已达 {0} 个附件上限", FILE_LIMIT)
+                        photoBudget(draft.files) <= 0 -> ui("图片总量过大，请减少附件")
+                        else -> null
+                    }
+                    if (reason == null) editing = file
+                    else Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    editing?.takeIf { reply }?.let { file ->
+        val draft = remember(route) { m.queueDraft(route) }
+        PhotoEditor(null, photoBudget(draft.files),
+            load = { PhotoSource(file.name, file.mime, file.bytes) }, cancel = { editing = null }) { photo ->
+            check(m.page == Page.Chat && m.active?.uid == route.host && m.agentId == route.agent &&
+                m.workspaceId == route.workspace && m.queueDraft(route) === draft) { ui("会话已更改，请重新选择") }
+            check(!m.sending && !m.uploading) { ui("正在处理上一条消息") }
+            draft.attachAnnotation(photo)
+            editing = null
+            close()
+        }
     }
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
@@ -35,13 +36,19 @@ internal fun AttachmentPicker(
     remaining: Int,
     glass: Int,
     dismiss: () -> Unit,
-    attach: suspend (List<String>, List<String>) -> Unit,
+    existing: List<PendingFile>,
+    attach: suspend (List<String>, List<String>, Map<String, PendingFile.Photo>) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val activity = LocalActivity.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
+    // Never put image data into a saved-state Bundle. After process death, refuse
+    // to substitute an original URI for a selection whose edited pixels were lost.
+    val edits = retain { mutableStateMapOf<String, PendingFile.Photo>() }
+    var editedUris by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var editing by remember { mutableStateOf<GalleryItem?>(null) }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var captures by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var closing by rememberSaveable { mutableStateOf(false) }
@@ -53,6 +60,17 @@ internal fun AttachmentPicker(
     var generation by remember { mutableIntStateOf(0) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val active = lifecycle == Lifecycle.State.RESUMED
+    LaunchedEffect(Unit) {
+        val missing = editedUris.filterNot { it in edits }
+        if (missing.isNotEmpty()) {
+            selected = ArrayList(selected - missing.toSet())
+            editedUris = ArrayList(edits.keys)
+            notice = ui("编辑记录已失效，请重新选择图片")
+        }
+    }
+    fun List<GalleryItem>.withEdits() = if (edits.isEmpty()) this else map { item ->
+        edits[item.uri]?.let { item.copy(edited = it) } ?: item
+    }
     val loader = remember { localGalleryLoader(context) }
     val list = rememberLazyListState()
 
@@ -150,6 +168,8 @@ internal fun AttachmentPicker(
         if (working || closing) return
         if (uri in selected) {
             selected = ArrayList(selected - uri)
+            edits.remove(uri)
+            editedUris = ArrayList(edits.keys)
             val id = captures.firstOrNull { context.photoUri(it).toString() == uri }
             if (id != null) {
                 context.photoFile(id).delete()
@@ -231,7 +251,8 @@ internal fun AttachmentPicker(
         working = true
         importJob = scope.launch {
             try {
-                attach(selected, captures)
+                require(editedUris.all { it in edits }) { ui("编辑记录已失效，请重新选择图片") }
+                attach(selected, captures, edits.toMap())
                 closing = true
             } catch (e: CancellationException) {
                 throw e
@@ -261,7 +282,7 @@ internal fun AttachmentPicker(
                 backdrop ->
                 AttachmentGrid(
                     list = list,
-                    items = recent,
+                    items = recent.withEdits(),
                     access = access,
                     loading = access != GalleryAccess.None && galleryResult == null,
                     failed = galleryResult?.isFailure == true,
@@ -303,7 +324,7 @@ internal fun AttachmentPicker(
                             else documents.launch(arrayOf("*/*"))
                         }
                     },
-                    selectedInfo = selectedInfo.orEmpty(),
+                    selectedInfo = selectedInfo.orEmpty().withEdits(),
                     glass = glass,
                     notice = notice,
                     working = working,
@@ -316,12 +337,17 @@ internal fun AttachmentPicker(
                 Box(Modifier.fillMaxSize().background(Color.Black).clickable { close() },
                     contentAlignment = Alignment.Center) { Spinner(color = Color.White) }
             else AttachmentPreview(
-                pages = pages,
+                pages = pages.withEdits(),
                 anchor = anchor,
                 loader = loader,
                 selected = selected,
                 notice = notice,
                 back = ::close,
+                edit = { item ->
+                    if (item.uri !in selected && selected.size >= remaining)
+                        notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
+                    else if (active && !closing && !working) editing = item
+                },
                 onPage = { uri ->
                     if (preview != null && preview != uri) {
                         preview = uri
@@ -340,6 +366,18 @@ internal fun AttachmentPicker(
                     }
                 },
             )
+        }
+    }
+    editing?.let { item ->
+        val others = existing + edits.filterKeys { it != item.uri }.values
+        PhotoEditor(item.edited?.edit, photoBudget(others),
+            load = { resolver.photoSource(item) }, cancel = { editing = null }) { result ->
+            check(active && !closing && !working && item.uri == preview) { ui("会话已更改，请重新选择") }
+            selected = ArrayList(addSelections(selected, listOf(item.uri), remaining))
+            edits[item.uri] = result
+            editedUris = ArrayList(edits.keys)
+            editing = null
+            notice = null
         }
     }
 }

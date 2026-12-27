@@ -79,7 +79,8 @@ internal fun AttachmentArtwork(
     large: Boolean = false,
 ) {
     val uri = remember(item.uri) { item.uri.toUri() }
-    if (item.video) LocalVideoArtwork(item, modifier, large)
+    if (item.edited != null) key(item.edited) { PendingImage(item.edited, modifier, full = large) }
+    else if (item.video) LocalVideoArtwork(item, modifier, large)
     else if (item.visual) {
         var failed by remember(uri) { mutableStateOf(false) }
         if (failed)
@@ -112,6 +113,10 @@ private fun GalleryImage(
     modifier: Modifier,
     onAspect: (Float) -> Unit,
 ) {
+    if (item.edited != null) {
+        key(item.edited) { PendingImage(item.edited, modifier, full = true, onRatio = onAspect) }
+        return
+    }
     val resolver = LocalContext.current.contentResolver
     val result by produceState<Result<ImageBitmap>?>(null, item.uri) {
         value = withContext(previewDispatcher) {
@@ -145,6 +150,7 @@ internal fun AttachmentPreview(
     back: () -> Unit,
     onPage: (String) -> Unit,
     toggle: (String) -> Unit,
+    edit: ((GalleryItem) -> Unit)? = null,
 ) {
     DarkPreviewBars()
     // Persist the settled URI in the picker. Restoring PagerState's numeric index would be
@@ -168,14 +174,22 @@ internal fun AttachmentPreview(
                 item.video -> LocalVideoPreview(item, Modifier.fillMaxSize().safeDrawingPadding()) {
                     if (settled(item.uri)) visible = it
                 }
-                else -> ZoomableImage(
-                    toggle = { if (settled(item.uri)) visible = !visible },
-                    onDismiss = { if (settled(item.uri)) back() },
-                    chromeVisible = visible && !pager.isScrollInProgress,
-                ) { modifier, aspect ->
-                    GalleryImage(item, modifier) { ratio ->
-                        aspect(ratio)
-                        decoded = true
+                else -> key(item.edited) {
+                    ZoomableImage(
+                        toggle = { if (settled(item.uri)) visible = !visible },
+                        onDismiss = { if (settled(item.uri)) back() },
+                        chromeVisible = visible && !pager.isScrollInProgress,
+                        actions = {
+                            if (edit != null && item.mime != "image/gif")
+                                Action(I.Edit, ui("编辑图片"), tint = Color.White) {
+                                    if (settled(item.uri)) edit(item)
+                                }
+                        },
+                    ) { modifier, aspect ->
+                        GalleryImage(item, modifier) { ratio ->
+                            aspect(ratio)
+                            decoded = true
+                        }
                     }
                 }
             }

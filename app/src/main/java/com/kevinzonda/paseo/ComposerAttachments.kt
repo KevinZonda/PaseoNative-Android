@@ -38,7 +38,7 @@ private fun PendingFile.videoItem(): GalleryItem {
 }
 
 @Composable
-private fun PendingImage(
+internal fun PendingImage(
     file: PendingFile,
     modifier: Modifier,
     full: Boolean = false,
@@ -117,6 +117,7 @@ internal fun ComposerFiles(
     locked: Boolean,
     toggle: () -> Unit,
     backProgress: Float = 0f,
+    replace: ((PendingFile, PendingFile.Photo) -> Unit)? = null,
     remove: (PendingFile) -> Unit,
 ) {
     val visible = files.isNotEmpty() || loading
@@ -142,7 +143,7 @@ internal fun ComposerFiles(
         AttachmentStrip(
             if (visible) files else previous,
             loading, if (visible) expanded else wasExpanded, short, locked,
-            visible, toggle, backProgress, remove,
+            visible, toggle, backProgress, replace, remove,
         )
     }
 }
@@ -157,6 +158,7 @@ private fun AttachmentStrip(
     enabled: Boolean,
     toggle: () -> Unit,
     backProgress: Float,
+    replace: ((PendingFile, PendingFile.Photo) -> Unit)?,
     remove: (PendingFile) -> Unit,
 ) {
     var selected by remember { mutableStateOf<PendingFile?>(null) }
@@ -273,10 +275,16 @@ private fun AttachmentStrip(
         ?.let { file ->
             if (file.previewKind != PendingPreview.File) {
                 PendingMediaViewer(
-                    files.filter { it.previewKind != PendingPreview.File },
+                    files,
                     file,
                     locked,
                     close = { selected = null },
+                    replace = replace?.let { update ->
+                        { old, result ->
+                            update(old, result)
+                            selected = result
+                        }
+                    },
                     remove = remove,
                 )
             } else Dialog(onDismissRequest = { selected = null }) {
@@ -310,12 +318,16 @@ private fun AttachmentStrip(
 
 @Composable
 private fun PendingMediaViewer(
-    media: List<PendingFile>,
+    files: List<PendingFile>,
     start: PendingFile,
     locked: Boolean,
     close: () -> Unit,
+    replace: ((PendingFile, PendingFile.Photo) -> Unit)?,
     remove: (PendingFile) -> Unit,
 ) {
+    val media = files.filter { it.previewKind != PendingPreview.File }
+    val resolver = LocalContext.current.contentResolver
+    var editing by remember { mutableStateOf<PendingFile?>(null) }
     val pager = rememberPagerState(initialPage = media.indexOf(start)) { media.size }
     val current = media.getOrNull(pager.currentPage) ?: return
     var chrome by remember(current.previewKey) { mutableStateOf(true) }
@@ -333,6 +345,10 @@ private fun PendingMediaViewer(
                     toggle = { chrome = !chrome },
                     onDismiss = close,
                     chromeVisible = chrome && !pager.isScrollInProgress,
+                    actions = {
+                        if (replace != null && !locked && file.mime != "image/gif")
+                            Action(I.Edit, ui("编辑图片"), tint = Color.White) { editing = file }
+                    },
                 ) { modifier, onRatio ->
                     PendingImage(file, modifier, full = true, onRatio = onRatio)
                 }
@@ -355,6 +371,14 @@ private fun PendingMediaViewer(
                     close()
                     remove(current)
                 }
+        }
+    }
+    val file = editing
+    if (file != null && file === current && !locked && replace != null) {
+        PhotoEditor((file as? PendingFile.Photo)?.edit, photoBudget(files, file),
+            load = { resolver.photoSource(file) }, cancel = { editing = null }) { result ->
+            replace(file, result)
+            editing = null
         }
     }
 }
