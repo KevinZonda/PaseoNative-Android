@@ -93,13 +93,20 @@ private fun Conversation(
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
     val approvals = a.rows("pendingPermissions").filter { it.id.isNotBlank() }.distinctBy { it.id }
+    val drafts = approvals.associate { req ->
+        req.id to key(req.id) {
+            remember(req.obj("input").optJSONArray("questions")?.toString()) {
+                req.formQuestions().takeIf { it.isNotEmpty() }?.let(::QuestionDraft)
+            }
+        }
+    }
     val review = m.notices.reviewFor(a)
     val inlineApprovals = approvals.filterNot { it.id == review }
     if (review.isNotEmpty()) {
         val req = approvals.firstOrNull { it.id == review }
         if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
             Column(Modifier.padding(12.dp)) {
-                Approval(m, req)
+                Approval(m, req, drafts[req.id], reviewing = true)
             }
         } else LaunchedEffect(review) { m.notices.finishReview() }
     }
@@ -142,7 +149,16 @@ private fun Conversation(
                 }
             }
         }
-    val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
+    val pendingQuestions = drafts.filterValues { it != null }.keys
+    val rows = remember(m.entries, pendingQuestions) {
+        streamRows(m.entries).asReversed().let { all ->
+            if (pendingQuestions.isEmpty()) all else all.filterNot { row ->
+                val entry = row.entries.first()
+                entry.isQuestionCall && ("permission-${entry.callId}" in pendingQuestions ||
+                    entry.callId in pendingQuestions)
+            }
+        }
+    }
     val tailAnchor = !m.older && rows.lastOrNull()?.needsTopAnchor == true
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
@@ -260,7 +276,7 @@ private fun Conversation(
                     verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Top),
                 ) {
                     inlineApprovals.forEach { req ->
-                        item("permission:" + req.id) { Approval(m, req) }
+                        item("permission:" + req.id) { Approval(m, req, drafts[req.id]) }
                     }
                     if (running)
                         item("running") {
@@ -523,7 +539,17 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
 }
 
 @Composable
-fun Approval(m: PaseoModel, req: Json) {
+private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft?, reviewing: Boolean = false) {
+    if (draft != null) {
+        LaunchedEffect(draft, draft.pending) {
+            if (draft.pending) {
+                delay(3000)
+                draft.pending = false
+            }
+        }
+        QuestionCard(req, draft, m.daemon != null, reviewing) { m.permission(req, it) }
+        return
+    }
     val input = req.obj("input")
     val questions = input.rows("questions")
     val preview = remember(req) { approvalPreview(req) }
@@ -653,7 +679,7 @@ private fun ApprovalValue(label: String, value: String, lines: Int) {
 }
 
 @Composable
-private fun ApprovalSource(request: Json, commands: List<String>, close: () -> Unit) {
+internal fun ApprovalSource(request: Json, commands: List<String>, close: () -> Unit) {
     PaseoSheet(close, ui("完整请求")) {
         // Render the exact command separately from JSON escapes. Large patches and
         // long individual lines share the same bounded layout as the code viewer.

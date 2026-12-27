@@ -206,6 +206,7 @@ internal data class StreamRow(
     val entries: List<Entry>,
     val footer: StreamFooter? = null,
     val pendingCompaction: Boolean = false,
+    val answeredAsync: Boolean = false,
 ) {
     val id
         get() = entries.first().id
@@ -228,7 +229,7 @@ internal val Entry.isLaunch: Boolean
             (item.optJSONObject("detail")?.str("type") == "sub_agent" ||
                 item.str("name") == "spawn_agent")
 private val Entry.groupable: Boolean
-    get() = type == "tool_call" && !trigger && !isLaunch
+    get() = type == "tool_call" && !trigger && !isLaunch && !isQuestionCall
 
 /**
  * Chronological input and output. Rows retain canonical IDs for restore, live updates and search.
@@ -236,6 +237,9 @@ private val Entry.groupable: Boolean
  */
 internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
     // Keep the raw events in history. A prepend or reconnect can supply either half later.
+    // Codex async repeats the resolved detail verbatim in a steering message.
+    // Only mark a pair as answered when the response follows the corresponding call.
+    val asyncCalls = mutableMapOf<String, Int>()
     var pending = -1
     var start = 0
     while (start < entries.size) {
@@ -279,6 +283,15 @@ internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
                 if (limit == i + 1) listOf(entries[i]) else entries.subList(i, limit).toList()
             val row = StreamRow(group, footer.takeIf { limit == end })
             val entry = group.first()
+            if (entry.type == "tool_call" && entry.item.str("name") == "request_user_input_async") {
+                val body = entry.item.obj("detail").str("text")
+                if (body.isNotBlank()) asyncCalls[body] = size
+            } else if (entry.type == "user_message" && asyncCalls.isNotEmpty() &&
+                entry.text.startsWith("Answers to your questions:\n\n")) {
+                asyncCalls.remove(entry.text.substringAfter("\n\n"))?.let { index ->
+                    this[index] = this[index].copy(answeredAsync = true)
+                }
+            }
             val open = getOrNull(pending)
             if (open != null && entry.type == "user_message" &&
                 (entry.turn.isEmpty() || entry.turn != open.entries.first().turn)

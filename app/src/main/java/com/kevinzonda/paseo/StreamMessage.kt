@@ -141,7 +141,10 @@ internal fun StreamMessage(
                         pin(row.id, false)
                 }
             }
-            "tool_call" ->
+            "tool_call" -> if (entry.isQuestionCall && entry.toolStatus == "completed" &&
+                entry.item.obj("detail").str("text").isNotBlank()) {
+                QuestionHistory(entry, row.answeredAsync, highlight) { settled -> pin(row.id, settled) }
+            } else
                 StreamToolGroup(
                     row.entries,
                     connected,
