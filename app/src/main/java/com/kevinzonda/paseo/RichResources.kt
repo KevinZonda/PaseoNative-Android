@@ -32,6 +32,7 @@ internal fun RichTarget.withPreviewType(mime: String, fileName: String = ""): Ri
         type.startsWith("audio/") -> RichKind.AUDIO
         type.startsWith("image/") -> RichKind.IMAGE
         type == "application/pdf" -> RichKind.PDF
+        kind == RichKind.FILE && isHtmlDocument(fileName, type) -> return copy(htmlAttachment = true)
         kind != RichKind.FILE || fileName.isBlank() -> return this
         else -> {
             val suffix = fileName.substringAfterLast('.', "")

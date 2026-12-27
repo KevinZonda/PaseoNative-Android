@@ -109,7 +109,7 @@ private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float) {
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .23f)))
         is MdBlock.Table -> RichTable(m, block.source, size)
         is MdBlock.Fence -> when (block.language) {
-            "math", "latex", "mermaid", "html" -> RichSpecial(block.code, block.language, size, block.open)
+            "math", "latex", "mermaid", "html", "htm" -> RichSpecial(block.code, block.language, size, block.open)
             "tex" -> RichSpecial(block.code, "latex", size, block.open)
             else -> RichCodeBlock(block.code, block.language, block.open, size)
         }

@@ -32,7 +32,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private const val LINE_LIMIT = 100_000
 
-internal fun richTextLines(file: RichData): List<String> {
+internal fun richFileText(file: RichData): String {
     if (file.bytes.any { it == 0.toByte() }) throw IOException(ui("此文件不是文本"))
     val text =
         try {
@@ -41,13 +41,17 @@ internal fun richTextLines(file: RichData): List<String> {
             throw IOException(ui("仅支持 UTF-8 文本"))
         }
     return text
-        .lineSequence()
+}
+
+internal fun richTextLines(file: RichData): List<String> = richTextLines(richFileText(file))
+
+private fun richTextLines(text: String): List<String> =
+    text.lineSequence()
         .take(LINE_LIMIT + 1)
         .map {
             if (it.length > 8192) it.take(8192) + ui("…（本行已截断）") else it
         }
         .toList()
-}
 
 @Composable
 private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)?) {
@@ -73,6 +77,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
     Spacer(Modifier.height(12.dp))
     var failure by remember { mutableStateOf<Exception?>(null) }
     var content by remember { mutableStateOf<List<String>?>(null) }
+    var html by remember { mutableStateOf<String?>(null) }
     var binary by remember { mutableStateOf<RichData?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     val preview = binary?.let { target.withPreviewType(it.mime) } ?: target
@@ -91,9 +96,14 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                 try {
                     val data = loadRichResource(m, target, allowExternal = true, maxBytes = FILE_PREVIEW_LIMIT)
                     // Extensionless files can acquire their type from the daemon's binary frame.
-                    if (target.withPreviewType(data.mime).kind == RichKind.FILE)
-                        content = withContext(Dispatchers.Default) { richTextLines(data) }
-                    else binary = data
+                    if (target.withPreviewType(data.mime).kind == RichKind.FILE) {
+                        val document = target.htmlAttachment || isHtmlDocument(target.path, data.mime) ||
+                            isHtmlDocument(data.name)
+                        val raw = withContext(Dispatchers.Default) { richFileText(data) }
+                        content = if (!document || target.lineStart != null)
+                            withContext(Dispatchers.Default) { richTextLines(raw) } else null
+                        html = raw.takeIf { document }
+                    } else binary = data
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -102,6 +112,9 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
             }
             val problem = failure
             val lines = content
+            val document = html
+            if (document != null && !target.outside)
+                WatchHtmlFile(m.daemon, link.cwd, target.path) { revision++ }
             when {
                 problem != null -> {
                     Hint(problem.message ?: ui("无法预览文件"), Modifier.padding(vertical = 14.dp))
@@ -111,21 +124,32 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                         if (download != null) LinkButton(download) { Text(ui("下载文件")) }
                     }
                 }
-                lines == null -> Hint(ui("正在读取文件…"), Modifier.padding(vertical = 18.dp))
-                else -> {
-                    val size = minOf(lines.size, LINE_LIMIT)
-                    val first = target.lineStart ?: 0
-                    val last = target.lineEnd ?: first
-                    if (lines.size > size || last > size)
-                        Hint(if (last > size) ui("目标行超出当前预览范围") else ui("仅显示前 100,000 行"))
-                    val state = rememberFilePosition(m, target.path, first, size)
-                    FileTextReader(state, size, Modifier.fillMaxWidth().fillMaxHeight(.8f),
-                        highlight = first..last) { lines[it] }
+                document != null -> HtmlViewer(
+                    document, title, Modifier.fillMaxWidth().fillMaxHeight(.82f),
+                    initialSource = target.lineStart != null,
+                    refresh = { revision++ },
+                ) {
+                    if (lines == null) HtmlSource(document)
+                    else LinkedSource(m, target, lines)
                 }
+                lines == null -> Hint(ui("正在读取文件…"), Modifier.padding(vertical = 18.dp))
+                else -> LinkedSource(m, target, lines)
             }
         }
         RichKind.WEB, RichKind.BLOCKED -> return
     }
+}
+
+@Composable
+private fun LinkedSource(m: PaseoModel, target: RichTarget, lines: List<String>) {
+    val size = minOf(lines.size, LINE_LIMIT)
+    val first = target.lineStart ?: 0
+    val last = target.lineEnd ?: first
+    if (lines.size > size || last > size)
+        Hint(if (last > size) ui("目标行超出当前预览范围") else ui("仅显示前 100,000 行"))
+    val state = rememberFilePosition(m, target.path, first, size)
+    FileTextReader(state, size, Modifier.fillMaxWidth().fillMaxHeight(.8f),
+        highlight = first..last) { lines[it] }
 }
 
 internal fun downloadSize(rows: List<Json>, cwd: String, path: String): Long? =

@@ -25,6 +25,7 @@ class Daemon(
     private val connected = CompletableDeferred<Json>()
     val closed = CompletableDeferred<Throwable>()
     private val stopped = AtomicBoolean()
+    internal val fileEvents = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
     private val scopedUsage = ConcurrentHashMap<String, LinkedHashMap<String, Json>>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Json>>()
     private val updateProgress = ConcurrentHashMap<String, (String) -> Unit>()
@@ -342,6 +343,10 @@ class Daemon(
                 // Keep agent-specific account data out of the global usage strip. Even
                 // an update after cancellation must never escape to the shared listener.
                 val requestId = p.str("requestId")
+                if (type == "fs.file.update") {
+                    fileEvents.forEach { it.trySend(p) }
+                    return
+                }
                 if (type == "daemon.update.progress") {
                     updateProgress[requestId]?.invoke(p.str("phase"))
                     return

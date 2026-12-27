@@ -21,6 +21,7 @@ internal data class RichTarget(
     val lineEnd: Int? = null,
     val external: Boolean = false,
     val outside: Boolean = false,
+    val htmlAttachment: Boolean = false,
 )
 
 internal data class RichData(val bytes: ByteArray, val mime: String, val name: String) {

@@ -62,11 +62,12 @@ class BlockReaderTest {
     @Test fun htmlPreviewRequiresCompletedSourceAndKeepsSourceAccessible() {
         var streaming by mutableStateOf(true)
         show { RichSpecial("<h2>Heading</h2>", "html", 16f, streaming) }
-        val preview = compose.onNodeWithText(ui("静态预览"))
+        val preview = compose.onNodeWithText(ui("HTML 预览"))
         preview.assertDoesNotExist()
         compose.runOnIdle { streaming = false }
         preview.performClick()
-        compose.onNodeWithText(ui("HTML · 静态文本")).assertIsDisplayed()
+        compose.onNodeWithText(ui("源码")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(ui("预览")).assertIsDisplayed()
         compose.onNodeWithContentDescription(ui("退出全屏")).performClick()
         compose.onNodeWithText("<h2>Heading</h2>").assertIsDisplayed()
     }

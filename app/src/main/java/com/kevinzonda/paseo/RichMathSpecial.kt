@@ -24,13 +24,13 @@ internal fun RichSourceText(source: String, size: Float) {
 
 @Composable
 internal fun RichSpecial(source: String, language: String, size: Float, streaming: Boolean) {
-    val html = language == "html"
+    val html = language == "html" || language == "htm"
     val diagram = language == "mermaid"
     val formula = language == "math" || language == "latex"
     val title = when { html -> "HTML"; diagram -> "Mermaid"; else -> "LaTeX" }
     var preview by rememberSaveable(source, language) { mutableStateOf(false) }
     val canPreview = remember(source, streaming, html, diagram) {
-        !streaming && if (html) source.length <= 65_536 else diagram && richDiagramAllowed(source)
+        !streaming && if (html) htmlFits(source) else diagram && richDiagramAllowed(source)
     }
     // Full screen always has a plain source view, including unsupported diagrams and long HTML.
     RichCodeBlock(source, "", streaming, size, title = title, initialWrap = true) {
@@ -39,7 +39,7 @@ internal fun RichSpecial(source: String, language: String, size: Float, streamin
             else RichSourceText(source, size)
         }
         if (canPreview)
-            BlockFooter(if (html) ui("静态预览") else ui("查看图表")) { preview = true }
+            BlockFooter(if (html) ui("HTML 预览") else ui("查看图表")) { preview = true }
         else if (!streaming && (html || diagram))
             BasicText(
                 ui("内容过大或包含不支持的指令，仅显示源码"),
@@ -48,13 +48,17 @@ internal fun RichSpecial(source: String, language: String, size: Float, streamin
             )
     }
     if (canPreview && preview) {
+        if (html) {
+            ChatHtmlReader(source) { preview = false }
+            return
+        }
         val copy = rememberBlockCopy(source)
         BlockReader(
-            if (html) ui("HTML · 静态文本") else ui("Mermaid · 双指缩放"),
+            ui("Mermaid · 双指缩放"),
             close = { preview = false },
             actions = { BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) } },
         ) {
-            if (html) RichStaticPreview(source, size) else RichDiagramPreview(source)
+            RichDiagramPreview(source)
         }
     }
 }

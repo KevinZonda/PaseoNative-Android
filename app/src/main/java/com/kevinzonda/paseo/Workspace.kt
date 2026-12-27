@@ -108,6 +108,22 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
             WorkspaceFileMedia(m, media)
             return@Column
         }
+        suspend fun readEntry(c: Daemon): Json =
+            try {
+                c.rpc(
+                    "file_explorer_request",
+                    json(
+                        "cwd" to cwd,
+                        "path" to path,
+                        "mode" to if (file) "file" else "list",
+                        "acceptBinary" to false,
+                        "maxBytes" to FILE_PREVIEW_LIMIT,
+                    ),
+                )
+            } catch (e: java.io.IOException) {
+                if (!file || e.message?.contains("too large", ignoreCase = true) != true) throw e
+                json("tooLarge" to true)
+            }
         Request(
             m,
             cwd,
@@ -115,23 +131,7 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
             file,
             version,
             hold = file,
-            load = { c ->
-                try {
-                    c.rpc(
-                        "file_explorer_request",
-                        json(
-                            "cwd" to cwd,
-                            "path" to path,
-                            "mode" to if (file) "file" else "list",
-                            "acceptBinary" to false,
-                            "maxBytes" to FILE_PREVIEW_LIMIT,
-                        ),
-                    )
-                } catch (e: java.io.IOException) {
-                    if (!file || e.message?.contains("too large", ignoreCase = true) != true) throw e
-                    json("tooLarge" to true)
-                }
-            },
+            load = ::readEntry,
         ) { result ->
             if (!file) {
                 val entries = remember(result, cwd, path) {
@@ -168,8 +168,26 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                     if (list.isEmpty()) item { Empty(I.FolderOpen, ui("没有文件")) }
                 }
             } else {
-                val data = result.obj("file")
-                if (result.optBoolean("tooLarge") || exceedsPreview(data.optLong("size"))) {
+                var snapshot by remember(result) { mutableStateOf(result) }
+                val data = snapshot.obj("file")
+                val html = isHtmlDocument(path, data.str("mimeType"))
+                var reload by remember(result) { mutableIntStateOf(0) }
+                if (html && draft == null && !m.rich.refused) {
+                    val client = m.daemon
+                    WatchHtmlFile(client, cwd, path, data) { reload++ }
+                    LaunchedEffect(reload) {
+                        if (reload == 0 || client == null) return@LaunchedEffect
+                        try {
+                            val next = readEntry(client)
+                            if (client === m.daemon && draft == null && !m.rich.refused) snapshot = next
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (client === m.daemon) m.report(e)
+                        }
+                    }
+                }
+                if (snapshot.optBoolean("tooLarge") || exceedsPreview(data.optLong("size"))) {
                     Line(I.Download, ui("下载文件"), ui("文件超过 2 MB，不支持预览")) {
                         m.downloadFile(cwd, path)
                     }
@@ -191,81 +209,89 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                         val editing = draft
                         val canEdit = !data.isNull("content") && !data.optBoolean("truncated") &&
                             text.length < 400000 && data.str("modifiedAt").isNotEmpty()
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
-                                .clip(CouiShape(22.dp)).background(palette.surface)
-                                .padding(start = 14.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                when {
-                                    saving -> ui("正在保存…")
-                                    dirty -> ui("未保存")
-                                    editing != null -> ui("编辑文件")
-                                    else -> sizeLabel(data.optLong("size"))
-                                },
-                                Modifier.weight(1f), color = if (dirty) accent else muted,
-                                fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
-                            CopyFileText(text, editing)
-                            if (editing == null) {
-                                if (canEdit) Action(I.Edit, ui("编辑文件"), tint = accent) {
-                                    val row = position.firstVisibleItemIndex.coerceIn(0, lines.count - 1)
-                                    draft = FileDraft(text, lines.start(row))
-                                }
-                            } else if (!saving) {
-                                Action(I.Close, ui("取消")) {
-                                    if (dirty) cancel = true else draft = null
-                                }
-                                LinkButton(
-                                    enabled = dirty && m.daemon != null && !m.rich.refused,
-                                    onClick = { save = true },
-                                ) { Text(ui("保存")) }
-                            }
-                        }
-                        if (editing == null) {
-                            if (data.optBoolean("truncated")) Hint(ui("文件较大，仅显示部分内容。"))
-                            FileTextReader(
-                                position, lines.count, Modifier.fillMaxSize().background(palette.surface),
-                                numbers = numbers, lineNumber = lines::lineNumber, line = lines::text,
-                            )
-                        } else {
-                            FileTextEditor(editing, numbers, saving)
-                            if (cancel)
-                                Confirm(ui("放弃未保存的修改？"), path, { cancel = false }, ui("放弃"),
-                                    dangerous = true) { draft = null }
-                            if (save)
-                                Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
-                                    val client = m.daemon
-                                    if (client == null || m.rich.refused || client.host.uid != m.active?.uid ||
-                                        m.richCwd != cwd) {
-                                        m.error = ui("请先连接并授权当前主机")
-                                        return@Confirm
+                        val sourceView: @Composable () -> Unit = {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .clip(CouiShape(22.dp)).background(palette.surface)
+                                    .padding(start = 14.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    when {
+                                        saving -> ui("正在保存…")
+                                        dirty -> ui("未保存")
+                                        editing != null -> ui("编辑文件")
+                                        else -> sizeLabel(data.optLong("size"))
+                                    },
+                                    Modifier.weight(1f), color = if (dirty) accent else muted,
+                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
+                                CopyFileText(text, editing)
+                                if (editing == null) {
+                                    if (canEdit) Action(I.Edit, ui("编辑文件"), tint = accent) {
+                                        val row = position.firstVisibleItemIndex.coerceIn(0, lines.count - 1)
+                                        draft = FileDraft(text, lines.start(row))
                                     }
-                                    val content = editing.field.text.toString()
-                                    val destination = path
-                                    saving = true
-                                    m.act {
-                                        try {
-                                            client.rpc(
-                                                "fs.file.write.request",
-                                                json(
-                                                    "cwd" to cwd,
-                                                    "path" to destination,
-                                                    "content" to content,
-                                                    "expectedModifiedAt" to data.str("modifiedAt"),
-                                                    "expectedRevision" to data.str("revision").ifBlank { null },
-                                                ),
-                                            )
-                                            draft = null
-                                            version++
-                                        } finally {
-                                            saving = false
+                                } else if (!saving) {
+                                    Action(I.Close, ui("取消")) {
+                                        if (dirty) cancel = true else draft = null
+                                    }
+                                    LinkButton(
+                                        enabled = dirty && m.daemon != null && !m.rich.refused,
+                                        onClick = { save = true },
+                                    ) { Text(ui("保存")) }
+                                }
+                            }
+                            if (editing == null) {
+                                if (data.optBoolean("truncated")) Hint(ui("文件较大，仅显示部分内容。"))
+                                FileTextReader(
+                                    position, lines.count, Modifier.fillMaxSize().background(palette.surface),
+                                    numbers = numbers, lineNumber = lines::lineNumber, line = lines::text,
+                                )
+                            } else {
+                                FileTextEditor(editing, numbers, saving)
+                                if (cancel)
+                                    Confirm(ui("放弃未保存的修改？"), path, { cancel = false }, ui("放弃"),
+                                        dangerous = true) { draft = null }
+                                if (save)
+                                    Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
+                                        val client = m.daemon
+                                        if (client == null || m.rich.refused || client.host.uid != m.active?.uid ||
+                                            m.richCwd != cwd) {
+                                            m.error = ui("请先连接并授权当前主机")
+                                            return@Confirm
+                                        }
+                                        val content = editing.field.text.toString()
+                                        val destination = path
+                                        saving = true
+                                        m.act {
+                                            try {
+                                                client.rpc(
+                                                    "fs.file.write.request",
+                                                    json(
+                                                        "cwd" to cwd,
+                                                        "path" to destination,
+                                                        "content" to content,
+                                                        "expectedModifiedAt" to data.str("modifiedAt"),
+                                                        "expectedRevision" to data.str("revision").ifBlank { null },
+                                                    ),
+                                                )
+                                                draft = null
+                                                version++
+                                            } finally {
+                                                saving = false
+                                            }
                                         }
                                     }
-                                }
+                            }
                         }
+                        if (html && editing == null && !data.optBoolean("truncated") && !data.isNull("content"))
+                            HtmlViewer(
+                                text, path.substringAfterLast('/'),
+                                refresh = { reload++ }, sourceContent = sourceView,
+                            )
+                        else sourceView()
                     }
                     "image" -> {
                         val bmp = remember(data) { decodePreview(data) }
