@@ -76,7 +76,7 @@ internal fun ProjectScriptsEditor(m: PaseoModel, root: String, close: () -> Unit
         }
         if (pending) BusyLine(Modifier.fillMaxWidth())
         Form {
-            Hint("$root · paseo.json")
+            Hint("$root  paseo.json")
             if (!writable) Hint(if (client == null) ui("连接已断开，重连后可以继续") else ui("主机未授予写入权限"))
             if (!readable) Hint(ui("主机未授予读取权限"))
             if (error.isNotBlank() && (data == null || stale))

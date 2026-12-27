@@ -102,7 +102,7 @@ private fun WorkspaceSetup(
     val detail = snapshot?.obj("detail") ?: Json()
     val source = snapshot?.optJSONObject("blockedSource")
     val identity = listOfNotNull(
-        source?.let { it.str("forge") + " · " + it.str("headRepository") + " #" + it.str("number") },
+        source?.let { it.str("forge") + "  " + it.str("headRepository") + " #" + it.str("number") },
         detail.str("branchName"), detail.str("worktreePath", workspace.cwd),
     ).filter { it.isNotBlank() }.joinToString("\n")
     val canStart = !sending && !loading && error.isBlank() && m.info.canRunSetup(snapshot)
@@ -172,8 +172,8 @@ private fun SetupOutput(detail: Json) {
     SelectionContainer {
         Column(Modifier.padding(horizontal = 17.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (command in commands) {
-                val code = if (command.isNull("exitCode")) "" else " · " + ui("退出码 {0}", command.str("exitCode"))
-                Hint(command.str("index") + " · " + commandStatus(command.str("status")) + code)
+                val code = if (command.isNull("exitCode")) "" else "  " + ui("退出码 {0}", command.str("exitCode"))
+                Hint(command.str("index") + "  " + commandStatus(command.str("status")) + code)
                 Text(command.str("command"), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                 Hint(command.str("cwd"))
             }

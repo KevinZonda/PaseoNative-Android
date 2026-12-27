@@ -78,7 +78,7 @@ class DaemonAdminTest {
     @Test fun diagnosticsOmitLogTailPathsAndUnknownFields() {
         val report = "Daemon process\n  PATH: /secret\n  RSS: 32 MB\nSystem\n  token: secret\n" +
             "  CPU cores: 8\nTools\n  Error: secret\nSystem\n  CPU cores: injected"
-        assertEquals(mapOf("Daemon process" to listOf("RSS · 32 MB"), "System" to listOf("CPU cores · 8")),
+        assertEquals(mapOf("Daemon process" to listOf("RSS  32 MB"), "System" to listOf("CPU cores  8")),
             daemonMetrics(report))
     }
 
@@ -86,6 +86,6 @@ class DaemonAdminTest {
         val result = reloadSummary(json("appliedPaths" to JSONArray(listOf("active")),
             "restartRequiredPaths" to JSONArray(listOf("later")),
             "overrideControlledPaths" to JSONArray(listOf("override"))))
-        assertEquals(listOf("active", "later", "override"), result.lines().map { it.substringAfter(" · ") })
+        assertEquals(listOf("active", "later", "override"), result.lines().map { it.substringAfter("  ") })
     }
 }

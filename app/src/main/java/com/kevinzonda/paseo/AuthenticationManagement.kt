@@ -29,7 +29,7 @@ internal fun Json.accountSummary(): String {
             if (status.str("via") == "env_override")
                 ui("由主机环境变量提供，清除后可管理登录。") + " " + status.str("envKey") else "",
             stamp(status.str("expiresAt")).takeIf { it.isNotEmpty() }?.let { ui("{0} 到期", it) }.orEmpty(),
-        ).filter(String::isNotBlank).joinToString(" · ")
+        ).filter(String::isNotBlank).joinToString("  ")
         "sign_in_required" -> when (status.str("reason")) {
             "missing" -> ui("未登录")
             "expired" -> ui("登录已过期")
@@ -49,7 +49,7 @@ internal fun AuthenticationManagement(m: PaseoModel, close: () -> Unit) {
     }
     val editable = host.info.canEditAuthentication()
     LaunchedEffect(host.revision) { host.observeSources() }
-    Sheet(ui("服务登录与授权") + " · " + host.client.host.name, close) {
+    Sheet(ui("服务登录与授权") + "  " + host.client.host.name, close) {
         val sources = host.sources
         when {
             host.failed -> Hint(ui("无法读取登录服务，请检查连接和权限。"))
@@ -101,7 +101,7 @@ private fun ServiceLoginDialog(login: ServiceLogin, close: () -> Unit) {
             Panel {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(login.host.client.host.name + " · " + source.str("label"))
+                    Text(login.host.client.host.name + "  " + source.str("label"))
                     Hint(source.accountSummary())
                     if (login.notice.isNotBlank()) Hint(login.notice)
                     if (login.pending.isNotEmpty()) Hint(ui("正在核对并提交…"))

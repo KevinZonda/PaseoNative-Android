@@ -42,7 +42,7 @@ internal fun ArchiveSelection(m: PaseoModel, workspace: Json, dismiss: () -> Uni
     }
     if (confirm) {
         val choice = remember { ids }
-        Confirm(ui("归档所选的 {0} 个会话", choice.size), c.host.name + " · " + workspace.title,
+        Confirm(ui("归档所选的 {0} 个会话", choice.size), c.host.name + "  " + workspace.title,
             { confirm = false }, ui("归档"), dangerous = true) {
             if (m.daemon !== c || !m.info.workspaceAllows("workspace.manage")) return@Confirm
             dismiss()

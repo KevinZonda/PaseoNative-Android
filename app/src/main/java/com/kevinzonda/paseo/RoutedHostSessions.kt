@@ -101,10 +101,10 @@ private fun RoutedReply(
         }
     }
     if (sending) BusyLine(Modifier.fillMaxWidth())
-    else if (input.isNotBlank()) Line(I.Send, ui("发送消息"), ui("目标主机 · {0}", name)) { pending = true }
+    else if (input.isNotBlank()) Line(I.Send, ui("发送消息"), ui("目标主机 {0}", name)) { pending = true }
     if (notice.isNotBlank()) Hint(notice, Modifier.padding(16.dp))
     if (pending) Confirm(ui("发送到「{0}」？", agent.title),
-        name + " · " + (host ?: info).str("serverId") + "\n" + ui("若有任务正在运行，消息将排队等待。"),
+        name + "  " + (host ?: info).str("serverId") + "\n" + ui("若有任务正在运行，消息将排队等待。"),
         { pending = false }, ui("发送")) {
         if (sending || client.closed.isCompleted) return@Confirm
         val text = input

@@ -114,7 +114,7 @@ internal fun TerminalProfiles(
             val anchor = rememberCouiMenuAnchor()
             var open by remember(profile) { mutableStateOf(false) }
             Box {
-                Action(I.MoreHoriz, ui("更多操作 · {0}", title), Modifier.couiMenuAnchor(anchor), muted) {
+                Action(I.MoreHoriz, ui("{0} 的更多操作", title), Modifier.couiMenuAnchor(anchor), muted) {
                     anchor.open { open = true }
                 }
                 Menu(

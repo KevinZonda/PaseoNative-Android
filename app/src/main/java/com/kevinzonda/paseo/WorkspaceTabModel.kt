@@ -58,7 +58,7 @@ internal data class WorkspaceGroup(
         val title = tab.title.ifBlank { ui("终端") }
         if (matching.size < 2) return title
         val short = title.substringAfterLast('/').substringAfterLast('\\')
-        return short + " · " + (matching.indexOfFirst { it.id == tab.id } + 1)
+        return short + " " + (matching.indexOfFirst { it.id == tab.id } + 1)
     }
 
     fun encode(workspace: String) =

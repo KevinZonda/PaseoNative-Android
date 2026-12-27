@@ -221,7 +221,7 @@ private fun HostDirectory(
             host.str("version"), host.obj("error").str("message"))
         var expanded by remember(directory, id) { mutableStateOf(false) }
         Panel {
-            Line(I.Computer, name, details.filter { it.isNotBlank() && it != name }.joinToString(" · "),
+            Line(I.Computer, name, details.filter { it.isNotBlank() && it != name }.joinToString("  "),
                 unlimitedSubtitle = true, end = {
                     Icon(if (expanded) I.ExpandLess else I.ExpandMore, null)
                 }) { expanded = !expanded }

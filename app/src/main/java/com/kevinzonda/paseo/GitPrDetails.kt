@@ -49,17 +49,17 @@ internal fun PrDetails(
         if (timelineArgs != null)
             Line(I.ChatBubbleOutline, ui("评论与评审"), pr.str("reviewDecision")) { timeline = true }
         if (actions.isNotEmpty()) {
-            Line(I.Merge, actions.map { it.title() }.distinct().joinToString(" · "), pr.str("mergeable")) {
+            Line(I.Merge, actions.map { it.title() }.distinct().joinToString(ui("、")), pr.str("mergeable")) {
                 if (actions.size == 1) pending = actions.first() else choose = true
             }
         }
     }
     val checks = pr.rows("checks")
-    Section(ui("检查 · ") + pr.str("checksStatus", pr.str("mergeable")))
+    Section(ui("检查 ") + pr.str("checksStatus", pr.str("mergeable")))
     Panel {
         checks.forEach { check ->
             val detail = listOf(check.str("status"), check.str("workflow"), check.str("duration"))
-                .filter(String::isNotBlank).joinToString(" · ")
+                .filter(String::isNotBlank).joinToString("  ")
             val link = m.prLink(check.str("url"))
             Line(I.TaskAlt, check.str("name"), detail,
                 click = if (pr.prCheckArgs(cwd, check, features) != null) ({ selected = check }) else link)
@@ -88,7 +88,7 @@ internal fun PrDetails(
                         val path = location.str("path") + location.str("line").let { if (it.isEmpty()) "" else ":$it" }
                         val label = listOf(row.str("author"), row.str("reviewState")).filter(String::isNotBlank)
                         val text = listOf(path, row.str("body")).filter(String::isNotBlank)
-                        Line(I.ChatBubbleOutline, label.joinToString(" · "), text.joinToString("\n"),
+                        Line(I.ChatBubbleOutline, label.joinToString("  "), text.joinToString("\n"),
                             unlimitedSubtitle = true, click = m.prLink(row.str("url")))
                     }
                     if (result.optBoolean("truncated")) item { Hint(ui("仅显示部分内容")) }

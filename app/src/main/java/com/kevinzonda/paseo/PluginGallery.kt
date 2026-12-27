@@ -31,7 +31,7 @@ internal fun PluginGallery(m: PaseoModel) {
         val host = m.active?.name.orEmpty()
         val ask: (PluginChange) -> Unit = { if (!busy) pending = it }
 
-        Screen(m, ui("插件 · {0}", host), buttons = {
+        Screen(m, ui("插件 {0}", host), buttons = {
             if (!busy && client != null) {
                 if (access.catalog) Action(I.Code, ui("客户端插件目录")) { catalog = true }
                 if (access.installDirectory)
@@ -67,7 +67,7 @@ internal fun PluginGallery(m: PaseoModel) {
             }
         }
         pending?.let { op ->
-            Confirm(ui("{0}？", op.label), ui("主机 {0} · 将影响所有客户端\n{1}", host, pluginDisplay(op.detail)), { pending = null }, op.label, dangerous = true) {
+            Confirm(ui("{0}？", op.label), ui("将影响主机 {0} 的所有客户端\n{1}", host, pluginDisplay(op.detail)), { pending = null }, op.label, dangerous = true) {
                 if (busy || client == null || m.daemon !== client || !access.manage) return@Confirm
                 busy = true
                 scope.launch {
@@ -125,7 +125,7 @@ private fun InstalledPlugins(m: PaseoModel, plugins: List<Json>, access: PluginA
             Panel {
                 Line(I.Extension, p.str("name", p.id),
                     listOf(status, version, if (p.optBoolean("required")) ui("必需") else "", p.id)
-                        .filter(String::isNotBlank).joinToString(" · ")
+                        .filter(String::isNotBlank).joinToString("  ")
                 ) { selected = p }
             }
         }
@@ -176,7 +176,7 @@ private fun PluginDetails(
                     }
                 }) { data ->
                     val text = data.rows("entries").takeLast(100).joinToString("\n") {
-                        "${it.str("timestamp")} ${it.str("stream")} · ${it.str("message")}"
+                        "${it.str("timestamp")} ${it.str("stream")}  ${it.str("message")}"
                     }
                     SelectionContainer(Modifier.padding(horizontal = 16.dp)) {
                         Hint(pluginDisplay(text.takeLast(16000)).ifBlank { ui("暂无日志") })

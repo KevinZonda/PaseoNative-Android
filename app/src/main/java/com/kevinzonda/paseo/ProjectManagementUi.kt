@@ -82,7 +82,7 @@ private fun ProjectSuggestions(m: PaseoModel, c: Daemon, projects: List<Json>, s
             val title = row.str("displayName", row.str("rootPath"))
             val sources = row.values("providerIds").joinToString(", ")
             val add = ProjectAccess(m.info).add
-            Line(if (add) I.Add else I.Folder, title, row.str("rootPath") + "\n" + sources + " · " +
+            Line(if (add) I.Add else I.Folder, title, row.str("rootPath") + "\n" + sources + "  " +
                 ui("{0} 个会话", displayCount(row.optInt("sessionCount"))), unlimitedSubtitle = true,
                 click = if (add) ({ candidate = row }) else null)
         }
@@ -192,7 +192,7 @@ private fun ProjectEditor(m: PaseoModel, c: Daemon, project: Json, close: () -> 
     }
 
     Sheet(name, close) {
-        Hint(c.host.name + " · " + project.str("projectRootPath"), Modifier.padding(horizontal = 17.dp))
+        Hint(c.host.name + "  " + project.str("projectRootPath"), Modifier.padding(horizontal = 17.dp))
         if (error.isNotBlank()) Line(I.ErrorOutline, ui("请求失败"), error, palette.error, unlimitedSubtitle = true)
         if (busy) {
             BusyLine()
@@ -233,12 +233,12 @@ private fun ProjectRemovalSheet(
     val action = if (risk.warnings.isEmpty()) ui("移除项目") else ui("接受风险并强制移除项目")
     Sheet(action, close) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(c.host.name + " · " + name)
+            Text(c.host.name + "  " + name)
             Hint(project.str("projectRootPath"))
             Text(ui("将归档此项目下的全部工作区和会话，停止任务，并移除项目记录。主机可能运行清理脚本并永久删除托管的工作树或目录。"), color = palette.error)
             val affected = m.agents.filter { it.str("workspaceId") in risk.workspaces }
             val running = risk.workspaces.keys.sumOf { workspaceRunningTasks(it, affected).size }
-            Text(ui("当前会话 {0} · 运行中 {1}", displayCount(affected.size), displayCount(running)))
+            Text(ui("当前有 {0} 个会话，{1} 个运行中", displayCount(affected.size), displayCount(running)))
             val pending = affected.count { m.hasPendingFiles(it.id) }
             if (pending > 0) Text(ui("{0} 个会话的待发附件会被移除。", displayCount(pending)), color = palette.error)
             risk.workspaces.forEach { (id, path) ->

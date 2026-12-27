@@ -131,7 +131,7 @@ internal data class Attention(
             val subject = (agent?.title ?: n.str("title")).replace('\n', ' ').take(80)
             return Attention(
                 AlertRoute(host, ws, id, terminal), reason,
-                if (terminal || subject.isBlank()) action else "$action · $subject",
+                if (terminal || subject.isBlank()) action else "$action  $subject",
                 n.str("body", action).take(300), p.str("timestamp"),
             )
         }

@@ -497,7 +497,7 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
                         ui("上轮用量"),
                         ui("输入 ") +
                             displayCount(usage.optLong("inputTokens")) +
-                            ui("  ·  输出 ") +
+                            ui("  输出 ") +
                             displayCount(usage.optLong("outputTokens")) +
                             " tokens",
                     )

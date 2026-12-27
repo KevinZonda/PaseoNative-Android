@@ -35,8 +35,8 @@ private var activePreview by mutableStateOf<Any?>(null)
 internal fun richMediaOrigin(target: RichTarget): String =
     when {
         target.external ->
-            runCatching { URI(target.raw).host }.getOrNull()?.let { ui("外部链接 · {0}", it) } ?: ui("外部链接")
-        target.outside -> ui("工作区外 · {0}", target.path.substringBefore('?'))
+            runCatching { URI(target.raw).host }.getOrNull()?.let { ui("外部链接 {0}", it) } ?: ui("外部链接")
+        target.outside -> ui("工作区外 {0}", target.path.substringBefore('?'))
         else -> ui("主机文件")
     }
 
@@ -92,7 +92,7 @@ internal fun RichMedia(
                 Column(Modifier.weight(1f)) {
                     MediaText(title, strong = true)
                     MediaText(
-                        if (open) "$name · $source" else ui("点击加载{0} · {1}", name, source),
+                        if (open) ui("{0}（{1}）", name, source) else ui("点击加载{0}（{1}）", name, source),
                         color = muted,
                         lines = 2,
                     )

@@ -32,12 +32,12 @@ internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginCha
             index.rows("categories").forEach { categoryOption(it.str("slug"), it.str("label")) }
         }
         LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            item { Hint(index.obj("registry").str("name", ui("插件目录")) + ui(" · {0} 项", rows.size)) }
+            item { Hint(index.obj("registry").str("name", ui("插件目录")) + ui(" {0} 项", rows.size)) }
             if (rows.isEmpty()) item { Empty(I.Extension, ui("没有匹配的插件")) }
             items(rows) { p ->
                 Panel {
                     Line(I.Extension, p.listingText("name"),
-                        "${p.id} · ${p.obj("artifact").pluginVersion()}\n${p.listingText("description")}",
+                        "${p.id}  ${p.obj("artifact").pluginVersion()}\n${p.listingText("description")}",
                         end = { if (p.id in installed) Tag(ui("已安装")) else Tag(ui("详情")) }
                     ) { selected = p }
                 }
@@ -69,12 +69,12 @@ private fun ListingDetails(p: Json, installed: Boolean, canInstall: Boolean, ask
     val review = p.obj("review")
     val notes = review.rows("notes")
     val requirements = p.obj("requirements")
-    val description = "${p.id} · @${p.obj("author").str("github")}\n$source\n$version"
+    val description = "${p.id}  @${p.obj("author").str("github")}\n$source\n$version"
     SelectionContainer { Hint(pluginDisplay(description)) }
     Text(p.listingText("description"), Modifier.padding(vertical = 10.dp))
     if (requirements.length() > 0)
-        Hint(ui("版本要求 · Paseo {0} · App {1}", requirements.str("paseo", "—"), requirements.str("app", "—")))
-    Section(ui("审核 · {0}", review.str("status", ui("未提供审核信息"))))
+        Hint(ui("需要 Paseo {0} 和 App {1}", requirements.str("paseo", "—"), requirements.str("app", "—")))
+    Section(ui("审核 {0}", review.str("status", ui("未提供审核信息"))))
     (notes + review.rows("capabilities")).forEach {
         Text(it.str("summary"))
         if (it.str("details").isNotBlank()) Hint(it.str("details"))

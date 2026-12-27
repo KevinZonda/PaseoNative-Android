@@ -22,8 +22,8 @@ internal fun PairingLinkHost(m: PaseoModel) {
         val busy = m.sending || m.uploading || m.tabs.submitting
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Hint(ui("请向发送者核对主机和公钥指纹。仅在信任该主机时继续。"))
-            Text(ui("主机 ID · {0}", endpoint.id))
-            Text(ui("中继 · {0}://{1}", relay.scheme, relay.rawAuthority))
+            Text(ui("主机 ID {0}", endpoint.id))
+            Text(ui("中继 {0}://{1}", relay.scheme, relay.rawAuthority))
             Hint(ui("主机公钥指纹（SHA-256）\n{0}", fingerprint))
             Field(name, ui("主机名称（可选）")) { name = it }
             when {

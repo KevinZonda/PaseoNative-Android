@@ -61,7 +61,7 @@ private fun ProfileAppearance(profile: Json, update: (Json) -> Unit) {
     val tint = profile.profileColor()
     val iconName = ui(profileIcons[icon]?.second ?: "默认")
     val colorName = ui(profileColors[color]?.label ?: "默认")
-    Line(profile.profileIcon(), ui("外观"), "$iconName · $colorName", color = tint, end = {
+    Line(profile.profileIcon(), ui("外观"), "$iconName  $colorName", color = tint, end = {
         Box(Modifier.size(18.dp).background(tint, CircleShape))
         Icon(if (expanded) I.ExpandLess else I.ExpandMore, if (expanded) ui("收起") else ui("展开"),
             Modifier.padding(start = 10.dp).size(18.dp), muted)

@@ -9,7 +9,7 @@ class RichMediaTest {
     fun credentialsAndQueriesAreNeverShownInTheSource() {
         val path = "https://host.example/video.mp4?access_token=private#title"
         val source = richMediaOrigin(RichTarget(path, path, RichKind.VIDEO, external = true))
-        assertEquals("外部链接 · host.example", source)
+        assertEquals("外部链接 host.example", source)
         val malformed = "https://a b/foo?token=secret"
         assertEquals(
             "外部链接",
@@ -22,7 +22,7 @@ class RichMediaTest {
         val path = "C:/shared/plan.pdf"
         val target = RichTarget(path, path, RichKind.PDF)
         assertEquals("主机文件", richMediaOrigin(target))
-        assertEquals("工作区外 · C:/shared/plan.pdf", richMediaOrigin(target.copy(outside = true)))
+        assertEquals("工作区外 C:/shared/plan.pdf", richMediaOrigin(target.copy(outside = true)))
     }
 
     @Test

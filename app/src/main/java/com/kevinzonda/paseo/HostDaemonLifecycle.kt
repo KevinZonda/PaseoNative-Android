@@ -37,7 +37,7 @@ internal fun replacementReady(previous: Json, current: Json, version: String?, k
         val pending = current.rows("terminalCleanupUnconfirmed")
         check(current.optJSONArray("terminalCleanupUnconfirmed")?.length() == 0) {
             ui("已重启，以下终端进程尚未确认关闭，请在主机上检查。\n") +
-                pending.joinToString("\n") { "PID ${it.optInt("pid")} · ${it.str("role")} · ${it.str("reason")} ${it.str("detail")}" }
+                pending.joinToString("\n") { "PID ${it.optInt("pid")}  ${it.str("role")}  ${it.str("reason")} ${it.str("detail")}" }
         }
     }
     return true
@@ -117,7 +117,7 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
     var pending by remember(c, m.info) { mutableStateOf<WorkerAction?>(null) }
     var running by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    Section("Daemon · " + m.info.str("version"))
+    Section("Daemon " + m.info.str("version"))
     if (message.isNotBlank()) Text(message, Modifier.padding(12.dp))
     if (running) {
         BusyLine(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
@@ -141,7 +141,7 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
             WorkerAction.Stop -> ui("停止后可能需要在主机上手动启动 Daemon。")
             else -> ""
         }
-        Confirm(action.title + "？", ui("{0} · {1}\n{2}所有设备的连接及运行中任务可能中断。{3}", host.name, host.endpoint.host, update, risk),
+        Confirm(action.title + "？", ui("{0}  {1}\n{2}所有设备的连接及运行中任务可能中断。{3}", host.name, host.endpoint.host, update, risk),
             { pending = null }, action.title, dangerous = true) {
             if (running) return@Confirm
             running = true

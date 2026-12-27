@@ -44,7 +44,7 @@ internal fun SessionFilterButton(
                 expanded = expanded,
                 anchor = anchor,
                 items = choices.map { (option, count) ->
-                    CouiMenuItem(option, "${option.label} · $count", selected = option == filter)
+                    CouiMenuItem(option, "${option.label} $count", selected = option == filter)
                 },
                 showSelectionCheckmark = true,
                 onDismissRequest = { expanded = false },
@@ -260,7 +260,7 @@ internal fun NavigationMenus(
                                 ui("打开会话"),
                                 listOf(a.cwd, stamp(a.str("updatedAt")))
                                     .filter { it.isNotBlank() }
-                                    .joinToString(" · "),
+                                    .joinToString("  "),
                             ) {
                                 dismiss()
                                 open(a)

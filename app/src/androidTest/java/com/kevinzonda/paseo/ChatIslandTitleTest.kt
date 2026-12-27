@@ -39,7 +39,7 @@ class ChatIslandTitleTest {
         show(motion = true)
         compose.onAllNodes(hasClickAction()).assertCountEquals(1)
         compose.onNodeWithText("Chat", useUnmergedTree = true).performTouchInput { click() }
-        compose.onNodeWithText("Project · Demo", useUnmergedTree = true).performTouchInput { click() }
+        compose.onNodeWithText("Project  Demo", useUnmergedTree = true).performTouchInput { click() }
         compose.onNodeWithContentDescription(ui("离线"), useUnmergedTree = true).performTouchInput { click() }
         compose.runOnIdle {
             assertEquals(3, tabs)
@@ -52,7 +52,7 @@ class ChatIslandTitleTest {
         val node = compose.onNodeWithText("Chat").fetchSemanticsNode()
         assertEquals(ui("连接状态"), node.config[SemanticsActions.OnLongClick].label)
         compose.onNodeWithText("Chat", useUnmergedTree = true).performTouchInput { longClick() }
-        compose.onNodeWithText("Project · Demo", useUnmergedTree = true).performTouchInput { longClick() }
+        compose.onNodeWithText("Project  Demo", useUnmergedTree = true).performTouchInput { longClick() }
         compose.runOnIdle {
             assertEquals(0, tabs)
             assertEquals(2, connections)

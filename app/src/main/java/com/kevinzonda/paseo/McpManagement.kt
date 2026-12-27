@@ -140,7 +140,7 @@ internal fun McpManagement(m: PaseoModel, close: () -> Unit) {
     if (state.rights.manage) LaunchedEffect(state.revision) {
         state.watch(ACCESS, "mcp_server.access.changed")
     }
-    Sheet(ui("MCP 服务器") + " · " + state.client.host.name, { if (!state.busy) close() }) {
+    Sheet(ui("MCP 服务器") + "  " + state.client.host.name, { if (!state.busy) close() }) {
         if (state.busy) {
             Hint(ui("正在核对并提交…"), Modifier.padding(20.dp))
             return@Sheet
@@ -185,7 +185,7 @@ private fun McpStatus(state: McpSheet, status: Json) {
             unlimitedSubtitle = true)
         if (config.publicUrl.isNotBlank()) Line(I.Devices, ui("公共网址"), config.publicUrl)
         status.optJSONObject("tunnel")?.let { tunnel ->
-            Line(I.Devices, config.provider + " · " + tunnel.str("state"),
+            Line(I.Devices, config.provider + "  " + tunnel.str("state"),
                 listOf(tunnel.str("error"), tunnel.str("detail"), tunnel.str("url"),
                     if (tunnel.str("stability") == "ephemeral") ui("隧道重启后地址会改变。") else "")
                     .filter(String::isNotBlank).joinToString("\n"), unlimitedSubtitle = true)
@@ -202,7 +202,7 @@ private fun McpStatus(state: McpSheet, status: Json) {
 
 private fun McpConfig.authSummary() = when {
     open -> ui("未启用身份验证。任何可连接的人都将获得以下权限。") + "\n" + defaults.summary()
-    oauth && bearer -> "OAuth · Bearer"
+    oauth && bearer -> "OAuth / Bearer"
     oauth -> "OAuth"
     else -> "Bearer"
 }
@@ -245,7 +245,7 @@ private fun McpSettings(state: McpSheet, original: McpConfig) {
             }
             if (providers == null) Hint(ui("正在加载…"))
             if (providers?.isEmpty() == true) Hint(ui("未获取到隧道提供方。"))
-            if (config.provider.isNotBlank()) Hint(ui("当前隧道 · {0}", config.provider))
+            if (config.provider.isNotBlank()) Hint(ui("当前隧道 {0}", config.provider))
         }
         Section(ui("身份验证"))
         if (rights.manage) {
@@ -263,15 +263,15 @@ private fun McpSettings(state: McpSheet, original: McpConfig) {
             else -> ""
         }
         Hint(if (config.open) config.authSummary() else
-            config.authSummary() + "\n" + ui("默认权限") + " · " + config.defaults.summary(), Modifier.padding(16.dp))
+            config.authSummary() + "\n" + ui("默认权限") + "  " + config.defaults.summary(), Modifier.padding(16.dp))
         if (problem.isNotEmpty()) Text(problem, Modifier.padding(16.dp), color = palette.error)
         Cta(ui("保存"), problem.isEmpty() && patch.length() > 0, Modifier.padding(16.dp)) {
             val summary = listOf(
                 if (config.enabled) ui("已启用") else ui("已停用"),
-                ui("公共网址") + " · " + config.publicUrl.trim().ifEmpty { ui("无") },
-                ui("公网隧道") + " · " + config.provider.ifEmpty { ui("无") },
+                ui("公共网址") + "  " + config.publicUrl.trim().ifEmpty { ui("无") },
+                ui("公网隧道") + "  " + config.provider.ifEmpty { ui("无") },
                 config.authSummary(),
-                if (config.open) "" else ui("默认权限") + " · " + config.defaults.summary(),
+                if (config.open) "" else ui("默认权限") + "  " + config.defaults.summary(),
             )
             state.pending = McpAction(ui("配置 MCP 服务器"), summary.filter(String::isNotBlank).joinToString("\n"),
                 "mcp_server.configure.request", patch, before = original)
@@ -315,7 +315,7 @@ private fun Json.displayField(key: String) = str(key).filterNot {
 }.take(256)
 
 private fun Json.browser() = listOf(
-    ui("核对验证码 · {0}", str("verificationCode")), ui("{0} 到期", mcpTime(str("expiresAt"))),
+    ui("核对验证码 {0}", str("verificationCode")), ui("{0} 到期", mcpTime(str("expiresAt"))),
     displayField("redirectHost"), displayField("clientName"),
 ).joinToString("\n")
 
@@ -349,10 +349,10 @@ private fun McpCredentials(state: McpSheet, access: Json) {
         val expiry = item.str("expiresAt")
         val used = item.str("lastUsedAt")
         val summary = listOf(
-            if (item.str("authKind") == "oauth") "OAuth · " + item.displayField("redirectHost") else ui("Bearer 令牌"),
+            if (item.str("authKind") == "oauth") "OAuth " + item.displayField("redirectHost") else ui("Bearer 令牌"),
             item.values("permissions").summary(),
             ui("{0} 创建", mcpTime(item.str("createdAt"))),
-            if (used.isBlank()) ui("尚未使用") else ui("最近使用 · {0}", mcpTime(used)),
+            if (used.isBlank()) ui("尚未使用") else ui("最近使用 {0}", mcpTime(used)),
             if (expiry.isBlank()) ui("永不过期") else ui("{0} 到期", mcpTime(expiry)),
         ).joinToString("\n")
         Panel(Modifier.padding(top = 8.dp)) {
@@ -399,7 +399,7 @@ private fun McpGrantEditor(state: McpSheet, form: McpGrantForm) {
                 else -> grant.fields()
             }
             val detail = when {
-                token -> label.trim() + " · " + mcpDuration(days)
+                token -> label.trim() + "  " + mcpDuration(days)
                 form.approval != null -> form.approval.browser()
                 else -> ui("拿到批准码的人可以授权一次登录。")
             }

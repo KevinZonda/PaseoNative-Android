@@ -29,7 +29,7 @@ internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (Stri
     if (w.str("archivingAt").isNotBlank() && m.info.canUndoArchive())
         UndoArchiveEntry(m, w, running = true)
     if (m.info.obj("features").optBoolean("workspaceLabels") && m.info.workspaceAllows("workspace.read"))
-        Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(" · ")) {
+        Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(ui("、"))) {
             setMenu("workspaceLabels")
         }
     val request = workspaceAttentionRequest(m.info, w.str("status")) ?: return
@@ -105,7 +105,7 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
         json("workspaceId" to w.id, "label" to label, "assigned" to assigned),
     )
 
-    Sheet(ui("工作区标签 · ") + w.title, close) {
+    Sheet(ui("工作区标签 ") + w.title, close) {
         val padding = Modifier.padding(16.dp)
         if (saving) {
             Hint(ui("正在保存…"), padding)

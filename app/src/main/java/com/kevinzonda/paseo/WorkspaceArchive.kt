@@ -20,7 +20,7 @@ internal fun workspaceArchiveRisk(response: Json, workspace: String): WorkspaceA
         val params = warning.obj("params")
         val message = warning.getString("message")
         val plugin = warning.obj("plugin").str("name")
-        if (plugin.isNotEmpty()) ui("插件 {0} · {1}", plugin, message)
+        if (plugin.isNotEmpty()) ui("插件 {0}  {1}", plugin, message)
         else when (warning.str("code")) {
             "agents.running" -> ui("{0} 个正在运行的任务将被停止。", displayCount(params.getInt("count")))
             "worktree.unpushed_submodule_commits" -> ui("子模块中有 {0} 个未推送的提交可能丢失。", displayCount(params.getInt("count")))
@@ -28,7 +28,7 @@ internal fun workspaceArchiveRisk(response: Json, workspace: String): WorkspaceA
             "worktree.uncommitted_changes" ->
                 ui("{0} 个文件的未提交改动将丢失。", displayCount(params.getInt("files"))) +
                     "（${gitLineCounts(params, " / ")}）"
-            "check_failed" -> error(ui("归档检查未通过 · {0}", message))
+            "check_failed" -> error(ui("归档检查未通过 {0}", message))
             else -> message.ifBlank { error(ui("无法识别主机风险提示")) }
         }
     }
@@ -95,7 +95,7 @@ private suspend fun PaseoModel.archiveWorkspace(
         if (undo != null) {
             owner.pendingArchives[w.id] = undo
             dismiss()
-            notice = AppNotice(ui("正在归档工作区 · {0}", w.title), undoArchive = undo)
+            notice = AppNotice(ui("正在归档工作区 {0}", w.title), undoArchive = undo)
         }
         val response = c.rpc(
             "archive_workspace_request",
@@ -113,8 +113,8 @@ private suspend fun PaseoModel.archiveWorkspace(
         }
         undo?.archivedAt = time
         val left = response.optJSONObject("directoryLeftBehind")
-        val text = if (left != null) ui("已归档，目录未移除 · ") + left.str("path") + " · " + left.str("reason")
-            else ui("已归档工作区 · ") + w.title
+        val text = if (left != null) ui("已归档，未移除目录 ") + left.str("path") + ui("，") + left.str("reason")
+            else ui("已归档工作区 ") + w.title
         if (undo == null || undo.valid && !undo.undoing) notice = AppNotice(text, undoArchive = undo)
         refresh(c)
         // A workspace removal may arrive before or instead of the individual agent removals.
@@ -152,10 +152,10 @@ internal fun ArchiveWorkspaceDialog(m: PaseoModel, w: Json, dismiss: () -> Unit)
     }
     Sheet(ui("归档整个工作区？"), dismiss) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("${c.host.name} · ${w.title}")
+            Text("${c.host.name}  ${w.title}")
             Hint(w.cwd.ifBlank { w.id })
             Hint(ui("将归档此工作区及其中的会话，并停止运行中的任务。主机可能执行清理脚本并删除不再使用的 Paseo 托管工作树或目录。恢复工作区无法找回已删除的文件。"))
-            Text(ui("当前会话 {0} · 运行中 {1}", displayCount(agents.size), displayCount(running.size)))
+            Text(ui("当前有 {0} 个会话，{1} 个运行中", displayCount(agents.size), displayCount(running.size)))
             running.forEach { Text("• " + it.title, color = palette.error) }
             if (pending > 0) Text(ui("{0} 个会话的待发附件会被移除。", displayCount(pending)), color = palette.error)
             val checked = risk

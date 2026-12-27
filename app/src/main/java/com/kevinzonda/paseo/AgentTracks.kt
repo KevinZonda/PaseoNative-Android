@@ -160,5 +160,5 @@ internal suspend fun archiveChildren(
         ui("已归档 {0} 个", archived),
         if (archived < selection.size) ui("{0} 个未归档", selection.size - archived) else null,
         failure.take(150).ifBlank { null },
-    ).joinToString(" · ")
+    ).joinToString("  ")
 }

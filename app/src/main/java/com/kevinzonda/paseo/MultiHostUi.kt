@@ -18,14 +18,14 @@ internal fun HostSession.summary(): String {
         if (running > 0) ui("{0} 个运行中", running) else null,
         if (waiting > 0) ui("{0} 个等待中", waiting) else null,
         if (approvals > 0) ui("{0} 个待批准", approvals) else null,
-    ).joinToString(" · ")
+    ).joinToString(ui("，"))
 }
 
 internal fun PaseoModel.hostStatus(host: Host) =
     listOfNotNull(
         connections.find { it.host.uid == host.uid }?.summary() ?: ui("未连接"),
         host.endpoint.description,
-    ).joinToString(" · ")
+    ).joinToString("  ")
 
 internal data class HostProjects(val owner: HostSession, val projects: List<NavigationProject>)
 
@@ -65,7 +65,7 @@ internal fun LazyListScope.otherHosts(
         for (project in projects) for (section in project.workspaces) {
             val w = section.workspace
             if (w.id.isNotBlank()) item("$prefix/workspace/${w.id}") {
-                val name = if (project.nested) "${project.name} · ${w.title}" else project.name
+                val name = if (project.nested) "${project.name}  ${w.title}" else project.name
                 Box(Modifier.navigationRow(this)) {
                     Line(I.FolderOpen, name, w.workspaceWaitingLabel().orEmpty(), end = { Hint(displayCount(section.agents.size)) }) {
                         guard {
@@ -139,7 +139,7 @@ private fun ScheduleSummary(m: PaseoModel, owner: HostSession) {
         failed -> ui("无法读取计划，请重试")
         schedules == null -> ui("正在加载")
         rows.isEmpty() -> ui("暂无计划任务")
-        else -> ui("{0} 个计划 · ", rows.size) + if (expanded) ui("收起") else ui("展开")
+        else -> ui("{0} 个计划  ", rows.size) + if (expanded) ui("收起") else ui("展开")
     }
     fun manage() {
         if (d != null && d === owner.daemon && m.activateHost(owner.host)) m.navigate(Page.Schedules)
@@ -158,7 +158,7 @@ private fun ScheduleSummary(m: PaseoModel, owner: HostSession) {
                 Line(
                     I.Schedule,
                     schedule.str("name", schedule.str("prompt", ui("计划任务"))),
-                    listOf(schedule.str("status"), schedule.str("nextRunAt")).filter { it.isNotBlank() }.joinToString(" · "),
+                    listOf(schedule.str("status"), schedule.str("nextRunAt")).filter { it.isNotBlank() }.joinToString("  "),
                 ) { manage() }
             }
         }

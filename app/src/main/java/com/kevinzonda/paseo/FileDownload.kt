@@ -54,7 +54,7 @@ internal fun mediaDownload(m: PaseoModel, target: RichTarget): () -> Unit {
     if (confirm) {
         Confirm(
             ui("读取工作区外的文件？"),
-            ui("主机 · ") + m.active?.name.orEmpty() + "\n" + target.path,
+            ui("主机 ") + m.active?.name.orEmpty() + "\n" + target.path,
             { confirm = false },
             ui("下载文件"),
         ) { m.downloadLink(link) }
@@ -109,7 +109,7 @@ internal fun PaseoModel.downloadFile(
                     }
                 }
             }
-            notice = AppNotice(ui("已下载 · {0}", saved.name), saved)
+            notice = AppNotice(ui("已下载 {0}", saved.name), saved)
         } finally {
             download = null
         }
@@ -176,7 +176,7 @@ internal fun DownloadStatus(m: PaseoModel, modifier: Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                ui("正在下载 · {0}", task.name),
+                ui("正在下载 {0}", task.name),
                 Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

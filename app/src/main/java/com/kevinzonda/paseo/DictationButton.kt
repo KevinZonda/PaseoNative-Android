@@ -127,7 +127,7 @@ internal fun DictationButton(
         title = when {
             processing -> ui("正在转写…")
             seconds < 0 -> ui("正在连接语音服务…")
-            else -> ui("录音中 · {0} 秒", seconds)
+            else -> ui("录音中 {0} 秒", seconds)
         },
         message = transcript.takeLast(160).ifBlank { ui("由主机 {0} 转写，最长 5 分钟", m.active?.name.orEmpty()) },
         confirmAction = CouiDialogAction(

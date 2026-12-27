@@ -109,7 +109,7 @@ internal fun LazyListScope.archiveSection(
     val name = source.client.host.name
     val label = if (sessions) ui("当前工作区的归档会话") else ui("归档工作区")
     val visible = if (compact) source.rows.take(3) else source.rows
-    if (visible.isNotEmpty()) item { Section("$label · $name", Modifier.padding(horizontal = 12.dp)) }
+    if (visible.isNotEmpty()) item { Section("$label  $name", Modifier.padding(horizontal = 12.dp)) }
     items(visible) { row ->
         val detail =
             if (sessions) listOf(row.str("provider"), row.cwd)
@@ -118,18 +118,18 @@ internal fun LazyListScope.archiveSection(
         Line(
             I.Unarchive,
             row.title,
-            (listOf(name, time) + detail).filter { it.isNotBlank() }.joinToString(" · "),
+            (listOf(name, time) + detail).filter { it.isNotBlank() }.joinToString("  "),
         ) { restore(row) }
     }
     item {
         when {
-            source.loading -> Line(I.History, ui("搜索中…"), "$name · $label")
+            source.loading -> Line(I.History, ui("搜索中…"), "$name  $label")
             source.failure.isNotBlank() ->
-                Line(I.Refresh, ui("{0} · 重试", name), source.failure) { source.attempt++ }
+                Line(I.Refresh, ui("重试 {0}", name), source.failure) { source.attempt++ }
             compact && (source.more || visible.size < source.rows.size) ->
                 Line(I.ExpandMore, ui("查看全部归档"), name, click = showAll)
-            source.more -> Line(I.ExpandMore, ui("加载更多"), "$name · $label") { source.attempt++ }
-            source.truncated -> Line(I.Info, ui("请缩小搜索范围"), ui("{0} · 主机不支持继续加载", name))
+            source.more -> Line(I.ExpandMore, ui("加载更多"), "$name  $label") { source.attempt++ }
+            source.truncated -> Line(I.Info, ui("请缩小搜索范围"), ui("{0} 不支持继续加载", name))
         }
     }
 }

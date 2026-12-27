@@ -21,7 +21,7 @@ internal val Endpoint.kind: RouteKind
     }
 
 internal val Endpoint.description: String
-    get() = kind.label + " · " + URI(url).rawAuthority
+    get() = kind.label + " " + URI(url).rawAuthority
 
 internal fun sameDaemonKey(a: String, b: String): Boolean =
     runCatching { a.bytes64().contentEquals(b.bytes64()) }.getOrDefault(false)

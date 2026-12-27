@@ -56,9 +56,9 @@ internal fun AttachmentGrid(
     val subtitle =
         when (access) {
             GalleryAccess.None -> null
-            GalleryAccess.Selected -> ui("本机最近添加 · 部分授权")
-            GalleryAccess.Photos -> ui("本机最近添加 · 仅照片")
-            GalleryAccess.Videos -> ui("本机最近添加 · 仅视频")
+            GalleryAccess.Selected -> ui("本机最近添加（部分授权）")
+            GalleryAccess.Photos -> ui("本机最近添加（仅照片）")
+            GalleryAccess.Videos -> ui("本机最近添加（仅视频）")
             GalleryAccess.Full -> ui("本机最近添加")
         }
     // A moving sheet crosses many heights during a drag. Keep its controls stable until resize.

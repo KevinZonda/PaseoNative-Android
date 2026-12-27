@@ -142,13 +142,13 @@ internal class NotificationController(private val model: PaseoModel) {
         val hosts = model.connections
         return hosts.flatMap { owner ->
             if (owner.daemon == null) return@flatMap emptyList()
-            val prefix = if (hosts.size > 1) owner.host.name.replace('\n', ' ').take(30) + " · " else ""
+            val prefix = if (hosts.size > 1) owner.host.name.replace('\n', ' ').take(30) + "  " else ""
             owner.foregroundAgents.filter { it.busy && it.rows("pendingPermissions").isEmpty() }.map { a ->
                 val runningTool = if (owner.daemon === model.daemon && a.id == model.agentId)
                     model.entries.takeLast(12).lastOrNull {
                         it.type == "tool_call" && it.item.str("status") in listOf("running", "in_progress")
                     } else null
-                val activity = runningTool?.let { " · " + toolKind(it).label }.orEmpty()
+                val activity = runningTool?.let { "  " + toolKind(it).label }.orEmpty()
                 prefix + a.title.replace('\n', ' ').take(60) + activity
             }
         }
@@ -205,7 +205,7 @@ internal class NotificationController(private val model: PaseoModel) {
             owner.foregroundAgents.none { it.id == parsed.route.target }) return
         val workspace = owner.spaces.firstOrNull { it.id == parsed.route.space }
         val location = listOfNotNull(d.host.name, workspace?.title)
-            .joinToString(" · ").replace('\n', ' ').take(60)
+            .joinToString("  ").replace('\n', ' ').take(60)
         val item = parsed.copy(location = location)
         val route = item.route
         fun focused() = visible && route.isFocused(model.active?.uid, model.workspaceId, focus())

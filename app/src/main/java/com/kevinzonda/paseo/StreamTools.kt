@@ -133,7 +133,7 @@ internal fun toolSummary(tools: List<Entry>): String {
             if (other > 0) add(ui("{0} 次其他操作", displayCount(other)))
             if (isEmpty() && reasoning) add(ui("思考过程"))
         }
-        .joinToString(" · ")
+        .joinToString(ui("，"))
 }
 
 @Composable
@@ -204,7 +204,7 @@ internal fun StreamDisclosure(
             .semantics {
                 if (!leaf) {
                     val disclosure = if (expanded) ui("已展开") else ui("已收起")
-                    stateDescription = if (shimmer) ui("运行中") + " · " + disclosure else disclosure
+                    stateDescription = if (shimmer) ui("运行中") + ui("，") + disclosure else disclosure
                 } else if (shimmer) stateDescription = ui("运行中")
             }
             .clickable(onClick = click)
@@ -517,7 +517,7 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
                 if (!d.isNull("durationMs")) add(displayQuantity(d.str("durationMs")) + " ms")
                 else if (!d.isNull("durationSeconds")) add(displayQuantity(d.str("durationSeconds")) + ui(" 秒"))
             }
-            section(ui("统计"), count.joinToString(" · "))
+            section(ui("统计"), count.joinToString(ui("，")))
             section(ui("匹配文件"), d.values("filePaths").take(80).joinToString("\n"))
             section(ui("结果"), d.str("content"))
             section(

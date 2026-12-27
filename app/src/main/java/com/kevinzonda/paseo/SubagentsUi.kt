@@ -84,7 +84,7 @@ fun SubagentDock(
             "running" -> ui("{0} 个运行中", running)
             "error" -> ui("{0} 个失败", failed)
             "completed" -> ui("已完成")
-            else -> ui("子代理 · {0}", children.size + managed.size)
+            else -> ui("子代理 {0}", children.size + managed.size)
         }
     val maxWidth = (LocalConfiguration.current.screenWidthDp / 2 - 48).coerceAtLeast(96).dp
     val show = children.isNotEmpty() || managed.isNotEmpty()
@@ -205,7 +205,7 @@ internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Com
                 listOfNotNull(nested?.childTitle, child.str("description"), child.str("subtitle"))
                     .filter { it.isNotBlank() && it != child.childTitle }
                     .distinct()
-                    .joinToString(" · ")
+                    .joinToString("  ")
             if (desc.isNotEmpty())
                 Text(
                     desc,
@@ -264,7 +264,7 @@ private fun ChildProgress(
                 animate = online,
             )
         Text(
-            listOf(text, elapsed, action).filter { it.isNotEmpty() }.joinToString(" · "),
+            listOf(text, elapsed, action).filter { it.isNotEmpty() }.joinToString("  "),
             color = if (status == "failed") palette.error else muted,
             fontSize = 13.sp,
             maxLines = 1,
@@ -361,7 +361,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                     state::refreshDetail,
                     Modifier.align(Alignment.TopCenter).background(palette.surface, CircleShape),
                 ) {
-                    Text(ui("同步失败 · 重试"))
+                    Text(ui("同步失败，点按重试"))
                 }
             fun jumpToLatest() {
                 scope.launch {

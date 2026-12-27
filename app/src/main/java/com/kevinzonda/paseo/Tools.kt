@@ -111,7 +111,7 @@ fun Archive(m: PaseoModel) {
 internal fun RestoreAgentDialog(m: PaseoModel, a: Json, dismiss: () -> Unit) {
     val client = m.daemon ?: return
     val page = m.page
-    Confirm(ui("恢复会话？"), "${client.host.name} · ${a.title}", dismiss, ui("恢复")) {
+    Confirm(ui("恢复会话？"), "${client.host.name}  ${a.title}", dismiss, ui("恢复")) {
         if (m.daemon !== client || m.page != page) return@Confirm
         if (!m.info.obj("features").optBoolean("unarchiveAgent")) {
             m.error = ui("主机不支持恢复会话")
@@ -211,7 +211,7 @@ fun Usage(m: PaseoModel) {
         Form {
             if (client == null) Hint(m.status, Modifier.padding(16.dp))
             else if (quotas) HostQuota(m, client, refresh)
-            Section(ui("最近一轮 · 各会话"))
+            Section(ui("各会话的最近一轮"))
             val agents = m.agents.filter { it.optJSONObject("lastUsage") != null }
             if (agents.isEmpty()) Empty(I.DataUsage, ui("暂无用量记录"))
             else
@@ -222,7 +222,7 @@ fun Usage(m: PaseoModel) {
                             I.ChatBubbleOutline,
                             a.title,
                             ui(
-                                "输入 {0} · 输出 {1} tokens",
+                                "输入 {0}  输出 {1} tokens",
                                 displayCount(u.optLong("inputTokens")),
                                 displayCount(u.optLong("outputTokens")),
                             ),

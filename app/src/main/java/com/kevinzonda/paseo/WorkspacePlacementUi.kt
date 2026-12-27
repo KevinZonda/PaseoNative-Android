@@ -234,7 +234,7 @@ private fun RefSearch(
                 prs.forEach { pr ->
                     Line(I.ForkRight, "#${pr.optInt("number")} ${pr.str("title")}",
                         listOf(pr.str("projectPath"), pr.str("headRefName"), pr.str("state"))
-                            .filter(String::isNotBlank).joinToString(" · ")) { pick("pr", pr.prSummary()) }
+                            .filter(String::isNotBlank).joinToString("  ")) { pick("pr", pr.prSummary()) }
                 }
             } else {
                 val refs = result.branchOptions(!p.newBranch)

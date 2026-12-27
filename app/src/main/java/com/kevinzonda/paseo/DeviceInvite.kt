@@ -112,7 +112,7 @@ internal fun ShareDeviceInvite(invite: DeviceInvite, close: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(ui("一次性邀请 · {0} 到期", stamp(invite.expiry.toString())),
+                            Text(ui("一次性邀请将于 {0} 到期", stamp(invite.expiry.toString())),
                                 fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
                             if (!wide && qr?.isFailure != true)
                                 InviteCode(qr?.getOrNull(), Modifier.widthIn(max = edge).fillMaxWidth().aspectRatio(1f))

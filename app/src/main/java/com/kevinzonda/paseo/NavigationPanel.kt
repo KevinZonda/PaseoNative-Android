@@ -168,7 +168,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 filter == NavigationFilter.Waiting || filter == NavigationFilter.Background ||
                 (!split && !searching && filter != NavigationFilter.All))
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Hint(filter.label + " · " + total, Modifier.weight(1f))
+                    Hint(filter.label + " " + total, Modifier.weight(1f))
                     Action(I.Close, ui("取消筛选")) { filter = NavigationFilter.All }
                 }
             LazyColumn(

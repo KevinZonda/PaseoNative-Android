@@ -29,7 +29,7 @@ internal data class ReviewLine(
 ) {
     val number get() = if (type == "remove") old else new
     val side get() = if (type == "remove") "old" else "new"
-    val location get() = ui("{0} · {1}第 {2} 行", path, if (side == "old") ui("旧") else ui("新"), number)
+    val location get() = ui("{0}（{1}第 {2} 行）", path, if (side == "old") ui("旧") else ui("新"), number)
 
     fun context() = json(
         "oldLineNumber" to (old ?: Json.NULL),

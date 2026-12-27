@@ -117,7 +117,7 @@ internal class HostEdits(
 internal fun HostSettings(m: PaseoModel, host: Host) {
     var section by remember { mutableStateOf<HostSection?>(null) }
     val c = m.daemon
-    Section(ui("主机设置 · ") + host.name)
+    Section(ui("主机设置 ") + host.name)
     Panel {
         when {
             c == null -> Line(I.Dns, ui("连接主机后可管理"), m.status)
@@ -132,7 +132,7 @@ internal fun HostSettings(m: PaseoModel, host: Host) {
     }
     val selected = section ?: return
     Sheet(selected.heading, { section = null }) {
-        Hint(host.name + " · " + host.endpoint.host, Modifier.padding(12.dp))
+        Hint(host.name + "  " + host.endpoint.host, Modifier.padding(12.dp))
         val read = m.info.hostAllows("daemon.read")
         val manage = m.info.hostAllows("daemon.manage")
         when {
@@ -141,7 +141,7 @@ internal fun HostSettings(m: PaseoModel, host: Host) {
             else -> key(c, manage, selected) {
                 val scope = rememberCoroutineScope()
                 val edits = remember { HostEdits(m, c, scope) }
-                if (!manage) Hint(ui("只读 · 当前设备没有主机管理权限"), Modifier.padding(12.dp))
+                if (!manage) Hint(ui("当前设备没有主机管理权限，仅可查看"), Modifier.padding(12.dp))
                 if (selected == HostSection.Skills) {
                     HostSkills(edits)
                 } else {

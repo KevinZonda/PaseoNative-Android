@@ -102,7 +102,7 @@ private fun ProviderOptionSheet(
         }
         if (open || controls.isNotEmpty() || problem.isNotBlank() || options.length() > 0) {
             val summary = if (problem.isNotBlank()) ui("加载失败")
-                else controls.joinToString(" · ") { it.field.str("label", it.key) }
+                else controls.joinToString(ui("、")) { it.field.str("label", it.key) }
             Line(I.Tune, ui("提供方选项"), summary) { open = true }
         }
         if (open) Sheet(ui("提供方选项"), { open = false }) {

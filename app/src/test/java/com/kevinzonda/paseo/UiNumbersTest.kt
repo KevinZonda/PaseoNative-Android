@@ -49,7 +49,7 @@ class UiNumbersTest {
             "content" to "123456",
         )
         assertEquals(
-            listOf("123456", "1,234 个文件 · 45,678 处匹配 · 5,000.75 ms", "123456"),
+            listOf("123456", "1,234 个文件，45,678 处匹配，5,000.75 ms", "123456"),
             toolDetails(json("detail" to search)).map { it.text },
         )
     }

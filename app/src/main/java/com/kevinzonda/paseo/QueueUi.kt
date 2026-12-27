@@ -27,9 +27,9 @@ internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, 
         val label = when {
             state.error -> ui("队列异常")
             state.paused && state.count == 0 -> ui("队列暂停")
-            state.paused -> ui("已暂停 · {0}", count)
+            state.paused -> ui("已暂停 {0}", count)
             state.sending -> ui("正在发送")
-            else -> ui("排队 · {0}", count)
+            else -> ui("排队 {0}", count)
         }
         TaskDockButton(
             backdrop, m.glass,
@@ -93,7 +93,7 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
                     msg.optJSONObject("providerSwitch")?.let { ui("切换至 ") + it.str("provider") },
                     if (msg.str("state") == "dispatching") ui("正在发送") else null,
                 )
-                if (details.isNotEmpty()) Hint(details.joinToString(" · "), Modifier.padding(horizontal = 20.dp))
+                if (details.isNotEmpty()) Hint(details.joinToString("  "), Modifier.padding(horizontal = 20.dp))
                 FlowRow(Modifier.padding(horizontal = 12.dp)) {
                     LinkButton(enabled = available, onClick = { selected = msg.id to "promote" }) {
                         Text(ui("立即发送"))

@@ -95,7 +95,7 @@ private fun ProviderInstallation(
     }
     val busy = sending || update?.running == true
     val missing = entry.obj("instanceSettings").requiredProviderSecret()
-    if (missing != null) Line(I.Lock, missing.str("label", missing.str("key")) + ui(" · 未设置"))
+    if (missing != null) Line(I.Lock, missing.str("label", missing.str("key")) + ui("（未设置）"))
     else Request(m, client, provider, revision, load = {
         it.rpc("provider.installation.inspect.request", fields().put("refresh", revision > 0))
     }) { payload ->
@@ -134,7 +134,7 @@ private fun ProviderInstallation(
                 else -> ui("无法确定更新状态")
             }
             val body = (check.values("versions").distinct() + check.str("message")).filter { it.isNotBlank() }
-            if (check.length() > 0) Line(I.Info, state, body.joinToString(" · "), unlimitedSubtitle = true)
+            if (check.length() > 0) Line(I.Info, state, body.joinToString("  "), unlimitedSubtitle = true)
         }
         if (installed && installation.optBoolean("canUpdate") && access.manage && observing && !busy) {
             Line(I.Download, ui("在主机上更新")) { confirm = true }

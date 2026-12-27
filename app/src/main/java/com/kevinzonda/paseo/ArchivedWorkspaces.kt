@@ -30,7 +30,7 @@ internal fun archivedFromHistory(entries: List<Json>, active: Set<String>): List
 
 private fun archiveOverview(row: Json) =
     listOf(row.str("projectName"), row.str("branch"), stamp(row.str("archivedAt")))
-        .filter { it.isNotBlank() }.joinToString(" · ")
+        .filter { it.isNotBlank() }.joinToString("  ")
 
 @Composable
 internal fun ArchivedWorkspaces(m: PaseoModel, query: String) {
@@ -144,7 +144,7 @@ internal suspend fun PaseoModel.undoVerifiedArchive(
 }
 
 internal fun archiveUndoDetail(client: Daemon, title: String) =
-    client.host.name + " · " + title + "\n" +
+    client.host.name + "  " + title + "\n" +
         ui("将取消正在进行的归档或恢复工作区，以及本次一同归档的会话。可能运行项目脚本，已删除的文件无法找回。")
 
 @Composable
@@ -232,9 +232,9 @@ internal fun RestoreWorkspaceDialog(m: PaseoModel, archived: Json, dismiss: () -
     DisposableEffect(c, id) { onDispose { visible = false } }
     Sheet(ui("恢复工作区？"), dismiss) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("${c.host.name} · ${archived.title}")
+            Text("${c.host.name}  ${archived.title}")
             Hint(archiveOverview(archived) + "\n" + id)
-            archived.rows("agents").firstOrNull()?.let { Hint(ui("最近会话 · ") + it.title) }
+            archived.rows("agents").firstOrNull()?.let { Hint(ui("最近会话 ") + it.title) }
             when {
                 !m.info.obj("features").optBoolean("workspaceRecovery") -> Hint(ui("主机不支持恢复工作区"))
                 !m.info.workspaceAllows("workspace.manage", hub = true) -> Hint(ui("当前账号没有恢复工作区的权限"))

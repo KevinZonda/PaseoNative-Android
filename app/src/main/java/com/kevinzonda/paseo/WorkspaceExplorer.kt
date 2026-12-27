@@ -249,7 +249,7 @@ internal class WorkspaceTree(
         fun appendFolder(parent: String, level: Int) {
             val folder = folders[parent]
             if (folder == null) {
-                add(TreeRow.Status(parent, level, if (client == null) ui("离线 · 未缓存") else ui("正在加载…")))
+                add(TreeRow.Status(parent, level, if (client == null) ui("已离线，暂无缓存") else ui("正在加载…")))
                 return
             }
             if (folder.error != null) {

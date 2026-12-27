@@ -141,7 +141,7 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
                     val item = reply.getJSONObject("invitation")
                     invite = DeviceInvite(item.id, Instant.parse(item.getString("expiresAt")), target, reply.getString("token"))
                 } else {
-                    message = ui("已完成 · ") + change.op.title
+                    message = ui("已完成 ") + change.op.title
                 }
             }
         } catch (e: Exception) {
@@ -172,7 +172,7 @@ internal fun DeviceAccessEntry(m: PaseoModel) {
     if (open && available && client != null) key(client, host.uid) {
         val state = remember { AccessSheetState(m, client, host) }
         LaunchedEffect(state) { state.watch() }
-        Sheet(ui("设备与授权 · ") + host.name, { open = false }) { AccessContents(state) }
+        Sheet(ui("设备与授权 ") + host.name, { open = false }) { AccessContents(state) }
     }
 }
 
@@ -236,7 +236,7 @@ private fun AccessContents(state: AccessSheetState) {
     access.people.forEach { person ->
         val self = person.id == access.currentId
         Section(if (self) ui("我的账号") else ui("共享账号"))
-        Line(I.Person, person.name, person.role + " · " + person.id.takeLast(6))
+        Line(I.Person, person.name, person.role + "  " + person.id.takeLast(6))
         if (self) {
             RenameAccessPerson(person, access, ask)
             key(state.client, person.id, person.avatarRevision) {
@@ -252,7 +252,7 @@ private fun AccessContents(state: AccessSheetState) {
                 online == false -> ui("离线")
                 else -> ui("已授权")
             }
-            Line(I.Devices, device.name, ui("{0} · 最近使用 ", status) + stamp(device.lastUsed), end = {
+            Line(I.Devices, device.name, ui("{0}  最近使用 ", status) + stamp(device.lastUsed), end = {
                 device.signOut?.let { action ->
                     LinkButton({ ask(action) }) { Text(ui("退出"), color = palette.error) }
                 }
@@ -320,7 +320,7 @@ private fun AccessChange.explanation(access: HostAccess): String {
         AccessOperation.Evict -> ui("断开「{0}」的当前连接。设备凭据仍有效，可以重新连接。", session!!.description)
         AccessOperation.Scope -> if (workspaceId == null)
             ui("移除「{0}」的所有项目、工作区和路径限制。账号权限仍然生效。", session!!.description)
-            else ui("将「{0}」的范围替换为工作区「{1}」。原有的项目和路径限制会被清除。", session!!.description, subject + " · " + workspaceId)
+            else ui("将「{0}」的范围替换为工作区「{1}」。原有的项目和路径限制会被清除。", session!!.description, subject + "  " + workspaceId)
         AccessOperation.Protect -> ui("本机将保持登录。其他未验证连接可能断开，中继将永久要求验证。")
         AccessOperation.Open -> if (access.password) ui("关闭后主机密码仍有效，中继仍要求验证。")
             else ui("任何可以直连主机的人都能以所有者身份访问。中继仍要求验证。")

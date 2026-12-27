@@ -81,7 +81,7 @@ class ProviderOperationsTest {
 
     @Test fun amountsKeepZeroAndOmitUnknownValues() {
         assertEquals("已用 0%", json("usedPct" to 0).providerAmounts())
-        assertEquals("剩余 0.5 USD · 上限 2 USD",
+        assertEquals("剩余 0.5 USD，上限 2 USD",
             json("remaining" to 0.5, "limit" to 2, "unit" to "usd").providerAmounts())
         assertEquals("", Json("""{"usedPct":null,"remainingPct":null}""").providerAmounts())
     }

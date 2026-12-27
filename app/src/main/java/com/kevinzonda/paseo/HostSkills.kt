@@ -71,8 +71,8 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
     val changes = current.rows("ops").filter { it.str("kind") in setOf("add", "update") }
     Hint(when (state) {
         "not-installed" -> ui("尚未安装")
-        "up-to-date" -> ui("已安装 {0} 项 · 已是最新", installed.size)
-        else -> ui("已安装 {0} 项 · 与保存的选择或内置版本有差异", installed.size)
+        "up-to-date" -> ui("已安装 {0} 项，已是最新", installed.size)
+        else -> ui("已安装 {0} 项，与保存的选择或内置版本有差异", installed.size)
     }, Modifier.padding(12.dp))
     if (editable && choice == initial) {
         if ((state == "not-installed" || changes.isNotEmpty()) && available.any { it in initial.selected }) {

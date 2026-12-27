@@ -80,7 +80,7 @@ internal fun WorkspaceDrawer(
                     ) {
                         val count = changes.files?.size ?: 0
                         FilterTabs(
-                            listOf(ui("文件"), ui("改动") + if (count > 0) " · ${displayCount(count)}" else ""),
+                            listOf(ui("文件"), ui("改动") + if (count > 0) " ${displayCount(count)}" else ""),
                             position.tab.ordinal,
                             Modifier.weight(1f),
                         ) {
@@ -143,7 +143,7 @@ private fun ExplorerDiff(
     }
     val files = changes.files
     when {
-        m.daemon == null && files == null && changes.git != false -> Empty(I.CloudOff, ui("离线 · 未缓存"))
+        m.daemon == null && files == null && changes.git != false -> Empty(I.CloudOff, ui("已离线，暂无缓存"))
         changes.error != null -> Empty(I.ErrorOutline, ui("无法读取改动"), changes.error.orEmpty())
         changes.git == false -> Empty(I.FolderOpen, ui("当前目录不是 Git 仓库"))
         files == null -> BusyLine()
@@ -258,7 +258,7 @@ private fun ExplorerFiles(
                 focus.clearFocus()
             } else open(it)
         }
-    } else if (!tree.ready && client == null) Empty(I.CloudOff, ui("离线 · 未缓存"))
+    } else if (!tree.ready && client == null) Empty(I.CloudOff, ui("已离线，暂无缓存"))
     else if (!tree.ready) BusyLine()
     else {
         val list = savedScroll(state.treeScroll) { state.treeScroll = it }
@@ -327,7 +327,7 @@ internal fun ExplorerSearch(query: String, cwd: String, state: ExplorerPosition,
     ) {
         if (query.isNotBlank()) {
             Text(
-                ui("搜索范围 · ") + rootName,
+                ui("搜索范围 ") + rootName,
                 color = muted,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,

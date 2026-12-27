@@ -69,7 +69,7 @@ class CommandShimmerTest {
         val running = ui("运行中")
         compose.onNodeWithText(running).assertDoesNotExist()
         compose.onNodeWithContentDescription(running).assertDoesNotExist()
-        compose.onNodeWithText(command).assert(hasStateDescription(running + " · " + ui("已收起")))
+        compose.onNodeWithText(command).assert(hasStateDescription(running + ui("，") + ui("已收起")))
         compose.runOnIdle { motion.value = false }
         compose.onNodeWithText(running).assertIsDisplayed()
         compose.runOnIdle {
@@ -79,7 +79,7 @@ class CommandShimmerTest {
         compose.onNodeWithText(running).assertIsDisplayed()
         compose.onNodeWithText(command).assert(hasStateDescription(ui("已收起")))
         compose.runOnIdle { connected.value = true }
-        compose.onNodeWithText(command).assert(hasStateDescription(running + " · " + ui("已收起")))
+        compose.onNodeWithText(command).assert(hasStateDescription(running + ui("，") + ui("已收起")))
         compose.runOnIdle {
             entries.value = listOf(tool(1, "completed"))
         }
@@ -105,7 +105,7 @@ class CommandShimmerTest {
         entries.value = listOf(tool(1, "executing"), read)
         showTools()
         val summary = compose.onNodeWithText(toolSummary(entries.value))
-        summary.assert(hasStateDescription(ui("运行中") + " · " + ui("已收起")))
+        summary.assert(hasStateDescription(ui("运行中") + ui("，") + ui("已收起")))
         compose.onNodeWithContentDescription(ui("运行中")).assertDoesNotExist()
         compose.runOnIdle { entries.value = listOf(tool(1, "completed"), read) }
         summary.assert(hasStateDescription(ui("已收起")))

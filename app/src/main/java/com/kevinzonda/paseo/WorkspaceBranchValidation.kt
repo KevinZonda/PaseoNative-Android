@@ -29,8 +29,8 @@ internal fun Json.branchHint(ref: String, newBranch: Boolean): String {
         !optBoolean("exists") -> ui("未找到同名的本地或 origin 分支")
         ref.startsWith("refs/heads/") && optBoolean("isRemote") -> ui("未找到本地分支 {0}", localBranch(ref))
         ref.startsWith("refs/remotes/") && !optBoolean("isRemote") -> ""
-        optBoolean("isRemote") -> ui("远端分支 · {0}", resolved)
-        else -> ui("本地分支 · {0}", resolved)
+        optBoolean("isRemote") -> ui("远端分支 {0}", resolved)
+        else -> ui("本地分支 {0}", resolved)
     }
 }
 

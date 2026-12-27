@@ -106,10 +106,10 @@ internal fun RouteEditor(
                 RouteKind.Tailscale -> Hint(ui("请先连接 Tailscale，再输入电脑的 MagicDNS 名称或 100.x 地址。默认端口为 6767。"))
             }
             if (relay && form.manual) {
-                Field(form.authority, ui("中继地址 · host:443")) { form.authority = it; form.password = "" }
+                Field(form.authority, ui("中继地址（host:443）")) { form.authority = it; form.password = "" }
                 Field(form.serverId, ui("主机 ID")) { form.serverId = it; form.password = "" }
-                Field(form.publicKey, ui("主机公钥 · Base64")) { form.publicKey = it; form.password = "" }
-                Field(form.route, ui("路由 ID · v3 必填，v2 留空"), secret = true) {
+                Field(form.publicKey, ui("主机公钥（Base64）")) { form.publicKey = it; form.password = "" }
+                Field(form.route, ui("路由 ID（v3 必填，v2 留空）"), secret = true) {
                     form.route = it
                     form.password = ""
                 }
@@ -154,7 +154,7 @@ internal fun RouteEditor(
                 if (parsed != null) {
                     if (!form.retain) Hint(ui("请核对主机 ID 与公钥指纹，确认可信后再连接。"))
                     Text(parsed.description, color = accent)
-                    Hint(ui("主机 ID · {0}", parsed.id))
+                    Hint(ui("主机 ID {0}", parsed.id))
                     Hint(ui("主机公钥指纹（SHA-256）\n{0}", parsed.fingerprint()))
                     if (parsed.invite.isNotBlank()) Hint(ui("链接包含邀请，连接时会向主机提交邀请。"))
                 }

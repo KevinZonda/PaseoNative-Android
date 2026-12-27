@@ -203,12 +203,12 @@ internal fun hostAccess(
                 (deviceKey.isNotEmpty() && it.str("publicKeyB64") == deviceKey)
             val identified = info.has("currentCredentialId") ||
                 (deviceKey.isNotEmpty() && it.str("publicKeyB64").isNotEmpty())
-            val name = it.displayName() + " · " + it.id.takeLast(6)
+            val name = it.displayName() + "  " + it.id.takeLast(6)
             val signOut = if (canTouch(id) && identified && !current)
                 AccessChange(AccessOperation.SignOut, it.id, "$label / $name") else null
             SavedDevice(it.id, name, it.str("lastUsedAt"), current, signOut)
         }.sortedWith(compareByDescending<SavedDevice> { it.current }.thenByDescending { it.lastUsed })
-        val target = "$label · $role · ${id.takeLast(6)}"
+        val target = "$label  $role  ${id.takeLast(6)}"
         val pair = if (manager && canTouch(id) && permissions.isNotEmpty() && held.containsAll(permissions))
             AccessChange(AccessOperation.Pair, id, target, permissions) else null
         val remove = if (manager && id != me.id && id != "owner" && devices.none { it.current })
@@ -221,7 +221,7 @@ internal fun hostAccess(
         val target = it.str("targetAccountId")
         val person = people.find { p -> p.id == target }
         val role = person?.role ?: if ("access.manage" in it.values("targetPermissions")) ui("管理者") else ui("协作者")
-        val name = it.str("targetLabel", person?.name ?: ui("新成员")) + " · $role · " + it.id.takeLast(6)
+        val name = it.str("targetLabel", person?.name ?: ui("新成员")) + "  $role  " + it.id.takeLast(6)
         val revoke = if (canTouch(target)) AccessChange(AccessOperation.Revoke, it.id, name) else null
         PendingInvite(it.id, name, expires, revoke)
     }.sortedBy { it.expiresAt }

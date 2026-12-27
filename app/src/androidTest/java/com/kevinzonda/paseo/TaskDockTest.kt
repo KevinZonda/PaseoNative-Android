@@ -40,7 +40,7 @@ class TaskDockTest {
                             repeat(count) { index ->
                                 TaskDockSlot(index) {
                                     TaskDockButton(backdrop, glass, { clicks++ }, Modifier.testTag("pill$it")) {
-                                        Text("Tasks · $it", Modifier.testTag("label$it"))
+                                        Text("Tasks $it", Modifier.testTag("label$it"))
                                     }
                                 }
                             }

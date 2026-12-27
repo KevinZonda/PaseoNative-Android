@@ -104,7 +104,7 @@ internal fun QuestionCard(
             }
         }
         if (sheet) {
-            Sheet(ui("回答问题 · {0}/{1}", draft.index + 1, questions.size), { sheet = false }) {
+            Sheet(ui("回答问题 {0}/{1}", draft.index + 1, questions.size), { sheet = false }) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { Form() }
             }
         }
@@ -206,7 +206,7 @@ internal fun QuestionHistory(entry: Entry, answeredAsync: Boolean, highlight: St
         else -> ui("问答记录")
     }
     StreamDisclosure(if (record.answered) I.CheckCircle else I.ChatBubbleOutline,
-        listOf(label, record.summary).filter(String::isNotBlank).joinToString(" · "),
+        listOf(label, record.summary).filter(String::isNotBlank).joinToString("  "),
         expanded, { expanded = !expanded })
     TranscriptDetails(expanded, pin) {
         SelectionContainer {

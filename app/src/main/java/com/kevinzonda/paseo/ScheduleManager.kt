@@ -27,9 +27,9 @@ private fun scheduleStatus(status: String) = when (status) {
 }
 
 private fun ScheduleForm.description() = buildString {
-    if (cron) append("$timing · $timezone")
+    if (cron) append("$timing ($timezone)")
     else append(ui("每 {0} ", timing) + if (milliseconds) ui("毫秒") else ui("分钟"))
-    if (limit.isNotBlank()) append(ui(" · 最多 {0} 次", limit))
+    if (limit.isNotBlank()) append(ui("，最多 {0} 次", limit))
 }
 
 @Composable
@@ -134,11 +134,11 @@ private fun ScheduleDetails(
             if (project != null) {
                 val details = buildString {
                     append(listOf(project.provider, project.model, project.mode, project.thinking)
-                        .filter { it.isNotBlank() }.joinToString(" · "))
+                        .filter { it.isNotBlank() }.joinToString("  "))
                     if (m.info.obj("features").optBoolean("workspaceMultiplicity")) {
                         if (isNotEmpty()) append('\n')
                         append(if (project.worktree) ui("独立工作树") else ui("本地目录"))
-                        append(if (project.archive) ui(" · 完成后自动归档") else ui(" · 保留工作区"))
+                        append(if (project.archive) ui("，完成后自动归档") else ui("，保留工作区"))
                     }
                 }
                 Line(I.FolderOpen, project.cwd, details, unlimitedSubtitle = true)
@@ -159,7 +159,7 @@ private fun ScheduleDetails(
         else -> {
             val op = action
             val label = mapOf("pause" to ui("暂停"), "resume" to ui("继续"), "delete" to ui("删除"), "run-once" to ui("运行一次"))[op]
-            Confirm(ui("{0}？", label), daemon.host.name + " · " + title, close) { perform(op) }
+            Confirm(ui("{0}？", label), daemon.host.name + "  " + title, close) { perform(op) }
         }
     }
 }

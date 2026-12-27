@@ -5,6 +5,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AppLanguageTest {
+    @Test fun compactCountsKeepTheNumberAndLocalizeTheLabel() {
+        for ((label, english) in listOf(
+            "子代理 {0}" to "Subagents", "排队 {0}" to "Queued",
+            "定时 {0}" to "Scheduled", "后台 {0}" to "Background",
+        )) {
+            assertEquals("$english 12", formatUi(englishText(label), 12))
+        }
+        assertEquals("子代理 2", ui("子代理 {0}", 2))
+    }
+
     @Test fun systemAndExplicitLanguageSelections() {
         assertEquals("", AppLanguage.selection(null).tag)
         assertEquals("zh-CN", AppLanguage.selection(Locale.SIMPLIFIED_CHINESE).tag)

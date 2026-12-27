@@ -84,7 +84,7 @@ internal fun PluginSettings(m: PaseoModel, pluginId: String) {
     if (reset || save != null) {
         val values = save
         val label = if (values == null) ui("恢复默认设置") else ui("保存设置")
-        Confirm(ui("{0}？", label), ui("{0} · {1} / {2}\n将修改此主机所有客户端共享的设置。", m.active?.name, pluginId, id),
+        Confirm(ui("{0}？", label), ui("{0}  {1} / {2}\n将修改此主机所有客户端共享的设置。", m.active?.name, pluginId, id),
             { reset = false; save = null }, label) {
             runSettings { if (values == null) reset(revision) else write(revision, values) }
         }
@@ -139,7 +139,7 @@ internal fun PluginCounter(m: PaseoModel, id: String) {
     var detail by remember { mutableStateOf(ui("调用当前主机上的 increment 方法")) }
     var busy by remember { mutableStateOf(false) }
     Hint(detail)
-    Cta(ui("插件计数器 · {0}  +1", value), !busy) {
+    Cta(ui("插件计数器 {0}  +1", value), !busy) {
         if (busy || m.daemon !== client) return@Cta
         busy = true
         scope.launch {

@@ -65,7 +65,7 @@ internal fun GithubProjectSheet(
                     repositories.forEach { repo ->
                         val remote = cloneSource(repo.str("cloneUrl")) ?: return@forEach
                         val description = listOf(repo.str("visibility"), repo.str("description"))
-                            .filter(String::isNotBlank).joinToString(" · ")
+                            .filter(String::isNotBlank).joinToString("  ")
                         Line(I.ForkRight, repo.str("nameWithOwner"), description) { selection = remote }
                     }
                 }

@@ -392,7 +392,7 @@ internal fun CreateEntry(
     onChanged: () -> Unit,
 ) {
     Prompt(
-        (if (creating == "file") ui("新建文件") else ui("新建文件夹")) + if (path == ".") "" else " · $path",
+        (if (creating == "file") ui("新建文件") else ui("新建文件夹")) + if (path == ".") "" else "  $path",
         placeholder = ui("名称"),
         close = dismiss,
     ) { name ->
@@ -540,7 +540,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                                 Line(
                                     I.Commit,
                                     commit.str("subject"),
-                                    commit.str("shortSha") + " · " + commit.str("authorName"),
+                                    commit.str("shortSha") + "  " + commit.str("authorName"),
                                 ) {
                                     expanded = !expanded
                                 }

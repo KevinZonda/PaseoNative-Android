@@ -36,7 +36,7 @@ class TerminalProfilesTest {
                 }
             }
         }
-        fun more(title: String) = compose.onNodeWithContentDescription(ui("更多操作 · {0}", title))
+        fun more(title: String) = compose.onNodeWithContentDescription(ui("{0} 的更多操作", title))
         fun menu(label: String) = compose.onNodeWithText(ui(label))
         fun open(title: String) {
             more(title).performTouchInput { click() }

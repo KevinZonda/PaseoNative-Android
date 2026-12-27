@@ -3,7 +3,7 @@ package com.kevinzonda.paseo
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal class RequestTimeout(type: String) : IOException(ui("请求超时 · {0}", type))
+internal class RequestTimeout(type: String) : IOException(ui("请求超时 {0}", type))
 
 /** Each draft owns one operation at a time. Never match on the workspace or title alone. */
 internal class CreationProgress(val kind: String, val key: String) {

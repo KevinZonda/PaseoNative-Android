@@ -83,7 +83,7 @@ class StreamRowsTest {
         assertEquals(3, rows.indexOfFirst { it.containsId("tool:7") })
         assertEquals(entries, rows.flatMap { it.entries })
         assertTrue(rows[1].entries.single().isLaunch)
-        assertEquals("1 条命令 · 1 次读取 · 1 次修改", toolSummary(rows.first().entries))
+        assertEquals("1 条命令，1 次读取，1 次修改", toolSummary(rows.first().entries))
         assertEquals(listOf(false, false, true, true), rows.map { it.footer != null })
     }
 

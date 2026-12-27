@@ -55,8 +55,8 @@ internal fun WorkspaceChangesChip(summary: WorkspaceChangeSummary?, open: () -> 
     val fallback = ui("工作区改动")
     val label = when (val files = summary?.files) {
         null -> fallback
-        1 -> ui("工作区 · 1 个文件")
-        else -> ui("工作区 · {0} 个文件", displayCount(files))
+        1 -> ui("1 个文件有改动")
+        else -> ui("{0} 个文件有改动", displayCount(files))
     }
     val positive = green
     val negative = palette.error
@@ -75,7 +75,7 @@ internal fun WorkspaceChangesChip(summary: WorkspaceChangeSummary?, open: () -> 
     Row(
         Modifier.semantics {
             role = Role.Button
-            contentDescription = if (summary == null) action else "$action · ${caption.text}"
+            contentDescription = if (summary == null) action else action + ui("，") + caption.text
         }.tactile(open)
             .padding(vertical = 7.dp)
             .background(ink.copy(alpha = if (LocalDark.current) .08f else .045f), CircleShape)

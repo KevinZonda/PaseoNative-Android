@@ -40,7 +40,7 @@ class DownloadNoticeTest {
 
     private fun show(file: SavedDownload, launch: (Intent) -> Unit): PaseoModel {
         val model = compose.runOnIdle { PaseoModel(app).apply {
-            notice = AppNotice(ui("已下载 · {0}", file.name), file)
+            notice = AppNotice(ui("已下载 {0}", file.name), file)
         } }
         compose.setContent {
             if (!mounted) return@setContent
@@ -61,7 +61,7 @@ class DownloadNoticeTest {
         assertNotEquals(first.uri, second.uri)
         var opened: Intent? = null
         val model = show(first) { opened = it }
-        compose.runOnIdle { model.notice = AppNotice(ui("已下载 · {0}", second.name), second) }
+        compose.runOnIdle { model.notice = AppNotice(ui("已下载 {0}", second.name), second) }
         compose.onNodeWithText(ui("打开")).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(model.error.isEmpty()) }
         val intent = requireNotNull(opened)
@@ -78,7 +78,7 @@ class DownloadNoticeTest {
         compose.onNodeWithContentDescription(ui("关闭")).performClick()
         compose.runOnIdle {
             assertTrue(model.error.isEmpty())
-            model.notice = AppNotice(ui("已下载 · {0}", file.name), file)
+            model.notice = AppNotice(ui("已下载 {0}", file.name), file)
         }
         compose.onNodeWithText(ui("打开")).assertIsDisplayed()
         compose.runOnIdle { model.error = "ordinary message" }

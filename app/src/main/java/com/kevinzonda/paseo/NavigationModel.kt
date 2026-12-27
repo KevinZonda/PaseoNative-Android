@@ -87,7 +87,7 @@ internal fun navigationStatus(a: Json): String {
 }
 
 internal fun waitingLabel(count: Int) =
-    if (count > 0) ui("等待中 · {0}", count) else ui("等待中")
+    if (count > 0) ui("等待中 {0}", count) else ui("等待中")
 
 internal fun Json.workspaceWaitingLabel(): String? =
     if (str("status") == "waiting" || waitingCount > 0) waitingLabel(waitingCount) else null

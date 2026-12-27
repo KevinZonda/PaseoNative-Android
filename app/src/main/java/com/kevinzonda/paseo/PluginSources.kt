@@ -36,7 +36,7 @@ internal fun directoryInstall(path: String, manifest: Json, customId: String): P
     require(pluginIdPattern.matches(manifest.id)) { ui("插件清单中的 ID 无效") }
     val id = customId.ifBlank { manifest.id }
     require(pluginIdPattern.matches(id))
-    val detail = listOf(pluginTrust, actual, ui("清单 ID · {0}", manifest.id), ui("安装 ID · {0}", id))
+    val detail = listOf(pluginTrust, actual, ui("清单 ID {0}", manifest.id), ui("安装 ID {0}", id))
     return PluginChange(ui("安装"), detail.joinToString("\n"), "plugin.directory.install.request",
         json("path" to actual, "id" to id))
 }
@@ -45,8 +45,8 @@ internal fun sourceInstall(source: String, customId: String, ref: String): Plugi
     require(validPluginSource(source) && (customId.isEmpty() || pluginIdPattern.matches(customId)))
     require(ref.isEmpty() || validPluginSource(ref))
     val extra = listOfNotNull(
-        customId.takeIf(String::isNotBlank)?.let { ui("安装 ID · {0}", it) },
-        ref.takeIf(String::isNotBlank)?.let { "Git · $it" },
+        customId.takeIf(String::isNotBlank)?.let { ui("安装 ID {0}", it) },
+        ref.takeIf(String::isNotBlank)?.let { "Git $it" },
     )
     val op = installChange(source, (listOf(source) + extra).joinToString("\n"))
     if (customId.isNotBlank()) op.fields.put("id", customId)
@@ -93,7 +93,7 @@ internal fun pluginSourceDescription(item: Json): String {
         "npm" -> listOf(npm.str("packageName", identity.str("packageName")), npm.str("version", installation.pluginVersion()))
         "git" -> listOf(item.str("remote", identity.str("remote")), item.str("ref"),
             item.str("currentCommit", installation.str("currentRevision")), item.str("latestCommit").takeIf(String::isNotBlank)
-                ?.let { ui("最新提交 · {0}", it) }.orEmpty())
+                ?.let { ui("最新提交 {0}", it) }.orEmpty())
         else -> listOf(ui("本地目录，请在主机更新"))
     }
     val details = source + listOf(

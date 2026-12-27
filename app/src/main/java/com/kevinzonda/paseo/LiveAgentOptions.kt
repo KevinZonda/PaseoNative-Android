@@ -196,7 +196,7 @@ internal fun LiveAgentOptions(m: PaseoModel, config: ComposerModel, draft: Queue
                 if (profiles.isEmpty()) Hint(ui("没有适用于当前会话的配置"), Modifier.padding(16.dp))
                 profiles.forEach { profile ->
                     val detail = listOf("provider", "model", "modeId", "thinkingOptionId")
-                        .map { profile.str(it) }.filter { it.isNotBlank() }.joinToString(" · ")
+                        .map { profile.str(it) }.filter { it.isNotBlank() }.joinToString("  ")
                     Line(profile.profileIcon(), profile.str("name"), detail, color = profile.profileColor()) {
                         selected = profile
                     }

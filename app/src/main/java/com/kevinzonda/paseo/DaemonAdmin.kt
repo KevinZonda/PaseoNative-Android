@@ -74,7 +74,7 @@ internal fun reloadSummary(reply: Json) = listOf(
     "restartRequiredPaths" to ui("需要重启"),
     "overrideControlledPaths" to ui("由启动配置控制"),
 ).mapNotNull { (field, label) ->
-    reply.values(field).takeIf { it.isNotEmpty() }?.let { label + " · " + it.joinToString(", ") }
+    reply.values(field).takeIf { it.isNotEmpty() }?.let { label + "  " + it.joinToString(", ") }
 }.joinToString("\n").ifBlank { ui("没有配置变更") }
 
 // The host also sends log tails, PATH, local paths and third-party tool output. Only
@@ -102,7 +102,7 @@ internal fun daemonMetrics(report: String): Map<String, List<String>> {
         if (label !in diagnosticMetrics[section].orEmpty()) continue
         val value = line.substringAfter(": ", "")
         if (value.isNotBlank() && value.length <= 96)
-            groups.getOrPut(section) { mutableListOf() }.add("$label · $value")
+            groups.getOrPut(section) { mutableListOf() }.add("$label  $value")
     }
     return groups
 }

@@ -140,7 +140,7 @@ internal fun ImportSessions(
                 scoped = it == 0
             }
         Text(
-            cwd ?: (client.host.name + ui(" · 全部目录")),
+            cwd ?: (client.host.name + ui("（全部目录）")),
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
@@ -184,7 +184,7 @@ internal fun ImportSessions(
                     throw e
                 } catch (e: Exception) {
                     if (current()) {
-                        failure = ui("导入失败 · ") + (e.message ?: ui("请重试")).take(180)
+                        failure = ui("导入失败，") + (e.message ?: ui("请重试")).take(180)
                         importing = false
                     }
                 }
@@ -249,7 +249,7 @@ private fun SessionResults(
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = max), state = list) {
         visible.forEach { (id, label) ->
             errors[id]?.let { message ->
-                item { Line(I.Refresh, ui("重试 · {0}", label), message.take(150)) {
+                item { Line(I.Refresh, ui("重试 {0}", label), message.take(150)) {
                     errors.remove(id)
                     retries[id] = (retries[id] ?: 0) + 1
                 } }
@@ -270,7 +270,7 @@ private fun SessionResults(
                         Text(preview, fontSize = 13.sp, lineHeight = 18.sp, color = muted,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val meta = listOfNotNull(providers[provider], stamp(entry.str("lastActivityAt")),
-                        entry.cwd.takeIf { cwd == null }).joinToString(" · ")
+                        entry.cwd.takeIf { cwd == null }).joinToString("  ")
                     Text(meta, fontSize = 12.sp, color = muted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

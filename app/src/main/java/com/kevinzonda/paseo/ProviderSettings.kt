@@ -98,7 +98,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     var models by remember { mutableStateOf(false) }
     fun edit(key: String, value: Any?) { edits = edits.withSetting(key, value) }
     Line(I.ArrowBack, ui("全部提供方"), click = back)
-    Line(I.AutoAwesome, label, id + " · " + entry.providerStatusLabel())
+    Line(I.AutoAwesome, label, id + "  " + entry.providerStatusLabel())
     if (entry.str("error").isNotBlank()) Text(entry.str("error"), Modifier.padding(16.dp), color = palette.error)
     ProviderActions(writer.m, writer.client, entry, writer)
     if (!writer.writable || !providerKey.matches(id)) return
@@ -114,7 +114,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
             edit("description", it)
         }
         if (base == "acp" && original?.has("command") == true) {
-            Hint(ui("启动命令 · 首行是主机上的可执行文件，之后每行一个参数"))
+            Hint(ui("启动命令的首行填写主机上的可执行文件，之后每行填写一个参数"))
             val command = if (edits.has("command")) edits else original
             Field(command.values("command").joinToString("\n"), ui("启动命令"), multi = true) {
                 edit("command", JSONArray(it.lines()))
@@ -134,7 +134,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
         EnvironmentSettings(env) { edit("env", it) }
     }
     if (writer.features.optBoolean("providerShownModels") && entry.orderedModels().isNotEmpty()) {
-        Line(I.Memory, ui("优先显示的模型"), if (shown.isEmpty()) ui("按默认顺序") else shown.joinToString(" · ")) {
+        Line(I.Memory, ui("优先显示的模型"), if (shown.isEmpty()) ui("按默认顺序") else shown.joinToString(ui("、"))) {
             models = true
         }
         if (models) Sheet(ui("优先显示的模型"), { models = false }) {
@@ -219,7 +219,7 @@ private fun ProviderField(field: Json, values: Json, secrets: Json, snapshot: Js
         "secret" -> {
             val stored = snapshot.obj("secretStatus").optBoolean(name)
             val clear = secrets.has(name) && secrets.isNull(name)
-            Hint(label + if (clear) ui(" · 保存后清除") else if (stored) ui(" · 已设置") else ui(" · 未设置"))
+            Hint(label + if (clear) ui("（保存后清除）") else if (stored) ui("（已设置）") else ui("（未设置）"))
             Field(secrets.str(name), ui("留空保持原值"), secret = true) { secret(name, it.ifEmpty { null }) }
             if (stored) LinkButton(onClick = { secret(name, if (clear) null else JSONObject.NULL) }) {
                 Text(if (clear) ui("撤销清除") else ui("清除密钥"))

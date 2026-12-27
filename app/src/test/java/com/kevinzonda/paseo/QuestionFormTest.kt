@@ -70,7 +70,7 @@ class QuestionFormTest {
         first.put("isSecret", false)
         meta.obj("answers").put("a", JSONArray().put("x"))
         assertTrue(entry.questionRecord().body.contains("✓  x"))
-        assertTrue(entry.questionRecord().body.contains("·  a, b"))
+        assertTrue(entry.questionRecord().body.contains("☐  a, b"))
         tool.remove("metadata")
         tool.put("name", "request_user_input_async")
         assertFalse(entry.questionRecord().answered)

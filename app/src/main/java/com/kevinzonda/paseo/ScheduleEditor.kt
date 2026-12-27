@@ -27,7 +27,7 @@ internal fun ScheduleEditor(
     val project = form.project
     Sheet(if (create) ui("新建计划任务") else ui("编辑计划任务"), close) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Hint(ui("主机 · ") + daemon.host.name)
+            Hint(ui("主机 ") + daemon.host.name)
             if (saving) {
                 BusyLine(Modifier.fillMaxWidth())
                 Hint(ui("正在等待主机确认…"))
@@ -44,13 +44,13 @@ internal fun ScheduleEditor(
                 )
             }
             Hint(when {
-                form.cron -> ui("分 时 日 月 星期 · ") + form.timezone
+                form.cron -> ui("分 时 日 月 星期 ") + form.timezone
                 form.milliseconds -> ui("间隔（毫秒）")
                 else -> ui("间隔（分钟，1 至 525600）")
             })
             Field(form.timing, if (form.cron) ui("例如 0 9 * * 1-5") else ui("间隔")) { form = form.copy(timing = it) }
             if (!form.validTiming) Hint(if (form.cron) ui("Cron 需要五个字段") else ui("请输入有效间隔"))
-            Hint(ui("最多运行次数 · 留空不限"))
+            Hint(ui("最多运行次数（留空不限）"))
             Field(form.limit, ui("不限")) { form = form.copy(limit = it.trim()) }
             if (!form.validLimit) Hint(ui("请输入正整数，或留空取消限制"))
             if (create) SelectRow(
@@ -120,7 +120,7 @@ private fun ProjectOptions(
     if (!configure) {
         Line(I.FolderOpen, ui("更改项目与模型"), cwd + "\n" +
             listOf(project.provider, project.model, project.mode, project.thinking)
-                .filter { it.isNotBlank() }.joinToString(" · ")) { configure = true }
+                .filter { it.isNotBlank() }.joinToString("  ")) { configure = true }
         save(cwd.isNotBlank() && project.provider.isNotBlank())
         return
     }
@@ -146,7 +146,7 @@ private fun ProjectOptions(
         if (cwd.isBlank()) return@Request
         Hint(ui("每次运行会在选定项目中新建会话"))
         val root = roots.find { it.str("projectRootPath").trim() == cwd }
-        if (root == null) Hint(ui("保留主机上原有的目录 · {0}", cwd))
+        if (root == null) Hint(ui("保留主机上的原目录 {0}", cwd))
         if (lifecycle && root?.str("projectKind") == "git")
             SelectRow(
                 ui("运行目录"), listOf(ui("本地目录"), ui("独立工作树")), if (project.worktree) 1 else 0, inset = 0.dp,

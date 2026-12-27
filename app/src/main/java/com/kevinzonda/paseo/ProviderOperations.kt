@@ -105,5 +105,5 @@ internal fun Json.providerAmounts(): String {
         amount("remaining")?.let { ui("剩余 {0}", it) },
         amount("limit")?.let { ui("上限 {0}", it) },
         str("resetsAt").takeIf { it.isNotEmpty() }?.let { ui("重置时间 {0}", it) },
-    ).joinToString(" · ")
+    ).joinToString(ui("，"))
 }

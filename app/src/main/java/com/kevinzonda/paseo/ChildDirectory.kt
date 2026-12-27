@@ -57,7 +57,7 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     ) {
         items(managed, key = { "managed/${it.id}" }) { child ->
             val status = navigationStatusLabel(navigationStatus(child), child)
-            Line(I.AccountTree, child.title, "$status · ${child.cwd}", end = {
+            Line(I.AccountTree, child.title, "$status  ${child.cwd}", end = {
                 if (client != null && !busy) Row {
                     if (access.detach) Action(I.CallSplit, ui("分离 {0}", child.title)) { detach = child }
                     if (child.id in done.managed)

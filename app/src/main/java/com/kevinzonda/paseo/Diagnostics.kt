@@ -21,7 +21,7 @@ internal data class DiagnosticReport(
     val exits: List<ExitRecord>?,
 ) {
     fun render() = buildString {
-        appendLine("Paseo Native ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Android API ${Build.VERSION.SDK_INT}")
+        appendLine("Paseo Native ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})  Android API ${Build.VERSION.SDK_INT}")
         appendLine("Local time zone: ${java.time.ZoneId.systemDefault()}")
         appendLine("\n[System process exits]")
         if (exits == null) appendLine("Unavailable") else exits.forEach { appendLine(it.display()) }

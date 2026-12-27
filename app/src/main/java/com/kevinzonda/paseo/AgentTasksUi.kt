@@ -104,8 +104,8 @@ private fun TaskTrack(
         val next = rows.firstOrNull { it.str("status") == "active" }?.str("nextRunAt").orEmpty()
         val time = if (rows.isNotEmpty() && rows.all { it.str("status") == "paused" }) ui("已暂停")
             else localTime(next)
-        if (heartbeat) ui("定时 · {0}", count) + if (time.isEmpty() || error.isNotEmpty()) "" else " · $time"
-            else ui("后台 · {0}", count)
+        if (heartbeat) ui("定时 {0}", count) + if (time.isEmpty() || error.isNotEmpty()) "" else "  $time"
+            else ui("后台 {0}", count)
     } else null
     TaskDockSlot(chip) { label ->
         TaskChip(icon, label, m, backdrop) { if (chip != null) menu.value = name }
@@ -134,8 +134,8 @@ private fun TaskTrack(
             val detail = if (heartbeat) {
                 val timing = cadence.str("expression", ui("每 {0} 分钟", cadence.optLong("everyMs") / 60000))
                 val next = localTime(task.str("nextRunAt"))
-                "$timing · " + if (paused) ui("已暂停") else if (next.isEmpty()) ui("已启用") else ui("下次 {0}", next)
-            } else listOf(task.str("kind"), localTime(task.str("startedAt"))).filter(String::isNotBlank).joinToString(" · ")
+                "$timing  " + if (paused) ui("已暂停") else if (next.isEmpty()) ui("已启用") else ui("下次 {0}", next)
+            } else listOf(task.str("kind"), localTime(task.str("startedAt"))).filter(String::isNotBlank).joinToString("  ")
             Line(icon, task.trackTitle, detail, end = {
                 if (!busy && !loading && error.isEmpty()) Row {
                     if (heartbeat) {
@@ -179,7 +179,7 @@ private fun TaskTrack(
                             json("agentId" to id, "itemId" to task.id, "stopToken" to task.str("stopToken")))
                         check(reply.str("agentId") == id && reply.str("itemId") == task.id) { ui("主机未确认停止") }
                     }
-                    message = ui("{0} · 主机已确认", label)
+                    message = ui("{0}，主机已确认", label)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

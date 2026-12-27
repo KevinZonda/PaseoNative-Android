@@ -43,7 +43,7 @@ class ToolSummaryTest {
             tool(4, "edit", "src/Main.kt"),
             tool(5, "write", "src/Main.kt"),
         )
-        assertEquals("读取 2 个文件 · 修改 1 个文件", toolSummary(rows))
+        assertEquals("读取 2 个文件，修改 1 个文件", toolSummary(rows))
     }
 
     @Test
@@ -56,7 +56,7 @@ class ToolSummaryTest {
             tool(5, "edit", ""),
             tool(6, "write"),
         )
-        assertEquals("3 次读取 · 2 次修改", toolSummary(rows))
+        assertEquals("3 次读取，2 次修改", toolSummary(rows))
     }
 
     @Test
@@ -83,7 +83,7 @@ class ToolSummaryTest {
             tool(6, "unknown", name = "web_search_history"),
             tool(7, "shell", name = "web_search"),
         )
-        assertEquals("1 条命令 · 4 次检索 · 2 次其他操作", toolSummary(rows))
+        assertEquals("1 条命令，4 次检索，2 次其他操作", toolSummary(rows))
     }
 
     @Test

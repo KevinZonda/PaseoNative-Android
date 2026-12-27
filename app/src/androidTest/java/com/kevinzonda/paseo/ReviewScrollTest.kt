@@ -34,7 +34,7 @@ class ReviewScrollTest {
         fun node(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
         fun left(text: String) = node(text).getUnclippedBoundsInRoot().left
         val gutter = "1001 − "
-        val note = ui("评论 · {0}", comment.body)
+        val note = ui("评论 {0}", comment.body)
         val fixed = listOf(gutter, note, other.content)
         val before = fixed.map(::left)
         val start = left(second.content)

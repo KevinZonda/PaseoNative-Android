@@ -191,7 +191,7 @@ internal fun ChatIslandTitle(
                 Spacer(Modifier.width(4.dp))
             }
             Text(
-                listOf(project, host).filter(String::isNotBlank).distinct().joinToString(" · "),
+                listOf(project, host).filter(String::isNotBlank).distinct().joinToString("  "),
                 fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = muted,
             )

@@ -52,7 +52,7 @@ internal fun ProviderHelp(m: PaseoModel, entry: Json?, cwd: String?) {
     key(client, id, cwd) {
         var open by remember { mutableStateOf(false) }
         val missing = entry.obj("instanceSettings").requiredProviderSecret()
-        val fallback = if (missing != null) missing.str("label", missing.str("key")) + ui(" · 未设置")
+        val fallback = if (missing != null) missing.str("label", missing.str("key")) + ui("（未设置）")
             else entry.providerStatusLabel()
         Line(I.Build, entry.str("label", id), entry.str("error", fallback),
             color = palette.error, unlimitedSubtitle = open) { open = !open }
@@ -93,7 +93,7 @@ internal fun ProviderActions(
             source == null -> Line(I.Refresh, ui("此登录服务暂不可用。")) { host.revision++ }
             else -> {
                 val editable = host.info.canEditAuthentication() && source.loginAvailable()
-                Line(I.Security, ui("服务登录与授权"), source.str("label") + " · " + source.accountSummary(),
+                Line(I.Security, ui("服务登录与授权"), source.str("label") + "  " + source.accountSummary(),
                     unlimitedSubtitle = true, click = if (editable) ({ host.selected = source }) else null)
             }
         }

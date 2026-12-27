@@ -14,7 +14,7 @@ private fun String.clipped(limit: Int) = if (length <= limit) this else take(lim
 internal fun pluginPreview(value: Any?): String = when (value) {
     is ByteArray -> {
         val prefix = value.copyOf(minOf(192, value.size)).b64()
-        "${sizeLabel(value.size.toLong())} · Base64\n$prefix" + if (value.size > 192) "…" else ""
+        "${sizeLabel(value.size.toLong())}  Base64\n$prefix" + if (value.size > 192) "…" else ""
     }
     is String -> Json.quote(value.clipped(2048)).clipped(2048)
     else -> value.toString().clipped(2048)
@@ -26,14 +26,14 @@ internal fun pluginTimelineTitle(item: Json): String {
         is Json -> data.str("title", data.str("message"))
         is String -> data
         else -> ""
-    }.ifBlank { ui("插件消息 · ") + item.str("pluginId") }.clipped(200)
+    }.ifBlank { ui("插件消息 ") + item.str("pluginId") }.clipped(200)
 }
 
 @Composable
 internal fun PluginTimelineRow(item: Json, pin: (Boolean) -> Unit) {
     var expanded by rememberSaveable(item.str("pluginId"), item.id) { mutableStateOf(false) }
     val detail = listOf(item.str("pluginId"), item.str("kind"), item.str("version").let { if (it.isEmpty()) "" else "v$it" })
-        .filter(String::isNotBlank).joinToString(" · ")
+        .filter(String::isNotBlank).joinToString("  ")
     StreamDisclosure(I.Extension, pluginTimelineTitle(item), expanded, { expanded = !expanded }, detail = detail)
     TranscriptDetails(expanded, pin) {
         val body = remember(item) { pluginPreview(item.opt("data")) }
@@ -99,7 +99,7 @@ internal fun PluginRpc(m: PaseoModel, pluginId: String) {
     if (recent.isNotEmpty()) SelectionContainer { Hint(recent.joinToString("\n\n")) }
 
     confirmation?.let { fields ->
-        Confirm(ui("调用插件方法？"), ui("{0} · {1} / {2}\n此操作可能修改主机上的数据。", m.active?.name, pluginId, method),
+        Confirm(ui("调用插件方法？"), ui("{0}  {1} / {2}\n此操作可能修改主机上的数据。", m.active?.name, pluginId, method),
             { confirmation = null }, ui("调用一次")) {
             if (!ready || m.daemon !== client) return@Confirm
             invoking = true

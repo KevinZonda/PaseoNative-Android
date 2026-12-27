@@ -263,7 +263,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         if (fork != null)
                             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(I.ForkRight, null, Modifier.size(16.dp), muted)
-                                Text(ui("沿用对话历史") + " · " + fork.str("title"),
+                                Text(ui("沿用对话历史") + " " + fork.str("title"),
                                     Modifier.weight(1f).padding(start = 6.dp), color = muted, fontSize = 13.sp,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Action(I.Close, ui("移除历史")) { update("fork", null) }

@@ -49,7 +49,7 @@ internal fun DraftProfilePicker(
                 val provider = available.find { it.str("provider") == profile.str("provider") }
                 val problem = profileUnavailable(Json().withDraftProfile(profile, client?.host?.uid.orEmpty()),
                     provider, client?.host?.uid)
-                Line(profile.profileIcon(), profile.str("name"), profile.summary() + problem?.let { " · $it" }.orEmpty(),
+                Line(profile.profileIcon(), profile.str("name"), profile.summary() + problem?.let { "  $it" }.orEmpty(),
                     color = if (problem == null) profile.profileColor() else muted,
                     click = if (problem == null) ({ choose(profile) }) else null)
             }
@@ -59,7 +59,7 @@ internal fun DraftProfilePicker(
 
 private fun Json.summary() =
     listOf("provider", "model", "modeId", "thinkingOptionId", "notes")
-        .map { str(it) }.filter { it.isNotBlank() }.joinToString(" · ")
+        .map { str(it) }.filter { it.isNotBlank() }.joinToString("  ")
 
 // This editor and every read/write belong to one socket generation.
 internal class AgentSettingsWriter(
@@ -130,7 +130,7 @@ internal fun HostAgentSettings(m: PaseoModel) {
     val client = m.daemon ?: return
     val read = m.info.agentSettingsPermission("daemon.read")
     var section by remember(client) { mutableStateOf<AgentSection?>(null) }
-    Section(ui("智能体 · ") + client.host.name)
+    Section(ui("智能体 ") + client.host.name)
     Panel {
         if (read) {
             Line(I.AutoAwesome, ui("提供方"), ui("启用、模型、环境变量与实例设置")) { section = AgentSection.Providers }
@@ -145,7 +145,7 @@ internal fun HostAgentSettings(m: PaseoModel) {
     val selected = section?.takeIf { read } ?: return
     key(client, selected) {
         var revision by remember { mutableIntStateOf(0) }
-        Sheet(selected.title + " · " + client.host.name, { section = null }) {
+        Sheet(selected.title + "  " + client.host.name, { section = null }) {
             Request(m, client, revision, load = { c ->
                 val config = c.readAgentSettings()
                 val snapshot = c.rpc("get_providers_snapshot_request")
@@ -160,7 +160,7 @@ internal fun HostAgentSettings(m: PaseoModel) {
                     }
                     when {
                         writer.busy -> BusyLine(Modifier.fillMaxWidth())
-                        !writer.writable -> Hint(ui("只读 · 需要主机管理权限才能修改"), Modifier.padding(16.dp))
+                        !writer.writable -> Hint(ui("仅可查看，修改需要主机管理权限"), Modifier.padding(16.dp))
                     }
                     if (writer.problem.isNotEmpty())
                         Line(I.Refresh, ui("重新加载并放弃本次修改"), writer.problem, color = palette.error) {

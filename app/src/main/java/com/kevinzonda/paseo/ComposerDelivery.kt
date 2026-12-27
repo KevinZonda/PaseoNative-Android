@@ -123,7 +123,7 @@ internal fun DeliveryBubble(m: PaseoModel, queue: LiveQueue, delivery: ComposerD
     val position = if (!failed && receipt?.queued == true) queue.receiptPosition(attempt.id) else 0
     val label = when {
         failed -> ui("发送未确认")
-        position > 0 -> ui("已排队 · 第 {0} 条", displayCount(position))
+        position > 0 -> ui("排在第 {0} 位", displayCount(position))
         receipt != null -> receipt.notice(attempt.choice, observed) ?: return
         else -> ui("正在发送")
     }

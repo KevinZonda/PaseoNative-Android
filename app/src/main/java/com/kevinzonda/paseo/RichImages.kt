@@ -449,8 +449,8 @@ internal fun RichImageContent(
                 tile.blocked -> ui("无法预览图片")
                 tile.oversized -> ui("文件超过 2 MB，不支持预览")
                 loading -> ui("正在加载图片…")
-                remaining != null -> ui("暂未找到图片，稍后自动重试") + ui(" · 点按重试")
-                failed -> (tile.error ?: ui("图片解码失败")) + ui(" · 点按重试")
+                remaining != null -> ui("暂未找到图片，稍后自动重试") + "\n" + ui("点按重试")
+                failed -> ui("{0}，点按重试", tile.error ?: ui("图片解码失败"))
                 tile.target.external && tile.showPrompt -> {
                     val uri = tile.target.raw.toUri()
                     ui("加载外部图片\n") + uri.scheme.orEmpty() + "://" + uri.host.orEmpty()
@@ -481,7 +481,7 @@ internal fun RichImageContent(
                 Column(Modifier.weight(1f)) {
                     BasicText(tile.title, style = TextStyle(color = ink, fontSize = 14.sp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    BasicText(if (download) caption + " · " + ui("下载文件") else caption,
+                    BasicText(if (download) caption + "\n" + ui("下载文件") else caption,
                         style = TextStyle(color = tint, fontSize = 13.sp),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

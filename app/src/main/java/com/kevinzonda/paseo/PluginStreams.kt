@@ -52,7 +52,7 @@ internal class PluginStreams(
                 "requestId" to request, "pluginId" to pluginId, "method" to method, "input" to input,
             ))
             withTimeoutOrNull(30000) { stream.ready.await() }
-                ?: throw IOException(ui("请求超时 · {0}", method))
+                ?: throw IOException(ui("请求超时 {0}", method))
             onOpen()
             for (event in stream.events) {
                 if (event is ByteArray) stream.queuedBytes.addAndGet(-event.size.toLong())

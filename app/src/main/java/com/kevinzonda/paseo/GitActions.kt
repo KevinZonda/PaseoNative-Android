@@ -103,7 +103,7 @@ internal fun GitActions(
                 val stashes = result.gitStashes()
                 if (stashes.isEmpty()) Empty(I.Archive, ui("暂无贮藏"))
                 stashes.forEach { stash ->
-                    val name = "stash@{${stash.index}} · ${stash.message}"
+                    val name = "stash@{${stash.index}}  ${stash.message}"
                     Line(I.Unarchive, name, stash.branch, click = if (dirty || !writable) null else ({
                         pending = PendingGit(ui("恢复并移除贮藏？"),
                             ui("将 {0} 应用到 {1}，成功后从贮藏列表移除。", name, branch),

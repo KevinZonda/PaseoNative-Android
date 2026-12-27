@@ -61,7 +61,7 @@ internal fun PluginInstaller(m: PaseoModel, access: PluginAccess, close: () -> U
                             check(pluginIdPattern.matches(manifest.id)) { ui("插件清单中的 ID 无效") }
                         }
                     }) { manifest ->
-                        Hint(ui("清单 ID · {0}", manifest.id))
+                        Hint(ui("清单 ID {0}", manifest.id))
                         Cta(ui("安装到当前主机"), validId) { ask(directoryInstall(target, manifest, id)) }
                     }
                 }
@@ -82,10 +82,10 @@ internal fun PluginCatalog(m: PaseoModel, close: () -> Unit) {
             Hint(ui("仅显示主机提供的版本要求和客户端包摘要，不执行插件代码。"), Modifier.padding(16.dp))
             if (plugins.isEmpty()) Empty(I.Extension, ui("没有客户端插件"))
             plugins.forEach { item ->
-                val version = ui("版本要求 · Paseo {0} · App {1}", item.str("paseo"), item.str("app"))
+                val version = ui("需要 Paseo {0} 和 App {1}", item.str("paseo"), item.str("app"))
                 Line(I.Extension, item.id, version)
                 if (item.str("hash").isNotBlank()) SelectionContainer {
-                    Hint("SHA-256 · " + item.str("hash"), Modifier.padding(horizontal = 16.dp))
+                    Hint("SHA-256 " + item.str("hash"), Modifier.padding(horizontal = 16.dp))
                 }
             }
         }

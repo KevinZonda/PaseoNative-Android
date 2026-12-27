@@ -72,9 +72,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 archives += commandArchives(daemon, null, needle, features.optBoolean("archiveHeads"))
             else if (tab == CenterTab.Archived)
                 unavailable += session.host.name + when {
-                    daemon == null -> ui(" · 离线")
-                    !allowed -> ui(" · 当前账号没有查看归档的权限")
-                    else -> ui(" · 不支持工作区归档列表")
+                    daemon == null -> ui("（离线）")
+                    !allowed -> ui("（当前账号无权查看归档）")
+                    else -> ui(" 不支持工作区归档列表")
                 }
         }
         if (tab != CenterTab.Workspaces && client != null && work != null &&
@@ -90,7 +90,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
             if (results.isNotEmpty()) item {
-                Section(ui("工作区 · {0}", displayCount(results.size)), Modifier.padding(horizontal = 12.dp))
+                Section(ui("工作区 {0}", displayCount(results.size)), Modifier.padding(horizontal = 12.dp))
             }
             items(if (all) results.take(5) else results) { result ->
                 val space = result.workspace
@@ -99,7 +99,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                     result.host.name,
                     space.str("projectDisplayName"), if (agent != null) space.title else "",
                     space.str("branch"), space.cwd,
-                ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                ).filter { it.isNotBlank() }.distinct().joinToString("  ")
                 Line(if (agent == null) I.FolderOpen else I.ChatBubbleOutline, agent?.title ?: space.title, detail) {
                     guard {
                         if (m.openOnHost(result.host, space.id, agent?.id.orEmpty()) && agent == null) {
@@ -128,7 +128,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                     else -> null
                 }
                 val detail = if (page == Page.Settings || page == Page.Hosts) ""
-                    else listOfNotNull(host?.name, context).joinToString(" · ")
+                    else listOfNotNull(host?.name, context).joinToString("  ")
                 Line(I.Bolt, action.label, detail) {
                     guard {
                         if (m.active != host || m.daemon !== client || work?.id != m.space?.id ||
@@ -186,7 +186,7 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
                 Action(I.ArrowBack, ui("返回搜索"), click = close)
                 SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = LocalPageActive.current) { query = it }
             }
-            Section("${client.host.name} · ${work.title}", Modifier.padding(horizontal = 12.dp))
+            Section("${client.host.name}  ${work.title}", Modifier.padding(horizontal = 12.dp))
             val needle = query.trim()
             Request(m, client, work.id, work.cwd, needle, load = { daemon ->
                 delay(180)

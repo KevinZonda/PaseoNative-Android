@@ -297,7 +297,7 @@ internal suspend fun Context.stageAttachments(
                     PendingFile.Photo(name, mime, data)
                 } else PendingFile.Document(name, mime, uri, attachmentDigest(bytes))
             } catch (e: IllegalArgumentException) {
-                throw IllegalArgumentException("$name · ${e.message}", e)
+                throw IllegalArgumentException("$name  ${e.message}", e)
             }
         }
     }

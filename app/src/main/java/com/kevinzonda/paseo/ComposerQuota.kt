@@ -74,7 +74,7 @@ private fun QuotaReset(resetsAt: String) {
             }
         }
     val countdown = resetCountdown(resetsAt, now) ?: return
-    Hint("$countdown · $stamp")
+    Hint("$countdown  $stamp")
 }
 
 private fun amount(value: Double) =
@@ -166,7 +166,7 @@ internal fun ProviderQuota(entry: Json, provider: String, providerLabel: String,
         listOf(source, report.str("planLabel"))
             .filter(String::isNotBlank)
             .distinct()
-            .joinToString(" · ")
+            .joinToString("  ")
     val timestamp =
         if (stale) entry.obj("lastSuccessful").str("fetchedAt")
         else entry.str("successfulAt", report.str("observedAt", entry.str("fetchedAt")))

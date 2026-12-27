@@ -67,7 +67,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                     target.outside -> ui("工作区外")
                     else -> ui("工作区")
                 }
-                Text(origin + " · " + target.path, color = muted, fontSize = 12.sp,
+                Text(origin + "  " + target.path, color = muted, fontSize = 12.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -212,12 +212,12 @@ private fun DownloadPrompt(m: PaseoModel, link: RichLink, dismiss: () -> Unit, d
                                 fontSize = 15.sp, lineHeight = 21.sp, lineBreak = LineBreak.Heading,
                             ),
                         )
-                        Text(listOfNotNull(size?.let(::sizeLabel), ui("将保存到下载目录")).joinToString(" · "),
+                        Text(listOfNotNull(size?.let(::sizeLabel), ui("将保存到下载目录")).joinToString("  "),
                             color = muted, fontSize = 13.sp, lineHeight = 18.sp)
                     }
                 }
                 Column(Modifier.padding(horizontal = 4.dp)) {
-                    Text(ui("主机 · ") + m.active?.name.orEmpty(), color = muted, fontSize = 13.sp)
+                    Text(ui("主机 ") + m.active?.name.orEmpty(), color = muted, fontSize = 13.sp)
                     if (parent != ".") Text("$parent/", color = muted, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
@@ -256,7 +256,7 @@ internal fun RichLinkHost(m: PaseoModel) {
         } else if (!approved) {
             val title = if (target.external) ui("打开外部链接？") else ui("读取工作区外的文件？")
             val origin = if (target.external) target.path.toHttpUrl().host
-                else ui("主机 · ") + m.active?.name.orEmpty()
+                else ui("主机 ") + m.active?.name.orEmpty()
             com.itos.coui.dialog.Dialog(
                 onDismissRequest = dismiss,
                 title = title,

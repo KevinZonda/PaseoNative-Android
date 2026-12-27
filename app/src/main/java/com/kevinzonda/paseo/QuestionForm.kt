@@ -100,7 +100,7 @@ internal fun Entry.questionRecord(answeredAsync: Boolean = false): QuestionRecor
                     for (option in prompt.rows("options")) {
                         val label = option.str("label")
                         if (label.isNotBlank()) {
-                            append(if (label == answer || label in selected) "\n✓  " else "\n·  ")
+                            append(if (label == answer || label in selected) "\n✓  " else "\n☐  ")
                             append(label)
                         }
                     }
@@ -108,7 +108,7 @@ internal fun Entry.questionRecord(answeredAsync: Boolean = false): QuestionRecor
                 append("\n").append(ui("已回答")).append("  ").append(answer)
             }
         }
-        return QuestionRecord(pairs.joinToString(" · ") { it.second }, body, true)
+        return QuestionRecord(pairs.joinToString(ui("、")) { it.second }, body, true)
     }
     if (prompts.any { it.optBoolean("isSecret") }) {
         val safe = pairs.joinToString("\n\n") { (q, a) -> "$q\n$a" }

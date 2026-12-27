@@ -437,7 +437,7 @@ fun Settings(m: PaseoModel) {
                     Line(
                         I.OfflinePin,
                         h.name,
-                        ui("已缓存 ") + m.cachedIds.size + ui(" 个会话 · ") + cacheTime(m.directoryTime),
+                        ui("已缓存 ") + m.cachedIds.size + ui(" 个会话  ") + cacheTime(m.directoryTime),
                     )
                     Line(I.DeleteOutline, ui("清除离线会话"), ui("保留草稿和连接信息"), color = palette.error, end = {}) {
                         clear = true
@@ -488,7 +488,7 @@ fun Settings(m: PaseoModel) {
                 Line(
                     I.Info,
                     "Paseo Native  " + BuildConfig.VERSION_NAME,
-                    ui("非官方 Android 客户端 · KevinZonda"),
+                    ui("由 KevinZonda 开发的非官方 Android 客户端"),
                 )
                 if (m.info.has("version"))
                     Line(

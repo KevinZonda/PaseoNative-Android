@@ -78,7 +78,7 @@ class WorkspaceDrawerLayoutTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(ui("搜索范围 · ") + root)
+        compose.onNodeWithText(ui("搜索范围 ") + root)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertEquals(1, layouts.single().lineCount)
         assertTrue(layouts.single().isLineEllipsized(0))

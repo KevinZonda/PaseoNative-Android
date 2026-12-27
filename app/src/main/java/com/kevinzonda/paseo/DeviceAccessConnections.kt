@@ -16,7 +16,7 @@ internal data class AccessConnection(
     val permissions: Set<String>,
     val current: Boolean,
 ) {
-    val description get() = name + " · " + account + " · " + id.takeLast(6)
+    val description get() = name + "  " + account + "  " + id.takeLast(6)
 
     fun allowed(access: HostAccess) = access.manager && !current && account.isNotBlank() &&
         (account != "owner" || access.currentId == "owner") &&
@@ -55,8 +55,8 @@ internal fun AccessSessions(
     for (session in online) key(session) {
         val account = access.people.firstOrNull { it.id == session.account }?.name ?: session.account
         val editable = session.allowed(access)
-        val status = if (session.current) ui("本机 · ") else ""
-        Line(I.Devices, session.name, status + account + " · " + session.transport + " · " + session.id.takeLast(6),
+        val status = if (session.current) ui("本机  ") else ""
+        Line(I.Devices, session.name, status + account + "  " + session.transport + "  " + session.id.takeLast(6),
             click = if (!editable) null else ({ expanded = if (expanded == session) null else session }))
         if (editable && expanded == session) {
             val evict = AccessChange(AccessOperation.Evict, session.id, session = session)

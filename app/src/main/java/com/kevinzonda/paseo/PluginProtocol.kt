@@ -56,14 +56,14 @@ internal data class PluginChange(val label: String, val detail: String, val type
                 check(row != null && row.str("outcome") == "updated" && row.obj("plugin").id == id) {
                     row?.str("error", ui("更新失败，请重新检查版本")) ?: ui("主机没有返回此插件的更新结果")
                 }
-                if (row.str("warning").isNotBlank()) return ui("{0} 已更新 · {1}", id, row.str("warning"))
+                if (row.str("warning").isNotBlank()) return ui("{0} 已更新，{1}", id, row.str("warning"))
                 row.obj("plugin")
             }
             else -> reply.getJSONObject("plugin")
         }
         check(plugin.id.isNotEmpty() && plugin.id == fields.str("pluginId", fields.str("id", plugin.id))) { ui("主机返回了其他插件") }
         return if (plugin.str("status") == "failed") {
-            ui("{0} 启动失败 · {1}", plugin.id, plugin.str("error", ui("请检查日志")))
+            ui("{0} 启动失败，{1}", plugin.id, plugin.str("error", ui("请检查日志")))
         } else ui("已{0} {1}", label, plugin.str("name", plugin.id))
     }
 }

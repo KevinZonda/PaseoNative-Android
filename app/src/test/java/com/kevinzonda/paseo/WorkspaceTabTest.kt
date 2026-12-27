@@ -34,8 +34,8 @@ class WorkspaceTabTest {
         val shell = terminal.copy(title = "C:\\Windows\\system32\\cmd.exe")
         val other = shell.copy(id = "other")
         val two = WorkspaceGroup().select(shell).select(other)
-        assertEquals("cmd.exe · 1", two.terminalTitle(shell))
-        assertEquals("cmd.exe · 2", two.terminalTitle(other))
+        assertEquals("cmd.exe 1", two.terminalTitle(shell))
+        assertEquals("cmd.exe 2", two.terminalTitle(other))
         assertEquals(shell.title, two.close(setOf(other.key)).terminalTitle(shell))
     }
 

@@ -124,7 +124,7 @@ internal fun StreamMessage(
         val label = toolSummary(summary.tools).ifBlank { ui("本轮过程") }
         StreamDisclosure(
             if (summary.expanded) I.ExpandLess else I.Layers,
-            if (summary.partial) label + " · " + ui("部分记录") else label,
+            if (summary.partial) label + ui("，") + ui("部分记录") else label,
             summary.expanded,
             { toggleTurn(row) },
             showChevron = false,

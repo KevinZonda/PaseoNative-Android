@@ -159,7 +159,7 @@ internal fun WorkspaceBaseEntry(
         item.id.isBlank() || item.str("archivedAt").isNotBlank() ||
         (checkout != null && !checkout.optBoolean("isPaseoOwnedWorktree"))
     ) {
-        if (base.isNotBlank()) Hint(ui("基准分支") + " · " + base, Modifier.padding(horizontal = 18.dp))
+        if (base.isNotBlank()) Hint(ui("基准分支") + "  " + base, Modifier.padding(horizontal = 18.dp))
         return
     }
     val locked = busy || owner in m.explorer.gitWrites
@@ -196,7 +196,7 @@ internal fun WorkspaceBaseEntry(
         if (open && !locked) pending?.let { ref ->
             Confirm(
                 ui("更改此工作树所有工作区的基准分支？"),
-                client.host.name + " · " + item.title + "\n" + base.ifBlank { "—" } + " → " + ref,
+                client.host.name + "  " + item.title + "\n" + base.ifBlank { "—" } + " → " + ref,
                 { pending = null },
             ) {
                 fun current() = m.daemon === client && (checkout == null ||

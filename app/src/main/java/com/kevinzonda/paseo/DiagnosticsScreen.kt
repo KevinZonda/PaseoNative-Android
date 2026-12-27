@@ -143,8 +143,8 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                         "SELF EXIT" -> ui("应用自行退出")
                         else -> exit.reason
                     }
-                    val status = if (exit.status != 0) " · status=${exit.status}" else ""
-                    Line(I.History, reason, logTime(exit.time) + " · PID ${exit.pid}" + status)
+                    val status = if (exit.status != 0) "  status=${exit.status}" else ""
+                    Line(I.History, reason, logTime(exit.time) + "  PID ${exit.pid}" + status)
                 }
             } else {
                 val group = when (tab) { 1 -> LogGroup.Send; 2 -> LogGroup.Network; else -> LogGroup.App }
@@ -153,7 +153,7 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                 items(rows) { row ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text(ui(row.step.title), fontSize = 15.sp)
-                        Text(logTime(row.time) + " · PID ${row.pid}", fontSize = 12.sp, color = muted)
+                        Text(logTime(row.time) + "  PID ${row.pid}", fontSize = 12.sp, color = muted)
                         if (row.detail.isNotEmpty()) Text(row.detail, fontSize = 12.sp, color = muted,
                             fontFamily = FontFamily.Monospace)
                     }

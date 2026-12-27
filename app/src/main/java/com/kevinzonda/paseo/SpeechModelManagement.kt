@@ -67,7 +67,7 @@ private fun SpeechModelList(catalog: SpeechModelCatalog, host: String, manage: B
             }
         }
     }
-    if (!manage) Hint(ui("只读 · 当前设备没有主机管理权限"), Modifier.padding(12.dp))
+    if (!manage) Hint(ui("当前设备没有主机管理权限，仅可查看"), Modifier.padding(12.dp))
     if (writing || (models == null && loadError.isBlank())) {
         BusyLine(Modifier.fillMaxWidth())
     } else {
@@ -136,7 +136,7 @@ private val LocalSpeechModel.size get() =
 private fun LocalSpeechModel.stateLabel() = when (status) {
     "installed" -> ui("已安装")
     "not_installed" -> ui("未安装")
-    "downloading" -> percent?.let { ui("正在下载 · {0}", "$it%") } ?: ui("下载中")
+    "downloading" -> percent?.let { ui("正在下载 {0}", "$it%") } ?: ui("下载中")
     "extracting" -> ui("正在解压")
     "failed" -> ui("下载失败")
     else -> status
@@ -150,7 +150,7 @@ private fun SpeechModelRow(model: LocalSpeechModel, manage: Boolean, enabled: Bo
         add(model.size)
         if (model.isDefault) add(ui("默认"))
         if (model.inUse) add(ui("使用中"))
-    }.joinToString(" · ")
+    }.joinToString("  ")
     val action = model.action
     Line(
         if (expanded) I.ExpandLess else I.ExpandMore, model.label, summary,

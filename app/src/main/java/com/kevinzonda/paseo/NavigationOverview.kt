@@ -152,7 +152,7 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
                     Text(
                         listOf(account.name, account.account)
                             .filter { it.isNotBlank() }
-                            .joinToString(" · "),
+                            .joinToString("  "),
                         Modifier.padding(vertical = 7.dp),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp,

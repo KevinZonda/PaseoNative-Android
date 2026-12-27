@@ -120,7 +120,7 @@ class NavigationTest {
         val w = space("main").put("status", "waiting")
         assertEquals(ui("等待中"), w.workspaceWaitingLabel())
         w.put("waitingOn", 4)
-        assertEquals(ui("等待中 · {0}", 4), w.workspaceWaitingLabel())
+        assertEquals(ui("等待中 {0}", 4), w.workspaceWaitingLabel())
         assertNull(w.put("status", "done").put("waitingOn", 0).workspaceWaitingLabel())
     }
 

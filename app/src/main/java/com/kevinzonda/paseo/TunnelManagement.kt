@@ -119,7 +119,7 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
             refresh++
         },
     ) {
-        TunnelHint(if (manage) hostName else ui("{0} · 只读", hostName))
+        TunnelHint(if (manage) hostName else ui("{0}（只读）", hostName))
         if (busy) TunnelHint(ui("处理中…"))
         listOf(message, listError, providerError, serviceError).filter { it.isNotBlank() }.forEach { TunnelHint(it) }
         if (current != null) {
@@ -134,8 +134,8 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
                 val target = exposure.obj("target")
                 val address = tunnelAddress(target.str("host"), target.str("port"))
                 val name = if (script == null) target.str("label")
-                    else workspaceName + " · " + script.str("scriptName")
-                val title = if (name.isBlank()) address else "$name · $address"
+                    else workspaceName + "  " + script.str("scriptName")
+                val title = if (name.isBlank()) address else "$name  $address"
                 val providerId = exposure.str("providerId")
                 val provider = providers?.find { it.id == providerId }?.providerName() ?: providerId
                 val request = if (script != null) serviceTunnel(workspace, script.str("scriptName"))
@@ -149,7 +149,7 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
                     exposures.orEmpty().none { it.id == service.serviceTunnelId(workspace) }
             }
             if (canOpen && available.isNotEmpty()) {
-                Section(ui("工作区服务 · {0}", workspaceName), Modifier.padding(horizontal = 11.dp))
+                Section(ui("工作区服务 {0}", workspaceName), Modifier.padding(horizontal = 11.dp))
                 available.forEach { service ->
                     val name = service.str("scriptName")
                     val port = service.str("port")
@@ -176,7 +176,7 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
         val title = if (opening) ui("开启隧道") else ui("关闭隧道")
         val warning = if (opening) ui("任何获得公网链接的人都有可能访问此服务。请确认服务可以对外开放。")
             else ui("关闭后，现有链接将无法访问此服务。")
-        Confirm(title, "$hostName · " + action.provider + "\n" + action.target + "\n\n$warning",
+        Confirm(title, "$hostName  " + action.provider + "\n" + action.target + "\n\n$warning",
             { pending = null }, title, dangerous = true) {
             if (busy) return@Confirm
             busy = true
@@ -226,7 +226,7 @@ private fun TunnelEditor(
     var port by remember(draft) { mutableStateOf(draft.port) }
     val provider = available.find { it.id == selected }
     val service = draft.script.isNotBlank()
-    val target = if (service) workspaceName + " · " + draft.script + " · " + ui("端口 {0}", port)
+    val target = if (service) workspaceName + "  " + draft.script + "  " + ui("端口 {0}", port)
         else tunnelAddress(host, port)
     val request = when {
         provider == null -> null
@@ -257,7 +257,7 @@ private fun TunnelEditor(
 private fun TunnelRow(row: Json, title: String, provider: String, canClose: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val url = row.str("url")
-    val details = listOf("$provider · " + row.tunnelStatus(), url, row.str("detail"), row.str("error"))
+    val details = listOf("$provider  " + row.tunnelStatus(), url, row.str("detail"), row.str("error"))
         .filter { it.isNotBlank() }.joinToString("\n")
     Line(I.Public, title, details, unlimitedSubtitle = true, end = {
         if (url.isNotBlank()) Action(I.ContentCopy, ui("复制链接")) {
