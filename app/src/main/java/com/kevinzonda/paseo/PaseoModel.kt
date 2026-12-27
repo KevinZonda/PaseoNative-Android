@@ -60,20 +60,6 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var providers by mutableStateOf(listOf<Json>())
     var forkContext by mutableStateOf<Json?>(null)
     var insertText by mutableStateOf("")
-    private var notification: String? = null
-
-    fun handleNotification(host: String?, id: String?) {
-        if (host == null || host != active?.uid || id.isNullOrBlank()) return
-        notification = id
-        if (daemon != null) openNotification()
-    }
-
-    private fun openNotification() {
-        val id = notification ?: return
-        notification = null
-        agents.find { it.id == id }?.let { open(it) }
-    }
-
     internal val tabs = WorkspaceTabs(this)
     // Keep pending attachments local to their conversation, never in shared preferences.
     private val filesByChat =
@@ -282,6 +268,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun removeAgent(id: String) {
+        notices.resolved(id, "")
         tabs.removeAgent(id)
         discardFiles("agent/$id")
         agents = agents.filterNot { it.id == id }
@@ -293,7 +280,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val cacheIO = Dispatchers.IO.limitedParallelism(1)
     }
 
+    internal val notices = NotificationController(this)
+
     init {
+        notices.observe(viewModelScope)
         hosts.find { it.uid == prefs.getString("host", null) }?.let { connect(it) }
     }
 
@@ -399,7 +389,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         directoryTime = 0
         cachedIds = emptySet()
         cacheError = false
-        notification = null
+        notices.reset()
         connectionJob?.cancel()
         session.cancel()
         session = SupervisorJob()
@@ -429,6 +419,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeHost(host: Host) {
+        notices.removeHost(host.uid)
         filesByChat.keys.removeAll { it.first == host.uid }
         if (host.uid == active?.uid) disconnect()
         forgetNavigationHost(this, host.uid)
@@ -485,7 +476,6 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     retry = 0
                     status = "已连接"
                     if (agent != null) watch(agentId) else if (agentId.isNotEmpty()) home()
-                    openNotification()
                     loadProviders()
                     throw c.closed.await()
                 } catch (e: Throwable) {
@@ -586,6 +576,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (c === daemon) providers = result.rows("entries")
     }
 
+    internal fun refreshNotificationAgent(a: Json) = upsert(a)
+
     private fun upsert(a: Json) {
         if (a.id.isBlank()) return
         if (a.str("archivedAt").isNotBlank()) {
@@ -634,19 +626,12 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 } else if (w.id.isNotBlank())
                     spaces = listOf(w) + spaces.filterNot { it.id == w.id }
             }
-            "agent_permission_request",
-            "agent_permission_resolved" -> if (daemon != null) reloadAgent(id)
-            "agent_attention_required" ->
-                if (notify && p.optBoolean("shouldNotify", true)) {
-                    val n = p.obj("notification")
-                    showNotification(
-                        getApplication(),
-                        active?.uid ?: return,
-                        id,
-                        n.str("title", "Paseo Native"),
-                        n.str("body", "有会话需要处理"),
-                    )
-                }
+            "agent_permission_request", "agent_permission_resolved" -> {
+                if (type == "agent_permission_resolved")
+                    notices.resolved(id, p.str("requestId"))
+                if (daemon != null) reloadAgent(id)
+            }
+            "agent_attention_required", "terminal_attention_required" -> notices.event(type, p)
             "providers_snapshot_update" ->
                 if (p.rows("entries").isNotEmpty()) providers = p.rows("entries")
             "agent.timeline.replacement" -> if (id == agentId && daemon != null) watch(id, true)
@@ -904,17 +889,34 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val approving = mutableSetOf<AlertRoute>()
+
     fun permission(request: Json, response: Json) {
-        if (daemon == null) return
+        if (daemon == null || request.id.isBlank() ||
+            agent?.rows("pendingPermissions")?.none { it.id == request.id } != false
+        ) return
+        val d = daemon ?: return
         val id = agentId
+        val route = AlertRoute(d.host.uid, workspaceId, id, false, request.id)
+        if (!approving.add(route)) return
         act {
-            client()
-                .send(
+            try {
+                val fresh = d.rpc("fetch_agent_request", json("agentId" to id)).obj("agent")
+                if (d !== daemon || agentId != id || workspaceId != route.space ||
+                    !route.matchesAgent(fresh)
+                ) {
+                    if (d === daemon) reloadAgent(id)
+                    error("审批已失效，请重新查看")
+                }
+                d.send(
                     "agent_permission_response",
                     json("agentId" to id, "requestId" to request.id, "response" to response),
                 )
-            delay(400)
-            reloadAgent(id)
+                delay(400)
+                if (d === daemon) reloadAgent(id)
+            } finally {
+                approving.remove(route)
+            }
         }
     }
 
@@ -930,6 +932,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        notices.reset()
         tabs.flush()
         if (pendingDirectory != null) saveDirectory()
         if (pendingHistory != null) saveHistory()

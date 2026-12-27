@@ -306,8 +306,7 @@ fun Settings(m: PaseoModel) {
         }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            m.notify = granted
-            m.prefs.edit().putBoolean("notify", granted).apply()
+            m.notices.enable(granted)
         }
     Screen(m, "设置") {
         Form {
@@ -373,7 +372,7 @@ fun Settings(m: PaseoModel) {
                 Line(
                     I.NotificationsNone,
                     "会话提醒",
-                    "主机连接保持期间，提示需要你处理的会话。",
+                    "接收主机分配的任务完成、报错、审批和终端提醒。",
                     end = {
                         Toggle(
                             "会话提醒",
@@ -384,13 +383,21 @@ fun Settings(m: PaseoModel) {
                                         android.Manifest.permission.POST_NOTIFICATIONS
                                     )
                                 else {
-                                    m.notify = false
-                                    m.prefs.edit().putBoolean("notify", false).apply()
+                                    m.notices.enable(false)
                                 }
                             },
                         )
                     },
                 )
+                if (m.notify) {
+                    Line(
+                        I.Sync,
+                        "后台跟踪任务",
+                        "任务运行时同步进度。点通知中的停止跟踪可随时关闭，远端任务会继续运行。",
+                        end = { Toggle("后台跟踪任务", m.notices.tracking, m.notices::track) },
+                    )
+                    Hint("仅在连接期间接收提醒。主机会优先提醒最近 3 分钟内活跃的设备，长时间离开或应用退出后可能收不到。", Modifier.padding(16.dp))
+                }
             }
             if (m.daemon != null) {
                 Section("主机工具")

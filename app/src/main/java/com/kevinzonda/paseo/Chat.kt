@@ -34,6 +34,15 @@ fun Chat(m: PaseoModel) {
     key(m.active?.uid, a.id) {
         val connected = m.daemon != null
         val approvals = if (connected) a.rows("pendingPermissions") else emptyList()
+        val review = m.notices.reviewFor(a)
+        if (review.isNotEmpty()) {
+            val req = approvals.firstOrNull { it.id == review }
+            if (req != null) Sheet("核对请求", m.notices::finishReview) {
+                Column(Modifier.padding(12.dp)) {
+                    Approval(m, req)
+                }
+            } else LaunchedEffect(review) { m.notices.finishReview() }
+        }
         val running = connected && a.busy && approvals.isEmpty()
         val drawer = rememberSidePanel()
         val scope = rememberCoroutineScope()
@@ -163,7 +172,7 @@ fun Chat(m: PaseoModel) {
                             PaddingValues(18.dp, top + 82.dp, 18.dp, dockDp + chipDp + 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
                     ) {
-                        approvals.forEach { req ->
+                        approvals.filterNot { it.id == review }.forEach { req ->
                             item("permission:" + req.id) { Approval(m, req) }
                         }
                         if (running)

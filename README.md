@@ -13,6 +13,16 @@
 
 配对链接可能包含一次性邀请码或密码，请勿公开分享。中继使用 protected 模式，支持 v2 和 v3 配对信息，不回退到旧版加密协议。明文 ws 仅宜在受信任的隔离网络内使用。已保存的主机、设备签名私钥与消息草稿使用 Android Keystore 管理的 AES-GCM 密钥加密。移除主机会删除该主机在本设备上的配置和草稿。
 
+## 0.9.0 会话提醒与任务进度
+
+- 在「设置 → 会话提醒」授权。应用只接收当前连接的主机分配给本机的任务完成、报错、待审批和终端提醒。通知按主机和工作区分组，同一会话或终端只保留最近一条。打开通知会校验主机、工作区、会话或终端，再切到对应标签。
+- 设备锁定时提供隐藏内容的通知版本，最终显示取决于系统锁屏设置。点「核对请求」需要解锁，应用重新向主机确认请求仍有效后才展示审批详情。通知本身没有批准权限，有多个待处理请求时进入会话选择。
+- 「后台跟踪任务」默认关闭。开启后，在应用前台检测到运行任务时使用 [Android dataSync 前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types) 继续同步当前连接。点击进度中的「停止跟踪」、关闭提醒、从最近任务移除应用或长时间断线会停止跟踪。全部任务结束时服务自动退出。服务遵循 [Android 后台同步时间上限](https://developer.android.com/develop/background-work/services/fgs/timeout)，断网最多保留进度 60 秒。停止跟踪不会取消远端任务。
+- 跟踪时会在支持的 Android 16 QPR2（API 36.1）及以上系统请求 [Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update)，由系统决定是否提升显示。其他系统使用普通进度通知。没有接入 [OPPO 流体云卡片](https://open.oppomobile.com/documentation/page/info?id=12965) 的独立项目和卡片模板。
+- 主机根据可见性、当前会话和实际交互分配提醒。当前上游只向最近约 3 分钟内活跃的客户端分配在线通知。保活心跳不会伪造新的交互时间。应用退出、连接断开或长时间不操作时可能漏收。上游原版推送依赖 [Expo 项目及设备令牌](https://docs.expo.dev/push-notifications/push-notifications-setup/) 与 [FCM 凭据](https://docs.expo.dev/push-notifications/fcm-credentials/)，本项目未配置云推送。
+
+本地复现时可在下方演示主机启动前设置 `$env:PN_ALERTS="1"`，连接演示主机后在该终端输入 `finish`、`approval` 或 `monitor`，分别生成完成、审批和持续 45 秒的测试任务。测试仅使用本地临时目录和脚本化模型。
+
 ## 0.8.0 工作区标签
 
 - 在聊天、新建会话或终端页点顶栏数字，切换当前工作区的会话、草稿和终端。点工作区列表中的数字可以回到该工作区上次选中的标签。每台主机独立保存，升级时会按工作区拆分旧会话标签。

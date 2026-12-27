@@ -244,7 +244,7 @@ fun Composer(
             ) {
                 BasicTextField(
                     editor,
-                    { editor = it },
+                    { m.notices.input(); editor = it },
                     Modifier.weight(1f)
                         .focusRequester(focus)
                         .padding(start = 9.dp, top = 5.dp, end = 4.dp)

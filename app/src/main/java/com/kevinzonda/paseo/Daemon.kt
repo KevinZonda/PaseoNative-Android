@@ -109,12 +109,30 @@ class Daemon(
                             "providers_snapshot_update",
                             "agent_permission_request",
                             "agent_permission_resolved",
-                            "agent_attention_required",
                         )
                     ),
-                "notifications" to true,
+                "notifications" to false,
             ),
         )
+    }
+
+    private var alerts: String? = null
+
+    // Independent of the agent, provider and permission subscriptions. In particular, a
+    // device with alerts disabled must not become the daemon's only notification recipient.
+    internal suspend fun subscribeAttention(enabled: Boolean) {
+        if (enabled == (alerts != null)) return
+        if (enabled) {
+            alerts = rpc("session.events.set_subscription.request", json(
+                "events" to org.json.JSONArray(listOf(
+                    "agent_attention_required", "terminal_attention_required"
+                )),
+                "notifications" to true,
+            )).getString("subscriptionId")
+        } else {
+            rpc("subscription.release.request", json("subscriptionId" to alerts))
+            alerts = null
+        }
     }
 
     private fun verifyIdentity(id: String, key: String = endpoint.key) {

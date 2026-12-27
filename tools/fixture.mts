@@ -32,5 +32,28 @@ for (const [i,[title,text]] of messages.entries()) {
 }
 await scenes?.stageDemo(host,base,workspace);
 if(process.env.PN_RICH === "1") await (await import("./rich-scenes.mts")).stageRich(host, workspace);
+// Optional local notification smoke test. Type a command on the demo host's stdin.
+if (process.env.PN_ALERTS === "1") {
+  const { createInterface } = await import("node:readline");
+  let count = 0;
+  createInterface({ input: process.stdin }).on("line", async (line) => {
+    const command = line.trim();
+    if (!["finish", "approval", "monitor"].includes(command)) return;
+    const approval = command === "approval";
+    const title = approval ? "验证构建结果" : command === "monitor" ? "同步项目进度" : "完成界面检查";
+    await host.agent({
+      workspace, provider: "codex", title,
+      script: {
+        prompt: title + " " + (++count),
+        steps: [
+          { kind: "wait", ms: command === "monitor" ? 45000 : 1200 },
+          ...(approval
+            ? [{kind: "ask", name: "Bash", title: "运行单元测试", detail: { type: "shell", command: "./gradlew test" }}]
+            : [{kind: "say", text: "检查完成，所有用例均已通过。"}])
+        ] as any[],
+      },
+    });
+  });
+}
 console.log("Fixture ready",cwd);
 setInterval(()=>{},60000);

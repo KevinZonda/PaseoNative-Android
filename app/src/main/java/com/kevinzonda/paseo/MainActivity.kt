@@ -33,18 +33,29 @@ import kotlinx.coroutines.*
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PaseoModel>()
 
-    private fun follow(intent: Intent) {
-        model.handleNotification(intent.getStringExtra("host"), intent.getStringExtra("agent"))
+    override fun onResume() {
+        super.onResume()
+        model.notices.visible(true)
+    }
+
+    override fun onPause() {
+        model.notices.visible(false)
+        super.onPause()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        model.notices.input()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        follow(intent)
+        model.notices.receive(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) follow(intent)
+        if (savedInstanceState == null) model.notices.receive(intent)
         enableEdgeToEdge()
         setContent {
             val m = model
@@ -71,38 +82,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-}
-
-fun showNotification(app: Application, host: String, id: String, title: String, body: String) {
-    val manager = app.getSystemService(NotificationManager::class.java)
-    if (!manager.areNotificationsEnabled()) return
-    val channel = "attention"
-    manager.createNotificationChannel(
-        NotificationChannel(channel, "会话提醒", NotificationManager.IMPORTANCE_DEFAULT)
-    )
-    val launch =
-        Intent(app, MainActivity::class.java)
-            .putExtra("host", host)
-            .putExtra("agent", id)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    val tap =
-        PendingIntent.getActivity(
-            app,
-            id.hashCode(),
-            launch,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    manager.notify(
-        id.hashCode(),
-        Notification.Builder(app, channel)
-            .setSmallIcon(R.drawable.logo)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setAutoCancel(true)
-            .setContentIntent(tap)
-            .build(),
-    )
 }
 
 @Composable
