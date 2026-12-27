@@ -1,8 +1,6 @@
 package com.kevinzonda.paseo
 
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
@@ -17,7 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
-import kotlinx.coroutines.*
 
 internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
     fun move(viewport: IntSize, ratio: Float, focus: Offset, zoom: Float, pan: Offset): RichZoom {
@@ -60,18 +57,21 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
         HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
             val tile = tiles[index]
             tile.FetchViewerPage(m)
+            val menu = imageMenu(tile, m)
             key(tile.revision) {
                 ZoomableImage(
                     toggle = { chrome = !chrome },
+                    onMenu = menu.open,
                     onDismiss = close,
                     chromeVisible = chrome && !pager.isScrollInProgress,
                     actions = {
                         val file = tile.file
-                        if (file != null && tile.decoded) key(file) { ImageActions(file) }
+                        if (file != null && tile.decoded) ImageActions(menu)
                     },
                 ) { modifier, onRatio ->
                     RichImageContent(
                         tile, true, modifier,
+                        onMenu = menu.open,
                         onDownload = if (tile.oversized) mediaDownload(m, tile.target) else null,
                         onRatio = onRatio,
                     )
@@ -122,6 +122,7 @@ internal fun ZoomableImage(
     toggle: () -> Unit,
     onDismiss: (() -> Unit)? = null,
     chromeVisible: Boolean = true,
+    onMenu: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     content: @Composable (Modifier, (Float) -> Unit) -> Unit,
 ) {
@@ -134,16 +135,18 @@ internal fun ZoomableImage(
     }
     val onToggle by rememberUpdatedState(toggle)
     val dismiss = rememberUpdatedState(onDismiss)
+    val menu = rememberUpdatedState(onMenu)
     DisposableEffect(controller) { onDispose { controller.stop() } }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }) {
         // The controls are siblings of the pointer target, so pressing them can't also
         // toggle the chrome, zoom the image, or dismiss the viewer.
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(controller) { imageGestures(controller, dismiss) { onToggle() } }
+                .pointerInput(controller) { imageGestures(controller, dismiss, menu) { onToggle() } }
                 .semantics {
                     if (controller.image.ready) {
                         onClick(ui("切换工具栏")) { onToggle(); true }
+                        if (onMenu != null) onLongClick(ui("图片操作")) { onMenu(); true }
                         customActions = buildList {
                             add(CustomAccessibilityAction(ui("放大")) { controller.step(true); true })
                             add(CustomAccessibilityAction(ui("缩小")) { controller.step(false); true })
@@ -226,37 +229,10 @@ private fun ZoomButton(
 }
 
 @Composable
-private fun ImageActions(file: RichImageFile) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-    val save =
-        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(file.mime)) { uri
-            ->
-            if (uri != null)
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use {
-                                it.write(file.bytes)
-                            }
-                        }
-                        notify(ui("图片已保存"))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        notify(ui("无法保存图片"))
-                    }
-                }
-        }
+private fun ImageActions(menu: ImageMenu) {
     Spacer(Modifier.padding(horizontal = 5.dp).size(1.dp, 21.dp).background(Color.White.copy(.22f)))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Action(I.Download, ui("保存原图"), tint = Color.White) {
-            runCatching { save.launch(file.name) }.onFailure { notify(ui("无法打开保存位置")) }
-        }
-        Action(I.Share, ui("分享原图"), tint = Color.White) {
-            runCatching { RichImagesProvider.Share.launch(context, file) }
-                .onFailure { notify(ui("无法分享图片")) }
-        }
+        Action(I.Download, ui("保存原图"), tint = Color.White, click = menu.saveAs)
+        Action(I.Share, ui("分享原图"), tint = Color.White, click = menu.share)
     }
 }

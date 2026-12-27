@@ -28,6 +28,7 @@ class MediaPreviewGestureTest {
     private lateinit var pager: PagerState
     private var toggles = 0
     private var dismissals = 0
+    private var menus = 0
 
     private fun showPreview(ratio: Float = 1f, pages: Int = 1) {
         compose.setContent {
@@ -41,6 +42,7 @@ class MediaPreviewGestureTest {
                         chrome = !chrome
                     },
                     onDismiss = { dismissals++ },
+                    onMenu = { menus++ },
                     chromeVisible = chrome && !pager.isScrollInProgress,
                 ) { modifier, onRatio ->
                     SideEffect { onRatio(ratio) }
@@ -62,11 +64,22 @@ class MediaPreviewGestureTest {
             .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
             .removeSuffix("%").toInt()
 
-    private fun assertEvents(taps: Int = 0, exits: Int = 0) {
+    private fun assertEvents(taps: Int = 0, exits: Int = 0, opened: Int = 0) {
         compose.runOnIdle {
+            assertEquals(opened, menus)
             assertEquals(taps, toggles)
             assertEquals(exits, dismissals)
         }
+    }
+
+    @Test
+    fun longPressOnlyOpensMenuOnThePicture() {
+        showPreview(ratio = 12f)
+        gesture { longClick(Offset(center.x, height * .15f)) }
+        assertEvents()
+        gesture { longClick(center) }
+        assertEvents(opened = 1)
+        assertEquals(100, zoomPercent())
     }
 
     @Test

@@ -9,7 +9,7 @@ internal const val RICH_IMAGE_LIMIT = 12 * 1024 * 1024
 internal fun imageFailureMessage(error: Exception, target: RichTarget, offline: Boolean): String {
     val reason = error.message
     return when {
-        error is HostFileMissing -> ui("主机上暂未找到图片文件")
+        error is HostFileMissing -> ui("文件不存在或已移动")
         error is PreviewTooLarge || error is ResourceTooLarge || error is PublicResourceUnavailable ->
             checkNotNull(reason)
         reason != null && reason in listOf(

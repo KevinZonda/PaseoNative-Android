@@ -22,7 +22,7 @@ class RichImagesProvider : ContentProvider() {
     }
 
     internal object Share {
-        fun launch(context: Context, image: RichImageFile) {
+        private fun publish(context: Context, image: RichImageFile): Uri {
             val app = context.applicationContext
             val uri =
                 Uri.Builder()
@@ -38,6 +38,22 @@ class RichImagesProvider : ContentProvider() {
                 }
             if (oldest != null) expire(app, oldest)
             Handler(Looper.getMainLooper()).postDelayed({ expire(app, uri) }, 5 * 60_000L)
+            return uri
+        }
+
+        fun copy(context: Context, image: RichImageFile) {
+            val uri = publish(context, image)
+            try {
+                val clip = ClipData.newUri(context.contentResolver, ui("图片"), uri)
+                checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+            } catch (e: RuntimeException) {
+                expire(context, uri)
+                throw e
+            }
+        }
+
+        fun launch(context: Context, image: RichImageFile) {
+            val uri = publish(context, image)
             val send =
                 Intent(Intent.ACTION_SEND).apply {
                     type = image.mime
@@ -48,7 +64,7 @@ class RichImagesProvider : ContentProvider() {
             try {
                 context.startActivity(Intent.createChooser(send, ui("分享图片")))
             } catch (e: RuntimeException) {
-                expire(app, uri)
+                expire(context, uri)
                 throw e
             }
         }

@@ -157,6 +157,7 @@ private enum class ImageDrag { Undecided, Pan, Pull, Pinch }
 internal suspend fun PointerInputScope.imageGestures(
     state: ImageGestureState,
     close: State<(() -> Unit)?>,
+    menu: State<(() -> Unit)?>,
     toggle: () -> Unit,
 ) {
     if (!state.image.ready) return
@@ -171,10 +172,26 @@ internal suspend fun PointerInputScope.imageGestures(
         var startSpan = 0f
         var anchor = down.position
         var transforming = false
+        val canOpen = menu.value != null && state.image.contains(anchor, state.zoom)
+        val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+        var time = down.uptimeMillis
         while (true) {
-            val event = awaitPointerEvent()
+            // Only a stationary first finger on the actual bitmap can open the menu.
+            val event = if (canOpen && mode == ImageDrag.Undecided) {
+                withTimeoutOrNull(deadline - time) { awaitPointerEvent() }
+            } else awaitPointerEvent()
+            if (event == null) {
+                state.stop()
+                menu.value?.invoke()
+                do {
+                    val held = awaitPointerEvent()
+                    held.changes.forEach { it.consume() }
+                } while (held.changes.any { it.pressed })
+                return@awaitEachGesture
+            }
             val pressed = event.changes.count { it.pressed }
             val pointer = event.changes.first()
+            time = pointer.uptimeMillis
             if (event.changes.any { it.isConsumed }) {
                 if (mode == ImageDrag.Pull) state.settlePull(0f, 0f, null)
                 if (mode == ImageDrag.Pinch) state.settlePan(Offset.Zero)

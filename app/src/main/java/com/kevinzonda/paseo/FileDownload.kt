@@ -62,17 +62,25 @@ internal fun mediaDownload(m: PaseoModel, target: RichTarget): () -> Unit {
     return { if (target.outside) confirm = true else m.downloadLink(link) }
 }
 
-internal fun PaseoModel.downloadLink(link: RichLink) {
+internal sealed interface DownloadDestination {
+    data object Downloads : DownloadDestination
+    data class Gallery(val mime: String) : DownloadDestination
+    data class Document(val uri: Uri, val mime: String) : DownloadDestination
+}
+
+internal fun PaseoModel.downloadLink(link: RichLink, destination: DownloadDestination = DownloadDestination.Downloads) {
     if (!link.matches(this)) return
     try {
         val (base, path) = richHostPath(link.cwd, link.target)
-        downloadFile(base, path)
+        downloadFile(base, path, destination)
     } catch (e: IOException) {
         report(e)
     }
 }
 
-internal fun PaseoModel.downloadFile(cwd: String, path: String) {
+internal fun PaseoModel.downloadFile(
+    cwd: String, path: String, destination: DownloadDestination = DownloadDestination.Downloads,
+) {
     if (download != null) {
         error = ui("请等待当前下载完成")
         return
@@ -95,7 +103,7 @@ internal fun PaseoModel.downloadFile(cwd: String, path: String) {
         download = task
         try {
             val saved = withContext(Dispatchers.IO) {
-                resolver.saveDownload(name) { stream ->
+                resolver.saveDownload(name, destination) { stream ->
                     socket.richTransfers.download(cwd, relative, stream) { done, total ->
                         task.percent = if (total == 0L) 100 else (100.0 * done / total).toInt()
                     }
@@ -112,17 +120,26 @@ internal fun PaseoModel.downloadFile(cwd: String, path: String) {
 // A duplicate name is resolved by MediaStore. We never overwrite or delete a previous download.
 internal suspend fun ContentResolver.saveDownload(
     name: String,
+    destination: DownloadDestination = DownloadDestination.Downloads,
     write: suspend (java.io.OutputStream) -> Unit,
 ): SavedDownload {
-    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+    if (destination is DownloadDestination.Document) {
+        val output = openOutputStream(destination.uri, "wt") ?: throw IOException(ui("无法保存文件"))
+        output.use { write(it) }
+        return SavedDownload(name, destination.uri, destination.mime)
+    }
+    val gallery = destination as? DownloadDestination.Gallery
+    val mime = gallery?.mime ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
         ?: "application/octet-stream"
+    val directory = if (gallery != null) Environment.DIRECTORY_PICTURES + "/Paseo" else Environment.DIRECTORY_DOWNLOADS
+    val collection = if (gallery != null) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
     val fields = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
         put(MediaStore.MediaColumns.MIME_TYPE, mime)
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
-    val uri = insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fields)
+    val uri = insert(collection, fields)
         ?: throw IOException(ui("无法保存文件"))
     var published = false
     try {

@@ -1,6 +1,8 @@
 package com.kevinzonda.paseo
 
 import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -18,6 +20,39 @@ class MessageImagePreviewTest {
     private val web = resolveRichTarget("https://example.org/file.png?version=1", "/repo")
     private val outside = resolveRichTarget("/other/file.png", "/repo")
     private val workspace = resolveRichTarget("file.png", "/repo")
+
+    @Test fun scrollingBackUsesRemainingBackoffAndStillReadsARecoveredFile() = runBlocking {
+        val clock = TestTimeSource()
+        val history = MissingImageHistory(clock)
+        val link = RichLink(workspace, "host", "/repo", "session")
+        fun age() = history.elapsed(link, "message")
+        assertEquals(0L, age())
+        clock += 16_000.milliseconds
+        assertEquals(0L, history.elapsed(link.copy(uid = "second"), "message"))
+        assertEquals(0L, history.elapsed(link.copy(session = "other"), "message"))
+        assertEquals(0L, history.elapsed(link, "another"))
+        val waits = mutableListOf<Long>()
+        val failure = runCatching {
+            retryMissingImage(workspace, { waits.add(it); clock += it.milliseconds }, ::age) {
+                throw HostFileMissing()
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is HostFileMissing)
+        assertEquals(listOf(6000L, 30000L, 60000L, 120000L, 180000L), waits)
+        assertEquals(412_000L, age())
+        val exhausted = runCatching {
+            retryMissingImage(workspace, { fail("Must not restart on scroll") }, ::age) { throw HostFileMissing() }
+        }.exceptionOrNull()
+        assertTrue(exhausted is HostFileMissing)
+        val file = RichData(byteArrayOf(42), "image/png", "file.png")
+        assertSame(file, retryMissingImage(workspace, { fail("No wait") }, ::age) { file })
+        history.forget(link, "message")
+        assertEquals(0L, age())
+        clock += 1_000.milliseconds
+        history.clear("host")
+        assertEquals(0L, age())
+        assertTrue(history.elapsed(link.copy(uid = "second"), "message") > 0)
+    }
 
     @Test fun lateWindowsScreenshotRecoversWithoutLeakingPaths() = runBlocking {
         val cwd = "C:/Users/test/BetterPaseo"

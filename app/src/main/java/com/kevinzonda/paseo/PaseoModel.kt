@@ -291,6 +291,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         recentChats.forget(uid)
         explorer.forget(uid)
         rich.cache.invalidate()
+        rich.missingImages.clear(uid)
         if (rich.link?.uid == uid) rich.link = null
         cacheWrites.launch {
             val filesCleared = runCatching { rich.cache.clear(uid) }.isSuccess

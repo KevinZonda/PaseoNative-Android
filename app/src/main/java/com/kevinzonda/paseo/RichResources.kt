@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
+import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withContext
 
 internal class RichResources(app: Application, storage: Storage) {
     val cache = RichResourceCache(File(app.cacheDir, "rich-v1"), storage.cipher)
+    val missingImages = MissingImageHistory()
     val readingPositions = FileReadingPositions()
     var link by mutableStateOf<RichLink?>(null)
     var refused by mutableStateOf(false)
@@ -171,37 +173,68 @@ internal suspend fun loadRichResource(
     maxBytes: Int = RICH_MAX_BYTES,
 ): RichData = checkNotNull(readResource(m, target, allowExternal, maxBytes, null))
 
-// An agent can emit Markdown several minutes before the file is written. Only retry a
-// missing workspace image. Never hold the shared transfer permit while sleeping.
+internal val RichTarget.retryableImage: Boolean
+    get() = kind == RichKind.IMAGE && !external && !outside && !path.startsWith("data:", true)
+
+// Lazy rows are disposed on scroll. Remember only the first miss, not the bytes,
+// permissions or a coroutine. Re-entering the viewport still checks the file once.
+internal class MissingImageHistory(private val clock: TimeSource = TimeSource.Monotonic) {
+    private data class Key(val link: RichLink, val message: String)
+    private val misses = LinkedHashMap<Key, kotlin.time.TimeMark>()
+
+    fun elapsed(link: RichLink, message: String): Long {
+        val key = Key(link, message)
+        val start = misses.getOrPut(key) { clock.markNow() }
+        if (misses.size > 128) misses.remove(misses.keys.first())
+        return start.elapsedNow().inWholeMilliseconds
+    }
+
+    fun forget(link: RichLink, message: String) { misses.remove(Key(link, message)) }
+    fun clear(uid: String) { misses.keys.removeAll { it.link.uid == uid } }
+}
+
+// Absolute offsets preserve the original backoff across lazy row disposal. Never
+// hold the shared transfer permit while sleeping or retry errors other than ENOENT.
+private val retryOffsetsMs = longArrayOf(2_000, 7_000, 22_000, 52_000, 112_000, 232_000, 412_000)
+
 internal suspend fun retryMissingImage(
     target: RichTarget,
     wait: suspend (Long) -> Unit,
+    elapsed: () -> Long = { 0L },
     read: suspend () -> RichData?,
 ): RichData? {
-    if (target.external || target.outside || target.kind != RichKind.IMAGE ||
-        target.path.startsWith("data:", true)) return read()
-    for (seconds in intArrayOf(2, 5, 15, 30, 60, 120, 180)) {
+    if (!target.retryableImage) return read()
+    var previous = 0L
+    while (true) {
         try {
             return read()
-        } catch (_: HostFileMissing) {
-            wait(seconds * 1000L)
+        } catch (missing: HostFileMissing) {
+            val age = maxOf(previous, elapsed())
+            val next = retryOffsetsMs.firstOrNull { it > age } ?: throw missing
+            wait(next - age)
+            previous = next
         }
     }
-    return read()
 }
 
 // Null means a local miss that needs a tap. No remote read has taken place.
 internal suspend fun MessageImageRequest.load(
-    m: PaseoModel, target: RichTarget, wait: suspend (Long) -> Unit,
+    m: PaseoModel, target: RichTarget, wait: suspend (millis: Long, elapsed: Long) -> Unit,
 ): RichData? {
     val link = RichLink(target, m.active?.uid, m.richCwd, m.agentId)
     val socket = m.daemon
     val generation = m.rich.cache.generation
-    return retryMissingImage(target, wait) {
+    val history = m.rich.missingImages
+    val message = messageId.ifEmpty { uploadId }
+    if (requested && target.retryableImage) history.forget(link, message)
+    fun age() = history.elapsed(link, message)
+    val result = retryMissingImage(target, { wait(it, age()) }, ::age) {
         if (!link.matches(m) || generation != m.rich.cache.generation || socket !== m.daemon)
             throw IOException(ui("会话或连接已变更，请重试"))
         readResource(m, target, allowsFetch(target), RICH_IMAGE_LIMIT, this)
     }
+    if (target.retryableImage) history.forget(link, message)
+    return result
 }
 
 private suspend fun readResource(

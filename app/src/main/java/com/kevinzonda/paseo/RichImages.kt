@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
@@ -149,13 +150,17 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                             if (!visible && selected < 0) return@Box
                             DisposableEffect(tile) { onDispose { tile.release() } }
                             tile.Fetch(m)
+                            val menu = imageMenu(tile, m)
                             RichImageContent(
                                 tile,
                                 full = false,
+                                onMenu = menu.open,
                                 modifier =
-                                    Modifier.fillMaxSize().clickable(
+                                    Modifier.fillMaxSize().combinedClickable(
                                         role = Role.Button,
                                         onClickLabel = ui("全屏查看图片"),
+                                        onLongClickLabel = ui("图片操作"),
+                                        onLongClick = menu.open,
                                     ) {
                                         selected = index
                                     },
@@ -211,14 +216,16 @@ internal fun FileImagePreview(
     var controls by remember { mutableStateOf(true) }
     Box(modifier.clip(CouiShape(16.dp)).background(Color(0xff131315))) {
         if (!fullscreen) key(tile.revision) {
+            val menu = imageMenu(tile, m)
             ZoomableImage(
                 toggle = { controls = !controls },
+                onMenu = menu.open,
                 chromeVisible = controls,
                 actions = {
                     Action(I.OpenInFull, ui("全屏查看图片"), tint = Color.White) { fullscreen = true }
                 },
             ) { image, aspect ->
-                RichImageContent(tile, true, image, onRatio = aspect)
+                RichImageContent(tile, true, image, onMenu = menu.open, onRatio = aspect)
             }
         }
     }
@@ -247,6 +254,12 @@ internal class ImageTile(
     var error by mutableStateOf<String?>(null)
         private set
 
+    // Only a missing file reported by the host can expose the original local path.
+    var missing by mutableStateOf(false)
+        private set
+    var loadingForMs by mutableStateOf<Long?>(null)
+        private set
+
     // Preserve the small footprint across retries and offscreen disposal until bytes arrive.
     var compact by mutableStateOf(blocked)
 
@@ -263,13 +276,16 @@ internal class ImageTile(
     val title
         get() = label.take(160).ifBlank { file?.name ?: ui("图片") }
 
-    fun waitingForFile() {
+    fun waitingForFile(elapsed: Long = 0L) {
         compact = true
-        error = ui("等待图片生成，稍后自动重试")
+        missing = true
+        if (loadingForMs == null) loadingForMs = (15_000L - elapsed).coerceAtLeast(0L)
     }
 
     fun failed(cause: Exception, offline: Boolean) {
         compact = true
+        loadingForMs = null
+        missing = cause is HostFileMissing
         oversized = cause is PreviewTooLarge
         error = imageFailureMessage(cause, target, offline)
     }
@@ -278,7 +294,7 @@ internal class ImageTile(
         granted = true
         showPrompt = false
         file = null
-        error = null
+        clearFailure()
         decoded = false
         revision++
     }
@@ -287,8 +303,14 @@ internal class ImageTile(
         file = null
         granted = false
         showPrompt = false
-        oversized = false
         decoded = false
+        clearFailure()
+    }
+
+    private fun clearFailure() {
+        oversized = false
+        missing = false
+        loadingForMs = null
         error = null
     }
 
@@ -302,12 +324,11 @@ internal class ImageTile(
             if (blocked || file != null) return@LaunchedEffect
             showPrompt = !message && pending
             if (showPrompt) return@LaunchedEffect
-            error = null
-            oversized = false
+            clearFailure()
             try {
                 val data = if (message) {
-                    MessageImageRequest(uploadId, automatic, granted, messageId).load(m, target) { millis ->
-                        waitingForFile()
+                    MessageImageRequest(uploadId, automatic, granted, messageId).load(m, target) { millis, elapsed ->
+                        waitingForFile(elapsed)
                         delay(millis)
                         lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
                     }
@@ -320,7 +341,7 @@ internal class ImageTile(
                     return@LaunchedEffect
                 }
                 file = withContext(Dispatchers.Default) { data.image }
-                error = null
+                clearFailure()
                 compact = false
             } catch (e: CancellationException) {
                 throw e
@@ -365,8 +386,11 @@ internal fun RichImageContent(
     modifier: Modifier,
     crop: Boolean = false,
     onDownload: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
     onRatio: (Float) -> Unit = {},
-) {
+) = DisableSelection {
+    // The placeholder owns long presses. The sheet is in a separate window and
+    // must not register its text with the enclosing message's selection container.
     val context = LocalContext.current
     val file = tile.file
     var state by remember(tile.revision, file) { mutableStateOf("loading") }
@@ -411,34 +435,48 @@ internal fun RichImageContent(
         )
     }
     if (state != "ready" || failed) {
-        val tint = if (full) Color.White else if (tile.showPrompt || failed) accent else muted
+        val remaining = tile.loadingForMs
+        var loading by remember(tile, remaining) { mutableStateOf(remaining != null && remaining > 0) }
+        // The 15-second hint can fall between reads (at 7 and 22 seconds).
+        if (remaining != null && loading) LaunchedEffect(tile, remaining) {
+            delay(remaining)
+            loading = false
+        }
+        val tint = if (full) Color.White else if (tile.showPrompt || failed || tile.missing && !loading) accent else muted
         val actionable = (tile.showPrompt || failed) && !tile.blocked
         val caption =
             when {
                 tile.blocked -> ui("无法预览图片")
                 tile.oversized -> ui("文件超过 2 MB，不支持预览")
+                loading -> ui("正在加载图片…")
+                remaining != null -> ui("暂未找到图片，稍后自动重试") + ui(" · 点按重试")
                 failed -> (tile.error ?: ui("图片解码失败")) + ui(" · 点按重试")
                 tile.target.external && tile.showPrompt -> {
                     val uri = tile.target.raw.toUri()
                     ui("加载外部图片\n") + uri.scheme.orEmpty() + "://" + uri.host.orEmpty()
                 }
                 tile.showPrompt -> ui("加载工作区外图片\n") + tile.target.path.takeLast(80)
-                else -> ui("加载图片…")
+                else -> ui("正在加载图片…")
             }
+        val download = tile.oversized && onDownload != null
         val action = when {
-            tile.oversized && onDownload != null ->
-                Modifier.clickable(role = Role.Button, onClickLabel = ui("下载文件"), onClick = onDownload)
+            download || tile.missing || failed && !tile.blocked -> Modifier.combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (download) ui("下载文件") else ui("重试"),
+                onClick = if (download) checkNotNull(onDownload) else tile::request,
+                onLongClickLabel = ui("图片操作"),
+                onLongClick = onMenu ?: imageMenu(tile).open,
+            )
             actionable && !tile.oversized -> Modifier.clickable(role = Role.Button) { tile.request() }
             else -> Modifier
         }
-        val download = tile.oversized && onDownload != null
         if (!full && !crop && tile.compact) {
             Row(
                 Modifier.fillMaxSize().then(action).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Image(if (download) I.Download else I.BrokenImage, null, Modifier.size(20.dp),
+                Image(if (download) I.Download else if (loading) I.Image else I.BrokenImage, null, Modifier.size(20.dp),
                     colorFilter = ColorFilter.tint(tint))
                 Column(Modifier.weight(1f)) {
                     BasicText(tile.title, style = TextStyle(color = ink, fontSize = 14.sp),
@@ -448,7 +486,7 @@ internal fun RichImageContent(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            return
+            return@DisableSelection
         }
         Column(
             // Empty space in a full-screen pager must never grant remote access or retry.
