@@ -51,7 +51,7 @@ fun Composer(
     fun current() = host == m.active?.uid && a.id == m.agentId && route.workspace == m.workspaceId
     fun persist(text: String) {
         if (m.hosts.none { it.uid == host }) return
-        runCatching { m.storage.save(key, text) }.onFailure { m.error = "草稿未保存，请检查设备存储" }
+        runCatching { m.storage.save(key, text) }.onFailure { m.error = ui("草稿未保存，请检查设备存储") }
     }
     fun insert(text: String) {
         val start = editor.selection.min
@@ -137,7 +137,7 @@ fun Composer(
                     )
             )
         }
-            .onFailure { m.error = "设备没有可用的语音输入服务" }
+            .onFailure { m.error = ui("设备没有可用的语音输入服务") }
     }
     fun send() {
         if (!current() || m.loading || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
@@ -148,7 +148,7 @@ fun Composer(
         }
         if (action == ComposerAction.EMPTY || action == ComposerAction.BUSY) return
         if (staged != null && provider?.canSwitchTo() != true) {
-            m.error = "目标提供方暂不可用，请重新检测或取消切换"
+            m.error = ui("目标提供方暂不可用，请重新检测或取消切换")
             return
         }
         val snapshot = editor.text
@@ -164,11 +164,11 @@ fun Composer(
                         name,
                         mime,
                         bytes ->
-                        check(current() && m.daemon === c) { "会话已更改" }
+                        check(current() && m.daemon === c) { ui("会话已更改") }
                         c.upload(name, mime, bytes)
                     }
                 if (!current() || m.loading || m.daemon !== c || state.staged !== staged) return@act
-                check(m.agent?.str("provider") == a.str("provider")) { "提供方已更改，请重新确认" }
+                check(m.agent?.str("provider") == a.str("provider")) { ui("提供方已更改，请重新确认") }
                 m.send(
                     snapshot,
                     images,
@@ -279,7 +279,7 @@ fun Composer(
                         Box {
                             if (draft.isEmpty())
                                 Text(
-                                    if (m.daemon == null) "写离线草稿…" else "输入消息，@文件，/命令",
+                                    if (m.daemon == null) ui("写离线草稿…") else ui("输入消息，@文件，/命令"),
                                     color = muted,
                                     fontSize = 16.sp,
                                     lineHeight = 23.sp,
@@ -293,7 +293,7 @@ fun Composer(
                 if (!short || expanded)
                     Action(
                         if (expanded) I.CloseFullscreen else I.OpenInFull,
-                        if (expanded) "收起输入框" else "展开输入框",
+                        if (expanded) ui("收起输入框") else ui("展开输入框"),
                         Modifier.size(36.dp),
                         muted,
                     ) {
@@ -312,18 +312,18 @@ fun Composer(
                         tint = muted,
                     )
                     Hint(
-                        if (m.daemon == null) "草稿仅存本机，联网后需手动发送" else "正在同步会话…",
+                        if (m.daemon == null) ui("草稿仅存本机，联网后需手动发送") else ui("正在同步会话…"),
                         Modifier.padding(start = 7.dp),
                     )
                 }
             } else
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Action(I.Add, "添加附件", Modifier.size(iconSize)) {
+                    Action(I.Add, ui("添加附件"), Modifier.size(iconSize)) {
                         if (!waiting && files.size < FILE_LIMIT) {
                             restoreIme = imeVisible
                             keyboard?.hide()
                             picking = true
-                        } else m.error = if (waiting) "正在处理上一条消息" else "最多可添加 $FILE_LIMIT 个附件"
+                        } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
                     }
                     Row(
                         Modifier.weight(1f)
@@ -346,16 +346,16 @@ fun Composer(
                     if (staged == null && (action == ComposerAction.QUEUE || action == ComposerAction.INTERRUPT)) {
                         Action(
                             if (queue) I.ScheduleSend else I.Bolt,
-                            if (queue) "正在排队，点按改为中断并发送" else "中断并发送，点按改为排队",
+                            if (queue) ui("正在排队，点按改为中断并发送") else ui("中断并发送，点按改为排队"),
                             Modifier.size(iconSize),
                             if (queue) accent else palette.error,
                         ) {
                             queue = !queue
-                            m.error = if (queue) "消息将加入队列" else "发送时会中断当前任务"
+                            m.error = if (queue) ui("消息将加入队列") else ui("发送时会中断当前任务")
                         }
                     }
                     ComposerMeter(meter, iconSize) { menu = "usage" }
-                    Action(I.MicNone, "语音输入", Modifier.size(iconSize)) { dictate() }
+                    Action(I.MicNone, ui("语音输入"), Modifier.size(iconSize)) { dictate() }
                     ComposerSendButton(action, iconSize, ::send)
                 }
         }
@@ -369,7 +369,7 @@ fun Composer(
             val before = files.toList()
             val batch = context.stageAttachments(before, selected, captures)
             check(current() && files.toList() == before && !m.sending && !m.uploading) {
-                "会话已更改，请重新选择"
+                ui("会话已更改，请重新选择")
             }
             files.addAll(batch)
             filesOpen = true
@@ -568,7 +568,7 @@ fun Options(
     choose: (String) -> Unit,
 ) {
     Sheet(title, close) {
-        if (items.isEmpty()) Hint("当前提供方没有返回可选项", Modifier.padding(20.dp))
+        if (items.isEmpty()) Hint(ui("当前提供方没有返回可选项"), Modifier.padding(20.dp))
         items.forEach { opt ->
             Line(
                 if (current == opt.id) I.CheckCircle else I.RadioButtonUnchecked,
@@ -626,35 +626,35 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         val load = m.daemon?.let { m.loadProviders(providerRoot) }
         onDispose { load?.cancel() }
     }
-    Screen(m, "新建会话", buttons = { NavigationTabs(m) }) {
+    Screen(m, ui("新建会话"), buttons = { NavigationTabs(m) }) {
         if (busy) {
             BusyLine(Modifier.fillMaxWidth())
-            Hint("正在创建会话…", Modifier.padding(18.dp))
+            Hint(ui("正在创建会话…"), Modifier.padding(18.dp))
             return@Screen
         }
         Form {
             WorkspacePlacementForm(m, tab, placement, registering, ::update)
-            Section("智能体")
+            Section(ui("智能体"))
             Panel {
                 DraftProfilePicker(m, tab, data, available, profileIssue)
-                Line(I.AutoAwesome, provider?.str("label", provider.str("provider")) ?: "选择提供方") {
+                Line(I.AutoAwesome, provider?.str("label", provider.str("provider")) ?: ui("选择提供方")) {
                     menu = "provider"
                 }
-                Line(I.Memory, "模型", selectedModel?.str("label", selectedModel.id) ?: "提供方默认") {
+                Line(I.Memory, ui("模型"), selectedModel?.str("label", selectedModel.id) ?: ui("提供方默认")) {
                     menu = "model"
                 }
                 if (thinking.isNotEmpty())
                     Line(
                         I.Psychology,
-                        "思考强度",
-                        thinking.find { it.id == thinkingId }?.str("label", thinkingId) ?: "模型默认",
+                        ui("思考强度"),
+                        thinking.find { it.id == thinkingId }?.str("label", thinkingId) ?: ui("模型默认"),
                     ) {
                         menu = "thinking"
                     }
                 Line(
                     I.Shield,
-                    "权限模式",
-                    choices.find { it.id == modeId }?.str("label", modeId) ?: "提供方默认",
+                    ui("权限模式"),
+                    choices.find { it.id == modeId }?.str("label", modeId) ?: ui("提供方默认"),
                 ) {
                     menu = "mode"
                 }
@@ -663,22 +663,22 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 Panel(Modifier.padding(top = 10.dp)) {
                     Line(
                         I.ForkRight,
-                        "沿用对话历史",
+                        ui("沿用对话历史"),
                         fork.str("title", m.agent?.title.orEmpty()),
-                        end = { Action(I.Close, "移除历史") { update("fork", null) } },
+                        end = { Action(I.Close, ui("移除历史")) { update("fork", null) } },
                     )
                 }
-            Section("消息")
-            Field(title, "会话标题（可选）") { update("title", it) }
-            Field(prompt, "你想完成什么？", Modifier.padding(vertical = 12.dp), multi = true) {
+            Section(ui("消息"))
+            Field(title, ui("会话标题（可选）")) { update("title", it) }
+            Field(prompt, ui("你想完成什么？"), Modifier.padding(vertical = 12.dp), multi = true) {
                 update("prompt", it)
             }
             ComposerFiles(files, false, filesOpen, false, busy, { filesOpen = !filesOpen }) {
                 files.remove(it)
             }
-            if (files.size < FILE_LIMIT) Line(I.Add, "添加附件") { picking = true }
+            if (files.size < FILE_LIMIT) Line(I.Add, ui("添加附件")) { picking = true }
             Cta(
-                "创建并发送",
+                ui("创建并发送"),
                 !busy &&
                     m.daemon != null &&
                     provider != null &&
@@ -693,7 +693,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 m.act {
                     try {
                         val w = placement.resolve(c, tab.id, title) { m.daemon === c }
-                        check(m.daemon === c) { "连接已更改" }
+                        check(m.daemon === c) { ui("连接已更改") }
                         if (placement.mode != Placement.Current) {
                             m.tabs.moveDraft(tab.id, w.id)
                             m.refresh(c)
@@ -718,7 +718,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                 context.contentResolver,
                                 m.info.obj("features").optBoolean("uploadedImageAttachments"),
                             ) { name, mime, bytes ->
-                                check(m.daemon === c) { "连接已更改" }
+                                check(m.daemon === c) { ui("连接已更改") }
                                 c.upload(name, mime, bytes)
                             }
                         if (fork != null) docs.put(fork)
@@ -733,7 +733,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                 "images" to images.takeIf { it.length() > 0 },
                                 "attachments" to docs.takeIf { it.length() > 0 },
                             )
-                        check(m.daemon === c) { "连接已更改" }
+                        check(m.daemon === c) { ui("连接已更改") }
                         val created =
                             c.rpc("agent.create.request", request, 120000).getJSONObject("agent")
                         if (c === m.daemon) {
@@ -760,7 +760,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             val before = files.toList()
             val batch = context.stageAttachments(before, selected, captures)
             check(m.tabs.draft?.id == tab.id && files.toList() == before && !m.tabs.submitting) {
-                "草稿已切换，请重新选择"
+                ui("草稿已切换，请重新选择")
             }
             files.addAll(batch)
             filesOpen = true
@@ -768,7 +768,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val close = { menu = "" }
     when (menu) {
         "provider" ->
-            Sheet("提供方", close) {
+            Sheet(ui("提供方"), close) {
                 available.forEach { p ->
                     Line(I.AutoAwesome, p.str("label", p.str("provider")), p.str("status")) {
                         if (p.str("provider") != providerId)
@@ -776,17 +776,17 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         close()
                     }
                 }
-                Line(I.Refresh, "重新检测") {
+                Line(I.Refresh, ui("重新检测")) {
                     m.loadProviders(providerRoot)
                     close()
                 }
             }
         "model" ->
-            Options("模型", models, modelId, close) {
+            Options(ui("模型"), models, modelId, close) {
                 update("model", it)
                 update("thinking", "")
             }
-        "mode" -> Options("权限模式", choices, modeId, close) { update("mode", it) }
-        "thinking" -> Options("思考强度", thinking, thinkingId, close) { update("thinking", it) }
+        "mode" -> Options(ui("权限模式"), choices, modeId, close) { update("mode", it) }
+        "thinking" -> Options(ui("思考强度"), thinking, thinkingId, close) { update("thinking", it) }
     }
 }

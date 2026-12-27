@@ -90,10 +90,10 @@ internal fun CameraTile(modifier: Modifier, visible: Boolean, open: () -> Unit) 
                 .background(Color.Black.copy(alpha = .32f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(I.PhotoCamera, "拍照", Modifier.size(22.dp), Color.White)
+            Icon(I.PhotoCamera, ui("拍照"), Modifier.size(22.dp), Color.White)
         }
         if (!visible)
-            Text("拍照", Modifier.align(Alignment.Center), color = Color.White, fontSize = 15.sp)
+            Text(ui("拍照"), Modifier.align(Alignment.Center), color = Color.White, fontSize = 15.sp)
     }
 }
 
@@ -134,7 +134,7 @@ internal fun AttachmentArtwork(
         var failed by remember(uri) { mutableStateOf(false) }
         if (failed)
             Box(modifier, contentAlignment = Alignment.Center) {
-                if (large) Text("无法预览此图片", color = Color.White)
+                if (large) Text(ui("无法预览此图片"), color = Color.White)
                 else Icon(I.BrokenImage, item.name, tint = muted)
             }
         else
@@ -168,7 +168,7 @@ private fun LocalClip(item: GalleryItem, modifier: Modifier, stop: (String?) -> 
                         ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                 }
 
-                override fun onPlayerError(error: PlaybackException) = latestStop("无法播放此视频")
+                override fun onPlayerError(error: PlaybackException) = latestStop(ui("无法播放此视频"))
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_ENDED) latestStop(null)
@@ -189,7 +189,7 @@ private fun LocalClip(item: GalleryItem, modifier: Modifier, stop: (String?) -> 
         }
     }
     Box(
-        modifier.clickable(onClickLabel = "停止预览") { stop(null) },
+        modifier.clickable(onClickLabel = ui("停止预览")) { stop(null) },
         contentAlignment = Alignment.Center,
     ) {
         AndroidView({ surface }, Modifier.aspectRatio(ratio))
@@ -225,7 +225,7 @@ internal fun AttachmentPreview(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Action(I.Close, "关闭预览", tint = Color.White, click = back)
+            Action(I.Close, ui("关闭预览"), tint = Color.White, click = back)
             Text(
                 item.name,
                 Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -246,7 +246,7 @@ internal fun AttachmentPreview(
                 if (item.video && active)
                     Action(
                         I.PlayArrow,
-                        "播放视频",
+                        ui("播放视频"),
                         Modifier.size(62.dp)
                             .background(Color.Black.copy(alpha = .62f), CircleShape),
                         Color.White,
@@ -261,7 +261,7 @@ internal fun AttachmentPreview(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                if (item.mime in imageMimes) "图片" else "将作为文件添加",
+                if (item.mime in imageMimes) ui("图片") else ui("将作为文件添加"),
                 Modifier.weight(1f),
                 color = Color.White.copy(alpha = .82f),
                 fontSize = 14.sp,
@@ -272,7 +272,7 @@ internal fun AttachmentPreview(
                     .padding(horizontal = 23.dp, vertical = 13.dp)
             ) {
                 Text(
-                    if (checked) "取消选择" else "选择",
+                    if (checked) ui("取消选择") else ui("选择"),
                     color = if (checked) Color.White else palette.onPrimary,
                     fontSize = 16.sp,
                 )

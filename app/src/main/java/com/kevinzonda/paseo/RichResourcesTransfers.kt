@@ -8,7 +8,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal const val RICH_MAX_BYTES = 16 * 1024 * 1024
 
 internal fun tooLarge(limit: Int): IOException =
-    IOException("文件超过预览上限 " + sizeLabel(limit.toLong()))
+    IOException(ui("文件超过预览上限 ") + sizeLabel(limit.toLong()))
 
 /**
  * One demultiplexer per authenticated socket. FileBegin, FileChunk and FileEnd are ordered
@@ -34,14 +34,14 @@ internal class RichTransfers(private val send: (String, Json) -> Unit) {
                     "maxBytes" to limit,
                 ),
             )
-            return withTimeoutOrNull(45000L) { read.reply.await() } ?: throw IOException("读取文件超时")
+            return withTimeoutOrNull(45000L) { read.reply.await() } ?: throw IOException(ui("读取文件超时"))
         } finally {
             pending.remove(id)
         }
     }
 
     fun close() {
-        pending.values.forEach { it.reply.completeExceptionally(IOException("主机连接已断开")) }
+        pending.values.forEach { it.reply.completeExceptionally(IOException(ui("主机连接已断开"))) }
     }
 
     fun frame(bytes: ByteArray) {
@@ -73,7 +73,7 @@ internal class RichTransfers(private val send: (String, Json) -> Unit) {
             try {
                 block()
             } catch (e: Exception) {
-                reply.completeExceptionally(if (e is IOException) e else IOException("主机文件响应无效"))
+                reply.completeExceptionally(if (e is IOException) e else IOException(ui("主机文件响应无效")))
             }
         }
 
@@ -118,12 +118,12 @@ internal class RichTransfers(private val send: (String, Json) -> Unit) {
         fun jsonResponse(payload: Json) {
             payload.problem()?.let { problem ->
                 if (problem.contains("too large", true)) throw tooLarge(limit)
-                throw IOException("主机无法读取此文件，请检查路径和访问权限")
+                throw IOException(ui("主机无法读取此文件，请检查路径和访问权限"))
             }
             check(buffer == null)
             val file = payload.getJSONObject("file")
             val size = checkedSize(file)
-            if (file.optBoolean("truncated")) throw IOException("主机仅返回了部分文件")
+            if (file.optBoolean("truncated")) throw IOException(ui("主机仅返回了部分文件"))
             val mime = file.str("mimeType", "application/octet-stream")
             check(mime.length <= 255)
             val bytes =
@@ -134,7 +134,7 @@ internal class RichTransfers(private val send: (String, Json) -> Unit) {
                         if (text.length > limit) throw tooLarge(limit)
                         text.toByteArray()
                     }
-                    else -> throw IOException("该主机不支持二进制文件预览")
+                    else -> throw IOException(ui("该主机不支持二进制文件预览"))
                 }
             check(size == bytes.size)
             reply.complete(RichData(bytes, mime, name))
@@ -148,7 +148,7 @@ internal fun limitedBase64(encoded: String, limit: Int): ByteArray {
         try {
             encoded.bytes64()
         } catch (_: IllegalArgumentException) {
-            throw IOException("无效的图片数据")
+            throw IOException(ui("无效的图片数据"))
         }
     if (bytes.size > limit) throw tooLarge(limit)
     return bytes

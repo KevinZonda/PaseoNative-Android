@@ -45,23 +45,23 @@ internal fun quotaRemaining(data: Json): Double? {
 private fun localTimestamp(value: String): String? = runCatching {
     Instant.parse(value)
         .atZone(ZoneId.systemDefault())
-        .format(DateTimeFormatter.ofPattern("M 月 d 日 HH:mm", Locale.CHINA))
+        .format(DateTimeFormatter.ofPattern(ui("M 月 d 日 HH:mm"), uiLocale))
 }
     .getOrNull()
 
 internal fun resetCountdown(resetsAt: String, now: Instant): String? {
     val reset = runCatching { Instant.parse(resetsAt) }.getOrNull() ?: return null
     val seconds = java.time.Duration.between(now, reset).seconds
-    if (seconds <= 0) return "已到重置时间"
-    if (seconds < 60) return "不到 1 分钟后重置"
+    if (seconds <= 0) return ui("已到重置时间")
+    if (seconds < 60) return ui("不到 1 分钟后重置")
     val days = seconds / 86400
     val hours = seconds / 3600 % 24
     val minutes = seconds / 60 % 60
     return when {
-        days > 0 -> "$days 天" + (if (hours > 0) " $hours 小时" else "")
-        hours > 0 -> "$hours 小时" + (if (minutes > 0) " $minutes 分钟" else "")
-        else -> "$minutes 分钟"
-    } + "后重置"
+        days > 0 -> ui("{0} 天", days) + (if (hours > 0) ui(" {0} 小时", hours) else "")
+        hours > 0 -> ui("{0} 小时", hours) + (if (minutes > 0) ui(" {0} 分钟", minutes) else "")
+        else -> ui("{0} 分钟", minutes)
+    } + ui("后重置")
 }
 
 @Composable
@@ -85,16 +85,16 @@ private fun windowTitle(label: String) =
     when (label.lowercase(Locale.ROOT)) {
         "week",
         "weekly",
-        "weekly limit" -> "每周额度"
+        "weekly limit" -> ui("每周额度")
         "day",
         "daily",
-        "daily limit" -> "每日额度"
+        "daily limit" -> ui("每日额度")
         "month",
         "monthly",
-        "monthly limit" -> "每月额度"
+        "monthly limit" -> ui("每月额度")
         "5h",
         "5-hour",
-        "5 hour" -> "5 小时额度"
+        "5 hour" -> ui("5 小时额度")
         else -> label
     }
 
@@ -106,12 +106,12 @@ private fun ReportWindow(window: Json) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                windowTitle(window.str("label", window.str("shortLabel", "额度"))),
+                windowTitle(window.str("label", window.str("shortLabel", ui("额度")))),
                 Modifier.weight(1f),
                 fontSize = 15.sp,
             )
             if (used != null)
-                Text("已用 ${amount(used)}%", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Text(ui("已用 {0}%", amount(used)), fontWeight = FontWeight.Medium, fontSize = 14.sp)
         }
         if (used != null) {
             val progress by
@@ -146,12 +146,12 @@ private fun ReportBalance(balance: Json) {
     val formatted =
         when (balance.str("unit")) {
             "usd" -> NumberFormat.getCurrencyInstance(Locale.US).format(quantity)
-            "requests" -> amount(quantity) + " 次"
+            "requests" -> amount(quantity) + ui(" 次")
             "tokens" -> amount(quantity) + " tokens"
             else -> amount(quantity)
         }
-    val label = balance.str("label", if (balance.str("unit") == "credits") "Credits" else "余额")
-    UsageLine(label, (if (remaining != null) "剩余 " else "已用 ") + formatted)
+    val label = balance.str("label", if (balance.str("unit") == "credits") "Credits" else ui("余额"))
+    UsageLine(label, (if (remaining != null) ui("剩余 ") else ui("已用 ")) + formatted)
     QuotaReset(balance.str("resetsAt"))
 }
 
@@ -189,17 +189,17 @@ private fun ProviderQuota(entry: Json, provider: String, providerLabel: String) 
         }
         val account = entry.obj("account").str("label")
         if (account.isNotBlank()) Hint(account)
-        if (stale || entry.has("refreshDeferred")) Hint("本次刷新未完成，显示上一次可用的额度")
+        if (stale || entry.has("refreshDeferred")) Hint(ui("本次刷新未完成，显示上一次可用的额度"))
         when (report.str("status")) {
             "available" -> {
                 report.rows("windows").forEach { ReportWindow(it) }
                 report.rows("balances").forEach { ReportBalance(it) }
                 report.rows("details").forEach { UsageLine(it.str("label"), it.str("value")) }
-                localTimestamp(timestamp)?.let { Hint("更新于 $it") }
+                localTimestamp(timestamp)?.let { Hint(ui("更新于 {0}", it)) }
             }
-            "not_fetched" -> Hint("点按刷新获取额度")
-            "error" -> Hint(report.str("error", "无法读取额度"))
-            else -> Hint(report.obj("problem").str("detail", "该账号暂不提供额度数据"))
+            "not_fetched" -> Hint(ui("点按刷新获取额度"))
+            "error" -> Hint(report.str("error", ui("无法读取额度")))
+            else -> Hint(report.obj("problem").str("detail", ui("该账号暂不提供额度数据")))
         }
     }
 }
@@ -231,7 +231,7 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failure = "暂时无法读取当前会话的账号额度"
+                failure = ui("暂时无法读取当前会话的账号额度")
             } finally {
                 loading = false
             }
@@ -242,7 +242,7 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "账号额度",
+                ui("账号额度"),
                 Modifier.weight(1f),
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
@@ -255,13 +255,13 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
             else
                 LinkButton(onClick = { counter++ }) {
                     Icon(I.Refresh, null, Modifier.size(17.dp))
-                    Text("刷新", Modifier.padding(start = 4.dp))
+                    Text(ui("刷新"), Modifier.padding(start = 4.dp))
                 }
         }
         if (failure.isNotEmpty())
             Hint(failure, Modifier.padding(horizontal = 19.dp, vertical = 5.dp))
         else if (reports.isEmpty() && !loading)
-            Hint("该会话暂无账号额度数据", Modifier.padding(horizontal = 19.dp))
+            Hint(ui("该会话暂无账号额度数据"), Modifier.padding(horizontal = 19.dp))
         reports.forEach { entry ->
             ProviderQuota(entry, provider, providerLabel)
             Spacer(Modifier.height(10.dp))

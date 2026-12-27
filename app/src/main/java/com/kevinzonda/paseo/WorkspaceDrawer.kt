@@ -109,10 +109,10 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
                                     )
                             }
                         }
-                        Tab(ExplorerTab.Files, I.FolderOpen, "文件")
-                        Tab(ExplorerTab.Changes, I.Difference, "改动", changes.files?.size)
+                        Tab(ExplorerTab.Files, I.FolderOpen, ui("文件"))
+                        Tab(ExplorerTab.Changes, I.Difference, ui("改动"), changes.files?.size)
                         Spacer(Modifier.weight(1f))
-                        Action(I.Close, "关闭文件面板", tint = muted, click = close)
+                        Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                     }
                     Box(
                         Modifier.fillMaxWidth()
@@ -121,15 +121,15 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
                     )
                     when {
                         client == null -> {
-                            Empty(I.CloudOff, "主机离线", "连接后可以浏览文件和改动。")
+                            Empty(I.CloudOff, ui("主机离线"), ui("连接后可以浏览文件和改动。"))
                             LinkButton(
                                 onClick = { m.retry() },
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             ) {
-                                Text("重新连接")
+                                Text(ui("重新连接"))
                             }
                         }
-                        cwd.isBlank() -> Empty(I.FolderOff, "此会话没有工作目录")
+                        cwd.isBlank() -> Empty(I.FolderOff, ui("此会话没有工作目录"))
                         position.tab == ExplorerTab.Files ->
                             key(client) {
                                 ExplorerFiles(m, client, cwd, position, close) { preview = it }
@@ -155,20 +155,20 @@ private fun ExplorerDiff(
     ) {
         Icon(I.AccountTree, null, Modifier.padding(start = 4.dp).size(18.dp), muted)
         Text(
-            changes.branch.ifBlank { "本地改动" },
+            changes.branch.ifBlank { ui("本地改动") },
             Modifier.weight(1f).padding(horizontal = 9.dp),
             color = muted,
             fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (changes.git == true) LinkButton(onClick = { m.navigate(Page.Git) }) { Text("Git 详情") }
-        Action(I.Refresh, "刷新改动", tint = muted, click = refresh)
+        if (changes.git == true) LinkButton(onClick = { m.navigate(Page.Git) }) { Text(ui("Git 详情")) }
+        Action(I.Refresh, ui("刷新改动"), tint = muted, click = refresh)
     }
     val files = changes.files
     when {
-        changes.error != null -> Empty(I.ErrorOutline, "无法读取改动", changes.error.orEmpty())
-        changes.git == false -> Empty(I.FolderOpen, "当前目录不是 Git 仓库")
+        changes.error != null -> Empty(I.ErrorOutline, ui("无法读取改动"), changes.error.orEmpty())
+        changes.git == false -> Empty(I.FolderOpen, ui("当前目录不是 Git 仓库"))
         files == null -> BusyLine()
         else -> {
             val list = savedScroll(state.changesScroll) { state.changesScroll = it }
@@ -176,7 +176,7 @@ private fun ExplorerDiff(
                 Modifier.padding(start = 18.dp, end = 16.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Hint("已更改 ${files.size} 个文件", Modifier.weight(1f))
+                Hint(ui("已更改 {0} 个文件", files.size), Modifier.weight(1f))
                 Text("+${files.sumOf { it.optLong("additions") }}", color = green, fontSize = 13.sp)
                 Text(
                     "−${files.sumOf { it.optLong("deletions") }}",
@@ -243,26 +243,26 @@ private fun ExplorerFiles(
             Text(state.sort.label, color = muted, fontWeight = FontWeight.Medium, fontSize = 14.sp)
             Icon(
                 if (state.descending) I.ArrowDownward else I.ArrowUpward,
-                "排序",
+                ui("排序"),
                 Modifier.size(16.dp),
                 muted,
             )
         }
-        Action(I.NoteAdd, "新建文件", tint = muted) { creating = "file" }
-        Action(I.CreateNewFolder, "新建文件夹", tint = muted) { creating = "directory" }
+        Action(I.NoteAdd, ui("新建文件"), tint = muted) { creating = "file" }
+        Action(I.CreateNewFolder, ui("新建文件夹"), tint = muted) { creating = "directory" }
         Action(
             if (state.hidden) I.Visibility else I.VisibilityOff,
-            if (state.hidden) "隐藏点文件" else "显示隐藏文件",
+            if (state.hidden) ui("隐藏点文件") else ui("显示隐藏文件"),
             tint = if (state.hidden) accent else muted,
         ) {
             state.hidden = !state.hidden
         }
-        Action(I.Refresh, "刷新文件", tint = muted) { revision++ }
+        Action(I.Refresh, ui("刷新文件"), tint = muted) { revision++ }
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).keepPanelStill()) {
-        Field(query, "搜索工作区文件", Modifier.fillMaxWidth()) { query = it }
+        Field(query, ui("搜索工作区文件"), Modifier.fillMaxWidth()) { query = it }
         if (query.isNotEmpty())
-            Action(I.Close, "清空文件搜索", Modifier.align(Alignment.CenterEnd), muted) {
+            Action(I.Close, ui("清空文件搜索"), Modifier.align(Alignment.CenterEnd), muted) {
                 query = ""
                 focus.clearFocus()
             }
@@ -274,7 +274,7 @@ private fun ExplorerFiles(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (query.isNotBlank()) {
-            Hint("搜索范围 · " + rootName)
+            Hint(ui("搜索范围 · ") + rootName)
         } else {
             val selected = state.selected != "."
             val tint = if (selected) accent else muted
@@ -282,14 +282,14 @@ private fun ExplorerFiles(
             Spacer(Modifier.width(7.dp))
             Text(
                 rootName + if (selected) "   /   " + state.selected.replace("/", "   /   ") else "",
-                Modifier.weight(1f).semantics { contentDescription = "新建位置 " + state.selected },
+                Modifier.weight(1f).semantics { contentDescription = ui("新建位置 ") + state.selected },
                 fontSize = 13.sp,
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.StartEllipsis,
             )
             if (selected)
-                Action(I.Close, "改为根目录", Modifier.size(36.dp), muted) { state.selected = "." }
+                Action(I.Close, ui("改为根目录"), Modifier.size(36.dp), muted) { state.selected = "." }
         }
     }
     if (query.isNotBlank()) {
@@ -334,7 +334,7 @@ private fun ExplorerFiles(
                         }
                     }
                     is TreeRow.Status -> {
-                        if (row.retry) Line(I.Refresh, "重试", row.message) { revision++ }
+                        if (row.retry) Line(I.Refresh, ui("重试"), row.message) { revision++ }
                         else
                             Hint(
                                 row.message,
@@ -350,7 +350,7 @@ private fun ExplorerFiles(
         }
     }
     if (menu)
-        Sheet("文件排序", { menu = false }) {
+        Sheet(ui("文件排序"), { menu = false }) {
             ExplorerSort.entries.forEach { order ->
                 Line(if (state.sort == order) I.Check else I.Sort, order.label) {
                     state.descending =
@@ -361,12 +361,12 @@ private fun ExplorerFiles(
             }
             Line(
                 if (state.descending) I.ArrowUpward else I.ArrowDownward,
-                if (state.descending) "升序" else "降序",
+                if (state.descending) ui("升序") else ui("降序"),
             ) {
                 state.descending = !state.descending
                 menu = false
             }
-            Line(I.UnfoldLess, "折叠所有目录") {
+            Line(I.UnfoldLess, ui("折叠所有目录")) {
                 state.expanded = emptySet()
                 state.selected = "."
                 menu = false
@@ -403,14 +403,14 @@ private fun SearchFiles(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "搜索失败"
+            error = e.message ?: ui("搜索失败")
         }
     }
     val matches = result?.filter { hidden || !it.hidden }
     when {
-        error != null -> Empty(I.ErrorOutline, "搜索失败", error.orEmpty())
+        error != null -> Empty(I.ErrorOutline, ui("搜索失败"), error.orEmpty())
         matches == null -> BusyLine()
-        matches.isEmpty() -> Empty(I.SearchOff, "没有匹配的文件")
+        matches.isEmpty() -> Empty(I.SearchOff, ui("没有匹配的文件"))
         else ->
             key(query) {
                 LazyColumn(Modifier.fillMaxSize()) {
@@ -490,7 +490,7 @@ private fun ExplorerLine(
             .padding(horizontal = 8.dp)
             .clip(CouiShape(14.dp))
             .background(if (selected) accent.copy(alpha = .09f) else Color.Transparent)
-            .combinedClickable(onClick = open, onLongClick = more, onLongClickLabel = "文件操作")
+            .combinedClickable(onClick = open, onLongClick = more, onLongClickLabel = ui("文件操作"))
             .padding(start = (depth.coerceAtMost(8) * 16 + 6).dp, end = 2.dp)
             .heightIn(min = 45.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -504,7 +504,7 @@ private fun ExplorerLine(
                 )
             Icon(
                 I.ChevronRight,
-                if (expanded) "折叠目录" else "展开目录",
+                if (expanded) ui("折叠目录") else ui("展开目录"),
                 Modifier.size(18.dp).rotate(angle),
                 muted,
             )
@@ -527,7 +527,7 @@ private fun ExplorerLine(
                     overflow = TextOverflow.Ellipsis,
                 )
         }
-        Action(I.MoreHoriz, "文件操作", Modifier.size(40.dp), muted, more)
+        Action(I.MoreHoriz, ui("文件操作"), Modifier.size(40.dp), muted, more)
     }
 }
 
@@ -555,7 +555,7 @@ private fun WorkspacePreview(m: PaseoModel, path: String, exit: () -> Unit) {
             .padding(horizontal = 12.dp)
     ) {
         Row(Modifier.height(60.dp), verticalAlignment = Alignment.CenterVertically) {
-            Action(I.ArrowBack, "返回文件树", click = exit)
+            Action(I.ArrowBack, ui("返回文件树"), click = exit)
             Text(
                 label,
                 fontSize = 18.sp,

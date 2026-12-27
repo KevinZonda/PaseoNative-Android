@@ -5,11 +5,11 @@ import org.json.JSONArray
 
 internal class ProjectConfigFailure(val code: String) : IOException(
     when (code) {
-        "project_not_found" -> "主机找不到此项目"
-        "invalid_project_config" -> "项目的 paseo.json 格式无效，请在主机上修复"
-        "stale_project_config" -> "主机上的配置已变更。请复制需要保留的修改，再重新加载。"
-        "write_failed" -> "保存失败，请检查主机文件权限"
-        else -> "无法读写项目配置"
+        "project_not_found" -> ui("主机找不到此项目")
+        "invalid_project_config" -> ui("项目的 paseo.json 格式无效，请在主机上修复")
+        "stale_project_config" -> ui("主机上的配置已变更。请复制需要保留的修改，再重新加载。")
+        "write_failed" -> ui("保存失败，请检查主机文件权限")
+        else -> ui("无法读写项目配置")
     }
 )
 
@@ -18,7 +18,7 @@ internal fun Json.ensureProjectConfigResult() {
     if (code in setOf("project_not_found", "invalid_project_config", "stale_project_config", "write_failed"))
         throw ProjectConfigFailure(code)
     problem()?.let { throw IOException(it) }
-    check(optBoolean("ok") && has("config") && has("revision")) { "主机返回的配置不完整" }
+    check(optBoolean("ok") && has("config") && has("revision")) { ui("主机返回的配置不完整") }
 }
 
 private fun Json.commands(key: String) = when (val raw = opt(key)) {
@@ -75,8 +75,8 @@ internal data class ProjectScripts(
 
     val problem: String?
         get() = when {
-            entries.any { it.name.isBlank() || it.command.isBlank() } -> "请填写脚本名称和命令"
-            entries.map { it.name.trim() }.distinct().size != entries.size -> "脚本名称重复"
+            entries.any { it.name.isBlank() || it.command.isBlank() } -> ui("请填写脚本名称和命令")
+            entries.map { it.name.trim() }.distinct().size != entries.size -> ui("脚本名称重复")
             else -> null
         }
 

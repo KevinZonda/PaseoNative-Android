@@ -157,7 +157,7 @@ internal fun AttachmentSheet(
                 .clickable(
                     remember { MutableInteractionSource() },
                     null,
-                    onClickLabel = "关闭附件选择器",
+                    onClickLabel = ui("关闭附件选择器"),
                     onClick = close,
                 )
         )
@@ -177,7 +177,7 @@ internal fun AttachmentSheet(
                 }
                 .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
                 .background(palette.surface)
-                .semantics { paneTitle = "添加附件" }
+                .semantics { paneTitle = ui("添加附件") }
                 .nestedScroll(connection)
                 .clickable(remember { MutableInteractionSource() }, null) {}
         ) {

@@ -50,10 +50,10 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
     BackHandler { leave() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Action(I.ArrowBack, if (previewPath != null) "返回文件树" else "上一级") { leave() }
+            Action(I.ArrowBack, if (previewPath != null) ui("返回文件树") else ui("上一级")) { leave() }
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (file) path.substringAfterLast('/') else "文件",
+                    if (file) path.substringAfterLast('/') else ui("文件"),
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 20.sp,
                     maxLines = 1,
@@ -68,9 +68,9 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                 )
             }
             if (!file) {
-                Action(I.CreateNewFolder, "新建文件夹") { creating = "directory" }
-                Action(I.NoteAdd, "新建文件") { creating = "file" }
-                Action(I.Refresh, "刷新") { version++ }
+                Action(I.CreateNewFolder, ui("新建文件夹")) { creating = "directory" }
+                Action(I.NoteAdd, ui("新建文件")) { creating = "file" }
+                Action(I.Refresh, ui("刷新")) { version++ }
             }
         }
         Request(
@@ -103,7 +103,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                             compareBy<Json> { it.str("kind") != "directory" }
                                 .thenBy { it.str("name").lowercase() }
                         )
-                Field(search, "筛选当前目录", Modifier.padding(horizontal = 16.dp)) { search = it }
+                Field(search, ui("筛选当前目录"), Modifier.padding(horizontal = 16.dp)) { search = it }
                 LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
                     items(list, key = { it.str("path") }) { entry ->
                         val folder = entry.str("kind") == "directory"
@@ -114,7 +114,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                             end = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (!folder) Hint(sizeLabel(entry.optLong("size")))
-                                    Action(I.MoreHoriz, "文件操作", Modifier.size(35.dp), muted) {
+                                    Action(I.MoreHoriz, ui("文件操作"), Modifier.size(35.dp), muted) {
                                         target = entry
                                     }
                                 }
@@ -125,7 +125,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                             search = ""
                         }
                     }
-                    if (list.isEmpty()) item { Empty(I.FolderOpen, "没有文件") }
+                    if (list.isEmpty()) item { Empty(I.FolderOpen, ui("没有文件")) }
                 }
             } else {
                 val data = result.obj("file")
@@ -141,9 +141,9 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Hint(sizeLabel(data.optLong("size")), Modifier.weight(1f))
-                            Action(I.ContentCopy, "复制") {
+                            Action(I.ContentCopy, ui("复制")) {
                                 clip.setText(AnnotatedString(content))
-                                m.error = "已复制"
+                                m.error = ui("已复制")
                             }
                             if (
                                 !editing &&
@@ -152,13 +152,13 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                                     text.length < 400000 &&
                                     data.str("modifiedAt").isNotEmpty()
                             )
-                                Action(I.Edit, "编辑文件") { editing = true }
+                                Action(I.Edit, ui("编辑文件")) { editing = true }
                             if (editing)
                                 LinkButton(
                                     enabled = dirty && m.daemon != null,
                                     onClick = { save = true },
                                 ) {
-                                    Text("保存")
+                                    Text(ui("保存"))
                                 }
                         }
                         if (editing) {
@@ -178,7 +178,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                                 cursorBrush = SolidColor(accent),
                             )
                         } else {
-                            if (data.optBoolean("truncated")) Hint("文件较大，仅显示部分内容。")
+                            if (data.optBoolean("truncated")) Hint(ui("文件较大，仅显示部分内容。"))
                             val lines = remember(text) { text.lines() }
                             SelectionContainer {
                                 LazyColumn(
@@ -207,7 +207,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                             }
                         }
                         if (save)
-                            Confirm("保存到主机？", path, { save = false }, "保存") {
+                            Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
                                 m.act {
                                     m.client()
                                         .rpc(
@@ -230,9 +230,9 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                     "image" -> {
                         val bmp = remember(data) { decodePreview(data) }
                         if (bmp != null) Image(bmp, path, Modifier.fillMaxSize())
-                        else Empty(I.Image, "无法预览图片")
+                        else Empty(I.Image, ui("无法预览图片"))
                     }
-                    else -> Empty(I.InsertDriveFile, "无法预览二进制文件", data.str("mimeType"))
+                    else -> Empty(I.InsertDriveFile, ui("无法预览二进制文件"), data.str("mimeType"))
                 }
             }
         }
@@ -242,7 +242,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
     }
     if (creating.isNotEmpty()) CreateEntry(m, cwd, path, creating, { creating = "" }) { version++ }
     if (discard)
-        Confirm("放弃未保存的修改？", path, { discard = false }, "放弃") {
+        Confirm(ui("放弃未保存的修改？"), path, { discard = false }, ui("放弃")) {
             dirty = false
             up()
         }
@@ -275,25 +275,25 @@ internal fun FileOperations(
         }
     }
     when (op) {
-        "rename" -> Prompt("重命名", name, close = close) { apply("rename", it) }
+        "rename" -> Prompt(ui("重命名"), name, close = close) { apply("rename", it) }
         "delete" ->
-            Confirm("删除主机上的文件或目录？", "此操作会删除 " + selectedPath + " 及其内容，无法在这里撤销。", close, "删除") {
+            Confirm(ui("删除主机上的文件或目录？"), ui("此操作会删除 ") + selectedPath + ui(" 及其内容，无法在这里撤销。"), close, ui("删除")) {
                 apply("delete")
             }
         else ->
             Sheet(name, close) {
                 if (m.agent != null)
-                    Line(I.AlternateEmail, "插入聊天") {
+                    Line(I.AlternateEmail, ui("插入聊天")) {
                         m.insertText = "@" + selectedPath + " "
                         close()
                         toChat()
                     }
-                Line(I.Edit, "重命名") { op = "rename" }
-                Line(I.ContentCopy, "创建副本") {
+                Line(I.Edit, ui("重命名")) { op = "rename" }
+                Line(I.ContentCopy, ui("创建副本")) {
                     apply("duplicate")
                     close()
                 }
-                Line(I.DeleteOutline, "删除", color = palette.error) { op = "delete" }
+                Line(I.DeleteOutline, ui("删除"), color = palette.error) { op = "delete" }
             }
     }
 }
@@ -308,8 +308,8 @@ internal fun CreateEntry(
     onChanged: () -> Unit,
 ) {
     Prompt(
-        (if (creating == "file") "新建文件" else "新建文件夹") + if (path == ".") "" else " · $path",
-        placeholder = "名称",
+        (if (creating == "file") ui("新建文件") else ui("新建文件夹")) + if (path == ".") "" else " · $path",
+        placeholder = ui("名称"),
         close = dismiss,
     ) { name ->
         val kind = creating
@@ -364,14 +364,14 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                 val fields = json("cwd" to cwd)
                 if (op == "commit") fields.put("message", message).put("addAll", true)
                 m.client().rpc("checkout_" + op + "_request", fields, 180000)
-                m.error = "Git 操作完成"
+                m.error = ui("Git 操作完成")
                 refresh++
             } finally {
                 m.explorer.gitWrites.remove(owner)
             }
         }
     }
-    Screen(m, "Git 与改动", buttons = { Action(I.Refresh, "刷新") { refresh++ } }) {
+    Screen(m, ui("Git 与改动"), buttons = { Action(I.Refresh, ui("刷新")) { refresh++ } }) {
         Request(
             m,
             cwd,
@@ -380,7 +380,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
             load = { it.rpc("checkout_status_request", json("cwd" to cwd)) },
         ) { status ->
             if (!status.optBoolean("isGit")) {
-                Empty(I.Folder, "当前目录不是 Git 仓库")
+                Empty(I.Folder, ui("当前目录不是 Git 仓库"))
                 return@Request
             }
             Panel(Modifier.padding(horizontal = 14.dp)) {
@@ -388,10 +388,10 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                     I.AccountTree,
                     status.str("currentBranch", "Detached HEAD"),
                     status.str("upstreamRef", cwd),
-                    end = { Tag(if (status.optBoolean("isDirty")) "有改动" else "干净") },
+                    end = { Tag(if (status.optBoolean("isDirty")) ui("有改动") else ui("干净")) },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf("commit" to "提交", "pull" to "拉取", "push" to "推送").forEach { (op, title)
+                    listOf("commit" to ui("提交"), "pull" to ui("拉取"), "push" to ui("推送")).forEach { (op, title)
                         ->
                         LinkButton(
                             onClick = { action = op },
@@ -406,7 +406,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                 }
             }
             if (busy) BusyLine(Modifier.fillMaxWidth())
-            SelectRow("对比", listOf("本地", "基线", "历史", "PR"), tab) { tab = it }
+            SelectRow(ui("对比"), listOf(ui("本地"), ui("基线"), ui("历史"), "PR"), tab) { tab = it }
             if (tab == 3) {
                 PullRequest(m, cwd, refresh) { refresh++ }
                 return@Request
@@ -424,7 +424,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
             ) { result ->
                 if (tab != 2) {
                     if (result.optBoolean("diffTooLarge"))
-                        Empty(I.ErrorOutline, "改动过大，主机无法返回完整差异")
+                        Empty(I.ErrorOutline, ui("改动过大，主机无法返回完整差异"))
                     else
                         ReviewFiles(m, cwd, mode, remember(result) { result.rows("files") }) {
                             refresh++
@@ -435,7 +435,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val commits = result.rows("commits")
-                        if (commits.isEmpty()) item { Empty(I.History, "没有提交记录") }
+                        if (commits.isEmpty()) item { Empty(I.History, ui("没有提交记录")) }
                         items(commits) { commit ->
                             var expanded by remember(commit) { mutableStateOf(false) }
                             Panel {
@@ -461,10 +461,10 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
         }
     }
     if (action == "commit")
-        Prompt("暂存并提交全部改动", placeholder = "提交说明", close = { action = "" }) { run("commit", it) }
+        Prompt(ui("暂存并提交全部改动"), placeholder = ui("提交说明"), close = { action = "" }) { run("commit", it) }
     if (action == "pull" || action == "push") {
         val selected = action
-        Confirm(if (selected == "pull") "拉取远端更新？" else "推送当前分支？", cwd, { action = "" }) {
+        Confirm(if (selected == "pull") ui("拉取远端更新？") else ui("推送当前分支？"), cwd, { action = "" }) {
             run(selected)
         }
     }
@@ -490,35 +490,35 @@ private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () ->
                         status.str("headRefName") + " → " + status.str("baseRefName"),
                         end = { Tag(status.str("state")) },
                     )
-                    Line(I.OpenInNew, "在浏览器中打开", status.str("url")) {
+                    Line(I.OpenInNew, ui("在浏览器中打开"), status.str("url")) {
                         val url = status.str("url")
                         if (url.startsWith("https://"))
-                            runCatching { handler.openUri(url) }.onFailure { m.error = "无法打开链接" }
+                            runCatching { handler.openUri(url) }.onFailure { m.error = ui("无法打开链接") }
                     }
                 }
-                Section("检查 · " + status.str("checksStatus", status.str("mergeable")))
+                Section(ui("检查 · ") + status.str("checksStatus", status.str("mergeable")))
                 Panel {
                     status.rows("checks").forEach { check ->
                         Line(I.TaskAlt, check.str("name"), check.str("status"))
                     }
                 }
             } else if (p.optBoolean("githubFeaturesEnabled")) {
-                Section("创建拉取请求")
-                Field(title, "标题") { title = it }
-                Field(base, "目标分支（可选）", Modifier.padding(vertical = 12.dp)) { base = it }
-                Field(body, "说明", multi = true) { body = it }
+                Section(ui("创建拉取请求"))
+                Field(title, ui("标题")) { title = it }
+                Field(base, ui("目标分支（可选）"), Modifier.padding(vertical = 12.dp)) { base = it }
+                Field(body, ui("说明"), multi = true) { body = it }
                 Cta(
-                    if (busy) "正在创建…" else "创建 PR",
+                    if (busy) ui("正在创建…") else ui("创建 PR"),
                     !busy && title.isNotBlank(),
                     Modifier.padding(top = 12.dp),
                 ) {
                     confirm = true
                 }
-            } else Empty(I.Merge, "主机尚未启用拉取请求", p.str("authState", "请检查远程仓库和主机授权"))
+            } else Empty(I.Merge, ui("主机尚未启用拉取请求"), p.str("authState", ui("请检查远程仓库和主机授权")))
         }
     }
     if (confirm)
-        Confirm("发布拉取请求？", "主机可能会推送当前分支并在远程仓库创建 PR。\n$title", { confirm = false }, "发布") {
+        Confirm(ui("发布拉取请求？"), ui("主机可能会推送当前分支并在远程仓库创建 PR。\n{0}", title), { confirm = false }, ui("发布")) {
             busy = true
             m.act {
                 try {
@@ -534,7 +534,7 @@ private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () ->
                                 ),
                                 120000,
                             )
-                    m.error = p.str("url", "已创建 PR")
+                    m.error = p.str("url", ui("已创建 PR"))
                     refresh()
                 } finally {
                     busy = false

@@ -8,8 +8,10 @@ import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.*
 
-internal enum class WorkerAction(val title: String) {
+internal enum class WorkerAction(private val source: String) {
     Restart("重启 Daemon"), CloseTerminals("关闭全部终端并重启"), Update("更新并重启 Daemon");
+
+    val title get() = ui(source)
 
     fun supported(info: Json): Boolean {
         val features = info.obj("features")
@@ -24,16 +26,16 @@ internal enum class WorkerAction(val title: String) {
 }
 
 internal fun replacementReady(previous: Json, current: Json, version: String?, kill: Boolean): Boolean {
-    check(previous.getString("serverId") == current.getString("serverId")) { "重连的主机身份不匹配" }
+    check(previous.getString("serverId") == current.getString("serverId")) { ui("重连的主机身份不匹配") }
     if (previous.getInt("pid") == current.getInt("pid")) return false
     if (version != null)
         check(version.isNotBlank() && current.str("version") == version) {
-            "已安装，但新进程版本与预期的 $version 不符。"
+            ui("已安装，但新进程版本与预期的 {0} 不符。", version)
         }
     if (kill) {
         val pending = current.rows("terminalCleanupUnconfirmed")
         check(current.optJSONArray("terminalCleanupUnconfirmed")?.length() == 0) {
-            "已重启，以下终端进程尚未确认关闭，请在主机上检查。\n" +
+            ui("已重启，以下终端进程尚未确认关闭，请在主机上检查。\n") +
                 pending.joinToString("\n") { "PID ${it.optInt("pid")} · ${it.str("role")} · ${it.str("reason")} ${it.str("detail")}" }
         }
     }
@@ -46,13 +48,13 @@ private suspend fun manageWorker(
     fun verify() {
         check(m.active?.uid == host.uid && m.daemon === c && !c.closed.isCompleted &&
             host.endpoint.id == m.info.str("serverId") && action.supported(m.info)) {
-            "主机连接或权限已更改"
+            ui("主机连接或权限已更改")
         }
     }
     suspend fun status(client: Daemon): Json {
-        check(client.host.uid == host.uid && m.info.hostAllows("daemon.read")) { "无法验证主机状态" }
+        check(client.host.uid == host.uid && m.info.hostAllows("daemon.read")) { ui("无法验证主机状态") }
         val result = client.rpc("daemon.get_status.request", json("includeProviders" to false))
-        check(result.str("serverId") == host.endpoint.id && result.getInt("pid") > 0) { "无法验证主机进程" }
+        check(result.str("serverId") == host.endpoint.id && result.getInt("pid") > 0) { ui("无法验证主机进程") }
         if (result.str("version").isBlank() && m.daemon === client) result.put("version", m.info.str("version"))
         return result
     }
@@ -64,29 +66,29 @@ private suspend fun manageWorker(
     if (action == WorkerAction.Update) {
         val update = c.rpc("daemon.update.request", timeout = 300_000) { phase ->
             progress(when (phase) {
-                "downloading" -> "正在下载更新"
-                "installing" -> "正在安装更新"
-                "complete" -> "正在确认更新结果"
-                else -> "正在准备更新"
+                "downloading" -> ui("正在下载更新")
+                "installing" -> ui("正在安装更新")
+                "complete" -> ui("正在确认更新结果")
+                else -> ui("正在准备更新")
             })
         }
-        check(update.optBoolean("success")) { "主机更新失败" }
+        check(update.optBoolean("success")) { ui("主机更新失败") }
         version = update.str("newVersion")
     } else {
         val fields = json("reason" to "settings_daemon_restart_" + host.endpoint.id)
         if (kill) fields.put("killTerminals", true)
         try {
             val reply = c.rpc("restart_server_request", fields)
-            check(reply.str("status") == "restart_requested") { "主机未确认重启请求" }
+            check(reply.str("status") == "restart_requested") { ui("主机未确认重启请求") }
         } catch (e: IOException) {
             if (!c.closed.isCompleted && m.daemon === c) throw e
         }
     }
-    progress("正在等待主机新进程，关闭面板会停止检查")
+    progress(ui("正在等待主机新进程，关闭面板会停止检查"))
     val ready = withTimeoutOrNull(600_000) {
         while (true) {
             delay(1000)
-            check(m.active?.uid == host.uid) { "主机已切换" }
+            check(m.active?.uid == host.uid) { ui("主机已切换") }
             val next = m.daemon ?: continue
             try {
                 val now = status(next)
@@ -97,8 +99,8 @@ private suspend fun manageWorker(
         }
         true
     }
-    check(ready == true) { "尚未确认新进程，请检查主机状态和日志。" }
-    return if (version != null) "已更新到 $version 并重启" else "Daemon 已重启"
+    check(ready == true) { ui("尚未确认新进程，请检查主机状态和日志。") }
+    return if (version != null) ui("已更新到 {0} 并重启", version) else ui("Daemon 已重启")
 }
 
 @Composable
@@ -115,22 +117,22 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
         return
     }
     if (c == null || !m.info.hostAllows("daemon.read")) return
-    if (m.info.optBoolean("desktopManaged")) Hint("此主机由桌面应用管理，请在电脑端更新。")
+    if (m.info.optBoolean("desktopManaged")) Hint(ui("此主机由桌面应用管理，请在电脑端更新。"))
     if (!m.info.obj("features").optBoolean("daemonStatusRpc"))
-        Hint("主机不支持验证进程状态，无法远程重启或更新。")
+        Hint(ui("主机不支持验证进程状态，无法远程重启或更新。"))
     for (action in WorkerAction.entries.filter { it.supported(m.info) }) {
         Line(I.Refresh, action.title, color = palette.error) { pending = action }
     }
     pending?.let { action ->
         val risk = if (action == WorkerAction.CloseTerminals || !m.info.obj("features").optBoolean("terminalsSurviveRestart"))
-            "终端进程将被关闭，未保存的工作可能丢失。"
-        else "终端通常会保留，请先保存工作。"
-        val update = if (action == WorkerAction.Update) "将在远端下载并安装新版本。" else ""
-        Confirm(action.title + "？", "${host.name} · ${host.endpoint.host}\n${update}所有设备的连接及运行中任务可能中断。$risk",
+            ui("终端进程将被关闭，未保存的工作可能丢失。")
+        else ui("终端通常会保留，请先保存工作。")
+        val update = if (action == WorkerAction.Update) ui("将在远端下载并安装新版本。") else ""
+        Confirm(action.title + "？", ui("{0} · {1}\n{2}所有设备的连接及运行中任务可能中断。{3}", host.name, host.endpoint.host, update, risk),
             { pending = null }, action.title) {
             if (running) return@Confirm
             running = true
-            message = "正在检查主机进程"
+            message = ui("正在检查主机进程")
             scope.launch {
                 try {
                     message = manageWorker(m, host, c, action) { text ->
@@ -138,7 +140,7 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    message = e.message ?: "操作未确认，请检查主机状态"
+                    message = e.message ?: ui("操作未确认，请检查主机状态")
                 } finally {
                     running = false
                 }

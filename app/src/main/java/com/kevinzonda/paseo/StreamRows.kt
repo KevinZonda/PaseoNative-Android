@@ -163,10 +163,10 @@ internal fun streamTime(entry: Entry): String {
 internal fun streamDuration(ms: Long): String {
     val seconds = ms / 1000
     return when {
-        seconds < 1 -> "不足 1 秒"
-        seconds < 60 -> "$seconds 秒"
-        seconds < 3600 -> "${seconds / 60} 分 ${seconds % 60} 秒"
-        else -> "${seconds / 3600} 小时 ${seconds / 60 % 60} 分"
+        seconds < 1 -> ui("不足 1 秒")
+        seconds < 60 -> ui("{0} 秒", seconds)
+        seconds < 3600 -> ui("{0} 分 {1} 秒", seconds / 60, seconds % 60)
+        else -> ui("{0} 小时 {1} 分", seconds / 3600, seconds / 60 % 60)
     }
 }
 

@@ -75,7 +75,7 @@ internal fun AttachmentGrid(
                         .fillMaxWidth(.5f)
                         .height(40.dp)
                         .tactile(changeSize)
-                        .semantics { contentDescription = if (expanded) "收起相册" else "展开相册" }
+                        .semantics { contentDescription = if (expanded) ui("收起相册") else ui("展开相册") }
                 ) {
                     Spacer(
                         Modifier.align(Alignment.TopCenter)
@@ -94,15 +94,15 @@ internal fun AttachmentGrid(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (granted) "最近项目" else "系统相册",
+                            if (granted) ui("最近项目") else ui("系统相册"),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Icon(I.ExpandMore, null, Modifier.size(19.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    if (granted && !full) LinkButton(authorize) { Text("管理访问", fontSize = 14.sp) }
-                    Action(I.Close, "关闭附件", tint = muted, click = close)
+                    if (granted && !full) LinkButton(authorize) { Text(ui("管理访问"), fontSize = 14.sp) }
+                    Action(I.Close, ui("关闭附件"), tint = muted, click = close)
                 }
             }
             LazyColumn(
@@ -140,13 +140,13 @@ internal fun AttachmentGrid(
                                     if (loading) Spinner()
                                     else {
                                         Text(
-                                            if (granted) "没有可见的照片或视频" else "在这里浏览照片和视频",
+                                            if (granted) ui("没有可见的照片或视频") else ui("在这里浏览照片和视频"),
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
                                         )
                                         if (!granted)
                                             Text(
-                                                "也可直接使用系统相册",
+                                                ui("也可直接使用系统相册"),
                                                 Modifier.padding(top = 5.dp),
                                                 color = muted,
                                                 fontSize = 13.sp,
@@ -158,7 +158,7 @@ internal fun AttachmentGrid(
                                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                                         ) {
                                             Text(
-                                                if (granted) "系统相册" else "允许访问",
+                                                if (granted) ui("系统相册") else ui("允许访问"),
                                                 color = accent,
                                                 fontSize = 14.sp,
                                             )
@@ -210,7 +210,7 @@ internal fun AttachmentGrid(
                             Modifier.fillMaxWidth().height(54.dp).tactile(system),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("从系统相册选择更多", color = accent, fontSize = 14.sp)
+                            Text(ui("从系统相册选择更多"), color = accent, fontSize = 14.sp)
                         }
                     }
             }
@@ -226,7 +226,7 @@ internal fun AttachmentGrid(
         ) {
             val message =
                 notice
-                    ?: if (selectedInfo.any { it.uri in selected && it.video }) "视频将作为文件添加"
+                    ?: if (selectedInfo.any { it.uri in selected && it.video }) ui("视频将作为文件添加")
                     else null
             if (message != null)
                 Text(
@@ -261,7 +261,7 @@ internal fun AttachmentGrid(
                                     AttachmentArtwork(
                                         item,
                                         loader,
-                                        Modifier.size(46.dp).clickable(onClickLabel = "预览") {
+                                        Modifier.size(46.dp).clickable(onClickLabel = ui("预览")) {
                                             preview(item.uri)
                                         },
                                     )
@@ -280,7 +280,7 @@ internal fun AttachmentGrid(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Action(I.Close, "移除 ${item.name}", Modifier.size(36.dp), muted) {
+                                Action(I.Close, ui("移除 {0}", item.name), Modifier.size(36.dp), muted) {
                                     toggle(item.uri)
                                 }
                             }
@@ -298,7 +298,7 @@ internal fun AttachmentGrid(
                         if (working) Spinner(Modifier.size(20.dp), color = palette.onPrimary)
                         else
                             Text(
-                                "添加 (${selected.size})",
+                                ui("添加 ({0})", selected.size),
                                 color = palette.onPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -309,9 +309,9 @@ internal fun AttachmentGrid(
                 Modifier.fillMaxWidth().glass(backdrop, 34.dp, glass).padding(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AttachmentShortcut("相册", I.PhotoLibrary, true, system)
-                AttachmentShortcut("文件", I.Description, false, files)
-                AttachmentShortcut("相机", I.PhotoCamera, false, shoot)
+                AttachmentShortcut(ui("相册"), I.PhotoLibrary, true, system)
+                AttachmentShortcut(ui("文件"), I.Description, false, files)
+                AttachmentShortcut(ui("相机"), I.PhotoCamera, false, shoot)
             }
         }
     }
@@ -363,12 +363,12 @@ private fun GalleryCell(
         animateFloatAsState(
             if (checked) .89f else 1f,
             if (LocalMotion.current) spring(dampingRatio = .77f, stiffness = 600f) else snap(),
-            label = "照片选择",
+            label = ui("照片选择"),
         )
     Box(
         modifier
             .background(if (checked) accent.copy(alpha = .18f) else palette.surfaceVariant)
-            .clickable(onClickLabel = "预览") { preview(item.uri) }
+            .clickable(onClickLabel = ui("预览")) { preview(item.uri) }
     ) {
         Box(
             Modifier.fillMaxSize()
@@ -384,7 +384,7 @@ private fun GalleryCell(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(I.PlayArrow, "视频", Modifier.size(15.dp), Color.White)
+                    Icon(I.PlayArrow, ui("视频"), Modifier.size(15.dp), Color.White)
                     if (item.durationMs > 0) {
                         val seconds = item.durationMs / 1000
                         Text(
@@ -403,7 +403,7 @@ private fun GalleryCell(
                     role = Role.Checkbox
                     toggleableState = androidx.compose.ui.state.ToggleableState(checked)
                     contentDescription =
-                        if (checked) "第 $order 项，取消选择 ${item.name}" else "选择 ${item.name}"
+                        if (checked) ui("第 {0} 项，取消选择 {1}", order, item.name) else ui("选择 {0}", item.name)
                 },
             contentAlignment = Alignment.Center,
         ) {

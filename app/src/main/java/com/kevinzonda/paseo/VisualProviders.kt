@@ -29,7 +29,7 @@ fun ProviderIcon(
     val vector = providerVector(provider)
     Icon(
         vector ?: I.SmartToy,
-        vector?.name ?: provider.ifBlank { "智能体" },
+        vector?.name ?: provider.ifBlank { ui("智能体") },
         modifier.size(size),
         tint,
     )

@@ -37,7 +37,7 @@ fun Chat(m: PaseoModel) {
         val review = m.notices.reviewFor(a)
         if (review.isNotEmpty()) {
             val req = approvals.firstOrNull { it.id == review }
-            if (req != null) Sheet("核对请求", m.notices::finishReview) {
+            if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
                 Column(Modifier.padding(12.dp)) {
                     Approval(m, req)
                 }
@@ -183,7 +183,7 @@ fun Chat(m: PaseoModel) {
                                         Modifier.size(15.dp),
                                         strokeWidth = 2.dp,
                                     )
-                                    Hint("正在处理…", Modifier.padding(start = 9.dp))
+                                    Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                                 }
                             }
                         items(rows, key = { it.id }, contentType = { it.type }) {
@@ -203,8 +203,8 @@ fun Chat(m: PaseoModel) {
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        if (!connected) "更早的消息需联网加载"
-                                        else if (m.paging) "正在加载…" else "加载更早的消息"
+                                        if (!connected) ui("更早的消息需联网加载")
+                                        else if (m.paging) ui("正在加载…") else ui("加载更早的消息")
                                     )
                                 }
                             }
@@ -216,10 +216,10 @@ fun Chat(m: PaseoModel) {
                             if (!connected)
                                 Empty(
                                     I.CloudOff,
-                                    if (m.messageTime == 0L) "尚未缓存此会话" else "暂无消息",
-                                    "恢复连接后自动同步，草稿会保存在本机。",
+                                    if (m.messageTime == 0L) ui("尚未缓存此会话") else ui("暂无消息"),
+                                    ui("恢复连接后自动同步，草稿会保存在本机。"),
                                 )
-                            else Empty(I.ChatBubbleOutline, "开始对话")
+                            else Empty(I.ChatBubbleOutline, ui("开始对话"))
                         }
                 }
                 val bg = if (LocalDark.current) palette.background else palette.surface
@@ -254,10 +254,10 @@ fun Chat(m: PaseoModel) {
                     { menu.value = "info" },
                 ) {
                     NavigationTabs(m)
-                    Action(I.MoreHoriz, "更多操作", Modifier.width(40.dp)) {
+                    Action(I.MoreHoriz, ui("更多操作"), Modifier.width(40.dp)) {
                         menu.value = "more"
                     }
-                    Action(I.ViewSidebar, "文件与改动", Modifier.width(40.dp)) {
+                    Action(I.ViewSidebar, ui("文件与改动"), Modifier.width(40.dp)) {
                         scope.launch { drawer.files() }
                     }
                 }
@@ -274,7 +274,7 @@ fun Chat(m: PaseoModel) {
                 ) {
                     Action(
                         I.ArrowDownward,
-                        "回到底部",
+                        ui("回到底部"),
                         Modifier.size(46.dp).glass(backdrop, 23.dp, m.glass),
                     ) {
                         scope.launch {
@@ -313,13 +313,13 @@ fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
     val close = { menu.value = "" }
     if (m.daemon == null && menu.value != "info") {
         if (menu.value.isNotBlank())
-            Sheet("离线浏览", close) {
-                Line(I.Search, "查找消息") {
+            Sheet(ui("离线浏览"), close) {
+                Line(I.Search, ui("查找消息")) {
                     close()
                     m.navigate(Page.Search)
                 }
-                Line(I.Info, "会话详情") { menu.value = "info" }
-                Line(I.Settings, "设置") {
+                Line(I.Info, ui("会话详情")) { menu.value = "info" }
+                Line(I.Settings, ui("设置")) {
                     close()
                     m.navigate(Page.Settings)
                 }
@@ -328,15 +328,15 @@ fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
     }
     when (menu.value) {
         "more" ->
-            Sheet("会话操作", close) {
+            Sheet(ui("会话操作"), close) {
                 listOf(
-                        Triple(I.EditNote, "新建会话", Page.NewChat),
-                        Triple(I.Search, "查找消息", Page.Search),
-                        Triple(I.Terminal, "终端", Page.Terminal),
-                        Triple(I.Difference, "Git 与改动", Page.Git),
-                        Triple(I.FolderOpen, "文件", Page.Files),
-                        Triple(I.PlayCircleOutline, "工作区脚本", Page.Scripts),
-                        Triple(I.Settings, "设置", Page.Settings),
+                        Triple(I.EditNote, ui("新建会话"), Page.NewChat),
+                        Triple(I.Search, ui("查找消息"), Page.Search),
+                        Triple(I.Terminal, ui("终端"), Page.Terminal),
+                        Triple(I.Difference, ui("Git 与改动"), Page.Git),
+                        Triple(I.FolderOpen, ui("文件"), Page.Files),
+                        Triple(I.PlayCircleOutline, ui("工作区脚本"), Page.Scripts),
+                        Triple(I.Settings, ui("设置"), Page.Settings),
                     )
                     .forEach { (icon, label, page) ->
                         Line(icon, label) {
@@ -345,63 +345,63 @@ fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
                         }
                     }
                 val access = TrackAccess(m.info)
-                if (access.canListBackgroundWork(a)) Line(I.Terminal, "后台任务") { menu.value = "background" }
-                if (access.schedules) Line(I.Schedule, "本会话定时任务") { menu.value = "heartbeats" }
-                Line(I.AccountTree, "子代理") {
+                if (access.canListBackgroundWork(a)) Line(I.Terminal, ui("后台任务")) { menu.value = "background" }
+                if (access.schedules) Line(I.Schedule, ui("本会话定时任务")) { menu.value = "heartbeats" }
+                Line(I.AccountTree, ui("子代理")) {
                     close()
                     m.subagents.showList()
                 }
-                Line(I.Queue, "消息队列") { menu.value = "queue" }
-                Line(I.ForkRight, "从此会话派生", "将对话历史作为新会话的附件") {
+                Line(I.Queue, ui("消息队列")) { menu.value = "queue" }
+                Line(I.ForkRight, ui("从此会话派生"), ui("将对话历史作为新会话的附件")) {
                     close()
                     m.act {
                         val fork =
                             m.client().rpc("agent.fork_context.request", json("agentId" to a.id))
                         if (m.page == Page.Chat && m.agentId == a.id) {
-                            m.forkContext = fork.optJSONObject("attachment") ?: error("暂无可用历史")
+                            m.forkContext = fork.optJSONObject("attachment") ?: error(ui("暂无可用历史"))
                             m.navigate(Page.NewChat)
                         }
                     }
                 }
-                Line(I.Edit, "重命名") { menu.value = "rename" }
-                Line(I.Sync, "重新同步") {
+                Line(I.Edit, ui("重命名")) { menu.value = "rename" }
+                Line(I.Sync, ui("重新同步")) {
                     close()
                     m.watch(a.id, true)
                     m.reloadAgent(a.id)
                 }
-                Line(I.Info, "会话详情") { menu.value = "info" }
-                Line(I.Archive, "归档会话", color = palette.error) { menu.value = "archive" }
+                Line(I.Info, ui("会话详情")) { menu.value = "info" }
+                Line(I.Archive, ui("归档会话"), color = palette.error) { menu.value = "archive" }
             }
         "queue" -> QueueSheet(m, a.id, close)
         "rename" ->
-            Prompt("重命名", a.title, close = close) {
+            Prompt(ui("重命名"), a.title, close = close) {
                 m.agentAction("update_agent_request", json("name" to it))
             }
         "archive" ->
-            Confirm("归档会话？", a.title, close, "归档") { m.agentAction("archive_agent_request") }
+            Confirm(ui("归档会话？"), a.title, close, ui("归档")) { m.agentAction("archive_agent_request") }
         "info" ->
             Sheet(a.title, close) {
-                Line(I.SmartToy, "模型", a.str("model", a.str("provider")))
-                Line(I.FolderOpen, "工作目录", a.cwd)
+                Line(I.SmartToy, ui("模型"), a.str("model", a.str("provider")))
+                Line(I.FolderOpen, ui("工作目录"), a.cwd)
                 Line(
                     I.ForkRight,
-                    "分支",
+                    ui("分支"),
                     m.space?.obj("gitRuntime")?.str("currentBranch", "—").orEmpty(),
                 )
                 val usage = a.obj("lastUsage")
                 if (usage.length() > 0)
                     Line(
                         I.DataUsage,
-                        "上轮用量",
-                        "输入 " +
+                        ui("上轮用量"),
+                        ui("输入 ") +
                             usage.optLong("inputTokens") +
-                            "  ·  输出 " +
+                            ui("  ·  输出 ") +
                             usage.optLong("outputTokens") +
                             " tokens",
                     )
-                SelectionContainer { Line(I.Fingerprint, "会话 ID", a.id) }
+                SelectionContainer { Line(I.Fingerprint, ui("会话 ID"), a.id) }
                 if (m.daemon != null)
-                    Line(I.Refresh, "刷新会话") {
+                    Line(I.Refresh, ui("刷新会话")) {
                         close()
                         m.agentAction("refresh_agent_request")
                     }
@@ -420,9 +420,9 @@ private fun QueueSheet(m: PaseoModel, id: String, close: () -> Unit) {
     var selected by remember(client, route) { mutableStateOf<Pair<String, String>?>(null) }
     var problem by remember(client, route) { mutableStateOf("") }
     val locked = busy || draft.withdrawing
-    Sheet("消息队列", close) {
+    Sheet(ui("消息队列"), close) {
         if (m.info.obj("features").opt("agentMessageQueue") != true) {
-            Hint("当前主机不支持消息队列", Modifier.padding(18.dp))
+            Hint(ui("当前主机不支持消息队列"), Modifier.padding(18.dp))
             return@Sheet
         }
         if (problem.isNotBlank()) Text(problem, Modifier.padding(18.dp), color = palette.error)
@@ -434,47 +434,47 @@ private fun QueueSheet(m: PaseoModel, id: String, close: () -> Unit) {
             load = { it.rpc("agent.queue.sync.request", json("args" to json("agentId" to id))) },
         ) { p ->
             val items = p.obj("snapshot").rows("items").map { it.obj("value") }
-            if (items.isEmpty()) Empty(I.DoneAll, "没有排队中的消息")
+            if (items.isEmpty()) Empty(I.DoneAll, ui("没有排队中的消息"))
             items.forEach { msg ->
                 val available = !locked && msg.str("state") == "queued"
                 SelectionContainer {
                     Text(
-                        msg.str("text", "附件"),
+                        msg.str("text", ui("附件")),
                         Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     )
                 }
                 val details = listOfNotNull(
-                    msg.rows("attachments").size.takeIf { it > 0 }?.let { "$it 个附件" },
-                    msg.optJSONObject("providerSwitch")?.let { "切换至 " + it.str("provider") },
-                    if (msg.str("state") == "dispatching") "正在发送" else null,
+                    msg.rows("attachments").size.takeIf { it > 0 }?.let { ui("{0} 个附件", it) },
+                    msg.optJSONObject("providerSwitch")?.let { ui("切换至 ") + it.str("provider") },
+                    if (msg.str("state") == "dispatching") ui("正在发送") else null,
                 )
                 if (details.isNotEmpty()) Hint(details.joinToString(" · "), Modifier.padding(horizontal = 20.dp))
                 Row(Modifier.padding(horizontal = 12.dp)) {
                     LinkButton(enabled = available, onClick = { selected = msg.id to "promote" }) {
-                        Text("立即发送")
+                        Text(ui("立即发送"))
                     }
                     LinkButton(enabled = available && !m.loading && !m.sending && !m.uploading,
-                        onClick = { selected = msg.id to "edit" }) { Text("编辑") }
+                        onClick = { selected = msg.id to "edit" }) { Text(ui("编辑")) }
                     LinkButton(enabled = available, onClick = { selected = msg.id to "withdraw" }) {
-                        Text("撤回", color = palette.error)
+                        Text(ui("撤回"), color = palette.error)
                     }
                 }
             }
         }
-        Line(I.Refresh, "刷新队列") { problem = ""; refresh++ }
+        Line(I.Refresh, ui("刷新队列")) { problem = ""; refresh++ }
     }
     selected?.let { (message, op) ->
         val push = op == "promote"
         val edit = op == "edit"
         Confirm(
-            if (edit) "取回编辑？" else if (push) "立即发送？" else "撤回消息？",
-            if (edit) "撤回后可在输入框修改并重新发送。" else if (push) "会中断当前任务。" else "这条消息将从队列中移除。",
+            if (edit) ui("取回编辑？") else if (push) ui("立即发送？") else ui("撤回消息？"),
+            if (edit) ui("撤回后可在输入框修改并重新发送。") else if (push) ui("会中断当前任务。") else ui("这条消息将从队列中移除。"),
             { selected = null },
         ) {
             if (busy || draft.withdrawing || !current()) return@Confirm
             if (edit) {
                 if (m.loading || m.sending || m.uploading || !draft.empty() || draft.recovered != null) {
-                    problem = "请先处理当前草稿、附件或暂选的提供方。尚未请求撤回。"
+                    problem = ui("请先处理当前草稿、附件或暂选的提供方。尚未请求撤回。")
                     return@Confirm
                 }
                 draft.withdrawing = true
@@ -497,11 +497,11 @@ private fun QueueSheet(m: PaseoModel, id: String, close: () -> Unit) {
                     if (edit) {
                         draft.receive(p, id, message)
                         if (current()) close()
-                    } else check(p.optBoolean(if (push) "promoted" else "withdrawn")) { "消息已不在队列中" }
+                    } else check(p.optBoolean(if (push) "promoted" else "withdrawn")) { ui("消息已不在队列中") }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     if (current()) {
-                        problem = e.message?.take(260) ?: "队列操作失败"
+                        problem = e.message?.take(260) ?: ui("队列操作失败")
                         m.report(e)
                     }
                 } finally {
@@ -534,7 +534,7 @@ fun Approval(m: PaseoModel, req: Json) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(I.VerifiedUser, null, tint = accent)
             Text(
-                req.str("title", req.str("name", "需要确认")),
+                req.str("title", req.str("name", ui("需要确认"))),
                 Modifier.padding(start = 10.dp),
                 fontWeight = FontWeight.SemiBold,
             )
@@ -584,16 +584,16 @@ fun Approval(m: PaseoModel, req: Json) {
                         } else label
                 }
             }
-            Field(answers[key].orEmpty(), "输入回答") { answers[key] = it }
+            Field(answers[key].orEmpty(), ui("输入回答")) { answers[key] = it }
         }
         val actions =
             req.rows("actions").ifEmpty {
                 listOf(
                     json(
                         "behavior" to "allow",
-                        "label" to if (questions.isEmpty()) "允许一次" else "提交回答",
+                        "label" to if (questions.isEmpty()) ui("允许一次") else ui("提交回答"),
                     ),
-                    json("behavior" to "deny", "label" to "拒绝"),
+                    json("behavior" to "deny", "label" to ui("拒绝")),
                 )
             }
         actions.forEach { action ->

@@ -38,13 +38,13 @@ internal fun Json.profileColor(): Color {
 @Composable
 private fun ProfileAppearance(profile: Json, update: (Json) -> Unit) {
     var menu by remember { mutableStateOf("") }
-    Line(profile.profileIcon(), "图标", profile.str("icon", "默认"), color = profile.profileColor()) { menu = "icon" }
-    Line(I.Palette, "颜色", profile.str("color", "默认"), color = profile.profileColor()) { menu = "color" }
-    if (menu.isNotEmpty()) Sheet(if (menu == "icon") "图标" else "颜色", { menu = "" }) {
+    Line(profile.profileIcon(), ui("图标"), profile.str("icon", ui("默认")), color = profile.profileColor()) { menu = "icon" }
+    Line(I.Palette, ui("颜色"), profile.str("color", ui("默认")), color = profile.profileColor()) { menu = "color" }
+    if (menu.isNotEmpty()) Sheet(if (menu == "icon") ui("图标") else ui("颜色"), { menu = "" }) {
         val keys = if (menu == "icon") profileIcons.keys else profileColors.keys
         (listOf("") + keys).forEach { key ->
             val next = profile.withSetting(menu, key.ifBlank { null })
-            Line(next.profileIcon(), key.ifBlank { "默认" }, color = next.profileColor()) {
+            Line(next.profileIcon(), key.ifBlank { ui("默认") }, color = next.profileColor()) {
                 update(next)
                 menu = ""
             }
@@ -63,7 +63,7 @@ internal fun SettingsChoice(
 ) {
     var open by remember { mutableStateOf(false) }
     val selected = items.find { it.str(key) == current }
-    Line(I.Tune, label, selected?.str("label", current) ?: current.ifBlank { default ?: "请选择" }) {
+    Line(I.Tune, label, selected?.str("label", current) ?: current.ifBlank { default ?: ui("请选择") }) {
         open = true
     }
     if (open) {
@@ -82,7 +82,7 @@ private fun LaunchChoices(
 ) {
     val provider = value.str("provider")
     val entry = entries.find { it.str("provider") == provider }
-    SettingsChoice("提供方", provider, entries.filter { it.optBoolean("enabled", true) }, "provider") {
+    SettingsChoice(ui("提供方"), provider, entries.filter { it.optBoolean("enabled", true) }, "provider") {
         change(value.changeProfileProvider(it))
     }
     if (provider.isBlank()) return
@@ -90,18 +90,18 @@ private fun LaunchChoices(
     val model = value.str("model")
     val selected = if (model.isBlank()) models.find { it.optBoolean("isDefault") }
         else findComposerModel(models, model)
-    SettingsChoice("模型", model, models, default = "提供方默认") {
+    SettingsChoice(ui("模型"), model, models, default = ui("提供方默认")) {
         if (it != model) change(value.withSetting("model", it.ifBlank { null }).apply {
             remove("thinkingOptionId")
         })
     }
     val thinking = selected?.rows("thinkingOptions").orEmpty()
     if (thinking.isNotEmpty() || value.has("thinkingOptionId"))
-        SettingsChoice("思考强度", value.str("thinkingOptionId"), thinking, default = "模型默认") {
+        SettingsChoice(ui("思考强度"), value.str("thinkingOptionId"), thinking, default = ui("模型默认")) {
             change(value.withSetting("thinkingOptionId", it.ifBlank { null }))
         }
-    if (mode) SettingsChoice("权限模式", value.str("modeId"), entry?.rows("modes").orEmpty(),
-        default = "提供方默认") { change(value.withSetting("modeId", it.ifBlank { null })) }
+    if (mode) SettingsChoice(ui("权限模式"), value.str("modeId"), entry?.rows("modes").orEmpty(),
+        default = ui("提供方默认")) { change(value.withSetting("modeId", it.ifBlank { null })) }
 }
 
 @Composable
@@ -123,18 +123,18 @@ internal fun ProfileEditor(writer: AgentSettingsWriter, original: Json?, back: (
     var deleting by remember { mutableStateOf(false) }
     val name = profile.optString("name")
     val provider = profile.str("provider")
-    Line(I.ArrowBack, "全部配置", click = back)
+    Line(I.ArrowBack, ui("全部配置"), click = back)
     if (!writer.writable) {
         Line(I.Tune, name, provider)
         Text(profile.str("systemPrompt"), Modifier.padding(16.dp))
         return
     }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field(name, "配置名称") { profile = profile.withSetting("name", it) }
-        Field(profile.optString("notes"), "备注（可供其他智能体查看）", multi = true) {
+        Field(name, ui("配置名称")) { profile = profile.withSetting("name", it) }
+        Field(profile.optString("notes"), ui("备注（可供其他智能体查看）"), multi = true) {
             profile = profile.withSetting("notes", it.ifEmpty { null })
         }
-        Field(profile.optString("systemPrompt"), "系统提示词（仅用于新会话）", multi = true) {
+        Field(profile.optString("systemPrompt"), ui("系统提示词（仅用于新会话）"), multi = true) {
             profile = profile.withSetting("systemPrompt", it.ifEmpty { null })
         }
     }
@@ -156,20 +156,20 @@ internal fun ProfileEditor(writer: AgentSettingsWriter, original: Json?, back: (
             }
         }
     }
-    if (profile.profileOptions().length() > 0) Line(I.Refresh, "恢复提供方默认选项") {
+    if (profile.profileOptions().length() > 0) Line(I.Refresh, ui("恢复提供方默认选项")) {
         profile = profile.withSetting("options", Json()).apply { remove("featureValues") }
     }
     val valid = !writer.busy && name.isNotBlank() && provider.isNotBlank()
     val value = profile.profileForSave()
-    Cta("保存配置", valid, Modifier.padding(16.dp)) { writer.save { profilePatch(it, original, value) } }
+    Cta(ui("保存配置"), valid, Modifier.padding(16.dp)) { writer.save { profilePatch(it, original, value) } }
     if (original != null) {
-        if (valid) Line(I.ContentCopy, "另存为副本") {
+        if (valid) Line(I.ContentCopy, ui("另存为副本")) {
             val copy = value.withSetting("id", uuid()).put("name", name.trim() + " 副本")
             writer.save { profilePatch(it, null, copy) }
         }
-        Line(I.DeleteOutline, "删除配置", color = palette.error) { deleting = true }
-        if (deleting) Confirm("删除配置？", "从这台主机删除「${original.str("name")}」，已创建的会话将保留。",
-            { deleting = false }, "删除") { writer.save { profilePatch(it, original, null) } }
+        Line(I.DeleteOutline, ui("删除配置"), color = palette.error) { deleting = true }
+        if (deleting) Confirm(ui("删除配置？"), ui("从这台主机删除「{0}」，已创建的会话将保留。", original.str("name")),
+            { deleting = false }, ui("删除")) { writer.save { profilePatch(it, original, null) } }
     }
 }
 
@@ -181,18 +181,18 @@ internal fun MetadataSettings(writer: AgentSettingsWriter) {
     var automatic by remember { mutableStateOf(providers.isEmpty()) }
     var preferred by remember { mutableStateOf(providers.firstOrNull() ?: Json()) }
     var prompt by remember { mutableStateOf(stored.optString("instructions")) }
-    SelectRow("选择模型", listOf("自动", "指定优先模型"), if (automatic) 0 else 1) { automatic = it == 0 }
+    SelectRow(ui("选择模型"), listOf(ui("自动"), ui("指定优先模型")), if (automatic) 0 else 1) { automatic = it == 0 }
     if (!automatic) LaunchChoices(writer.entries, preferred, false) { preferred = it }
-    if (instructions) Field(prompt, "生成标题与摘要时使用的指令", Modifier.padding(16.dp), multi = true) {
+    if (instructions) Field(prompt, ui("生成标题与摘要时使用的指令"), Modifier.padding(16.dp), multi = true) {
         prompt = it
     }
-    Cta("保存", writer.writable && !writer.busy && (automatic || preferred.str("provider").isNotBlank()),
+    Cta(ui("保存"), writer.writable && !writer.busy && (automatic || preferred.str("provider").isNotBlank()),
         Modifier.padding(16.dp)) {
         val choices = if (automatic) emptyList() else listOf(preferred) + providers.drop(1)
         val changes = json("providers" to JSONArray(choices), "instructions" to prompt.trim().takeIf { instructions })
         writer.save { latest ->
             check(latest.obj("metadataGeneration").toString() == stored.toString()) {
-                "主机上的元数据设置已更改，请重新加载"
+                ui("主机上的元数据设置已更改，请重新加载")
             }
             json("metadataGeneration" to changes)
         }

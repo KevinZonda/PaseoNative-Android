@@ -16,7 +16,7 @@ internal data class ReviewLine(
 ) {
     val number get() = if (type == "remove") old else new
     val side get() = if (type == "remove") "old" else "new"
-    val location get() = "$path · ${if (side == "old") "旧" else "新"}第 ${number} 行"
+    val location get() = ui("{0} · {1}第 {2} 行", path, if (side == "old") ui("旧") else ui("新"), number)
 
     fun context() = json(
         "oldLineNumber" to (old ?: Json.NULL),
@@ -131,7 +131,7 @@ internal fun verifiedDiscard(
     file: Json,
     snapshot: Json,
 ): Json {
-    val paths = checkNotNull(discardPaths(info, key.mode, file)) { "当前主机不允许放弃改动" }
+    val paths = checkNotNull(discardPaths(info, key.mode, file)) { ui("当前主机不允许放弃改动") }
     val files = snapshot.rows("files")
     val current = files.singleOrNull { it.str("path") == paths.first() }
     check(snapshot.problem() == null && !snapshot.optBoolean("diffTooLarge") && current != null &&
@@ -142,7 +142,7 @@ internal fun verifiedDiscard(
                     other.str("path").startsWith("$path/")
             }
         }
-    ) { "改动已变化，请刷新后重新确认" }
+    ) { ui("改动已变化，请刷新后重新确认") }
     return json("cwd" to key.owner.cwd, "paths" to JSONArray(paths))
 }
 

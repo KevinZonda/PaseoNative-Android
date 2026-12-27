@@ -3,12 +3,14 @@ package com.kevinzonda.paseo
 import kotlin.math.roundToInt
 import org.json.JSONArray
 
-internal enum class NavigationFilter(val label: String) {
+internal enum class NavigationFilter(private val source: String) {
     All("全部会话"),
     Active("正在运行"),
     Approval("等待批准"),
     Attention("有新消息"),
     Cached("离线可读");
+
+    val label get() = ui(source)
 
     fun accepts(a: Json, online: Boolean, cached: Set<String>): Boolean =
         when (this) {
@@ -36,13 +38,13 @@ internal fun navigationStatus(a: Json, online: Boolean): String {
 
 internal fun navigationStatusLabel(status: String, cached: Boolean = false) =
     when (status) {
-        "offline" -> if (cached) "已缓存" else "未缓存"
-        "approval" -> "等待批准"
-        "running" -> "正在运行"
-        "error" -> "出错"
-        "unread" -> "有新消息"
-        "completed" -> "已结束"
-        else -> "空闲"
+        "offline" -> if (cached) ui("已缓存") else ui("未缓存")
+        "approval" -> ui("等待批准")
+        "running" -> ui("正在运行")
+        "error" -> ui("出错")
+        "unread" -> ui("有新消息")
+        "completed" -> ui("已结束")
+        else -> ui("空闲")
     }
 
 internal data class NavigationWorkspace(val workspace: Json, val agents: List<Json>)
@@ -105,7 +107,7 @@ internal fun navigationProjects(
                 bySpace.remove(w.id).orEmpty(),
             )
         }
-    if (bySpace.isNotEmpty()) add("other", json("name" to "其他会话"), "其他会话", bySpace.values.flatten())
+    if (bySpace.isNotEmpty()) add("other", json("name" to ui("其他会话")), ui("其他会话"), bySpace.values.flatten())
     return projects.map { (key, items) -> NavigationProject(key, names.getValue(key), items) }
 }
 
@@ -205,7 +207,7 @@ internal fun saveNavigationFolds(m: PaseoModel, host: String, keys: Set<String>)
         m.storage.save("nav-fold/$host", if (keys.isEmpty()) "" else JSONArray(keys).toString())
         m.prefs.edit().remove("fold/$host").apply()
     }
-        .onFailure { m.error = "无法保存折叠状态" }
+        .onFailure { m.error = ui("无法保存折叠状态") }
 }
 
 internal fun readNavigationTabs(m: PaseoModel, host: String) = readNavigationKeys(m, "tabs/$host")

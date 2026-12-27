@@ -38,7 +38,7 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = e.message ?: "操作失败"
+                message = e.message ?: ui("操作失败")
             } finally {
                 busy = false
                 if (valid()) state.refresh()
@@ -48,23 +48,23 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     if (busy) Spinner(Modifier.padding(18.dp).size(20.dp), strokeWidth = 2.dp)
     else if (client != null && done.size > 0)
         LinkButton({ archive = done }, Modifier.padding(horizontal = 10.dp)) {
-            Text("归档已结束的子代理（${done.size}）")
+            Text(ui("归档已结束的子代理（{0}）", done.size))
         }
     if (message.isNotBlank()) Hint(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-    if (children.isEmpty() && managed.isEmpty() && !state.loading) Empty(I.AccountTree, "暂无子代理")
+    if (children.isEmpty() && managed.isEmpty() && !state.loading) Empty(I.AccountTree, ui("暂无子代理"))
     LazyColumn(
         Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .62f).dp),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         items(managed, key = { "managed/${it.id}" }) { child ->
             val waiting = child.optInt("waitingOn", 0) > 0 || child.obj("backgroundWork").optInt("count", 0) > 0
-            val status = if (client != null && !child.busy && waiting) "等待任务"
+            val status = if (client != null && !child.busy && waiting) ui("等待任务")
                 else navigationStatusLabel(navigationStatus(child, client != null))
             Line(I.AccountTree, child.title, "$status · ${child.cwd}", end = {
                 if (client != null && !busy) Row {
-                    if (access.detach) Action(I.CallSplit, "分离 ${child.title}") { detach = child }
+                    if (access.detach) Action(I.CallSplit, ui("分离 {0}", child.title)) { detach = child }
                     if (child.id in done.managed)
-                        Action(I.Archive, "归档 ${child.title}") {
+                        Action(I.Archive, ui("归档 {0}", child.title)) {
                             archive = ChildSelection(listOf(child.id), emptyList())
                         }
                 }
@@ -73,7 +73,7 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
         items(children, key = { "provider/${it.id}" }) { child ->
             ChildLine(state, child, client != null) {
                 if (client != null && !busy && child.id in done.provider)
-                    Action(I.Archive, "归档 ${child.childTitle}") {
+                    Action(I.Archive, ui("归档 {0}", child.childTitle)) {
                         archive = ChildSelection(emptyList(), listOf(child.id))
                     }
             }
@@ -81,8 +81,8 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     }
 
     archive?.let { selection ->
-        Confirm("归档 ${selection.size} 个子代理？", "仅归档已结束的子代理，仍在运行或等待任务的会跳过。",
-            { archive = null }, "归档") {
+        Confirm(ui("归档 {0} 个子代理？", selection.size), ui("仅归档已结束的子代理，仍在运行或等待任务的会跳过。"),
+            { archive = null }, ui("归档")) {
             execute { c ->
                 archiveChildren(id, server, selection, ::current, { type, args ->
                     if (!valid()) throw CancellationException()
@@ -95,20 +95,20 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
         }
     }
     detach?.let { child ->
-        Confirm("分离子代理？", "“${child.title}”将脱离父会话，作为独立会话打开。",
-            { detach = null }, "分离并打开") {
+        Confirm(ui("分离子代理？"), ui("“{0}”将脱离父会话，作为独立会话打开。", child.title),
+            { detach = null }, ui("分离并打开")) {
             execute { c ->
                 val args = json("agentId" to child.id)
                 val fresh = c.rpc("fetch_agent_request", args).obj("agent")
                 check(valid() && TrackAccess(m.info).detach && fresh.id == child.id &&
-                    fresh.managedChild(server, id)) { "父会话已更改，请刷新重试" }
+                    fresh.managedChild(server, id)) { ui("父会话已更改，请刷新重试") }
                 val reply = c.rpc("agent.detach.request", json("agentId" to child.id))
-                check(reply.str("agentId") == child.id && reply.optBoolean("accepted")) { "主机未确认分离" }
+                check(reply.str("agentId") == child.id && reply.optBoolean("accepted")) { ui("主机未确认分离") }
                 if (valid()) {
                     m.open(fresh)
                     m.reloadAgent(child.id)
                 }
-                "已分离"
+                ui("已分离")
             }
         }
     }

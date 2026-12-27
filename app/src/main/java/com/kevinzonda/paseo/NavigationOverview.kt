@@ -124,7 +124,7 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
                                 text,
                                 Modifier.semantics {
                                     contentDescription =
-                                        "${account.name} ${window.name} 已用 ${window.used}%"
+                                        ui("{0} {1} 已用 {2}%", account.name, window.name, window.used)
                                 },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
@@ -136,7 +136,7 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
             }
             Icon(
                 if (expanded) I.ExpandLess else I.ExpandMore,
-                "用量明细",
+                ui("用量明细"),
                 Modifier.padding(start = 4.dp).size(19.dp),
                 tint = muted,
             )
@@ -173,7 +173,7 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
                                     Modifier.weight(1f).padding(horizontal = 10.dp).height(5.dp),
                                 color = if (item.used >= 95) palette.error else accent,
                             )
-                            Text("已用 ${item.used}%", fontSize = 12.sp, color = muted)
+                            Text(ui("已用 {0}%", item.used), fontSize = 12.sp, color = muted)
                         }
                     }
                 }
@@ -183,7 +183,7 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
                         m.navigate(Page.Usage)
                     }
                 ) {
-                    Text("查看全部用量")
+                    Text(ui("查看全部用量"))
                 }
             }
         }
@@ -211,7 +211,7 @@ internal fun NavigationHeader(
                 .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (drawer) Icon(I.GridView, "所有工作区", Modifier.size(24.dp), tint = ink)
+            if (drawer) Icon(I.GridView, ui("所有工作区"), Modifier.size(24.dp), tint = ink)
             else
                 Image(
                     painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
@@ -220,7 +220,7 @@ internal fun NavigationHeader(
                 )
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(
-                    if (drawer) "会话" else "Paseo",
+                    if (drawer) ui("会话") else "Paseo",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = if (drawer) 21.sp else 24.sp,
                     lineHeight = 27.sp,
@@ -234,7 +234,7 @@ internal fun NavigationHeader(
                     Text(
                         "  " + host.name + " · " + m.status +
                                 if (m.connections.size > 1)
-                                    " · ${m.connections.count { it.daemon != null }}/${m.connections.size} 在线"
+                                    ui(" · {0}/{1} 在线", m.connections.count { it.daemon != null }, m.connections.size)
                                 else "",
                         Modifier.weight(1f, false),
                         fontSize = 12.sp,
@@ -249,8 +249,8 @@ internal fun NavigationHeader(
             Modifier.background(palette.surfaceVariant, CircleShape)
                 .padding(horizontal = 5.dp, vertical = 2.dp)
         ) {
-            Action(I.FilterList, "筛选会话", tint = if (activeFilter) accent else ink, click = filters)
-            Action(I.Dns, "切换主机", click = hosts)
+            Action(I.FilterList, ui("筛选会话"), tint = if (activeFilter) accent else ink, click = filters)
+            Action(I.Dns, ui("切换主机"), click = hosts)
         }
     }
 }
@@ -283,9 +283,9 @@ internal fun NavigationDock(
                 Modifier.height(54.dp).glass(backdrop, 27.dp, m.glass).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Action(I.Search, "搜索", Modifier.size(46.dp), click = search)
-                Action(I.Settings, "设置", Modifier.size(46.dp), click = settings)
-                Action(I.MoreHoriz, "更多操作", Modifier.size(46.dp), click = more)
+                Action(I.Search, ui("搜索"), Modifier.size(46.dp), click = search)
+                Action(I.Settings, ui("设置"), Modifier.size(46.dp), click = settings)
+                Action(I.MoreHoriz, ui("更多操作"), Modifier.size(46.dp), click = more)
             }
             if (m.daemon != null) {
                 Box(
@@ -295,12 +295,12 @@ internal fun NavigationDock(
                         .tactile(create),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(I.Add, "新建会话", Modifier.size(29.dp), tint = palette.onPrimary)
+                    Icon(I.Add, ui("新建会话"), Modifier.size(29.dp), tint = palette.onPrimary)
                 }
             } else
                 Action(
                     I.Refresh,
-                    "重新连接",
+                    ui("重新连接"),
                     Modifier.size(54.dp).glass(backdrop, 27.dp, m.glass),
                     click = retry,
                 )

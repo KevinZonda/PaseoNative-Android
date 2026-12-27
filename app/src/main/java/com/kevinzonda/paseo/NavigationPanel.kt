@@ -138,12 +138,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 ) {
                     Field(
                         query,
-                        "搜索会话、项目、标签或模型",
+                        ui("搜索会话、项目、标签或模型"),
                         Modifier.weight(1f).keepPanelStill().focusRequester(requester),
                     ) {
                         query = it
                     }
-                    Action(I.Close, "清除搜索") { hideSearch() }
+                    Action(I.Close, ui("清除搜索")) { hideSearch() }
                 }
             } else {
                 NavigationHeader(
@@ -165,16 +165,16 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     item("offline") {
                         Line(
                             I.CloudOff,
-                            if (m.directoryTime != 0L) "离线浏览" else m.status,
+                            if (m.directoryTime != 0L) ui("离线浏览") else m.status,
                             if (m.directoryTime != 0L)
-                                "上次同步 " +
+                                ui("上次同步 ") +
                                     cacheTime(m.directoryTime) +
-                                    " · 已缓存 " +
+                                    ui(" · 已缓存 ") +
                                     m.cachedIds.size +
-                                    " 个会话"
-                            else "检查主机地址、配对信息或网络",
+                                    ui(" 个会话")
+                            else ui("检查主机地址、配对信息或网络"),
                             end = {
-                                Action(I.Refresh, "重新连接", tint = accent) {
+                                Action(I.Refresh, ui("重新连接"), tint = accent) {
                                     guard {
                                         end()
                                         m.retry()
@@ -187,7 +187,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     }
                 if (m.cacheError)
                     item("cacheWarning") {
-                        Hint("本机离线缓存不可用，请检查设备存储。", Modifier.padding(12.dp))
+                        Hint(ui("本机离线缓存不可用，请检查设备存储。"), Modifier.padding(12.dp))
                     }
                 if (online && !searching) item("usage") { NavigationUsage(m, drawer, ::end) }
                 item("sections") {
@@ -201,7 +201,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         ) {
                             Text(
                                 if (filter != NavigationFilter.All) filter.label
-                                else if (others.isEmpty()) "工作区" else "${host.name} · 工作区",
+                                else if (others.isEmpty()) ui("工作区") else ui("{0} · 工作区", host.name),
                                 Modifier.weight(1f, false),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -213,13 +213,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         }
                         Spacer(Modifier.weight(1f))
                         if (!searching)
-                            Action(I.ManageSearch, "筛选侧栏列表", Modifier.size(40.dp), muted) {
+                            Action(I.ManageSearch, ui("筛选侧栏列表"), Modifier.size(40.dp), muted) {
                                 searching = true
                             }
                         if (filter != NavigationFilter.All || query.isNotBlank()) {
-                            Hint("$total 个会话")
+                            Hint(ui("{0} 个会话", total))
                             if (filter != NavigationFilter.All)
-                                Action(I.Close, "取消筛选", Modifier.size(36.dp), muted) {
+                                Action(I.Close, ui("取消筛选"), Modifier.size(36.dp), muted) {
                                     filter = NavigationFilter.All
                                 }
                         }
@@ -229,9 +229,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     item("new-project-tabs") {
                         Line(
                             I.EditNote,
-                            "待选工作区的标签",
+                            ui("待选工作区的标签"),
                             end = {
-                                TabCount(m.tabs.size(""), "打开标签") {
+                                TabCount(m.tabs.size(""), ui("打开标签")) {
                                     end()
                                     m.tabs.resume("")
                                 }
@@ -246,9 +246,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 if (projects.isEmpty() && (!filtered || total == 0 && others.all { it.projects.isEmpty() }))
                     item("empty") {
                         if (query.isNotBlank() || filter != NavigationFilter.All)
-                            Empty(I.SearchOff, "没有符合条件的会话", "试试其他关键词或筛选条件。")
-                        else if (online) Empty(I.FolderOpen, "还没有工作区", "新建会话时可输入主机上的项目路径。")
-                        else if (m.directoryTime != 0L) Empty(I.CloudOff, "没有可浏览的会话")
+                            Empty(I.SearchOff, ui("没有符合条件的会话"), ui("试试其他关键词或筛选条件。"))
+                        else if (online) Empty(I.FolderOpen, ui("还没有工作区"), ui("新建会话时可输入主机上的项目路径。"))
+                        else if (m.directoryTime != 0L) Empty(I.CloudOff, ui("没有可浏览的会话"))
                     }
                 projects.forEach { project ->
                     val canFold = query.isBlank() && filter == NavigationFilter.All
@@ -284,18 +284,18 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (project.first.str("pinnedAt").isNotBlank())
-                                    Icon(I.PushPin, "已置顶", Modifier.size(14.dp), tint = accent)
+                                    Icon(I.PushPin, ui("已置顶"), Modifier.size(14.dp), tint = accent)
                                 if (canFold)
                                     Icon(
                                         I.ExpandMore,
-                                        if (collapsed) "展开" else "收起",
+                                        if (collapsed) ui("展开") else ui("收起"),
                                         Modifier.size(17.dp).rotate(angle),
                                         tint = muted,
                                     )
                                 if (collapsed) Hint("  " + project.count)
                             }
                             if (!project.nested && m.tabs.size(project.first.id) > 0) {
-                                TabCount(m.tabs.size(project.first.id), "恢复工作区标签") {
+                                TabCount(m.tabs.size(project.first.id), ui("恢复工作区标签")) {
                                     guard {
                                         end()
                                         m.tabs.resume(project.first.id)
@@ -303,11 +303,11 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 }
                             }
                             if (single && project.first.id.isNotEmpty() && online) {
-                                Action(I.MoreHoriz, "工作区操作", Modifier.size(40.dp), muted) {
+                                Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(40.dp), muted) {
                                     target = project.first
                                     menu = "workspace"
                                 }
-                                Action(I.Add, "在此新建会话", Modifier.size(43.dp), muted) {
+                                Action(I.Add, ui("在此新建会话"), Modifier.size(43.dp), muted) {
                                     enterWorkspace(project.first, Page.NewChat)
                                 }
                             }
@@ -340,7 +340,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         )
                                         val count = m.tabs.size(w.id)
                                         if (count > 0)
-                                            TabCount(count, "恢复工作区标签") {
+                                            TabCount(count, ui("恢复工作区标签")) {
                                                 guard {
                                                     end()
                                                     m.tabs.resume(w.id)
@@ -349,14 +349,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         if (online && project.workspaces.size > 1) {
                                             Action(
                                                 I.MoreHoriz,
-                                                "工作区操作",
+                                                ui("工作区操作"),
                                                 Modifier.size(40.dp),
                                                 muted,
                                             ) {
                                                 target = w
                                                 menu = "workspace"
                                             }
-                                            Action(I.Add, "在此新建会话", Modifier.size(43.dp), muted) {
+                                            Action(I.Add, ui("在此新建会话"), Modifier.size(43.dp), muted) {
                                                 enterWorkspace(w, Page.NewChat)
                                             }
                                         }
@@ -396,7 +396,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Icon(I.Add, null, Modifier.size(17.dp), tint = muted)
-                                        Hint("  新建会话")
+                                        Hint(ui("  新建会话"))
                                     }
                                 }
                         }
@@ -484,7 +484,7 @@ internal fun NavigationSession(
                         else -> muted
                     },
             )
-        if (more != null) Action(I.MoreVert, "会话操作", Modifier.size(42.dp), muted, more)
+        if (more != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(42.dp), muted, more)
         else Spacer(Modifier.width(14.dp))
     }
 }

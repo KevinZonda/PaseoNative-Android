@@ -16,10 +16,10 @@ internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) 
     fun empty() = editor.text.isEmpty() && files.isEmpty() && staged == null
 
     fun receive(reply: Json, agent: String, message: String) {
-        check(reply.str("agentId") == agent && reply.str("messageId") == message) { "队列响应不匹配" }
-        check(reply.opt("withdrawn") == true) { "消息已开始发送或已不在队列中，草稿未更改" }
+        check(reply.str("agentId") == agent && reply.str("messageId") == message) { ui("队列响应不匹配") }
+        check(reply.opt("withdrawn") == true) { ui("消息已开始发送或已不在队列中，草稿未更改") }
         val item = reply.obj("item")
-        check(item.id == message && item.opt("text") is String) { "主机未返回可编辑的消息" }
+        check(item.id == message && item.opt("text") is String) { ui("主机未返回可编辑的消息") }
         recovered = item
         restore()
     }
@@ -55,12 +55,12 @@ internal fun Json.withSwitchSetting(tab: String, id: String): Json =
 /** Switches and ordinary sends are distinct RPCs. Only a queue request can set behavior on a switch. */
 internal fun composerRequest(fields: Json, features: Json, behavior: String, staged: Json?): String {
     if (behavior == "queue") {
-        check(features.opt("agentMessageQueue") == true) { "主机不支持消息排队，请等待当前任务结束" }
+        check(features.opt("agentMessageQueue") == true) { ui("主机不支持消息排队，请等待当前任务结束") }
     }
     if (staged == null || behavior == "queue") fields.put("activeTurnBehavior", behavior)
     if (staged == null) return "send_agent_message_request"
-    check(features.opt("providerSwitching") == true) { "主机不支持切换提供方，请取消切换或更新主机" }
-    check(staged.str("provider").isNotBlank()) { "请选择提供方" }
+    check(features.opt("providerSwitching") == true) { ui("主机不支持切换提供方，请取消切换或更新主机") }
+    check(staged.str("provider").isNotBlank()) { ui("请选择提供方") }
     for (field in listOf("provider", "model", "modeId", "thinkingOptionId", "providerOptions")) {
         if (staged.has(field)) fields.put(field, staged.get(field))
     }

@@ -53,7 +53,7 @@ internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
                         else -> ""
                     }
                 }
-                ImageSource(resolveRichTarget(raw, cwd), image.str("fileName", "图片"))
+                ImageSource(resolveRichTarget(raw, cwd), image.str("fileName", ui("图片")))
             }
         }
     RichImageGrid(m, sources)
@@ -101,7 +101,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                                 modifier =
                                     Modifier.fillMaxSize().clickable(
                                         role = Role.Button,
-                                        onClickLabel = "全屏查看图片",
+                                        onClickLabel = ui("全屏查看图片"),
                                     ) {
                                         selected = index
                                     },
@@ -116,7 +116,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                                             Color.Black.copy(alpha = .65f),
                                             CouiShape(20.dp),
                                         )
-                                        .clickable(onClickLabel = "查看其余图片") {
+                                        .clickable(onClickLabel = ui("查看其余图片")) {
                                             selected = TILE_LIMIT
                                         }
                                         .padding(14.dp, 9.dp),
@@ -153,7 +153,7 @@ internal class ImageTile(val target: RichTarget, val label: String) {
         get() = confirm && !granted
 
     val title
-        get() = label.take(160).ifBlank { file?.name ?: "图片" }
+        get() = label.take(160).ifBlank { file?.name ?: ui("图片") }
 
     fun request() {
         granted = true
@@ -185,11 +185,11 @@ internal class ImageTile(val target: RichTarget, val label: String) {
                 error =
                     when {
                         e is IllegalArgumentException &&
-                            e.message in listOf("图片尺寸过大", "图片为空或超过 12 MB", "不支持的图片格式") -> e.message
+                            e.message in listOf(ui("图片尺寸过大"), ui("图片为空或超过 12 MB"), ui("不支持的图片格式")) -> e.message
                         m.daemon == null &&
                             !target.external &&
-                            !target.raw.startsWith("data:", true) -> "离线，未缓存此图片"
-                        else -> "图片加载失败"
+                            !target.raw.startsWith("data:", true) -> ui("离线，未缓存此图片")
+                        else -> ui("图片加载失败")
                     }
             }
         }
@@ -265,14 +265,14 @@ internal fun RichImageContent(
         val actionable = (tile.pending || failed) && !tile.blocked
         val caption =
             when {
-                tile.blocked -> "无法预览图片"
-                failed -> (tile.error ?: "图片解码失败") + " · 点按重试"
+                tile.blocked -> ui("无法预览图片")
+                failed -> (tile.error ?: ui("图片解码失败")) + ui(" · 点按重试")
                 tile.target.external && tile.pending -> {
                     val uri = tile.target.raw.toUri()
-                    "加载外部图片\n" + uri.scheme.orEmpty() + "://" + uri.host.orEmpty()
+                    ui("加载外部图片\n") + uri.scheme.orEmpty() + "://" + uri.host.orEmpty()
                 }
-                tile.pending -> "加载工作区外图片\n" + tile.target.path.takeLast(80)
-                else -> "加载图片…"
+                tile.pending -> ui("加载工作区外图片\n") + tile.target.path.takeLast(80)
+                else -> ui("加载图片…")
             }
         Column(
             Modifier.fillMaxSize()

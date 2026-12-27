@@ -50,7 +50,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
         return
     }
     BlockPanel(
-        "表格",
+        ui("表格"),
         actions = {
             if ((table?.columns?.size ?: 0) > 1) BlockButton(BlockGlyph.Pin, pin) { pin = !pin }
             BlockButton(BlockGlyph.Copy, formats) { formats = !formats }
@@ -64,7 +64,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
             ) {
                 for (format in BlockCopyFormat.entries) {
                     BlockLabel(
-                        "复制 ${format.name}",
+                        ui("复制 {0}", format.name),
                         Modifier.clickable(role = Role.Button) {
                                 copy(format)
                                 formats = false
@@ -75,7 +75,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
                 }
             }
         if (table == null) {
-            BlockLabel("正在排列表格…", Modifier.padding(14.dp))
+            BlockLabel(ui("正在排列表格…"), Modifier.padding(14.dp))
             return@BlockPanel
         }
         val shown =
@@ -170,16 +170,16 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
                 if (pageCount > 1)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         BlockLabel(
-                            "前一组",
+                            ui("前一组"),
                             Modifier.clickable(enabled = current > 0, role = Role.Button) {
                                     page = current - 1
                                 }
                                 .padding(12.dp),
                             if (current > 0) accent else muted,
                         )
-                        BlockLabel("列组 ${current+1} / $pageCount", Modifier.weight(1f))
+                        BlockLabel(ui("列组 {0} / {1}", current+1, pageCount), Modifier.weight(1f))
                         BlockLabel(
-                            "后一组",
+                            ui("后一组"),
                             Modifier.clickable(
                                     enabled = current < pageCount - 1,
                                     role = Role.Button,
@@ -203,9 +203,9 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
         if (!full && table.rowCount > TABLE_PREVIEW) {
             BlockFooter(
                 when {
-                    table.rowCount > TABLE_INLINE -> "全屏查看 ${table.rowCount-1} 行数据"
-                    expanded -> "收起表格"
-                    else -> "展开全部 ${table.rowCount-1} 行数据"
+                    table.rowCount > TABLE_INLINE -> ui("全屏查看 {0} 行数据", table.rowCount-1)
+                    expanded -> ui("收起表格")
+                    else -> ui("展开全部 {0} 行数据", table.rowCount-1)
                 }
             ) {
                 if (table.rowCount > TABLE_INLINE) open() else expanded = !expanded

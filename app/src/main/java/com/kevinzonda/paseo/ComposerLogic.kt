@@ -26,13 +26,15 @@ internal fun composerUsage(lastUsage: Json): ComposerUsage? {
     return ComposerUsage(used, max)
 }
 
-internal enum class ComposerAction(val label: String) {
+internal enum class ComposerAction(private val source: String) {
     BUSY("正在处理"),
     QUEUE("加入队列"),
     INTERRUPT("中断并发送"),
     SEND("发送"),
     STOP("停止"),
-    EMPTY("发送"),
+    EMPTY("发送");
+
+    val label get() = ui(source)
 }
 
 internal fun composerAction(waiting: Boolean, running: Boolean, input: Boolean, queue: Boolean) =

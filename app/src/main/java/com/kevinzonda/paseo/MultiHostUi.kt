@@ -10,19 +10,19 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 internal fun HostSession.summary(): String {
-    if (daemon == null) return status
+    if (daemon == null) return ui(status)
     val running = agents.count { navigationStatus(it, true) == "running" }
     val waiting = agents.count { navigationStatus(it, true) == "approval" }
     return listOfNotNull(
-        status,
-        if (running > 0) "$running 个运行中" else null,
-        if (waiting > 0) "$waiting 个待批准" else null,
+        ui(status),
+        if (running > 0) ui("{0} 个运行中", running) else null,
+        if (waiting > 0) ui("{0} 个待批准", waiting) else null,
     ).joinToString(" · ")
 }
 
 internal fun PaseoModel.hostStatus(host: Host) =
     listOfNotNull(
-        connections.find { it.host.uid == host.uid }?.summary() ?: "未连接",
+        connections.find { it.host.uid == host.uid }?.summary() ?: ui("未连接"),
         host.endpoint.host,
     ).joinToString(" · ")
 
@@ -98,7 +98,7 @@ internal fun OtherHostSchedules(m: PaseoModel) {
     val others = m.connections.filterNot { it.host.uid == m.active?.uid }
     if (others.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Section("其他主机的计划")
+        Section(ui("其他主机的计划"))
         others.forEach { owner ->
             key(owner.host.uid, owner.daemon) { ScheduleSummary(m, owner) }
         }
@@ -126,12 +126,12 @@ private fun ScheduleSummary(m: PaseoModel, owner: HostSession) {
     }
     val rows = schedules.orEmpty()
     val subtitle = when {
-        d == null -> owner.status
-        !allowed -> "没有计划任务权限"
-        failed -> "无法读取计划，请重试"
-        schedules == null -> "正在加载"
-        rows.isEmpty() -> "暂无计划任务"
-        else -> "${rows.size} 个计划 · " + if (expanded) "收起" else "展开"
+        d == null -> ui(owner.status)
+        !allowed -> ui("没有计划任务权限")
+        failed -> ui("无法读取计划，请重试")
+        schedules == null -> ui("正在加载")
+        rows.isEmpty() -> ui("暂无计划任务")
+        else -> ui("{0} 个计划 · ", rows.size) + if (expanded) ui("收起") else ui("展开")
     }
     fun manage() {
         if (d != null && d === owner.daemon && m.activateHost(owner.host)) m.navigate(Page.Schedules)
@@ -139,8 +139,8 @@ private fun ScheduleSummary(m: PaseoModel, owner: HostSession) {
     Panel {
         Line(I.Dns, owner.host.name, subtitle, end = {
             if (d != null && allowed) {
-                Action(I.Refresh, "刷新计划") { retry++ }
-                Action(I.ChevronRight, "切换主机管理计划") { manage() }
+                Action(I.Refresh, ui("刷新计划")) { retry++ }
+                Action(I.ChevronRight, ui("切换主机管理计划")) { manage() }
             }
         }) {
             if (rows.isNotEmpty()) expanded = !expanded
@@ -148,7 +148,7 @@ private fun ScheduleSummary(m: PaseoModel, owner: HostSession) {
         if (expanded) rows.forEach { schedule ->
             Line(
                 I.Schedule,
-                schedule.str("name", schedule.str("prompt", "计划任务")),
+                schedule.str("name", schedule.str("prompt", ui("计划任务"))),
                 listOf(schedule.str("status"), schedule.str("nextRunAt")).filter { it.isNotBlank() }.joinToString(" · "),
             ) { manage() }
         }

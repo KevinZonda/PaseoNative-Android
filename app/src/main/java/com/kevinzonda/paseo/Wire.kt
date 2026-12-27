@@ -54,20 +54,25 @@ data class Endpoint(
 
 fun parseEndpoint(input: String): Endpoint {
     val raw = input.trim()
-    val address = if (raw.contains("#connect=")) decode(raw.substringAfter("#connect=")) else raw
+    if (raw.startsWith("tcp://")) {
+        val uri = URI(raw)
+        val params = connectionParams(uri, relay = false)
+        require(uri.path in listOf("", "/") && "invite" in params)
+        val scheme = if (params["ssl"] == "true") "wss" else "ws"
+        return Endpoint(
+            "$scheme://${uri.rawAuthority}/ws",
+            invite = params.getValue("invite"),
+            password = params["password"].orEmpty(),
+        )
+    }
+    val address =
+        if (raw.contains("#connect=")) decode(raw.substringAfter("#connect=").replace("+", "%2B"))
+        else raw
     if (address.contains("#offer=") || address.startsWith("relay://")) {
         val offer =
             if (address.startsWith("relay://")) {
                 val u = URI(address)
-                require(u.port > 0 && u.userInfo == null)
-                val parts =
-                    u.rawQuery.orEmpty().split("&").map {
-                        decode(it.substringBefore("=")) to decode(it.substringAfter("=", ""))
-                    }
-                val params = parts.toMap()
-                require(
-                    params.size == parts.size && params["security"] in listOf(null, "protected")
-                )
+                val params = connectionParams(u, relay = true)
                 json(
                     "v" to if ("route" in params) 3 else 2,
                     "serverId" to u.path.removePrefix("/"),
@@ -82,13 +87,12 @@ fun parseEndpoint(input: String): Endpoint {
                         ),
                 )
             } else {
-                val data = address.substringAfter("#offer=").substringBefore("&")
-                Json(Base64.getUrlDecoder().decode(data).decodeToString())
+                readPairingOffer(address.substringAfter("#offer="))
             }
         val relay = offer.obj("relay")
         val id = offer.getString("serverId")
         val key = offer.getString("daemonPublicKeyB64")
-        require(id.isNotBlank() && !id.contains('/') && key.bytes64().size == 32)
+        require(id.matches(Regex("[a-zA-Z0-9._:-]{1,256}")) && key.bytes64().size == 32)
         require(offer.str("minimumSecurityMode") in listOf("", "protected"))
         val slot =
             when (offer.getInt("v")) {
@@ -97,12 +101,12 @@ fun parseEndpoint(input: String): Endpoint {
                     relay.getString("routeId").also {
                         require(it.matches(Regex("rt-[a-z2-7]{52}")))
                     }
-                else -> error("不支持此配对版本")
+                else -> error(ui("不支持此配对版本"))
             }
         val protocol = if (relay.optBoolean("useTls", true)) "wss" else "ws"
         val uri = URI(protocol + "://" + relay.getString("endpoint"))
         require(
-            uri.host != null &&
+            uri.host != null && '%' !in uri.rawAuthority && uri.host.length <= 253 &&
                 uri.port in 1..65535 &&
                 uri.userInfo == null &&
                 uri.path.isEmpty() &&
@@ -125,7 +129,7 @@ fun parseEndpoint(input: String): Endpoint {
             "http" -> "ws"
             "wss",
             "https" -> "wss"
-            else -> error("请使用 ws、wss 或 Paseo 配对链接")
+            else -> error(ui("请使用 ws、wss 或 Paseo 配对链接"))
         }
     require(
         uri.host != null &&
@@ -135,7 +139,7 @@ fun parseEndpoint(input: String): Endpoint {
             uri.port in -1..65535 &&
             uri.port != 0
     ) {
-        "主机地址无效"
+        ui("主机地址无效")
     }
     val port = if (uri.port == -1 && "://" !in address) 6767 else uri.port
     val path = uri.path.takeUnless { it.isBlank() || it == "/" } ?: "/ws"

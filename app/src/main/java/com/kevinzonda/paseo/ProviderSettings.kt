@@ -26,16 +26,16 @@ internal fun ProviderList(writer: AgentSettingsWriter, reload: () -> Unit) {
         return
     }
     if (writer.writable && writer.features.optBoolean("providerInstances"))
-        Line(I.Add, "添加自定义 ACP 命令") { creating = "acp" }
+        Line(I.Add, ui("添加自定义 ACP 命令")) { creating = "acp" }
     val ids = writer.entries.map { it.str("provider") }.filter { providerKey.matches(it) }
     writer.entries.forEach { item ->
         val id = item.str("provider")
         val label = item.str("label", id)
         val enabled = item.optBoolean("enabled", true)
-        Line(I.AutoAwesome, label, if (enabled) item.str("error", item.str("status")) else "已停用",
+        Line(I.AutoAwesome, label, if (enabled) item.str("error", item.str("status")) else ui("已停用"),
             end = {
                 if (writer.writable && writer.features.optBoolean("providerOrder") && ids.indexOf(id) > 0) {
-                    Action(I.ArrowUpward, "上移 $label") {
+                    Action(I.ArrowUpward, ui("上移 {0}", label)) {
                         val next = ids.toMutableList()
                         val index = next.indexOf(id)
                         next.add(index - 1, next.removeAt(index))
@@ -59,7 +59,7 @@ internal fun ProviderList(writer: AgentSettingsWriter, reload: () -> Unit) {
                     }
             }) { editing = item }
     }
-    Line(I.Refresh, "刷新列表", click = reload)
+    Line(I.Refresh, ui("刷新列表"), click = reload)
 }
 
 @Composable
@@ -67,20 +67,20 @@ private fun CreateProvider(writer: AgentSettingsWriter, base: String, back: () -
     var label by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
     val acp = base == "acp"
-    Line(I.ArrowBack, "返回", click = back)
+    Line(I.ArrowBack, ui("返回"), click = back)
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field(label, "新提供方名称") { label = it }
+        Field(label, ui("新提供方名称")) { label = it }
         if (acp) {
-            Hint("主机将使用此命令启动提供方。请仅填写可信程序，第一行填写可执行文件，之后每行一个参数。")
-            Field(command, "启动命令", multi = true) { command = it }
-        } else Hint("使用 $base 创建独立实例，保存后可单独配置。")
-        Cta("添加提供方", !writer.busy && label.isNotBlank() && (!acp || command.isNotBlank())) {
+            Hint(ui("主机将使用此命令启动提供方。请仅填写可信程序，第一行填写可执行文件，之后每行一个参数。"))
+            Field(command, ui("启动命令"), multi = true) { command = it }
+        } else Hint(ui("使用 {0} 创建独立实例，保存后可单独配置。", base))
+        Cta(ui("添加提供方"), !writer.busy && label.isNotBlank() && (!acp || command.isNotBlank())) {
             val changes = json("label" to label.trim(), "extends" to base)
             if (acp) changes.put("command", JSONArray(command.lines().filter { it.isNotBlank() }))
             writer.save { latest ->
                 val id = "custom-" + uuid()
                 val entries = writer.client.rpc("get_providers_snapshot_request").rows("entries")
-                check(entries.none { it.str("provider") == id }) { "提供方标识已存在" }
+                check(entries.none { it.str("provider") == id }) { ui("提供方标识已存在") }
                 latest.providerPatch(id, null, changes)
             }
         }
@@ -100,14 +100,14 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     var diagnostic by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(false) }
     fun edit(key: String, value: Any?) { edits = edits.withSetting(key, value) }
-    Line(I.ArrowBack, "全部提供方", click = back)
+    Line(I.ArrowBack, ui("全部提供方"), click = back)
     Line(I.AutoAwesome, label, id + " · " + entry.str("status"))
     if (entry.str("error").isNotBlank()) Text(entry.str("error"), Modifier.padding(16.dp), color = palette.error)
     if (entry.str("signInCommand").isNotBlank()) {
-        Section("主机登录命令")
+        Section(ui("主机登录命令"))
         SelectionContainer { Text(entry.str("signInCommand"), Modifier.padding(horizontal = 16.dp)) }
     }
-    Line(I.Info, "诊断信息") { diagnostic = !diagnostic }
+    Line(I.Info, ui("诊断信息")) { diagnostic = !diagnostic }
     if (diagnostic) Request(writer.m, writer.client, id, load = {
         it.rpc("provider_diagnostic_request", json("provider" to id))
     }) { result -> SelectionContainer { Text(result.str("diagnostic"), Modifier.padding(16.dp)) } }
@@ -118,20 +118,20 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     val shown = if (edits.has("shownModels")) edits.values("shownModels") else entry.values("shownModels")
     val visible = visibleProviderFields(instance.rows("fields"), settings)
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Section("基本信息")
-        Field(edits.optString("label", label), "显示名称") { edit("label", it) }
-        Field(edits.optString("description", entry.str("description")), "提供方说明", multi = true) {
+        Section(ui("基本信息"))
+        Field(edits.optString("label", label), ui("显示名称")) { edit("label", it) }
+        Field(edits.optString("description", entry.str("description")), ui("提供方说明"), multi = true) {
             edit("description", it)
         }
         if (base == "acp" && original?.has("command") == true) {
-            Hint("启动命令 · 首行是主机上的可执行文件，之后每行一个参数")
+            Hint(ui("启动命令 · 首行是主机上的可执行文件，之后每行一个参数"))
             val command = if (edits.has("command")) edits else original
-            Field(command.values("command").joinToString("\n"), "启动命令", multi = true) {
+            Field(command.values("command").joinToString("\n"), ui("启动命令"), multi = true) {
                 edit("command", JSONArray(it.lines()))
             }
         }
         if (visible.isNotEmpty()) {
-            Section("实例设置")
+            Section(ui("实例设置"))
             visible.forEach { field ->
                 key(field.str("key")) {
                     ProviderField(field, settings, secrets, instance, { name, value ->
@@ -144,10 +144,10 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
         EnvironmentSettings(env) { edit("env", it) }
     }
     if (writer.features.optBoolean("providerShownModels") && entry.orderedModels().isNotEmpty()) {
-        Line(I.Memory, "优先显示的模型", if (shown.isEmpty()) "按默认顺序" else shown.joinToString(" · ")) {
+        Line(I.Memory, ui("优先显示的模型"), if (shown.isEmpty()) ui("按默认顺序") else shown.joinToString(" · ")) {
             models = true
         }
-        if (models) Sheet("优先显示的模型", { models = false }) {
+        if (models) Sheet(ui("优先显示的模型"), { models = false }) {
             entry.orderedModels().forEach { model ->
                 val name = model.str("label", model.id)
                 Line(I.Memory, name, model.id, end = {
@@ -156,7 +156,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
                     }
                 })
             }
-            Cta("完成", modifier = Modifier.padding(16.dp)) { models = false }
+            Cta(ui("完成"), modifier = Modifier.padding(16.dp)) { models = false }
         }
     }
     val activeSecrets = Json()
@@ -168,7 +168,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     val valid = edits.optString("label", label).isNotBlank() &&
         edits.values("command").none { it.isBlank() } &&
         visible.none { settings.obj(it.str("key")).let { dir -> dir.str("mode") == "custom" && dir.str("path").isBlank() } }
-    Cta("保存提供方", !writer.busy && valid && (edits.length() > 0 || hasSecrets), Modifier.padding(16.dp)) {
+    Cta(ui("保存提供方"), !writer.busy && valid && (edits.length() > 0 || hasSecrets), Modifier.padding(16.dp)) {
         val secretRequest = if (hasSecrets) json("provider" to id, "secrets" to activeSecrets) else null
         val changes = edits
         writer.save(secretRequest) { latest ->
@@ -177,12 +177,12 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
         }
     }
     if (base != "acp" && writer.features.optBoolean("providerInstances"))
-        Line(I.ContentCopy, "创建独立实例") { create(base) }
+        Line(I.ContentCopy, ui("创建独立实例")) { create(base) }
     if (writer.features.optBoolean("providerRemoval") && entry.str("source") == "custom" &&
         original?.str("extends").orEmpty().isNotBlank()) {
-        Line(I.DeleteOutline, "移除提供方", color = palette.error) { deleting = true }
-        if (deleting) Confirm("移除「$label」？", "将删除此主机上的实例及其托管目录和密钥。依赖它的配置将不可用。",
-            { deleting = false }, "移除") {
+        Line(I.DeleteOutline, ui("移除提供方"), color = palette.error) { deleting = true }
+        if (deleting) Confirm(ui("移除「{0}」？", label), ui("将删除此主机上的实例及其托管目录和密钥。依赖它的配置将不可用。"),
+            { deleting = false }, ui("移除")) {
             writer.save { latest ->
                 latest.providerPatch(id, original, Json())
                 json("removeProviders" to JSONArray(listOf(id)))
@@ -194,20 +194,20 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
 @Composable
 private fun EnvironmentSettings(env: Json, change: (Json) -> Unit) {
     var adding by remember { mutableStateOf(false) }
-    Section("环境变量")
-    Hint("环境变量写入主机的配置文件，值在这里隐藏。")
+    Section(ui("环境变量"))
+    Hint(ui("环境变量写入主机的配置文件，值在这里隐藏。"))
     env.keys().asSequence().toList().sorted().forEach { name ->
-        Line(I.Tune, name, end = { Action(I.DeleteOutline, "移除 $name") { change(env.withSetting(name, null)) } })
-        Field(env.optString(name), "变量值", secret = true) { change(env.withSetting(name, it)) }
+        Line(I.Tune, name, end = { Action(I.DeleteOutline, ui("移除 {0}", name)) { change(env.withSetting(name, null)) } })
+        Field(env.optString(name), ui("变量值"), secret = true) { change(env.withSetting(name, it)) }
     }
-    Line(I.Add, "添加变量") { adding = true }
+    Line(I.Add, ui("添加变量")) { adding = true }
     if (adding) {
         var name by remember { mutableStateOf("") }
         var value by remember { mutableStateOf("") }
-        Sheet("添加环境变量", { adding = false }) {
-            Field(name, "变量名", Modifier.padding(12.dp)) { name = it }
-            Field(value, "变量值", Modifier.padding(12.dp), secret = true) { value = it }
-            Cta("添加", name.isNotBlank() && '=' !in name && !env.has(name.trim()), Modifier.padding(12.dp)) {
+        Sheet(ui("添加环境变量"), { adding = false }) {
+            Field(name, ui("变量名"), Modifier.padding(12.dp)) { name = it }
+            Field(value, ui("变量值"), Modifier.padding(12.dp), secret = true) { value = it }
+            Cta(ui("添加"), name.isNotBlank() && '=' !in name && !env.has(name.trim()), Modifier.padding(12.dp)) {
                 change(env.withSetting(name.trim(), value))
                 adding = false
             }
@@ -229,20 +229,20 @@ private fun ProviderField(field: Json, values: Json, secrets: Json, snapshot: Js
         "secret" -> {
             val stored = snapshot.obj("secretStatus").optBoolean(name)
             val clear = secrets.has(name) && secrets.isNull(name)
-            Hint(label + if (clear) " · 保存后清除" else if (stored) " · 已设置" else " · 未设置")
-            Field(secrets.str(name), "留空保持原值", secret = true) { secret(name, it.ifEmpty { null }) }
+            Hint(label + if (clear) ui(" · 保存后清除") else if (stored) ui(" · 已设置") else ui(" · 未设置"))
+            Field(secrets.str(name), ui("留空保持原值"), secret = true) { secret(name, it.ifEmpty { null }) }
             if (stored) LinkButton(onClick = { secret(name, if (clear) null else JSONObject.NULL) }) {
-                Text(if (clear) "撤销清除" else "清除密钥")
+                Text(if (clear) ui("撤销清除") else ui("清除密钥"))
             }
         }
         "directory" -> {
             val dir = values.obj(name)
             val modes = listOf("", "managed", "custom")
-            SelectRow(label, listOf("默认", "托管", "自定义"), modes.indexOf(dir.str("mode"))) {
+            SelectRow(label, listOf(ui("默认"), ui("托管"), ui("自定义")), modes.indexOf(dir.str("mode"))) {
                 edit(name, modes[it].takeIf(String::isNotEmpty)?.let { mode -> json("mode" to mode) })
             }
             if (dir.str("mode") == "custom")
-                Field(dir.optString("path"), "主机上的目录") { edit(name, dir.withSetting("path", it)) }
+                Field(dir.optString("path"), ui("主机上的目录")) { edit(name, dir.withSetting("path", it)) }
             if (dir.str("mode") == "managed") Hint(snapshot.str("managedDirPath"))
         }
     }

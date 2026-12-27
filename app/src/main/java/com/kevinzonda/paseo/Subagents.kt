@@ -329,25 +329,25 @@ internal fun childAction(item: Json): String {
             else
                 when (detail.str("type")) {
                     "read" ->
-                        "读取 " +
+                        ui("读取 ") +
                             detail
                                 .str("filePath", detail.str("path"))
                                 .substringAfterLast('/')
                                 .substringAfterLast('\\')
                     "edit",
                     "write" ->
-                        "编辑 " +
+                        ui("编辑 ") +
                             detail
                                 .str("filePath", detail.str("path"))
                                 .substringAfterLast('/')
                                 .substringAfterLast('\\')
-                    "shell" -> detail.str("command", "执行命令").lineSequence().first().take(120)
-                    "sub_agent" -> detail.str("description", "启动子代理")
-                    "search" -> "搜索 " + detail.str("query")
-                    else -> item.str("name", "调用工具")
+                    "shell" -> detail.str("command", ui("执行命令")).lineSequence().first().take(120)
+                    "sub_agent" -> detail.str("description", ui("启动子代理"))
+                    "search" -> ui("搜索 ") + detail.str("query")
+                    else -> item.str("name", ui("调用工具"))
                 }
-        "reasoning" -> "正在思考"
-        "assistant_message" -> "正在回复"
+        "reasoning" -> ui("正在思考")
+        "assistant_message" -> ui("正在回复")
         else -> ""
     }
 }
@@ -361,8 +361,8 @@ internal fun childElapsed(record: Json, now: Long): String {
     val end = if (record.runningChild) now else parse("updatedAt") ?: return ""
     val seconds = ((end - start) / 1000).coerceAtLeast(0L)
     return when {
-        seconds >= 3600 -> "${seconds/3600} 时 ${seconds%3600/60} 分"
-        seconds >= 60 -> "${seconds/60} 分 ${seconds%60} 秒"
-        else -> "$seconds 秒"
+        seconds >= 3600 -> ui("{0} 时 {1} 分", seconds/3600, seconds%3600/60)
+        seconds >= 60 -> ui("{0} 分 {1} 秒", seconds/60, seconds%60)
+        else -> ui("{0} 秒", seconds)
     }
 }

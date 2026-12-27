@@ -63,18 +63,18 @@ internal fun isRichStaticSvg(bytes: ByteArray): Boolean {
 
 internal fun inspectRichImage(resource: RichData): RichImageFile {
     val bytes = resource.bytes
-    require(bytes.isNotEmpty() && bytes.size <= RICH_IMAGE_LIMIT) { "图片为空或超过 12 MB" }
+    require(bytes.isNotEmpty() && bytes.size <= RICH_IMAGE_LIMIT) { ui("图片为空或超过 12 MB") }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     val mime =
         if (bounds.outMimeType != null) {
-            require(richImageDimensionsAllowed(bounds.outWidth, bounds.outHeight)) { "图片尺寸过大" }
+            require(richImageDimensionsAllowed(bounds.outWidth, bounds.outHeight)) { ui("图片尺寸过大") }
             bounds.outMimeType
         } else {
-            require(isRichStaticSvg(bytes)) { "图片格式不支持或文件损坏" }
+            require(isRichStaticSvg(bytes)) { ui("图片格式不支持或文件损坏") }
             "image/svg+xml"
         }
-    require(mime in imageExtensions) { "不支持的图片格式" }
+    require(mime in imageExtensions) { ui("不支持的图片格式") }
     val name = resource.name.takeUnless { it.startsWith("data:", true) } ?: "paseo"
     return RichImageFile(bytes, mime, richImageName(name, mime))
 }

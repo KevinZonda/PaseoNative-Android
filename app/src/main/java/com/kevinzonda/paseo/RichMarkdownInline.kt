@@ -150,7 +150,7 @@ internal fun mdInline(
                         val url = decode(destination.removeSurrounding("<", ">"))
                         val title = visible.raw(text).removeSurrounding("[", "]")
                         if (image || title.isEmpty()) {
-                            val alt = decode(title).ifEmpty { if (url.startsWith("data:", true)) "图片" else url }
+                            val alt = decode(title).ifEmpty { if (url.startsWith("data:", true)) ui("图片") else url }
                             out.add(style.copy(text = alt, image = image, url = url))
                         } else {
                             val begin = out.size

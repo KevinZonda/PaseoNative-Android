@@ -16,6 +16,7 @@ internal fun Json.listingText(key: String): String {
     val translations = obj(if (key == "readme") "overviewTranslations" else "translations")
     fun localized(language: String) =
         if (key == "readme") translations.str(language) else translations.obj(language).str(key)
+    if (uiLocale.language == "en") return localized("en").ifBlank { str(key) }
     return localized("zh-CN").ifBlank { localized("zh").ifBlank { str(key) } }
 }
 
@@ -38,34 +39,34 @@ internal fun filterPlugins(plugins: List<Json>, query: String, category: String 
 internal data class PluginChange(val label: String, val detail: String, val type: String, val fields: Json) {
     fun result(reply: Json): String {
         val plugin = when (type) {
-            "plugin.remove.request" -> return "已卸载 ${fields.str("pluginId")}"
+            "plugin.remove.request" -> return ui("已卸载 {0}", fields.str("pluginId"))
             "set_daemon_config_request" -> {
                 check(reply.getJSONObject("config").getBoolean("pluginsEnabled") ==
-                    fields.obj("config").getBoolean("pluginsEnabled")) { "主机未应用此配置" }
-                return "已更新主机插件开关"
+                    fields.obj("config").getBoolean("pluginsEnabled")) { ui("主机未应用此配置") }
+                return ui("已更新主机插件开关")
             }
             "plugin.source.update.apply.request" -> {
                 val id = fields.rows("proposals").single().id
                 val row = reply.rows("plugins").singleOrNull { it.id == id }
                 check(row != null && row.str("outcome") == "updated" && row.obj("plugin").id == id) {
-                    row?.str("error", "更新失败，请重新检查版本") ?: "主机没有返回此插件的更新结果"
+                    row?.str("error", ui("更新失败，请重新检查版本")) ?: ui("主机没有返回此插件的更新结果")
                 }
-                if (row.str("warning").isNotBlank()) return "$id 已更新 · ${row.str("warning")}"
+                if (row.str("warning").isNotBlank()) return ui("{0} 已更新 · {1}", id, row.str("warning"))
                 row.obj("plugin")
             }
             else -> reply.getJSONObject("plugin")
         }
-        check(plugin.id.isNotEmpty() && plugin.id == fields.str("pluginId", plugin.id)) { "主机返回了其他插件" }
+        check(plugin.id.isNotEmpty() && plugin.id == fields.str("pluginId", plugin.id)) { ui("主机返回了其他插件") }
         return if (plugin.str("status") == "failed") {
-            "${plugin.id} 启动失败 · ${plugin.str("error", "请检查日志")}"
-        } else "已$label ${plugin.str("name", plugin.id)}"
+            ui("{0} 启动失败 · {1}", plugin.id, plugin.str("error", ui("请检查日志")))
+        } else ui("已{0} {1}", label, plugin.str("name", plugin.id))
     }
 }
 
-internal const val pluginTrust = "插件能在主机上运行代码并访问主机数据。请仅使用可信来源。"
+internal val pluginTrust get() = ui("插件能在主机上运行代码并访问主机数据。请仅使用可信来源。")
 
 internal fun installChange(source: String, description: String = source) = PluginChange(
-    "安装", "$pluginTrust\n$description", "plugin.source.install.request", json("source" to source)
+    ui("安装"), "$pluginTrust\n$description", "plugin.source.install.request", json("source" to source)
 )
 
 // Preserve the full host proposal for the server-side installation/revision comparison.
@@ -81,7 +82,7 @@ internal fun pluginUpdate(preview: Json): PluginChange? {
     if (preview.str("outcome") != "update" || preview.id.isBlank() || preview.id != proposal.id ||
         revision.isBlank() || from.isBlank()) return null
     return PluginChange(
-        "更新", "$pluginTrust\n${preview.id}\n$from → $revision", "plugin.source.update.apply.request",
+        ui("更新"), "$pluginTrust\n${preview.id}\n$from → $revision", "plugin.source.update.apply.request",
         json("proposals" to JSONArray().put(proposal))
     )
 }
@@ -106,11 +107,11 @@ internal class PluginSettingsApi(
             json("pluginId" to pluginId, "method" to "settings.$settingsId.$action", "input" to input)
         ).getJSONObject("output")
         val status = output.str("status")
-        if (status == "conflict") error("设置已被他人更改，请重新读取后再编辑。${output.str("error")}")
+        if (status == "conflict") error(ui("设置已被他人更改，请重新读取后再编辑。{0}", output.str("error")))
         check(output.opt("revision") is String &&
             (if (action == "read") status in listOf("ready", "invalid") else status == "saved") &&
             (status == "invalid" || output.has("values"))) {
-            output.str("error", "此插件不支持标准主机设置")
+            output.str("error", ui("此插件不支持标准主机设置"))
         }
         return output
     }

@@ -57,27 +57,27 @@ internal fun centerActions(
 ) = buildList {
     if (online) {
         if (info.workspaceAllows("workspace.write", hub = true))
-            add(CenterAction("新建会话", Page.NewChat, "new agent chat"))
+            add(CenterAction(ui("新建会话"), Page.NewChat, "new agent chat"))
         if (workspace && info.workspaceAllows("workspace.read")) {
-            add(CenterAction("搜索文件", null, "search files"))
-            add(CenterAction("浏览文件", Page.Files))
-            add(CenterAction("查看改动", Page.Git, "diff 分支"))
-            add(CenterAction("打开终端", Page.Terminal))
-            add(CenterAction("工作区脚本", Page.Scripts))
+            add(CenterAction(ui("搜索文件"), null, "search files"))
+            add(CenterAction(ui("浏览文件"), Page.Files))
+            add(CenterAction(ui("查看改动"), Page.Git, ui("diff 分支")))
+            add(CenterAction(ui("打开终端"), Page.Terminal))
+            add(CenterAction(ui("工作区脚本"), Page.Scripts))
         }
         if (conversation && info.workspaceAllows("daemon.read"))
-            add(CenterAction("斜杠命令", Page.Commands, "/ slash"))
+            add(CenterAction(ui("斜杠命令"), Page.Commands, "/ slash"))
         if (info.workspaceAllows("workspace.read", hub = true))
-            add(CenterAction("浏览主机归档", Page.Archive, "归档会话"))
+            add(CenterAction(ui("浏览主机归档"), Page.Archive, ui("归档会话")))
         if (info.workspaceAllows("automation.manage"))
-            add(CenterAction("计划任务", Page.Schedules, "定时"))
+            add(CenterAction(ui("计划任务"), Page.Schedules, ui("定时")))
         if (info.workspaceAllows("daemon.read") || info.workspaceAllows("daemon.manage"))
-            add(CenterAction("插件管理", Page.Plugins))
-        if (info.workspaceAllows("daemon.read")) add(CenterAction("查看用量", Page.Usage, "配额"))
+            add(CenterAction(ui("插件管理"), Page.Plugins))
+        if (info.workspaceAllows("daemon.read")) add(CenterAction(ui("查看用量"), Page.Usage, ui("配额")))
     }
-    if (conversation) add(CenterAction("查找消息", Page.Search, "搜索消息 会话正文"))
-    add(CenterAction("主机管理", Page.Hosts, "连接"))
-    add(CenterAction("设置", Page.Settings, "偏好"))
+    if (conversation) add(CenterAction(ui("查找消息"), Page.Search, ui("搜索消息 会话正文")))
+    add(CenterAction(ui("主机管理"), Page.Hosts, ui("连接")))
+    add(CenterAction(ui("设置"), Page.Settings, ui("偏好")))
 }
 
 internal fun archivedWorkspaceQuery(query: String, before: Json?) =

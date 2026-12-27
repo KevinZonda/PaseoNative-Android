@@ -150,7 +150,7 @@ class Daemon(
                 (provedId.isNotEmpty() && provedId != id) ||
                 (endpoint.relay && !key.bytes64().contentEquals(endpoint.key.bytes64()))
         )
-            throw Refused("主机身份不匹配，已取消连接")
+            throw Refused(ui("主机身份不匹配，已取消连接"))
     }
 
     private fun prove(j: Json) {
@@ -174,9 +174,9 @@ class Daemon(
 
     @Synchronized
     private fun transmit(j: Json) {
-        check(!stopped.get()) { "连接已断开" }
+        check(!stopped.get()) { ui("连接已断开") }
         val text = j.toString()
-        check(socket.send(relay?.seal(text.toByteArray(), false)?.b64() ?: text)) { "消息未发送" }
+        check(socket.send(relay?.seal(text.toByteArray(), false)?.b64() ?: text)) { ui("消息未发送") }
     }
 
     fun send(type: String, fields: Json) {
@@ -201,7 +201,7 @@ class Daemon(
                 send(type, fields.put("requestId", id))
                 val p =
                     withTimeoutOrNull(timeout) { reply.await() }
-                        ?: throw IOException("请求超时 · $type")
+                        ?: throw IOException(ui("请求超时 · {0}", type))
                 if (type == "read_project_config_request" || type == "write_project_config_request")
                     p.ensureProjectConfigResult()
                 p.problem()?.let { throw IOException(it) }
@@ -209,8 +209,8 @@ class Daemon(
                     val result = p.getJSONObject("result")
                     when (result.str("status")) {
                         "written" -> Unit
-                        "conflict" -> throw IOException("主机文件已更改。请复制本地修改后重新打开文件。")
-                        else -> throw IOException(result.str("error", "写入未成功"))
+                        "conflict" -> throw IOException(ui("主机文件已更改。请复制本地修改后重新打开文件。"))
+                        else -> throw IOException(result.str("error", ui("写入未成功")))
                     }
                 }
                 p
@@ -229,7 +229,7 @@ class Daemon(
             if (r == null || r.binary) socket.send(payload.toByteString())
             else socket.send(payload.b64())
         ) {
-            "上传队列已满"
+            ui("上传队列已满")
         }
     }
 
@@ -322,7 +322,7 @@ class Daemon(
     private fun message(j: Json) {
         when (j.str("type")) {
             "hello.challenge" -> prove(j)
-            "hello.rejected" -> throw Refused(j.str("message", j.str("reason", "主机拒绝了连接")))
+            "hello.rejected" -> throw Refused(j.str("message", j.str("reason", ui("主机拒绝了连接"))))
             "session" -> {
                 val m = j.obj("message")
                 val p = m.obj("payload")
@@ -363,12 +363,12 @@ class Daemon(
 
     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
         webSocket.close(1000, null)
-        close(IOException("主机关闭了连接 ($code)"))
+        close(IOException(ui("主机关闭了连接 ({0})", code)))
     }
 
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = close(t)
 
-    fun close(error: Throwable = IOException("已断开")) {
+    fun close(error: Throwable = IOException(ui("已断开"))) {
         if (!stopped.compareAndSet(false, true)) return
         richTransfers.close()
         worker.cancel()

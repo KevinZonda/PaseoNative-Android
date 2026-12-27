@@ -119,13 +119,13 @@ internal data class Attention(
             } ?: return null
             if (ws.isBlank() || agent != null && agent.str("workspaceId") != ws) return null
             val action = if (terminal) when (reason) {
-                "needs_input" -> "终端等待输入"
-                "finished" -> "终端任务已完成"
+                "needs_input" -> ui("终端等待输入")
+                "finished" -> ui("终端任务已完成")
                 else -> return null
             } else when (reason) {
-                "finished" -> "已完成"
-                "permission" -> "等待确认"
-                "error" -> "任务出错"
+                "finished" -> ui("已完成")
+                "permission" -> ui("等待确认")
+                "error" -> ui("任务出错")
                 else -> return null
             }
             val subject = (agent?.title ?: n.str("title")).replace('\n', ' ').take(80)

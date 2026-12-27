@@ -39,7 +39,7 @@ internal fun ArchivedWorkspaces(m: PaseoModel, query: String) {
     val features = m.info.obj("features")
     val listing = features.optBoolean("workspaceArchiveList")
     if (c == null || (!listing && !features.optBoolean("agentHistorySearch"))) {
-        Empty(I.Archive, if (c == null) "请先连接主机" else "主机不支持列出归档工作区")
+        Empty(I.Archive, if (c == null) ui("请先连接主机") else ui("主机不支持列出归档工作区"))
         return
     }
     var selected by remember(c, query) { mutableStateOf<Json?>(null) }
@@ -65,19 +65,19 @@ internal fun ArchivedWorkspaces(m: PaseoModel, query: String) {
         val rows = (earlier + page).distinctBy { it.str("workspaceId") }
         LazyColumn {
             if (!listing)
-                item { Hint("旧版主机仅可从最近 200 条匹配的会话记录推断归档工作区。", Modifier.padding(16.dp)) }
-            if (rows.isEmpty()) item { Empty(I.Archive, "暂无归档工作区") }
+                item { Hint(ui("旧版主机仅可从最近 200 条匹配的会话记录推断归档工作区。"), Modifier.padding(16.dp)) }
+            if (rows.isEmpty()) item { Empty(I.Archive, ui("暂无归档工作区")) }
             items(rows, key = { it.str("workspaceId") }) { w ->
                 Line(I.FolderOpen, w.title, archiveOverview(w)) { selected = w }
             }
             if (reply.optBoolean("hasMore") && page.isNotEmpty()) item {
                 if (features.optBoolean("archiveHeads") && rows.size > earlier.size)
-                    Line(I.History, "加载更早的工作区") {
+                    Line(I.History, ui("加载更早的工作区")) {
                         val last = page.last()
                         earlier = rows
                         before = json("archivedAt" to last.str("archivedAt"), "workspaceId" to last.str("workspaceId"))
                     }
-                else Hint("请缩小搜索范围以查看更早的归档。", Modifier.padding(16.dp))
+                else Hint(ui("请缩小搜索范围以查看更早的归档。"), Modifier.padding(16.dp))
             }
         }
     }
@@ -85,13 +85,13 @@ internal fun ArchivedWorkspaces(m: PaseoModel, query: String) {
 }
 
 internal fun workspaceRecoveryDescription(state: Json, id: String): String {
-    check(id.isNotBlank() && state.str("workspaceId") == id) { "恢复目标与所选工作区不符" }
-    check(state.str("kind") == "recoverable") { state.str("message", "此工作区无法恢复") }
+    check(id.isNotBlank() && state.str("workspaceId") == id) { ui("恢复目标与所选工作区不符") }
+    check(state.str("kind") == "recoverable") { state.str("message", ui("此工作区无法恢复")) }
     return when (state.str("action")) {
-        "restore" -> "将从分支重建工作树，可能执行项目配置的脚本。已删除的未提交改动无法恢复。"
-        "recreate_directory" -> "将重建空目录，原目录中已删除的文件无法恢复。"
-        "unarchive" -> "将重新启用该工作区并使用原有目录。"
-        else -> error("当前版本不支持此恢复方式")
+        "restore" -> ui("将从分支重建工作树，可能执行项目配置的脚本。已删除的未提交改动无法恢复。")
+        "recreate_directory" -> ui("将重建空目录，原目录中已删除的文件无法恢复。")
+        "unarchive" -> ui("将重新启用该工作区并使用原有目录。")
+        else -> error(ui("当前版本不支持此恢复方式"))
     }
 }
 
@@ -103,13 +103,13 @@ private suspend fun PaseoModel.restoreArchivedWorkspace(c: Daemon, archived: Jso
             json("workspaceId" to id, "limit" to 1, "includeBackground" to true),
         ).rows("workspaces").singleOrNull()
         check(latest?.str("workspaceId") == id && latest.str("archivedAt") == archived.str("archivedAt")) {
-            "归档记录已变化，请重新搜索"
+            ui("归档记录已变化，请重新搜索")
         }
     }
     if (daemon !== c) return
     val response = c.rpc("workspace.recovery.restore.request", json("workspaceId" to id), 120000)
     if (daemon !== c) return
-    check(response.str("workspaceId") == id && response.optBoolean("accepted")) { "主机未确认恢复" }
+    check(response.str("workspaceId") == id && response.optBoolean("accepted")) { ui("主机未确认恢复") }
     refresh(c)
 }
 
@@ -139,22 +139,22 @@ internal fun RestoreWorkspaceDialog(m: PaseoModel, archived: Json, dismiss: () -
     var problem by remember(c, id) { mutableStateOf("") }
     var visible by remember(c, id) { mutableStateOf(true) }
     DisposableEffect(c, id) { onDispose { visible = false } }
-    Sheet("恢复工作区？", dismiss) {
+    Sheet(ui("恢复工作区？"), dismiss) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("${c.host.name} · ${archived.title}")
             Hint(archiveOverview(archived) + "\n" + id)
-            archived.rows("agents").firstOrNull()?.let { Hint("最近会话 · " + it.title) }
+            archived.rows("agents").firstOrNull()?.let { Hint(ui("最近会话 · ") + it.title) }
             when {
-                !m.info.obj("features").optBoolean("workspaceRecovery") -> Hint("主机不支持恢复工作区")
-                !m.info.workspaceAllows("workspace.manage", hub = true) -> Hint("当前账号没有恢复工作区的权限")
-                busy -> Hint("正在恢复…")
+                !m.info.obj("features").optBoolean("workspaceRecovery") -> Hint(ui("主机不支持恢复工作区"))
+                !m.info.workspaceAllows("workspace.manage", hub = true) -> Hint(ui("当前账号没有恢复工作区的权限"))
+                busy -> Hint(ui("正在恢复…"))
                 problem.isNotBlank() -> Text(problem, color = palette.error)
                 else -> Request(m, c, id, load = {
                     val state = it.rpc("workspace.recovery.inspect.request", json("workspaceId" to id)).obj("state")
                     json("message" to workspaceRecoveryDescription(state, id))
                 }) { result ->
                     Text(result.str("message"))
-                    Cta("恢复并打开工作区") {
+                    Cta(ui("恢复并打开工作区")) {
                         guard {
                             if (busy || m.daemon !== c) return@guard
                             busy = true
@@ -162,13 +162,13 @@ internal fun RestoreWorkspaceDialog(m: PaseoModel, archived: Json, dismiss: () -
                                 try {
                                     m.restoreArchivedWorkspace(c, archived)
                                     if (!visible || m.daemon !== c) return@act
-                                    check(m.spaces.any { it.id == id }) { "工作区已恢复，请刷新列表" }
+                                    check(m.spaces.any { it.id == id }) { ui("工作区已恢复，请刷新列表") }
                                     dismiss()
                                     guard { m.enterRestoredWorkspace(archived) }
                                 } catch (e: Exception) {
                                     if (e is CancellationException) throw e
                                     if (m.daemon === c) {
-                                        problem = e.message ?: "工作区恢复失败"
+                                        problem = e.message ?: ui("工作区恢复失败")
                                         if (!visible) m.error = problem
                                     }
                                 } finally {
@@ -179,7 +179,7 @@ internal fun RestoreWorkspaceDialog(m: PaseoModel, archived: Json, dismiss: () -
                     }
                 }
             }
-            Line(I.Close, if (busy) "关闭，恢复将继续" else "关闭", click = dismiss)
+            Line(I.Close, if (busy) ui("关闭，恢复将继续") else ui("关闭"), click = dismiss)
         }
     }
 }

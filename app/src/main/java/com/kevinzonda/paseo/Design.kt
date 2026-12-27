@@ -290,7 +290,7 @@ fun Screen(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(60.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Action(I.ArrowBack, "返回", click = { m.back() })
+            Action(I.ArrowBack, ui("返回"), click = { m.back() })
             Text(
                 title,
                 Modifier.weight(1f).padding(horizontal = 5.dp),
@@ -332,7 +332,7 @@ fun Confirm(
     title: String,
     detail: String,
     close: () -> Unit,
-    ok: String = "确认",
+    ok: String = ui("确认"),
     submit: () -> Unit,
 ) {
     com.itos.coui.dialog.Dialog(
@@ -349,7 +349,7 @@ fun Confirm(
                 style = CouiButtonStyle.Primary,
                 colors = actionColors(),
             ),
-        dismissAction = CouiDialogAction("取消", close),
+        dismissAction = CouiDialogAction(ui("取消"), close),
     )
 }
 
@@ -369,7 +369,7 @@ fun Prompt(
         placeholder = placeholder,
         confirmAction =
             CouiDialogAction(
-                "确定",
+                ui("确定"),
                 {
                     submit(state.text.toString().trim())
                     close()
@@ -378,7 +378,7 @@ fun Prompt(
                 style = CouiButtonStyle.Primary,
                 colors = actionColors(),
             ),
-        dismissAction = CouiDialogAction("取消", close),
+        dismissAction = CouiDialogAction(ui("取消"), close),
     )
 }
 
@@ -405,11 +405,11 @@ fun Request(
         try {
             value = load(c)
         } catch (e: Exception) {
-            if (e !is CancellationException) message = e.message ?: "加载失败"
+            if (e !is CancellationException) message = e.message ?: ui("加载失败")
         }
     }
     when {
-        message.isNotBlank() -> Line(I.Refresh, "重试", message) { retry++ }
+        message.isNotBlank() -> Line(I.Refresh, ui("重试"), message) { retry++ }
         value == null && m.daemon == null -> Hint(m.status, Modifier.padding(18.dp))
         value == null ->
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {

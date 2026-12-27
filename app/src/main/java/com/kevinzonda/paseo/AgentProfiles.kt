@@ -16,10 +16,10 @@ internal fun profilePatch(config: Json, original: Json?, replacement: Json?): Js
     require(id.isNotBlank() && (replacement == null || replacement.id == id))
     val rows = config.rows("agentProfiles").toMutableList()
     check(!config.has("agentProfiles") || config.optJSONArray("agentProfiles")?.length() == rows.size) {
-        "无法读取完整的主机配置，已取消保存"
+        ui("无法读取完整的主机配置，已取消保存")
     }
     check(rows.filter { it.id == id }.map { it.toString() } == listOfNotNull(original?.toString())) {
-        "主机上的配置已更改或已删除，请返回列表刷新后再试"
+        ui("主机上的配置已更改或已删除，请返回列表刷新后再试")
     }
     when {
         original == null -> rows.add(requireNotNull(replacement))
@@ -72,7 +72,7 @@ internal fun Json.withDraftProfile(profile: Json?, host: String): Json {
 internal fun Json.addProfileToLaunch(draft: Json, host: String) {
     if (!draft.has("profileHost")) return
     check(draft.str("profileHost") == host && draft.str("provider") == str("provider")) {
-        "配置所属主机或提供方已更改，请重新选择"
+        ui("配置所属主机或提供方已更改，请重新选择")
     }
     put("providerOptions", draft.optJSONObject("profileOptions"))
     put("systemPrompt", draft.str("profilePrompt").ifBlank { null })
@@ -89,25 +89,25 @@ internal fun Json.orderedModels(): List<Json> {
 // Avoid silently launching with a different provider, model or permission mode after a refresh.
 internal fun profileUnavailable(draft: Json, provider: Json?, host: String?): String? {
     if (!draft.has("profileHost")) return null
-    if (draft.str("profileHost") != host) return "配置所属主机已更改"
-    if (provider == null || provider.str("provider") != draft.str("provider")) return "提供方不可用"
+    if (draft.str("profileHost") != host) return ui("配置所属主机已更改")
+    if (provider == null || provider.str("provider") != draft.str("provider")) return ui("提供方不可用")
     val models = provider.orderedModels()
     val model = draft.str("model")
     val selected = if (model.isBlank()) models.find { it.optBoolean("isDefault") }
         else findComposerModel(models, model)
-    if (model.isNotBlank() && selected == null && models.isNotEmpty()) return "模型不可用"
+    if (model.isNotBlank() && selected == null && models.isNotEmpty()) return ui("模型不可用")
     if (draft.str("mode").isNotBlank() && provider.rows("modes").none { it.id == draft.str("mode") })
-        return "权限模式不可用"
+        return ui("权限模式不可用")
     if (draft.str("thinking").isNotBlank() &&
         selected?.rows("thinkingOptions").orEmpty().none { it.id == draft.str("thinking") })
-        return "思考强度不可用"
+        return ui("思考强度不可用")
     return null
 }
 
 internal fun Json.providerPatch(id: String, original: Json?, changes: Json): Json {
-    require(Regex("[a-z][a-z0-9-]*").matches(id)) { "此提供方标识不支持配置" }
+    require(Regex("[a-z][a-z0-9-]*").matches(id)) { ui("此提供方标识不支持配置") }
     val latest = obj("providers").optJSONObject(id)
-    check(latest?.toString() == original?.toString()) { "主机上的提供方已更改，请返回列表刷新后再试" }
+    check(latest?.toString() == original?.toString()) { ui("主机上的提供方已更改，请返回列表刷新后再试") }
     return json("providers" to json(id to changes))
 }
 

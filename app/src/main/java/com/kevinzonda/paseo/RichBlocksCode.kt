@@ -58,7 +58,7 @@ internal fun RichCodeBlock(
                 }
         }
     BlockPanel(
-        id.ifBlank { "代码" },
+        id.ifBlank { ui("代码") },
         actions = {
             BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
             BlockButton(BlockGlyph.Wrap, wrap) { wrap = !wrap }
@@ -155,9 +155,9 @@ internal fun RichCodeBlock(
         if (!full && (lines.count > CODE_PREVIEW || lines.more)) {
             BlockFooter(
                 when {
-                    lines.more -> "全屏查看完整代码"
-                    expanded -> "收起代码"
-                    else -> "展开全部 ${lines.count} 行"
+                    lines.more -> ui("全屏查看完整代码")
+                    expanded -> ui("收起代码")
+                    else -> ui("展开全部 {0} 行", lines.count)
                 }
             ) {
                 if (lines.more) open() else expanded = !expanded

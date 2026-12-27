@@ -252,10 +252,10 @@ internal fun SidePanel(
                             .clickable(
                                 interactionSource = null,
                                 indication = null,
-                                onClickLabel = "关闭侧栏",
+                                onClickLabel = ui("关闭侧栏"),
                                 onClick = close,
                             )
-                            .semantics { contentDescription = "关闭侧栏" }
+                            .semantics { contentDescription = ui("关闭侧栏") }
                     )
                     Box(
                         Modifier.width(width)
@@ -272,7 +272,7 @@ internal fun SidePanel(
                                 clip = true
                             }
                             .semantics {
-                                paneTitle = if (files) "文件与改动" else "工作区与会话"
+                                paneTitle = if (files) ui("文件与改动") else ui("工作区与会话")
                                 dismiss {
                                     close()
                                     true

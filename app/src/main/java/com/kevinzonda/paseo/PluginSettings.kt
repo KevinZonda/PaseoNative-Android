@@ -50,30 +50,30 @@ internal fun PluginSettings(m: PaseoModel, pluginId: String) {
                 val result = api.action()
                 response = result
                 message = when (result.str("status")) {
-                    "invalid" -> result.str("error", "配置无效，可以恢复默认值")
-                    "saved" -> "已保存主机设置"
+                    "invalid" -> result.str("error", ui("配置无效，可以恢复默认值"))
+                    "saved" -> ui("已保存主机设置")
                     else -> ""
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message = e.message ?: "无法访问此设置，请检查 ID 和插件兼容性"
+                message = e.message ?: ui("无法访问此设置，请检查 ID 和插件兼容性")
             } finally {
                 busy = false
             }
         }
     }
-    Hint("使用插件说明中的主机设置 ID（defineSettings 的 id）。设置可能包含敏感数据，请在私密环境操作。")
-    if (busy) Text("正在访问主机设置…")
-    Field(id, "主机设置 ID") {
+    Hint(ui("使用插件说明中的主机设置 ID（defineSettings 的 id）。设置可能包含敏感数据，请在私密环境操作。"))
+    if (busy) Text(ui("正在访问主机设置…"))
+    Field(id, ui("主机设置 ID")) {
         if (busy) return@Field
         id = it.trim()
         response = null
         message = ""
     }
-    if (id.isNotBlank() && !settingsIdPattern.matches(id)) Hint("请用小写字母开头，只含小写字母、数字、短横线或下划线。")
+    if (id.isNotBlank() && !settingsIdPattern.matches(id)) Hint(ui("请用小写字母开头，只含小写字母、数字、短横线或下划线。"))
     LinkButton({ runSettings { read() } }, enabled = !busy && settingsIdPattern.matches(id)) {
-        Text(if (response == null) "读取设置" else "重新读取并放弃草稿")
+        Text(if (response == null) ui("读取设置") else ui("重新读取并放弃草稿"))
     }
     if (message.isNotEmpty()) Text(message, color = accent)
     val state = response ?: return
@@ -81,11 +81,11 @@ internal fun PluginSettings(m: PaseoModel, pluginId: String) {
     if (state.str("status") != "invalid") key(state) {
         SettingsFields(pluginId, id, state.get("values"), busy) { save = it }
     }
-    LinkButton({ reset = true }, enabled = !busy) { Text("恢复默认值") }
+    LinkButton({ reset = true }, enabled = !busy) { Text(ui("恢复默认值")) }
     if (reset || save != null) {
         val values = save
-        val label = if (values == null) "恢复默认设置" else "保存设置"
-        Confirm("$label？", "${m.active?.name} · $pluginId / $id\n将修改此主机所有客户端共享的设置。",
+        val label = if (values == null) ui("恢复默认设置") else ui("保存设置")
+        Confirm(ui("{0}？", label), ui("{0} · {1} / {2}\n将修改此主机所有客户端共享的设置。", m.active?.name, pluginId, id),
             { reset = false; save = null }, label) {
             runSettings { if (values == null) reset(revision) else write(revision, values) }
         }
@@ -98,35 +98,35 @@ private fun SettingsFields(pluginId: String, id: String, values: Any, busy: Bool
         var title by remember { mutableStateOf(values.str("title")) }
         var group by remember { mutableStateOf(values.str("groupBy")) }
         var metadata by remember { mutableStateOf(values.optBoolean("showMetadata")) }
-        Field(title, "监视器标题（1 至 40 字）") { if (!busy) title = it }
+        Field(title, ui("监视器标题（1 至 40 字）")) { if (!busy) title = it }
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for ((key, label) in listOf("project" to "项目", "workspace" to "工作区", "none" to "不分组")) {
+            for ((key, label) in listOf("project" to ui("项目"), "workspace" to ui("工作区"), "none" to ui("不分组"))) {
                 LinkButton({ group = key }, enabled = !busy) { if (key == group) Tag(label) else Text(label) }
             }
         }
-        Line(I.Settings, "显示元数据", end = { Toggle("显示元数据", metadata) { if (!busy) metadata = it } })
-        Cta("保存显示设置", !busy && title.trim().length in 1..40) {
+        Line(I.Settings, ui("显示元数据"), end = { Toggle(ui("显示元数据"), metadata) { if (!busy) metadata = it } })
+        Cta(ui("保存显示设置"), !busy && title.trim().length in 1..40) {
             save(Json(values.toString()).put("title", title.trim()).put("groupBy", group).put("showMetadata", metadata))
         }
     } else if (values is Json && pluginId == "cloudflared-tunnel" && id == "cloudflared") {
         var path by remember { mutableStateOf(values.str("binaryPath")) }
-        Field(path, "主机上的 cloudflared 路径，留空使用默认值") { if (!busy) path = it }
-        Cta("保存路径", !busy) { save(Json(values.toString()).put("binaryPath", path.trim().ifEmpty { null })) }
+        Field(path, ui("主机上的 cloudflared 路径，留空使用默认值")) { if (!busy) path = it }
+        Cta(ui("保存路径"), !busy) { save(Json(values.toString()).put("binaryPath", path.trim().ifEmpty { null })) }
     } else {
         var text by remember { mutableStateOf(jsonEditorText(values)) }
         var error by remember { mutableStateOf("") }
-        Field(text, "设置值（JSON）", multi = true) {
+        Field(text, ui("设置值（JSON）"), multi = true) {
             if (!busy) {
                 text = it
                 error = ""
             }
         }
         if (error.isNotBlank()) Hint(error)
-        Cta("保存设置", !busy && text.isNotBlank()) {
+        Cta(ui("保存设置"), !busy && text.isNotBlank()) {
             try {
                 save(pluginJsonValue(text))
             } catch (_: Exception) {
-                error = "请输入完整的 JSON 设置值"
+                error = ui("请输入完整的 JSON 设置值")
             }
         }
     }
@@ -137,10 +137,10 @@ internal fun PluginCounter(m: PaseoModel, id: String) {
     val client = m.daemon ?: return
     val scope = rememberCoroutineScope()
     var value by remember { mutableIntStateOf(0) }
-    var detail by remember { mutableStateOf("调用当前主机上的 increment 方法") }
+    var detail by remember { mutableStateOf(ui("调用当前主机上的 increment 方法")) }
     var busy by remember { mutableStateOf(false) }
     Hint(detail)
-    Cta("插件计数器 · $value  +1", !busy) {
+    Cta(ui("插件计数器 · {0}  +1", value), !busy) {
         if (busy || m.daemon !== client) return@Cta
         busy = true
         scope.launch {
@@ -153,7 +153,7 @@ internal fun PluginCounter(m: PaseoModel, id: String) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                detail = e.message ?: "此插件不支持计数器"
+                detail = e.message ?: ui("此插件不支持计数器")
             } finally {
                 busy = false
             }

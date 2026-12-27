@@ -117,7 +117,7 @@ private fun pdfDescriptor(bytes: ByteArray): ParcelFileDescriptor {
         var offset = 0
         while (offset < bytes.size) {
             val written = Os.write(fd, bytes, offset, bytes.size - offset)
-            if (written <= 0) throw IOException("无法准备 PDF")
+            if (written <= 0) throw IOException(ui("无法准备 PDF"))
             offset += written
         }
         Os.lseek(fd, 0, OsConstants.SEEK_SET)
@@ -155,7 +155,7 @@ internal suspend fun readRichPdf(
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                val failure = IOException("PDF 渲染服务已停止")
+                val failure = IOException(ui("PDF 渲染服务已停止"))
                 remote.completeExceptionally(failure)
                 replies.close(failure)
             }
@@ -174,9 +174,9 @@ internal suspend fun readRichPdf(
         )
     var source: ParcelFileDescriptor? = null
     try {
-        if (!bound) throw IOException("无法启动 PDF 渲染服务")
+        if (!bound) throw IOException(ui("无法启动 PDF 渲染服务"))
         val service =
-            withTimeoutOrNull(10_000) { remote.await() } ?: throw IOException("PDF 渲染服务启动超时")
+            withTimeoutOrNull(10_000) { remote.await() } ?: throw IOException(ui("PDF 渲染服务启动超时"))
         withContext(Dispatchers.IO) { source = pdfDescriptor(bytes) }
         pages.collect { page ->
             val request = Message.obtain(null, PDF_PAGE, page, 0, source)
@@ -185,8 +185,8 @@ internal suspend fun readRichPdf(
             source?.close()
             source = null
             val result =
-                withTimeoutOrNull(15_000) { replies.receive() } ?: throw IOException("PDF 渲染超时")
-            if (result.type == PDF_LOCKED) throw IOException("暂不支持加密 PDF")
+                withTimeoutOrNull(15_000) { replies.receive() } ?: throw IOException(ui("PDF 渲染超时"))
+            if (result.type == PDF_LOCKED) throw IOException(ui("暂不支持加密 PDF"))
             val image = result.bitmap
             if (
                 result.type != PDF_PAGE ||
@@ -196,7 +196,7 @@ internal suspend fun readRichPdf(
                     image.width !in 1..3072 ||
                     image.height !in 1..3072
             )
-                throw IOException("无法读取此 PDF 页面")
+                throw IOException(ui("无法读取此 PDF 页面"))
             show(page, result.count, image)
         }
     } finally {

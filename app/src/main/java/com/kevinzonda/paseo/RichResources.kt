@@ -45,7 +45,7 @@ private fun validateTarget(target: RichTarget, cwd: String) {
             !(matches(resolveRichTarget(target.raw, cwd)) ||
                 matches(resolveRichTarget(target.raw, cwd, false)))
     )
-        throw IOException("不支持的链接或文件路径")
+        throw IOException(ui("不支持的链接或文件路径"))
 }
 
 internal fun openRichLink(m: PaseoModel, target: String) =
@@ -62,13 +62,13 @@ internal fun openRichLink(m: PaseoModel, target: RichTarget) {
 
 internal fun richHostPath(cwd: String, target: RichTarget): Pair<String, String> {
     validateTarget(target, cwd)
-    if (target.external || target.path.startsWith("data:", true)) throw IOException("不是主机文件")
+    if (target.external || target.path.startsWith("data:", true)) throw IOException(ui("不是主机文件"))
     if (target.outside) {
         val parent = target.path.substringBeforeLast('/')
         val base = if (parent.isEmpty() || parent.endsWith(':')) parent + "/" else parent
         return base to target.path.substringAfterLast('/')
     }
-    if (cwd.isBlank()) throw IOException("无法确定当前工作区")
+    if (cwd.isBlank()) throw IOException(ui("无法确定当前工作区"))
     return cwd to target.path
 }
 
@@ -87,7 +87,7 @@ internal suspend fun loadRichResource(
         val limit = minOf(maxBytes, RICH_MAX_BYTES)
         val link = RichLink(target, m.active?.uid, m.richCwd, m.agentId)
         validateTarget(target, link.cwd)
-        if (!allowExternal && (target.external || target.outside)) throw IOException("请先确认加载此资源")
+        if (!allowExternal && (target.external || target.outside)) throw IOException(ui("请先确认加载此资源"))
         val cache = m.rich.cache
         val generation = cache.generation
         val socket = m.daemon
@@ -99,7 +99,7 @@ internal suspend fun loadRichResource(
                     generation != cache.generation ||
                     hostResource && socket !== m.daemon
             )
-                throw IOException("会话或连接已变更，请重试")
+                throw IOException(ui("会话或连接已变更，请重试"))
             if (
                 hostResource &&
                     (m.rich.refused ||
@@ -107,7 +107,7 @@ internal suspend fun loadRichResource(
                         !m.hosts.any { it.uid == link.uid } ||
                         (socket != null && socket.host.uid != link.uid))
             )
-                throw IOException("请先连接并授权当前主机")
+                throw IOException(ui("请先连接并授权当前主机"))
         }
         loadPermit.withPermit {
             checkSource()
@@ -130,7 +130,7 @@ internal suspend fun loadRichResource(
                             val key = if (target.outside) target.path else path
                             if (socket == null) {
                                 cache.read(uid, link.cwd, key, limit)
-                                    ?: throw IOException("当前离线，此文件尚未缓存或超过预览上限")
+                                    ?: throw IOException(ui("当前离线，此文件尚未缓存或超过预览上限"))
                             } else {
                                 val bytes =
                                     try {

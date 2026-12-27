@@ -49,13 +49,28 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        model.notices.receive(intent)
+        super.onNewIntent(cleanIntent(intent))
+        receive(intent)
+    }
+
+    // Keep the link and its credentials out of activity state and downstream listeners.
+    private fun cleanIntent(incoming: Intent) =
+        if (incoming.action == Intent.ACTION_VIEW) Intent(this, MainActivity::class.java)
+        else incoming
+
+    private fun receive(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_VIEW) {
+            model.notices.receive(incoming)
+        } else if (incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            model.pairing.receive(incoming.dataString.orEmpty())?.let { model.error = it }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val incoming = intent
+        setIntent(cleanIntent(incoming))
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) model.notices.receive(intent)
+        if (savedInstanceState == null) receive(incoming)
         enableEdgeToEdge()
         setContent {
             val m = model
@@ -129,6 +144,7 @@ fun NativeApp(m: PaseoModel) {
             }
             restore?.let { CommandRestore(m, it) { restore = null } }
             RichLinkHost(m)
+            PairingLinkHost(m)
             Notice(
                 m,
                 Modifier.align(Alignment.BottomCenter)

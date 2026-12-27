@@ -18,19 +18,19 @@ private fun scheduleStamp(time: String) = runCatching {
 }.getOrDefault(time)
 
 private fun scheduleStatus(status: String) = when (status) {
-    "active" -> "已启用"
-    "paused" -> "已暂停"
-    "completed" -> "已完成"
-    "running" -> "运行中"
-    "succeeded" -> "成功"
-    "failed" -> "失败"
+    "active" -> ui("已启用")
+    "paused" -> ui("已暂停")
+    "completed" -> ui("已完成")
+    "running" -> ui("运行中")
+    "succeeded" -> ui("成功")
+    "failed" -> ui("失败")
     else -> status
 }
 
 private fun ScheduleForm.description() = buildString {
     if (cron) append("$timing · $timezone")
-    else append("每 $timing " + if (milliseconds) "毫秒" else "分钟")
-    if (limit.isNotBlank()) append(" · 最多 $limit 次")
+    else append(ui("每 {0} ", timing) + if (milliseconds) ui("毫秒") else ui("分钟"))
+    if (limit.isNotBlank()) append(ui(" · 最多 {0} 次", limit))
 }
 
 @Composable
@@ -52,12 +52,12 @@ internal fun ScheduleScreen(m: PaseoModel) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (m.daemon === daemon) failure = e.message ?: "无法加载计划任务"
+            if (m.daemon === daemon) failure = e.message ?: ui("无法加载计划任务")
         }
     }
-    Screen(m, "计划任务", buttons = {
-        Action(I.Refresh, "刷新") { refresh++ }
-        if (daemon != null && allowed) Action(I.Add, "添加计划任务") { creating = true }
+    Screen(m, ui("计划任务"), buttons = {
+        Action(I.Refresh, ui("刷新")) { refresh++ }
+        if (daemon != null && allowed) Action(I.Add, ui("添加计划任务")) { creating = true }
     }) {
         val list = schedules
         LazyColumn(
@@ -69,11 +69,11 @@ internal fun ScheduleScreen(m: PaseoModel) {
             item { Section(m.active?.name.orEmpty()) }
             when {
                 daemon == null -> item { Hint(m.status) }
-                !allowed -> item { Empty(I.Schedule, "当前设备没有管理计划任务的权限") }
-                failure.isNotBlank() -> item { Line(I.Refresh, "重试", failure) { refresh++ } }
+                !allowed -> item { Empty(I.Schedule, ui("当前设备没有管理计划任务的权限")) }
+                failure.isNotBlank() -> item { Line(I.Refresh, ui("重试"), failure) { refresh++ } }
                 list == null -> item { BusyLine(Modifier.fillMaxWidth()) }
                 list.isEmpty() -> item {
-                    Empty(I.Schedule, "暂无计划任务", "点右上角加号，为项目或已有会话设置定时指令。")
+                    Empty(I.Schedule, ui("暂无计划任务"), ui("点右上角加号，为项目或已有会话设置定时指令。"))
                 }
                 else -> items(list, key = { it.id }) { s ->
                     val form = ScheduleForm.from(s)
@@ -82,8 +82,8 @@ internal fun ScheduleScreen(m: PaseoModel) {
                         Line(
                             if (form.project == null) I.ChatBubbleOutline else I.FolderOpen,
                             s.str("name", form.prompt),
-                            form.description() + if (next.isBlank()) "" else "\n下次 " + scheduleStamp(next),
-                            end = { Tag(if (s.id in pending) "处理中" else scheduleStatus(s.str("status"))) },
+                            form.description() + if (next.isBlank()) "" else ui("\n下次 ") + scheduleStamp(next),
+                            end = { Tag(if (s.id in pending) ui("处理中") else scheduleStatus(s.str("status"))) },
                         ) { selected = s }
                     }
                 }
@@ -105,7 +105,7 @@ internal fun ScheduleScreen(m: PaseoModel) {
                         if (action == "run-once") 3600000L else 30000L)
                     if (m.daemon !== daemon) return@launch
                     val id = if (action == "delete") result.str("scheduleId") else result.obj("schedule").id
-                    check(id == s.id) { "主机未确认计划任务，请刷新" }
+                    check(id == s.id) { ui("主机未确认计划任务，请刷新") }
                     refresh++
                 } catch (e: Exception) {
                     if (m.daemon === daemon) m.report(e)
@@ -129,34 +129,34 @@ private fun ScheduleDetails(
     when (action) {
         "edit" -> ScheduleEditor(m, daemon, s, close) { close(); changed() }
         "logs" -> ScheduleHistory(m, s, close)
-        "" -> Sheet(form.name.ifBlank { "计划任务" }, close) {
+        "" -> Sheet(form.name.ifBlank { ui("计划任务") }, close) {
             SelectionContainer { Text(form.prompt, Modifier.padding(18.dp)) }
             Line(I.Schedule, form.description(), scheduleStatus(s.str("status")))
             if (project != null) {
                 Line(I.FolderOpen, project.cwd, listOf(project.provider, project.model,
                     project.mode, project.thinking).filter { it.isNotBlank() }.joinToString(" · "))
                 if (m.info.obj("features").optBoolean("workspaceMultiplicity"))
-                    Hint((if (project.worktree) "独立工作树" else "本地目录") +
-                        if (project.archive) " · 完成后自动归档" else " · 保留工作区",
+                    Hint((if (project.worktree) ui("独立工作树") else ui("本地目录")) +
+                        if (project.archive) ui(" · 完成后自动归档") else ui(" · 保留工作区"),
                         Modifier.padding(horizontal = 18.dp))
             } else Line(I.ChatBubbleOutline,
                 m.agents.find { it.id == form.agentId }?.title ?: form.agentId)
             if (s.str("expiresAt").isNotEmpty())
-                Line(I.Event, "到期时间", scheduleStamp(s.str("expiresAt")))
-            Line(I.History, "运行历史", scheduleStamp(s.str("lastRunAt"))) { action = "logs" }
+                Line(I.Event, ui("到期时间"), scheduleStamp(s.str("expiresAt")))
+            Line(I.History, ui("运行历史"), scheduleStamp(s.str("lastRunAt"))) { action = "logs" }
             if (pending) BusyLine(Modifier.fillMaxWidth())
             else {
-                Line(I.Edit, "编辑计划") { action = "edit" }
-                Line(I.PlayArrow, "运行一次") { action = "run-once" }
-                if (s.str("status") == "active") Line(I.Pause, "暂停") { action = "pause" }
-                if (s.str("status") == "paused") Line(I.PlayCircle, "继续") { action = "resume" }
-                Line(I.DeleteOutline, "删除", color = palette.error) { action = "delete" }
+                Line(I.Edit, ui("编辑计划")) { action = "edit" }
+                Line(I.PlayArrow, ui("运行一次")) { action = "run-once" }
+                if (s.str("status") == "active") Line(I.Pause, ui("暂停")) { action = "pause" }
+                if (s.str("status") == "paused") Line(I.PlayCircle, ui("继续")) { action = "resume" }
+                Line(I.DeleteOutline, ui("删除"), color = palette.error) { action = "delete" }
             }
         }
         else -> {
             val op = action
-            val label = mapOf("pause" to "暂停", "resume" to "继续", "delete" to "删除", "run-once" to "运行一次")[op]
-            Confirm("$label？", daemon.host.name + " · " + title, close) { perform(op) }
+            val label = mapOf("pause" to ui("暂停"), "resume" to ui("继续"), "delete" to ui("删除"), "run-once" to ui("运行一次"))[op]
+            Confirm(ui("{0}？", label), daemon.host.name + " · " + title, close) { perform(op) }
         }
     }
 }
@@ -165,11 +165,11 @@ private fun ScheduleDetails(
 private fun ScheduleHistory(m: PaseoModel, s: Json, close: () -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     val daemon = m.daemon
-    PaseoSheet(close, "运行历史") {
-        Line(I.Refresh, "刷新", s.str("name", s.str("prompt"))) { version++ }
+    PaseoSheet(close, ui("运行历史")) {
+        Line(I.Refresh, ui("刷新"), s.str("name", s.str("prompt"))) { version++ }
         Request(m, daemon, s.id, version, load = { it.rpc("schedule/logs", json("scheduleId" to s.id)) }) { data ->
             val runs = scheduleRuns(data)
-            if (runs.isEmpty()) Empty(I.History, "尚无运行记录")
+            if (runs.isEmpty()) Empty(I.History, ui("尚无运行记录"))
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
                 items(runs, key = { it.id }) { run ->
                     var open by remember { mutableStateOf(false) }
@@ -178,16 +178,16 @@ private fun ScheduleHistory(m: PaseoModel, s: Json, close: () -> Unit) {
                     if (open) {
                         SelectionContainer {
                             Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Hint("计划 " + scheduleStamp(run.str("scheduledFor")))
-                                if (run.str("endedAt").isNotEmpty()) Hint("结束 " + scheduleStamp(run.str("endedAt")))
-                                if (run.str("agentId").isNotEmpty()) Hint("会话 " + run.str("agentId"))
-                                if (run.str("workspaceId").isNotEmpty()) Hint("工作区 " + run.str("workspaceId"))
+                                Hint(ui("计划 ") + scheduleStamp(run.str("scheduledFor")))
+                                if (run.str("endedAt").isNotEmpty()) Hint(ui("结束 ") + scheduleStamp(run.str("endedAt")))
+                                if (run.str("agentId").isNotEmpty()) Hint(ui("会话 ") + run.str("agentId"))
+                                if (run.str("workspaceId").isNotEmpty()) Hint(ui("工作区 ") + run.str("workspaceId"))
                                 if (run.str("error").isNotEmpty()) Text(run.str("error"), color = palette.error)
                                 if (run.str("output").isNotEmpty()) Text(run.str("output"))
                             }
                         }
                         scheduleRunAgent(run, m.agents)?.let { agent ->
-                            Line(I.ChatBubbleOutline, "打开会话", agent.title) {
+                            Line(I.ChatBubbleOutline, ui("打开会话"), agent.title) {
                                 if (m.daemon === daemon) { close(); m.open(agent) }
                             }
                         }

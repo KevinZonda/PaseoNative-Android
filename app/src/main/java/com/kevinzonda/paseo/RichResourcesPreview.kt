@@ -35,18 +35,18 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 private const val LINE_LIMIT = 100_000
 
 internal fun richTextLines(file: RichData): List<String> {
-    if (file.bytes.any { it == 0.toByte() }) throw IOException("此文件不是文本")
+    if (file.bytes.any { it == 0.toByte() }) throw IOException(ui("此文件不是文本"))
     val text =
         try {
             file.bytes.decodeToString(throwOnInvalidSequence = true)
         } catch (_: java.nio.charset.CharacterCodingException) {
-            throw IOException("仅支持 UTF-8 文本")
+            throw IOException(ui("仅支持 UTF-8 文本"))
         }
     return text
         .lineSequence()
         .take(LINE_LIMIT + 1)
         .map {
-            if (it.length > 8192) it.take(8192) + "…（本行已截断）" else it
+            if (it.length > 8192) it.take(8192) + ui("…（本行已截断）") else it
         }
         .toList()
 }
@@ -77,7 +77,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failure = e.message ?: "无法预览文件"
+            failure = e.message ?: ui("无法预览文件")
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -88,7 +88,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val origin = if (socket == null) "离线缓存" else if (target.outside) "工作区外" else "工作区"
+            val origin = if (socket == null) ui("离线缓存") else if (target.outside) ui("工作区外") else ui("工作区")
             BasicText(
                 origin + " · " + target.path,
                 style = TextStyle(color = muted, fontSize = 12.sp),
@@ -96,7 +96,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        RichButton("关闭") { m.rich.link = null }
+        RichButton(ui("关闭")) { m.rich.link = null }
     }
     if (failure.isNotEmpty()) {
         BasicText(
@@ -104,13 +104,13 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
             Modifier.padding(vertical = 14.dp),
             style = TextStyle(color = muted, fontSize = 15.sp),
         )
-        RichButton("重试") { revision++ }
+        RichButton(ui("重试")) { revision++ }
         return
     }
     val lines = content
     if (lines == null) {
         BasicText(
-            "正在读取文件…",
+            ui("正在读取文件…"),
             Modifier.padding(vertical = 18.dp),
             style = TextStyle(color = muted, fontSize = 14.sp),
         )
@@ -121,7 +121,7 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
     val last = target.lineEnd ?: first
     if (lines.size > size || last > size) {
         BasicText(
-            if (last > size) "目标行超出当前预览范围" else "仅显示前 100,000 行",
+            if (last > size) ui("目标行超出当前预览范围") else ui("仅显示前 100,000 行"),
             style = TextStyle(color = muted, fontSize = 13.sp),
         )
     }
@@ -192,10 +192,10 @@ internal fun RichLinkHost(m: PaseoModel) {
                     .padding(16.dp)
             ) {
                 if (!approved) {
-                    val title = if (target.external) "打开外部链接？" else "读取工作区外的文件？"
+                    val title = if (target.external) ui("打开外部链接？") else ui("读取工作区外的文件？")
                     val origin =
                         if (target.external) target.path.toHttpUrl().host
-                        else "主机 · " + m.active?.name.orEmpty()
+                        else ui("主机 · ") + m.active?.name.orEmpty()
                     BasicText(
                         title,
                         style =
@@ -220,8 +220,8 @@ internal fun RichLinkHost(m: PaseoModel) {
                         )
                     }
                     Row(Modifier.align(Alignment.End).padding(top = 12.dp)) {
-                        RichButton("取消", dismiss)
-                        RichButton(if (target.external) "打开" else "仅本次读取") {
+                        RichButton(ui("取消"), dismiss)
+                        RichButton(if (target.external) ui("打开") else ui("仅本次读取")) {
                             if (!link.matches(m)) dismiss()
                             else if (target.external) {
                                 dismiss()
@@ -229,7 +229,7 @@ internal fun RichLinkHost(m: PaseoModel) {
                                     Intent(Intent.ACTION_VIEW, target.path.toUri())
                                         .addCategory(Intent.CATEGORY_BROWSABLE)
                                 runCatching { context.startActivity(intent) }
-                                    .onFailure { m.error = "没有可用的浏览器" }
+                                    .onFailure { m.error = ui("没有可用的浏览器") }
                             } else approved = true
                         }
                     }

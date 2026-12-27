@@ -52,12 +52,12 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         host = uid
         val raw = runCatching {
             m.storage.load("work-tabs/$uid")
-        }.onFailure { m.error = "无法读取工作区标签" }.getOrDefault("")
+        }.onFailure { m.error = ui("无法读取工作区标签") }.getOrDefault("")
         book =
             if (raw.isBlank()) TabBook()
             else
                 runCatching { TabBook.decode(raw) }
-                    .onFailure { m.error = "无法恢复工作区标签" }
+                    .onFailure { m.error = ui("无法恢复工作区标签") }
                     .getOrDefault(TabBook())
         legacy = readNavigationTabs(m, uid)
     }
@@ -91,7 +91,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         if (!dirty || host.isBlank()) return
         runCatching { m.storage.save("work-tabs/$host", book.encode()) }
             .onSuccess { dirty = false }
-            .onFailure { m.error = "工作区标签或草稿保存失败" }
+            .onFailure { m.error = ui("工作区标签或草稿保存失败") }
     }
 
     fun reconcile(complete: Boolean) {
@@ -176,7 +176,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         val live = group.tabs.find { it.key == tab.key } ?: return
         if (live.kind == TabKind.Agent) {
             val agent = m.agents.find { it.id == live.id && it.str("workspaceId") == m.workspaceId }
-            if (agent != null) m.open(agent) else m.error = "当前无法打开这条会话"
+            if (agent != null) m.open(agent) else m.error = ui("当前无法打开这条会话")
             return
         }
         rememberReturn()
@@ -315,7 +315,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun close(keys: Set<String>) {
         if (submitting || m.uploading || m.sending) {
-            m.error = "请等待发送完成"
+            m.error = ui("请等待发送完成")
             return
         }
         val current = group

@@ -32,7 +32,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 
 internal fun cacheTime(millis: Long) =
-    if (millis == 0L) "尚未同步" else stamp(Instant.ofEpochMilli(millis).toString())
+    if (millis == 0L) ui("尚未同步") else stamp(Instant.ofEpochMilli(millis).toString())
 
 internal fun stamp(time: String) = runCatching {
     val dt = Instant.parse(time).atZone(ZoneId.systemDefault())
@@ -53,10 +53,10 @@ fun Home(m: PaseoModel) {
 @Composable
 fun HostTools(m: PaseoModel, close: () -> Unit) {
     listOf(
-            Triple(I.Schedule, "计划任务", Page.Schedules),
-            Triple(I.Archive, "已归档", Page.Archive),
-            Triple(I.Extension, "插件", Page.Plugins),
-            Triple(I.DataUsage, "用量", Page.Usage),
+            Triple(I.Schedule, ui("计划任务"), Page.Schedules),
+            Triple(I.Archive, ui("已归档"), Page.Archive),
+            Triple(I.Extension, ui("插件"), Page.Plugins),
+            Triple(I.DataUsage, ui("用量"), Page.Usage),
         )
         .forEach { (icon, label, page) ->
             Line(icon, label) {
@@ -88,19 +88,19 @@ fun Welcome(m: PaseoModel) {
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-1).sp,
         )
-        Hint("连接电脑，在手机上继续开发。", Modifier.padding(top = 9.dp, bottom = 40.dp))
+        Hint(ui("连接电脑，在手机上继续开发。"), Modifier.padding(top = 9.dp, bottom = 40.dp))
         if (m.hosts.isNotEmpty())
             Panel {
                 m.hosts.forEach { h -> Line(I.Computer, h.name, h.endpoint.host) { m.connect(h) } }
             }
         else
             Panel {
-                Line(I.Terminal, "在电脑上运行", "paseo daemon pair")
-                Line(I.QrCode2, "使用配对链接或二维码", "也可以通过局域网或 VPN 直连主机。")
+                Line(I.Terminal, ui("在电脑上运行"), "paseo daemon pair")
+                Line(I.QrCode2, ui("使用配对链接或二维码"), ui("也可以通过局域网或 VPN 直连主机。"))
             }
         Spacer(Modifier.height(20.dp))
-        Cta("连接主机") { m.navigate(Page.Hosts) }
-        LinkButton(onClick = { m.navigate(Page.Settings) }) { Text("外观与设置") }
+        Cta(ui("连接主机")) { m.navigate(Page.Hosts) }
+        LinkButton(onClick = { m.navigate(Page.Settings) }) { Text(ui("外观与设置")) }
     }
 }
 
@@ -139,7 +139,7 @@ fun Hosts(m: PaseoModel) {
                                     )
                                     .text
                             }
-                                .getOrElse { error("图片中没有可识别的二维码") }
+                                .getOrElse { error(ui("图片中没有可识别的二维码")) }
                         } finally {
                             capture?.delete()
                         }
@@ -166,17 +166,17 @@ fun Hosts(m: PaseoModel) {
             photo.parentFile?.mkdirs()
             camera.launch(photoUri())
         }
-            .onFailure { m.error = "无法启动相机，请从相册选择二维码" }
+            .onFailure { m.error = ui("无法启动相机，请从相册选择二维码") }
     }
     // Declaring CAMERA for the inline preview also gates ACTION_IMAGE_CAPTURE.
     val cameraAccess =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            if (it) takeCodePhoto() else m.error = "请允许使用相机，或从相册选择二维码"
+            if (it) takeCodePhoto() else m.error = ui("请允许使用相机，或从相册选择二维码")
         }
-    Screen(m, "主机") {
+    Screen(m, ui("主机")) {
         Form {
             if (m.hosts.isNotEmpty()) {
-                Section("已保存")
+                Section(ui("已保存"))
                 Panel {
                     m.hosts.forEach { h ->
                         Line(
@@ -186,16 +186,16 @@ fun Hosts(m: PaseoModel) {
                             end = {
                                 Row {
                                     if (m.connections.any { it.host.uid == h.uid })
-                                        Action(I.CloudOff, "断开 ${h.name}", tint = muted) {
+                                        Action(I.CloudOff, ui("断开 {0}", h.name), tint = muted) {
                                             m.disconnect(h)
                                         }
-                                    Action(I.Edit, "编辑主机", tint = muted) {
+                                    Action(I.Edit, ui("编辑主机"), tint = muted) {
                                         editing = h
                                         name = h.name
                                         address = if (h.endpoint.relay) "" else h.endpoint.url
                                         password = h.endpoint.password
                                     }
-                                    Action(I.DeleteOutline, "移除主机", tint = muted) { deleting = h }
+                                    Action(I.DeleteOutline, ui("移除主机"), tint = muted) { deleting = h }
                                 }
                             },
                         ) {
@@ -206,22 +206,22 @@ fun Hosts(m: PaseoModel) {
             }
             if (m.active != null) {
                 if (m.hosts.none { it.uid == m.active?.uid })
-                    LinkButton(onClick = { m.disconnect() }) { Text("取消当前连接") }
-                else Hint("切换主机后，已连接的主机会保持在线。点云朵图标可单独断开。", Modifier.padding(12.dp))
+                    LinkButton(onClick = { m.disconnect() }) { Text(ui("取消当前连接")) }
+                else Hint(ui("切换主机后，已连接的主机会保持在线。点云朵图标可单独断开。"), Modifier.padding(12.dp))
             }
-            Section(if (editing != null) "编辑主机" else "添加主机")
+            Section(if (editing != null) ui("编辑主机") else ui("添加主机"))
             Panel(Modifier.padding(bottom = 16.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Field(name, "主机名称（可选）") { name = it }
+                    Field(name, ui("主机名称（可选）")) { name = it }
                     Field(
                         address,
-                        if (editing?.endpoint?.relay == true) "留空沿用当前配对" else "配对链接或 host:6767",
-                        secret = address.contains("#") || address.startsWith("relay:"),
+                        if (editing?.endpoint?.relay == true) ui("留空沿用当前配对") else ui("配对链接或 host:6767"),
+                        secret = '#' in address || '?' in address || address.startsWith("relay:"),
                     ) {
                         if (address != it) password = ""
                         address = it
                     }
-                    Field(password, "主机密码（如有）", secret = true) { password = it }
+                    Field(password, ui("主机密码（如有）"), secret = true) { password = it }
                     Row {
                         LinkButton(
                             onClick = {
@@ -235,11 +235,11 @@ fun Hosts(m: PaseoModel) {
                             }
                         ) {
                             Icon(I.PhotoCamera, null)
-                            Text("  拍码")
+                            Text(ui("  拍码"))
                         }
                         LinkButton(onClick = { picker.launch("image/*") }) {
                             Icon(I.QrCode2, null)
-                            Text("  相册")
+                            Text(ui("  相册"))
                         }
                         if (editing != null)
                             LinkButton(
@@ -250,19 +250,19 @@ fun Hosts(m: PaseoModel) {
                                     password = ""
                                 }
                             ) {
-                                Text("取消编辑")
+                                Text(ui("取消编辑"))
                             }
                     }
                 }
             }
-            Cta("连接", address.isNotBlank() || editing?.endpoint?.relay == true) {
+            Cta(ui("连接"), address.isNotBlank() || editing?.endpoint?.relay == true) {
                 m.act {
                     val old = editing
                     val parsed =
                         if (address.isBlank() && old != null) old.endpoint
                         else
                             runCatching { parseEndpoint(address) }
-                                .getOrElse { error("配对链接或主机地址无效") }
+                                .getOrElse { error(ui("配对链接或主机地址无效")) }
                     val e =
                         parsed.copy(
                             password =
@@ -285,16 +285,16 @@ fun Hosts(m: PaseoModel) {
                     else m.connect(host)
                 }
             }
-            Hint("在电脑上执行 paseo daemon pair 获取配对链接。配对信息和草稿加密保存在此设备。", Modifier.padding(12.dp))
+            Hint(ui("在电脑上执行 paseo daemon pair 获取配对链接。配对信息和草稿加密保存在此设备。"), Modifier.padding(12.dp))
         }
     }
     deleting?.let { h ->
-        Confirm("移除 ${h.name}？", "将删除本机保存的连接信息、离线会话和草稿。", { deleting = null }, "移除") {
+        Confirm(ui("移除 {0}？", h.name), ui("将删除本机保存的连接信息、离线会话和草稿。"), { deleting = null }, ui("移除")) {
             m.removeHost(h)
         }
     }
     pending?.let { h ->
-        Confirm("使用明文连接？", "此地址使用 ws，网络中的其他人可能读取密码和对话。建议使用配对链接或 wss。", { pending = null }, "仍然连接") {
+        Confirm(ui("使用明文连接？"), ui("此地址使用 ws，网络中的其他人可能读取密码和对话。建议使用配对链接或 wss。"), { pending = null }, ui("仍然连接")) {
             m.connect(h)
         }
     }
@@ -305,10 +305,10 @@ fun Settings(m: PaseoModel) {
     var clear by remember { mutableStateOf(false) }
     if (clear)
         Confirm(
-            "清除离线会话？",
-            "清除当前主机的本地会话列表、消息和阅读位置。主机上的数据和本机草稿将保留，联网后浏览会话会重新缓存。",
+            ui("清除离线会话？"),
+            ui("清除当前主机的本地会话列表、消息和阅读位置。主机上的数据和本机草稿将保留，联网后浏览会话会重新缓存。"),
             { clear = false },
-            "清除",
+            ui("清除"),
         ) {
             m.clearCache()
         }
@@ -316,31 +316,32 @@ fun Settings(m: PaseoModel) {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             m.notices.enable(granted)
         }
-    Screen(m, "设置") {
+    Screen(m, ui("设置")) {
         Form {
-            Panel { Line(I.Dns, "主机", m.active?.name ?: "未连接") { m.navigate(Page.Hosts) } }
+            Panel { Line(I.Dns, ui("主机"), m.active?.name ?: ui("未连接")) { m.navigate(Page.Hosts) } }
             DeviceAccessEntry(m)
             m.active?.let { host -> key(host.uid) { HostSettings(m, host) } }
-            Section("外观")
+            Section(ui("外观"))
             Panel {
-                SelectRow("主题", listOf("系统", "浅色", "深色"), m.theme) {
+                AppLanguageRow()
+                SelectRow(ui("主题"), listOf(ui("系统"), ui("浅色"), ui("深色")), m.theme) {
                     m.theme = it
                     m.prefs.edit().putInt("theme", it).apply()
                 }
-                SelectRow("深色风格", listOf("暖灰", "冷灰", "OLED"), m.darkTone) {
+                SelectRow(ui("深色风格"), listOf(ui("暖灰"), ui("冷灰"), "OLED"), m.darkTone) {
                     m.darkTone = it
                     m.prefs.edit().putInt("darkTone", it).apply()
                 }
-                SelectRow("玻璃", listOf("关闭", "柔和", "凝光"), m.glass) {
+                SelectRow(ui("玻璃"), listOf(ui("关"), ui("柔和"), ui("凝光")), m.glass) {
                     m.glass = it
                     m.prefs.edit().putInt("glass", it).apply()
                 }
                 Line(
                     I.Animation,
-                    "按压与切换动效",
+                    ui("按压与切换动效"),
                     end = {
                         Toggle(
-                            "按压与切换动效",
+                            ui("按压与切换动效"),
                             m.motion,
                             {
                                 m.motion = it
@@ -349,14 +350,14 @@ fun Settings(m: PaseoModel) {
                         )
                     },
                 )
-                Line(I.FormatSize, "消息字号", end = { Text("${m.font.toInt()} sp") })
+                Line(I.FormatSize, ui("消息字号"), end = { Text("${m.font.toInt()} sp") })
                 com.itos.coui.slider.Slider(
                     value = m.font,
                     onValueChange = { m.font = it },
                     showTickMarks = true,
                     modifier =
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics {
-                            contentDescription = "消息字号"
+                            contentDescription = ui("消息字号")
                         },
                     valueRange = 13f..22f,
                     steps = 8,
@@ -364,28 +365,28 @@ fun Settings(m: PaseoModel) {
                 )
             }
             m.active?.let { h ->
-                Section("离线会话")
+                Section(ui("离线会话"))
                 Panel {
                     Line(
                         I.OfflinePin,
                         h.name,
-                        "已缓存 " + m.cachedIds.size + " 个会话 · " + cacheTime(m.directoryTime),
+                        ui("已缓存 ") + m.cachedIds.size + ui(" 个会话 · ") + cacheTime(m.directoryTime),
                     )
-                    Line(I.DeleteOutline, "清除离线会话", "保留草稿和连接信息", color = palette.error) {
+                    Line(I.DeleteOutline, ui("清除离线会话"), ui("保留草稿和连接信息"), color = palette.error) {
                         clear = true
                     }
                 }
-                Hint("自动加密保存打开过的会话。离线时可查看已加载的消息、搜索或撰写草稿，恢复连接后需手动发送。", Modifier.padding(12.dp))
+                Hint(ui("自动加密保存打开过的会话。离线时可查看已加载的消息、搜索或撰写草稿，恢复连接后需手动发送。"), Modifier.padding(12.dp))
             }
-            Section("通知")
+            Section(ui("通知"))
             Panel {
                 Line(
                     I.NotificationsNone,
-                    "会话提醒",
-                    "接收主机分配的任务完成、报错、审批和终端提醒。",
+                    ui("会话提醒"),
+                    ui("接收主机分配的任务完成、报错、审批和终端提醒。"),
                     end = {
                         Toggle(
-                            "会话提醒",
+                            ui("会话提醒"),
                             m.notify,
                             {
                                 if (it)
@@ -402,24 +403,24 @@ fun Settings(m: PaseoModel) {
                 if (m.notify) {
                     Line(
                         I.Sync,
-                        "后台跟踪任务",
-                        "任务运行时同步进度。点通知中的停止跟踪可随时关闭，远端任务会继续运行。",
-                        end = { Toggle("后台跟踪任务", m.notices.tracking, m.notices::track) },
+                        ui("后台跟踪任务"),
+                        ui("任务运行时同步进度。点通知中的停止跟踪可随时关闭，远端任务会继续运行。"),
+                        end = { Toggle(ui("后台跟踪任务"), m.notices.tracking, m.notices::track) },
                     )
-                    Hint("仅在连接期间接收提醒。主机会优先提醒最近 3 分钟内活跃的设备，长时间离开或应用退出后可能收不到。", Modifier.padding(16.dp))
+                    Hint(ui("仅在连接期间接收提醒。主机会优先提醒最近 3 分钟内活跃的设备，长时间离开或应用退出后可能收不到。"), Modifier.padding(16.dp))
                 }
             }
             if (m.daemon != null) {
                 HostAgentSettings(m)
-                Section("主机工具")
+                Section(ui("主机工具"))
                 Panel { HostTools(m) {} }
             }
-            Section("关于")
+            Section(ui("关于"))
             Panel {
                 Line(
                     I.Info,
                     "Paseo Native  " + BuildConfig.VERSION_NAME,
-                    "非官方 Android 客户端 · KevinZonda",
+                    ui("非官方 Android 客户端 · KevinZonda"),
                 )
                 if (m.info.has("version"))
                     Line(

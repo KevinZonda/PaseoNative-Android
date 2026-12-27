@@ -55,7 +55,7 @@ fun TerminalScreen(m: PaseoModel) {
                     "list_terminals_request",
                     json("workspaceId" to workspace.id, "cwd" to workspace.cwd),
                 )
-            check(result.has("terminals")) { "未能获取终端列表" }
+            check(result.has("terminals")) { ui("未能获取终端列表") }
             val list =
                 result.rows("terminals").filter {
                     it.str("workspaceId", workspace.id) == workspace.id
@@ -65,7 +65,7 @@ fun TerminalScreen(m: PaseoModel) {
                 tabs.snapshot(workspace.id, list)
             }
         } catch (e: Exception) {
-            if (e !is CancellationException) problem = e.message ?: "无法获取终端列表"
+            if (e !is CancellationException) problem = e.message ?: ui("无法获取终端列表")
         }
     }
     val selected = terminals?.find { it.id == current }
@@ -76,24 +76,24 @@ fun TerminalScreen(m: PaseoModel) {
             ?.let { tabs.group.terminalTitle(it) }
     Screen(
         m,
-        caption ?: "终端",
+        caption ?: ui("终端"),
         buttons = {
             NavigationTabs(m)
             if (c != null) {
-                Action(I.List, "终端列表") { chooser = true }
+                Action(I.List, ui("终端列表")) { chooser = true }
                 if (selected != null && !ended) {
-                    Action(I.Edit, "重命名") { rename = true }
-                    Action(I.DeleteOutline, "结束终端") { kill = true }
-                } else if (!tabs.creatingTerminal) Action(I.Add, "新建终端") { tabs.createTerminal() }
+                    Action(I.Edit, ui("重命名")) { rename = true }
+                    Action(I.DeleteOutline, ui("结束终端")) { kill = true }
+                } else if (!tabs.creatingTerminal) Action(I.Add, ui("新建终端")) { tabs.createTerminal() }
             }
         },
     ) {
         when {
-            c == null -> Empty(I.CloudOff, "终端已断开", "恢复连接后将重新连接原来的终端。")
-            problem.isNotBlank() -> Line(I.Refresh, "重新加载", problem) { refresh++ }
+            c == null -> Empty(I.CloudOff, ui("终端已断开"), ui("恢复连接后将重新连接原来的终端。"))
+            problem.isNotBlank() -> Line(I.Refresh, ui("重新加载"), problem) { refresh++ }
             terminals == null -> BusyLine(Modifier.fillMaxWidth())
             current.isEmpty() -> {
-                if (terminals.isNullOrEmpty()) Empty(I.Terminal, "暂无终端", "点右上角加号，在当前工作区启动 Shell。")
+                if (terminals.isNullOrEmpty()) Empty(I.Terminal, ui("暂无终端"), ui("点右上角加号，在当前工作区启动 Shell。"))
                 LazyColumn {
                     items(terminals.orEmpty(), key = { it.id }) { t ->
                         Line(I.Terminal, t.title, t.str("cwd")) { tabs.terminal(t) }
@@ -101,9 +101,9 @@ fun TerminalScreen(m: PaseoModel) {
                 }
             }
             ended || selected == null -> {
-                Empty(I.Terminal, "终端已结束或不可用")
-                Line(I.Refresh, "重新检查") { refresh++ }
-                Line(I.Close, "关闭标签") {
+                Empty(I.Terminal, ui("终端已结束或不可用"))
+                Line(I.Refresh, ui("重新检查")) { refresh++ }
+                Line(I.Close, ui("关闭标签")) {
                     tabs.close(setOf(WorkspaceTab(TabKind.Terminal, current).key))
                 }
             }
@@ -116,33 +116,33 @@ fun TerminalScreen(m: PaseoModel) {
     if (profiles && c != null)
         TerminalProfileLauncher(m, c, workspace.id) { profiles = false }
     if (chooser)
-        Sheet("工作区终端", { chooser = false }) {
+        Sheet(ui("工作区终端"), { chooser = false }) {
             terminals.orEmpty().forEach { t ->
                 Line(I.Terminal, t.title, t.str("cwd")) {
                     chooser = false
                     if (t.id != current) tabs.terminal(t)
                 }
             }
-            Line(I.Refresh, "刷新列表") { refresh++ }
-            if (c != null) Line(I.Tune, "用配置新建终端") {
+            Line(I.Refresh, ui("刷新列表")) { refresh++ }
+            if (c != null) Line(I.Tune, ui("用配置新建终端")) {
                 chooser = false
                 profiles = true
             }
-            Line(I.Add, "新建终端") {
+            Line(I.Add, ui("新建终端")) {
                 chooser = false
                 tabs.createTerminal()
             }
         }
     if (kill && selected != null && c != null)
         Confirm(
-            "结束终端？",
-            "将中止 " + selected.title + " 中正在运行的进程。仅关闭标签可保留进程。",
+            ui("结束终端？"),
+            ui("将中止 ") + selected.title + ui(" 中正在运行的进程。仅关闭标签可保留进程。"),
             { kill = false },
-            "结束进程",
+            ui("结束进程"),
         ) {
             m.act {
                 val reply = c.rpc("kill_terminal_request", json("terminalId" to current))
-                check(reply.optBoolean("success")) { "终端未结束" }
+                check(reply.optBoolean("success")) { ui("终端未结束") }
                 if (m.daemon === c) {
                     tabs.exited(current)
                     if (tabs.terminalId == current)
@@ -151,11 +151,11 @@ fun TerminalScreen(m: PaseoModel) {
             }
         }
     if (rename && selected != null && c != null)
-        Prompt("重命名终端", selected.title, close = { rename = false }) { name ->
+        Prompt(ui("重命名终端"), selected.title, close = { rename = false }) { name ->
             m.act {
                 val reply =
                     c.rpc("terminal.rename.request", json("terminalId" to current, "title" to name))
-                check(reply.optBoolean("success")) { "重命名失败" }
+                check(reply.optBoolean("success")) { ui("重命名失败") }
                 refresh++
             }
         }
@@ -237,13 +237,13 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             attached = true
             awaitCancellation()
         } catch (e: Exception) {
-            if (e !is CancellationException) failure = e.message ?: "无法连接终端"
+            if (e !is CancellationException) failure = e.message ?: ui("无法连接终端")
         } finally {
             if (m.terminalSink === sink) m.terminalSink = null
             c.release(subscription)
         }
     }
-    if (failure.isNotEmpty()) Line(I.ErrorOutline, "重新连接终端", failure) { exit() }
+    if (failure.isNotEmpty()) Line(I.ErrorOutline, ui("重新连接终端"), failure) { exit() }
     if (!attached && failure.isEmpty()) BusyLine(Modifier.fillMaxWidth())
     AndroidView(
         modifier = Modifier.fillMaxWidth().weight(1f).background(Color(0xff101216)).padding(7.dp),
@@ -331,10 +331,10 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Field(command, "命令", Modifier.weight(1f)) {
+            Field(command, ui("命令"), Modifier.weight(1f)) {
                 if (m.daemon === c && m.tabs.terminalId == id) m.tabs.command(id, it)
             }
-            Action(I.Send, "发送命令") {
+            Action(I.Send, ui("发送命令")) {
                 if (attached && command.isNotEmpty() && m.daemon === c && m.tabs.terminalId == id) {
                     send(command + "\r")
                     m.tabs.command(id, "")
@@ -346,7 +346,7 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         listOf(
-                "命令" to "",
+                ui("命令") to "",
                 "Ctrl" to "",
                 "Esc" to "\u001b",
                 "Tab" to "\t",
@@ -361,14 +361,14 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
                 Text(
                     label,
                     Modifier.background(
-                            if ((label == "Ctrl" && control) || (label == "命令" && commandMode))
+                            if ((label == "Ctrl" && control) || (label == ui("命令") && commandMode))
                                 palette.primaryContainer
                             else palette.surface,
                             RoundedCornerShape(11.dp),
                         )
                         .clickable {
                             when (label) {
-                                "命令" -> commandMode = !commandMode
+                                ui("命令") -> commandMode = !commandMode
                                 "Ctrl" -> control = !control
                                 else -> send(value)
                             }

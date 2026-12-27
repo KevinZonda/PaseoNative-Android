@@ -132,7 +132,7 @@ internal fun StreamMessage(
                         Icon(
                             if (done) I.CheckCircle
                             else if (current) I.Schedule else I.RadioButtonUnchecked,
-                            if (done) "已完成" else if (current) "进行中" else "待处理",
+                            if (done) ui("已完成") else if (current) ui("进行中") else ui("待处理"),
                             Modifier.padding(top = 2.dp).size(17.dp),
                             tint = if (done) green else if (current) accent else muted,
                         )
@@ -150,7 +150,7 @@ internal fun StreamMessage(
                 val pin = rememberPinHeader(listState, row.id)
                 StreamDisclosure(
                     I.Psychology,
-                    "思考过程",
+                    ui("思考过程"),
                     expanded,
                     {
                         pin()
@@ -180,18 +180,18 @@ internal fun StreamMessage(
                         lineHeight = 21.sp,
                     )
                 }
-            "compaction" -> Hint(if (item.str("status") == "loading") "正在压缩上下文…" else "上下文已压缩")
-            "provider_switch" -> Hint("已切换至 " + item.str("toModel", item.str("toProvider")))
+            "compaction" -> Hint(if (item.str("status") == "loading") ui("正在压缩上下文…") else ui("上下文已压缩"))
+            "provider_switch" -> Hint(ui("已切换至 ") + item.str("toModel", item.str("toProvider")))
             "plugin" ->
                 Hint(
                     item
                         .obj("data")
                         .str(
                             "title",
-                            item.obj("data").str("message", "插件消息 · " + item.str("pluginId")),
+                            item.obj("data").str("message", ui("插件消息 · ") + item.str("pluginId")),
                         )
                 )
-            else -> Hint(entry.text.ifBlank { "有一条暂不支持的消息" })
+            else -> Hint(entry.text.ifBlank { ui("有一条暂不支持的消息") })
         }
         if (row.type == "assistant_message" || footer != null) {
             val response = if (row.type == "assistant_message") entry else null
@@ -252,13 +252,13 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                     m.agent?.busy != true &&
                     m.agent?.obj("capabilities")?.optBoolean("supportsRewindConversation") == true
             ) {
-                SmallAction(I.Restore, "回退到这条消息") { rewind = true }
+                SmallAction(I.Restore, ui("回退到这条消息")) { rewind = true }
             }
             if (entry.text.isNotEmpty()) CopyText(entry.text)
         }
     }
     if (rewind && mutable)
-        Confirm("回退对话？", "将移除此位置之后的对话，工作区文件保留。", { rewind = false }, "回退") {
+        Confirm(ui("回退对话？"), ui("将移除此位置之后的对话，工作区文件保留。"), { rewind = false }, ui("回退")) {
             if (m.agent?.busy != true)
                 m.agentAction(
                     "agent.rewind.request",
@@ -292,7 +292,7 @@ private fun CopyText(text: String) {
     }
     SmallAction(
         if (copied) I.Check else I.ContentCopy,
-        if (copied) "已复制" else "复制消息",
+        if (copied) ui("已复制") else ui("复制消息"),
         if (copied) green else muted,
     ) {
         scope.launch {
@@ -306,17 +306,17 @@ internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, S
     buildList {
         if (usage != null) {
             listOf(
-                    "inputTokens" to "输入 Token",
-                    "cachedInputTokens" to "命中缓存的 Token",
-                    "outputTokens" to "输出 Token",
-                    "contextWindowUsedTokens" to "上下文用量",
-                    "contextWindowMaxTokens" to "上下文容量",
+                    "inputTokens" to ui("输入 Token"),
+                    "cachedInputTokens" to ui("命中缓存的 Token"),
+                    "outputTokens" to ui("输出 Token"),
+                    "contextWindowUsedTokens" to ui("上下文用量"),
+                    "contextWindowMaxTokens" to ui("上下文容量"),
                 )
                 .forEach { (key, label) ->
                     val value = usage.optLong(key, -1)
                     if (value >= 0) add(label to value.toString())
                 }
-            if (!usage.isNull("totalCostUsd")) add("费用（美元）" to usage.str("totalCostUsd"))
+            if (!usage.isNull("totalCostUsd")) add(ui("费用（美元）") to usage.str("totalCostUsd"))
         }
         metrics.forEach { metric ->
             val label = metric.str("label")
@@ -361,7 +361,7 @@ private fun ReplyActions(
     ) {
         if (response != null && response.text.isNotEmpty()) CopyText(response.text)
         if (fork != null && agent != null)
-            SmallAction(I.ForkRight, "从此处派生会话") {
+            SmallAction(I.ForkRight, ui("从此处派生会话")) {
                 if (!busy) {
                     busy = true
                     val uid = m.active?.uid
@@ -377,7 +377,7 @@ private fun ReplyActions(
                                 m.page == Page.Chat && m.agentId == agent.id && m.active?.uid == uid
                             ) {
                                 m.forkContext =
-                                    result.optJSONObject("attachment") ?: error("暂无可派生的历史")
+                                    result.optJSONObject("attachment") ?: error(ui("暂无可派生的历史"))
                                 m.navigate(Page.NewChat)
                             }
                         } finally {
@@ -386,13 +386,13 @@ private fun ReplyActions(
                     }
                 }
             }
-        if (stats.isNotEmpty()) SmallAction(I.BarChart, "查看用量") { info = true }
+        if (stats.isNotEmpty()) SmallAction(I.BarChart, ui("查看用量")) { info = true }
         val label =
             when {
-                busy -> "正在准备历史…"
-                footer?.status == "turn_failed" -> "本轮失败"
-                footer?.status == "turn_canceled" -> "已停止"
-                elapsed != null -> "用时 $elapsed"
+                busy -> ui("正在准备历史…")
+                footer?.status == "turn_failed" -> ui("本轮失败")
+                footer?.status == "turn_canceled" -> ui("已停止")
+                elapsed != null -> ui("用时 {0}", elapsed)
                 else -> ""
             }
         if (label.isNotEmpty())
@@ -406,10 +406,10 @@ private fun ReplyActions(
             )
     }
     if (info)
-        Sheet("执行详情", { info = false }) {
-            if (elapsed != null) Line(I.Schedule, "用时", elapsed)
+        Sheet(ui("执行详情"), { info = false }) {
+            if (elapsed != null) Line(I.Schedule, ui("用时"), elapsed)
             if (footer?.usage == null && lastUsage != null)
-                Hint("下方 Token 数据来自主机最近一次用量报告。", Modifier.padding(16.dp))
+                Hint(ui("下方 Token 数据来自主机最近一次用量报告。"), Modifier.padding(16.dp))
             stats.forEach { (label, value) ->
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),

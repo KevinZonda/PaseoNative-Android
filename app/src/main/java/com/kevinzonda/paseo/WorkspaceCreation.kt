@@ -5,7 +5,7 @@ import java.util.UUID
 internal fun Json.workspaceAccess(permission: String) =
     isNull("permissions") || "workspace.$permission" in values("permissions")
 
-internal enum class Placement(val label: String) {
+internal enum class Placement(private val source: String) {
     Current("当前工作区"),
     Directory("项目目录"),
     Managed("无项目"),
@@ -13,7 +13,9 @@ internal enum class Placement(val label: String) {
     Branch("新建分支"),
     Checkout("检出已有分支"),
     PullRequest("检出 PR"),
-    BranchFromPr("从 PR 新建分支"),
+    BranchFromPr("从 PR 新建分支");
+
+    val label get() = ui(source)
 }
 
 internal fun Json.resetPlacement(workspace: String, target: Json?) = apply {
@@ -85,9 +87,9 @@ internal class DraftPlacement(val workspace: Json?, data: Json, private val info
     }
 
     fun source(addedId: String = ""): Json {
-        check(ready) { "请检查主机权限和工作区选项" }
+        check(ready) { ui("请检查主机权限和工作区选项") }
         return when (mode) {
-            Placement.Current -> error("已有工作区无需创建")
+            Placement.Current -> error(ui("已有工作区无需创建"))
             Placement.Managed -> json("kind" to "managed_directory")
             Placement.Directory, Placement.Existing -> json(
                 "kind" to "directory",
@@ -134,10 +136,10 @@ internal fun DraftPlacement.checkWorktrees(response: Json) {
     if (mode == Placement.Existing)
         check(response.otherWorktrees().any {
             it.str("path") == path && it.str("branchName") == target.str("treeBranch")
-        }) { "工作树已移除或切换分支，请重新选择" }
+        }) { ui("工作树已移除或切换分支，请重新选择") }
     if (mode == Placement.Checkout) {
         val busy = response.rows("worktrees").find { it.str("branchName") == localBranch(base) }
-        check(busy == null) { "该分支已在 ${busy?.str("path")} 使用，请选择对应的目录或已有工作树" }
+        check(busy == null) { ui("该分支已在 {0} 使用，请选择对应的目录或已有工作树", busy?.str("path")) }
     }
 }
 
@@ -156,19 +158,19 @@ internal suspend fun DraftPlacement.resolve(
     title: String,
     stillConnected: () -> Boolean,
 ): Json {
-    check(ready && stillConnected()) { "请重新检查工作区选项" }
+    check(ready && stillConnected()) { ui("请重新检查工作区选项") }
     if (mode == Placement.Current) return checkNotNull(workspace)
     if (listTrees && (mode == Placement.Existing || mode == Placement.Checkout))
         checkWorktrees(c.worktrees(root))
     val added = if (mode == Placement.Directory && !hasProject)
         c.rpc("project.add.request", json("cwd" to cwd)).getJSONObject("project").getString("projectId")
     else ""
-    check(stillConnected()) { "连接已更改" }
+    check(stillConnected()) { ui("连接已更改") }
     return c.rpc(
         "workspace.create.request",
         workspaceCreationRequest(tabId, title, source(added)),
         180000,
     ).getJSONObject("workspace").also {
-        check(it.id.isNotBlank() && it.cwd.isNotBlank()) { "主机没有返回工作区目录" }
+        check(it.id.isNotBlank() && it.cwd.isNotBlank()) { ui("主机没有返回工作区目录") }
     }
 }

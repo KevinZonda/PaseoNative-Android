@@ -11,8 +11,10 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 
-private enum class CenterTab(val label: String) {
-    All("全部"), Workspaces("工作区"), Archived("归档"), Actions("操作")
+private enum class CenterTab(private val source: String) {
+    All("全部"), Workspaces("工作区"), Archived("归档"), Actions("操作");
+
+    val label get() = ui(source)
 }
 
 internal data class CommandRestoreTarget(val client: Daemon, val workspace: String?, val row: Json)
@@ -73,9 +75,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 archives += commandArchives(daemon, null, needle, features.optBoolean("archiveHeads"))
             else if (tab == CenterTab.Archived)
                 unavailable += session.host.name + when {
-                    daemon == null -> " · 离线"
-                    !allowed -> " · 当前账号没有查看归档的权限"
-                    else -> " · 不支持工作区归档列表"
+                    daemon == null -> ui(" · 离线")
+                    !allowed -> ui(" · 当前账号没有查看归档的权限")
+                    else -> ui(" · 不支持工作区归档列表")
                 }
         }
         if (tab != CenterTab.Workspaces && client != null && work != null &&
@@ -84,10 +86,10 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
             archives += commandArchives(client, work.id, needle, false)
     }
 
-    Screen(m, "搜索与命令", buttons = {
-        if (query.isNotEmpty()) Action(I.Close, "清空搜索") { query = "" }
+    Screen(m, ui("搜索与命令"), buttons = {
+        if (query.isNotEmpty()) Action(I.Close, ui("清空搜索")) { query = "" }
     }) {
-        Field(query, "工作区、会话或操作", Modifier.padding(horizontal = 16.dp).focusRequester(focus)) {
+        Field(query, ui("工作区、会话或操作"), Modifier.padding(horizontal = 16.dp).focusRequester(focus)) {
             query = it
         }
         SelectRow("", CenterTab.entries.map { it.label }, tab.ordinal) {
@@ -96,12 +98,12 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         val scroll = rememberLazyListState()
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (results.isNotEmpty()) item { Section("工作区 · ${results.size}") }
+            if (results.isNotEmpty()) item { Section(ui("工作区 · {0}", results.size)) }
             items(if (all) results.take(5) else results) { result ->
                 val space = result.workspace
                 val agent = result.agent
                 val detail = listOf(
-                    result.host.name, if (result.offline) "已缓存" else "",
+                    result.host.name, if (result.offline) ui("已缓存") else "",
                     space.str("projectDisplayName"), if (agent != null) space.title else "",
                     space.str("branch"), space.cwd,
                 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
@@ -122,9 +124,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 }
             }
             if (all && results.size > 5)
-                item { Line(I.ExpandMore, "查看全部工作区") { tab = CenterTab.Workspaces } }
+                item { Line(I.ExpandMore, ui("查看全部工作区")) { tab = CenterTab.Workspaces } }
 
-            if (actions.isNotEmpty()) item { Section("操作") }
+            if (actions.isNotEmpty()) item { Section(ui("操作")) }
             items(if (all) actions.take(4) else actions) { action ->
                 val page = action.page
                 val context = when (page) {
@@ -138,7 +140,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                     guard {
                         if (m.active != host || m.daemon !== client || work?.id != m.space?.id ||
                             chat?.id != m.agent?.id || m.page != Page.CommandCenter)
-                            m.error = "当前主机或工作区已变更"
+                            m.error = ui("当前主机或工作区已变更")
                         else if (page == null) files = true
                         else {
                             m.back()
@@ -148,17 +150,17 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 }
             }
             if (all && actions.size > 4)
-                item { Line(I.ExpandMore, "查看全部操作") { tab = CenterTab.Actions } }
+                item { Line(I.ExpandMore, ui("查看全部操作")) { tab = CenterTab.Actions } }
             archives.forEach { source ->
                 archiveSection(source, all, { tab = CenterTab.Archived }) { row ->
                     guard {
                         val owner = source.client.host
                         val live = m.connections.find { it.host.uid == owner.uid }
                         when {
-                            live?.daemon !== source.client -> m.error = "主机连接已变更"
+                            live?.daemon !== source.client -> m.error = ui("主机连接已变更")
                             source.workspace == null && !live.info.obj("features").optBoolean("workspaceRecovery") ->
-                                m.error = "主机不支持恢复归档工作区"
-                            m.daemon !== source.client && !m.activateHost(owner) -> m.error = "主机已离线"
+                                m.error = ui("主机不支持恢复归档工作区")
+                            m.daemon !== source.client && !m.activateHost(owner) -> m.error = ui("主机已离线")
                             else -> {
                                 // Activating another host returns to Home. Keep the confirmation
                                 // on the command screen and bind it to the exact connection.
@@ -171,7 +173,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
             }
             if (results.isEmpty() && actions.isEmpty() &&
                 archives.all { !it.loading && it.failure.isBlank() && it.rows.isEmpty() })
-                item { Empty(I.SearchOff, if (tab == CenterTab.Archived && needle.isEmpty()) "暂无归档" else "没有匹配结果") }
+                item { Empty(I.SearchOff, if (tab == CenterTab.Archived && needle.isEmpty()) ui("暂无归档") else ui("没有匹配结果")) }
             items(unavailable) { Hint(it, Modifier.padding(16.dp)) }
         }
     }
@@ -190,8 +192,8 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
     LaunchedEffect(focus) { focus.requestFocus() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Action(I.ArrowBack, "返回搜索", click = close)
-            Field(query, "搜索文件", Modifier.weight(1f).focusRequester(focus)) { query = it }
+            Action(I.ArrowBack, ui("返回搜索"), click = close)
+            Field(query, ui("搜索文件"), Modifier.weight(1f).focusRequester(focus)) { query = it }
         }
         Section("${client.host.name} · ${work.title}")
         val needle = query.trim()
@@ -201,11 +203,11 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
                 "directory_suggestions_request",
                 json("cwd" to work.cwd, "query" to needle, "includeFiles" to true,
                     "includeDirectories" to false, "limit" to 100),
-            ).also { check(it.has("entries")) { "当前主机不支持文件搜索" } }
+            ).also { check(it.has("entries")) { ui("当前主机不支持文件搜索") } }
         }) { data ->
             val files = remember(data) { normalizeEntries(data.rows("entries"), work.cwd).filterNot { it.directory } }
             LazyColumn {
-                if (files.isEmpty()) item { Empty(I.SearchOff, "未找到文件") }
+                if (files.isEmpty()) item { Empty(I.SearchOff, ui("未找到文件")) }
                 items(files, key = { it.path }) { file ->
                     Line(I.Description, file.name, file.path) {
                         if (m.daemon === client && m.space?.id == work.id && m.space?.cwd == work.cwd)

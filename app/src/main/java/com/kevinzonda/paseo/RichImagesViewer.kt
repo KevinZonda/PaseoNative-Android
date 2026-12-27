@@ -86,7 +86,7 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
                         .padding(8.dp, 6.dp, 8.dp, 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Action(I.Close, "关闭", tint = Color.White, click = close)
+                    Action(I.Close, ui("关闭"), tint = Color.White, click = close)
                     BasicText(
                         selected.title,
                         Modifier.weight(1f).padding(horizontal = 8.dp),
@@ -202,11 +202,11 @@ private fun ImageActions(file: RichImageFile) {
                                 it.write(file.bytes)
                             }
                         }
-                        notify("图片已保存")
+                        notify(ui("图片已保存"))
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        notify("无法保存图片")
+                        notify(ui("无法保存图片"))
                     }
                 }
         }
@@ -216,12 +216,12 @@ private fun ImageActions(file: RichImageFile) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Action(I.Download, "保存原图", tint = Color.White) {
-            runCatching { save.launch(file.name) }.onFailure { notify("无法打开保存位置") }
+        Action(I.Download, ui("保存原图"), tint = Color.White) {
+            runCatching { save.launch(file.name) }.onFailure { notify(ui("无法打开保存位置")) }
         }
-        Action(I.Share, "分享原图", tint = Color.White) {
+        Action(I.Share, ui("分享原图"), tint = Color.White) {
             runCatching { RichImagesProvider.Share.launch(context, file) }
-                .onFailure { notify("无法分享图片") }
+                .onFailure { notify(ui("无法分享图片")) }
         }
     }
 }

@@ -97,7 +97,7 @@ internal fun RichMediaPlayer(
             try {
                 preparePlayer(context, bytes, video)
             } catch (_: Exception) {
-                fail("无法初始化播放器")
+                fail(ui("无法初始化播放器"))
                 null
             }
         val listener =
@@ -117,7 +117,7 @@ internal fun RichMediaPlayer(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    fail("无法播放，请检查文件格式和设备解码支持")
+                    fail(ui("无法播放，请检查文件格式和设备解码支持"))
                 }
             }
         engine?.addListener(listener)
@@ -162,7 +162,7 @@ internal fun RichMediaPlayer(
                 if (!playing && !buffering)
                     Action(
                         I.PlayArrow,
-                        "播放视频",
+                        ui("播放视频"),
                         Modifier.background(Color.Black.copy(alpha = .58f), CircleShape),
                         Color.White,
                     ) {
@@ -181,7 +181,7 @@ internal fun RichMediaPlayer(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Action(
                     if (playing) I.Pause else I.PlayArrow,
-                    if (playing) "暂停" else "播放",
+                    if (playing) ui("暂停") else ui("播放"),
                     Modifier.background(accent.copy(alpha = .13f), CircleShape),
                     accent,
                 ) {
@@ -193,14 +193,14 @@ internal fun RichMediaPlayer(
                         " / " +
                         if (duration > 0) mediaClock(duration) else "--:--"
                 MediaText(
-                    if (buffering) "缓冲中…" else clock,
+                    if (buffering) ui("缓冲中…") else clock,
                     Modifier.weight(1f),
                     color = muted,
                     lines = 2,
                 )
                 Box(
                     Modifier.size(54.dp, 44.dp)
-                        .semantics { contentDescription = "切换倍速" }
+                        .semantics { contentDescription = ui("切换倍速") }
                         .tactile {
                             speed = (speed + 1) % speeds.size
                             engine.setPlaybackSpeed(speeds[speed])
@@ -213,7 +213,7 @@ internal fun RichMediaPlayer(
                         strong = true,
                     )
                 }
-                if (!fullscreen) Action(I.Fullscreen, "全屏预览") { fullscreen = true }
+                if (!fullscreen) Action(I.Fullscreen, ui("全屏预览")) { fullscreen = true }
             }
         }
     }
@@ -264,7 +264,7 @@ private fun MediaSlider(
         Modifier.fillMaxWidth()
             .height(36.dp)
             .padding(horizontal = 5.dp)
-            .semantics { contentDescription = "播放进度" }
+            .semantics { contentDescription = ui("播放进度") }
             .progressSemantics(value)
             .then(drag)
     ) {

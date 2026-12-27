@@ -30,7 +30,7 @@ internal class CommandArchives(
                     json("archivedAt" to it.str("archivedAt"), "workspaceId" to it.str("workspaceId"))
                 }
                 val data = client.rpc("workspace.archive.list.request", archivedWorkspaceQuery(query, before))
-                check(data.has("workspaces")) { "主机未返回归档工作区" }
+                check(data.has("workspaces")) { ui("主机未返回归档工作区") }
                 val page = data.rows("workspaces").filter {
                     it.str("workspaceId").isNotBlank() && it.str("archivedAt").isNotBlank()
                 }
@@ -40,7 +40,7 @@ internal class CommandArchives(
                 rows = next
             } else {
                 val data = client.rpc("fetch_agent_history_request", archivedSessionQuery(workspace, query, cursor))
-                check(data.has("entries")) { "主机未返回归档会话" }
+                check(data.has("entries")) { ui("主机未返回归档会话") }
                 val page = data.obj("pageInfo")
                 val next = page.str("nextCursor")
                 more = page.optBoolean("hasMore") && next.isNotBlank() && next != cursor
@@ -50,7 +50,7 @@ internal class CommandArchives(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failure = e.message ?: "加载失败"
+            failure = e.message ?: ui("加载失败")
         } finally {
             loading = false
         }
@@ -72,7 +72,7 @@ internal fun LazyListScope.archiveSection(
 ) {
     val sessions = source.workspace != null
     val name = source.client.host.name
-    val label = if (sessions) "当前工作区的归档会话" else "归档工作区"
+    val label = if (sessions) ui("当前工作区的归档会话") else ui("归档工作区")
     val visible = if (compact) source.rows.take(3) else source.rows
     if (visible.isNotEmpty()) item { Section("$label · $name") }
     items(visible) { row ->
@@ -88,13 +88,13 @@ internal fun LazyListScope.archiveSection(
     }
     item {
         when {
-            source.loading -> Line(I.History, "搜索中…", "$name · $label")
+            source.loading -> Line(I.History, ui("搜索中…"), "$name · $label")
             source.failure.isNotBlank() ->
-                Line(I.Refresh, "$name · 重试", source.failure) { source.attempt++ }
+                Line(I.Refresh, ui("{0} · 重试", name), source.failure) { source.attempt++ }
             compact && (source.more || visible.size < source.rows.size) ->
-                Line(I.ExpandMore, "查看全部归档", name, click = showAll)
-            source.more -> Line(I.ExpandMore, "加载更多", "$name · $label") { source.attempt++ }
-            source.truncated -> Line(I.Info, "请缩小搜索范围", "$name · 主机不支持继续加载")
+                Line(I.ExpandMore, ui("查看全部归档"), name, click = showAll)
+            source.more -> Line(I.ExpandMore, ui("加载更多"), "$name · $label") { source.attempt++ }
+            source.truncated -> Line(I.Info, ui("请缩小搜索范围"), ui("{0} · 主机不支持继续加载", name))
         }
     }
 }

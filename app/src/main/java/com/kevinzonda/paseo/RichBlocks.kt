@@ -22,13 +22,15 @@ import androidx.compose.ui.window.*
 import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
 
-internal enum class BlockGlyph(val label: String) {
+internal enum class BlockGlyph(private val source: String) {
     Wrap("自动换行"),
     Numbers("行号"),
     Copy("复制原文"),
     Full("全屏阅读"),
     Close("退出全屏"),
-    Pin("固定首列"),
+    Pin("固定首列");
+
+    val label get() = ui(source)
 }
 
 @Composable
@@ -160,9 +162,9 @@ internal fun rememberBlockCopy(source: String): (BlockCopyFormat) -> Unit {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IllegalArgumentException) {
-                Toast.makeText(context, "内容过长，无法复制到剪贴板", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, ui("内容过长，无法复制到剪贴板"), Toast.LENGTH_SHORT).show()
             } catch (_: RuntimeException) {
-                Toast.makeText(context, "复制失败，请重试", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, ui("复制失败，请重试"), Toast.LENGTH_SHORT).show()
             }
         }
     }

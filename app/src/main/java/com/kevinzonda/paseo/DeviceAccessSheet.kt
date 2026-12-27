@@ -67,7 +67,7 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
                         pending = null
                         invite = null
                         sessions = null
-                        message = "无法读取主机授权。请检查连接和账号权限后重试。"
+                        message = ui("无法读取主机授权。请检查连接和账号权限后重试。")
                         return@withLock
                     }
                     loadedInfo = info
@@ -113,7 +113,7 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
                     latest.protected != previous.protected || latest.relayLocked != previous.relayLocked ||
                     !latest.allows(change)
                 ) {
-                    message = "账号、目标或权限已改变，请重新确认。"
+                    message = ui("账号、目标或权限已改变，请重新确认。")
                     return@withLock
                 }
                 val target = if (change.createsInvite) checkNotNull(address) else null
@@ -121,17 +121,17 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
                 val reply = client.rpc(change.op.rpc, change.fields())
                 if (client !== m.daemon || host.uid != m.active?.uid) return@withLock
                 if (!change.accepted(reply)) {
-                    message = "主机未确认更改，目标可能已失效。"
+                    message = ui("主机未确认更改，目标可能已失效。")
                 } else if (target != null) {
                     val item = reply.getJSONObject("invitation")
                     invite = DeviceInvite(item.id, Instant.parse(item.getString("expiresAt")), target, reply.getString("token"))
                 } else {
-                    message = "已完成 · " + change.op.title
+                    message = ui("已完成 · ") + change.op.title
                 }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            message = "未能确认更改。请检查主机权限，并刷新核对结果后再试。"
+            message = ui("未能确认更改。请检查主机权限，并刷新核对结果后再试。")
         } finally {
             data = null
             refresh++
@@ -148,16 +148,16 @@ internal fun DeviceAccessEntry(m: PaseoModel) {
     var open by remember(client, host.uid) { mutableStateOf(false) }
     Panel(Modifier.padding(top = 8.dp)) {
         val summary = when {
-            client == null -> "重新连接后可管理授权"
-            !available -> "主机版本不支持账号授权管理"
-            else -> "查看账号、设备和邀请"
+            client == null -> ui("重新连接后可管理授权")
+            !available -> ui("主机版本不支持账号授权管理")
+            else -> ui("查看账号、设备和邀请")
         }
-        Line(I.Devices, "设备与授权", summary, click = if (available && client != null) ({ open = true }) else null)
+        Line(I.Devices, ui("设备与授权"), summary, click = if (available && client != null) ({ open = true }) else null)
     }
     if (open && available && client != null) key(client, host.uid) {
         val state = remember { AccessSheetState(m, client, host) }
         LaunchedEffect(state) { state.watch() }
-        Sheet("设备与授权 · " + host.name, { open = false }) { AccessContents(state) }
+        Sheet(ui("设备与授权 · ") + host.name, { open = false }) { AccessContents(state) }
     }
 }
 
@@ -173,14 +173,14 @@ private fun AccessContents(state: AccessSheetState) {
         }
     }
     if (state.busy) {
-        Hint("正在核对并提交…", Modifier.padding(20.dp))
+        Hint(ui("正在核对并提交…"), Modifier.padding(20.dp))
         return
     }
     if (state.message.isNotBlank()) Hint(state.message, Modifier.padding(16.dp))
     val access = state.data?.takeIf { state.loadedInfo === state.m.info }
     if (access == null) {
-        if (state.message.isBlank()) Hint("正在读取主机授权…", Modifier.padding(20.dp))
-        else Line(I.Refresh, "重新读取", click = state::reload)
+        if (state.message.isBlank()) Hint(ui("正在读取主机授权…"), Modifier.padding(20.dp))
+        else Line(I.Refresh, ui("重新读取"), click = state::reload)
         return
     }
     state.invite?.let { ShareDeviceInvite(it) { state.invite = null } }
@@ -194,44 +194,44 @@ private fun AccessContents(state: AccessSheetState) {
     }
     val ask = { change: AccessChange -> state.pending = change }
     val rule = when {
-        access.password -> "新设备可用主机密码或邀请登录"
-        access.protected -> "新设备需要邀请才能登录"
-        access.relayLocked -> "直连无需登录，中继需验证"
-        else -> "直连和中继均无需登录"
+        access.password -> ui("新设备可用主机密码或邀请登录")
+        access.protected -> ui("新设备需要邀请才能登录")
+        access.relayLocked -> ui("直连无需登录，中继需验证")
+        else -> ui("直连和中继均无需登录")
     }
-    Line(I.Security, if (access.protected) "访问控制已开启" else "访问控制已关闭", rule,
-        end = { Action(I.Refresh, "刷新授权", click = state::reload) })
+    Line(I.Security, if (access.protected) ui("访问控制已开启") else ui("访问控制已关闭"), rule,
+        end = { Action(I.Refresh, ui("刷新授权"), click = state::reload) })
     if (!access.manager) {
-        Hint("权限不足，仅可查看自己的账号、修改名称或退出其他已授权设备。", Modifier.padding(16.dp))
+        Hint(ui("权限不足，仅可查看自己的账号、修改名称或退出其他已授权设备。"), Modifier.padding(16.dp))
     } else {
         access.policies.forEach { action ->
             Line(I.Lock, action.op.title, color = accent) { ask(action) }
         }
         if (access.policies.isEmpty()) {
             val fixed = access.password && !state.m.info.obj("features").optBoolean("independentHostPassword")
-            Hint(if (fixed) "主机密码要求保持访问控制开启。" else "关闭访问控制需要完整管理权限。",
+            Hint(if (fixed) ui("主机密码要求保持访问控制开启。") else ui("关闭访问控制需要完整管理权限。"),
                 Modifier.padding(horizontal = 16.dp))
         }
         if (state.address == null)
-            Hint("当前连接地址无法分享。请通过中继或可达的直连地址连接后再邀请。", Modifier.padding(16.dp))
+            Hint(ui("当前连接地址无法分享。请通过中继或可达的直连地址连接后再邀请。"), Modifier.padding(16.dp))
     }
     access.people.forEach { person ->
         val self = person.id == access.currentId
-        Section(if (self) "我的账号" else "共享账号")
+        Section(if (self) ui("我的账号") else ui("共享账号"))
         Line(I.Person, person.name, person.role + " · " + person.id.takeLast(6))
         if (self) RenameAccessPerson(person, access, ask)
-        if (person.devices.isEmpty()) Hint("没有已授权设备", Modifier.padding(horizontal = 16.dp))
+        if (person.devices.isEmpty()) Hint(ui("没有已授权设备"), Modifier.padding(horizontal = 16.dp))
         person.devices.forEach { device ->
             val online = state.sessions?.any { it.str("credentialId") == device.id && it.optInt("socketCount") > 0 }
             val status = when {
-                device.current -> "本机"
-                online == true -> "在线"
-                online == false -> "离线"
-                else -> "已授权"
+                device.current -> ui("本机")
+                online == true -> ui("在线")
+                online == false -> ui("离线")
+                else -> ui("已授权")
             }
-            Line(I.Devices, device.name, "$status · 最近使用 " + stamp(device.lastUsed), end = {
+            Line(I.Devices, device.name, ui("{0} · 最近使用 ", status) + stamp(device.lastUsed), end = {
                 device.signOut?.let { action ->
-                    LinkButton({ ask(action) }) { Text("退出", color = palette.error) }
+                    LinkButton({ ask(action) }) { Text(ui("退出"), color = palette.error) }
                 }
             })
         }
@@ -242,30 +242,30 @@ private fun AccessContents(state: AccessSheetState) {
     val known = access.people.flatMap { it.devices }.map { it.id }.toSet()
     val others = state.sessions.orEmpty().filter { it.optInt("socketCount") > 0 && it.str("credentialId") !in known }
     if (others.isNotEmpty()) {
-        Section("其他在线连接")
+        Section(ui("其他在线连接"))
         others.forEach {
-            val current = if (it.optBoolean("isCurrentSession")) "本机 · " else ""
+            val current = if (it.optBoolean("isCurrentSession")) ui("本机 · ") else ""
             Line(I.Devices, it.str("name", it.str("clientType")), current + it.str("transport"))
         }
     }
-    Section("待使用的邀请")
+    Section(ui("待使用的邀请"))
     val active = access.invitations.filter { it.expiresAt > now }
-    if (active.isEmpty()) Hint("暂无有效邀请", Modifier.padding(horizontal = 16.dp))
+    if (active.isEmpty()) Hint(ui("暂无有效邀请"), Modifier.padding(horizontal = 16.dp))
     active.forEach { item ->
-        Line(I.Schedule, item.name, stamp(item.expiresAt.toString()) + " 到期", end = {
-            item.revoke?.let { action -> LinkButton({ ask(action) }) { Text("撤销", color = palette.error) } }
+        Line(I.Schedule, item.name, stamp(item.expiresAt.toString()) + ui(" 到期"), end = {
+            item.revoke?.let { action -> LinkButton({ ask(action) }) { Text(ui("撤销"), color = palette.error) } }
         })
     }
-    if (!access.protected) Hint("开启访问控制后可邀请新成员。", Modifier.padding(16.dp))
-    else if (access.grants.isEmpty()) Hint("当前权限不足以授予新成员完整角色。", Modifier.padding(16.dp))
+    if (!access.protected) Hint(ui("开启访问控制后可邀请新成员。"), Modifier.padding(16.dp))
+    else if (access.grants.isEmpty()) Hint(ui("当前权限不足以授予新成员完整角色。"), Modifier.padding(16.dp))
     else if (state.address != null) InviteAccessPerson(access, ask)
 }
 
 @Composable
 private fun RenameAccessPerson(person: AccessPerson, access: HostAccess, ask: (AccessChange) -> Unit) {
     var editing by remember(person.id) { mutableStateOf(false) }
-    Line(I.Edit, "修改我的名称", color = accent) { editing = true }
-    if (editing) Prompt("修改我的名称", person.name, "1–128 个字符", { editing = false }) { name ->
+    Line(I.Edit, ui("修改我的名称"), color = accent) { editing = true }
+    if (editing) Prompt(ui("修改我的名称"), person.name, ui("1–128 个字符"), { editing = false }) { name ->
         val action = AccessChange(AccessOperation.Rename, person.id, name)
         if (access.allows(action) && name != person.name) ask(action)
     }
@@ -276,37 +276,37 @@ private fun InviteAccessPerson(access: HostAccess, ask: (AccessChange) -> Unit) 
     val grants = access.grants.sortedBy { it == AccessGrant.Owner }
     var selected by remember(grants) { mutableIntStateOf(0) }
     var name by remember { mutableStateOf("") }
-    Section("邀请新成员")
+    Section(ui("邀请新成员"))
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field(name, "成员名称（最多 128 个字符）") { name = it.take(128) }
-        if (grants.size > 1) SelectRow("授权角色", grants.map { it.title }, selected) { selected = it }
+        Field(name, ui("成员名称（最多 128 个字符）")) { name = it.take(128) }
+        if (grants.size > 1) SelectRow(ui("授权角色"), grants.map { it.title }, selected) { selected = it }
         else Tag(grants.first().title)
-        Hint("协作者可查看会话、运行任务并以主机用户身份操作文件。管理者还可以修改主机设置和管理其他账号。")
+        Hint(ui("协作者可查看会话、运行任务并以主机用户身份操作文件。管理者还可以修改主机设置和管理其他账号。"))
         val action = AccessChange(AccessOperation.Invite, subject = name.trim(), permissions = grants[selected].permissions)
-        Cta("创建一次性邀请", enabled = access.allows(action)) { ask(action) }
+        Cta(ui("创建一次性邀请"), enabled = access.allows(action)) { ask(action) }
     }
 }
 
 private fun AccessChange.explanation(access: HostAccess): String {
     val reentry = when {
-        access.password -> "持有主机密码的人仍可重新登录。"
-        !access.protected -> "当前允许免登录直连，设备仍可重新接入。"
-        else -> "重新接入需要新邀请。"
+        access.password -> ui("持有主机密码的人仍可重新登录。")
+        !access.protected -> ui("当前允许免登录直连，设备仍可重新接入。")
+        else -> ui("重新接入需要新邀请。")
     }
-    val invite = "链接 10 分钟内有效，任何持有链接的人都能使用一次。"
+    val invite = ui("链接 10 分钟内有效，任何持有链接的人都能使用一次。")
     return when (op) {
-        AccessOperation.Protect -> "本机将保持登录。其他未验证连接可能断开，中继将永久要求验证。"
-        AccessOperation.Open -> if (access.password) "关闭后主机密码仍有效，中继仍要求验证。"
-            else "任何可以直连主机的人都能以所有者身份访问。中继仍要求验证。"
-        AccessOperation.LockRelay -> "中继将永久要求验证，未验证的中继连接可能断开。直连方式不变。此操作无法撤销。"
-        AccessOperation.SignOut -> "撤销「$subject」的凭据并断开该设备的连接。$reentry"
-        AccessOperation.Remove -> "移除「$subject」并撤销此账号下所有设备的授权。$reentry"
-        AccessOperation.Revoke -> "「$subject」的未使用邀请将失效，已接入的设备不受影响。"
-        AccessOperation.Pair -> "新设备将继承「$subject」的全部权限。$invite"
+        AccessOperation.Protect -> ui("本机将保持登录。其他未验证连接可能断开，中继将永久要求验证。")
+        AccessOperation.Open -> if (access.password) ui("关闭后主机密码仍有效，中继仍要求验证。")
+            else ui("任何可以直连主机的人都能以所有者身份访问。中继仍要求验证。")
+        AccessOperation.LockRelay -> ui("中继将永久要求验证，未验证的中继连接可能断开。直连方式不变。此操作无法撤销。")
+        AccessOperation.SignOut -> ui("撤销「{0}」的凭据并断开该设备的连接。{1}", subject, reentry)
+        AccessOperation.Remove -> ui("移除「{0}」并撤销此账号下所有设备的授权。{1}", subject, reentry)
+        AccessOperation.Revoke -> ui("「{0}」的未使用邀请将失效，已接入的设备不受影响。", subject)
+        AccessOperation.Pair -> ui("新设备将继承「{0}」的全部权限。{1}", subject, invite)
         AccessOperation.Invite -> {
             val role = AccessGrant.entries.first { it.permissions == permissions }.title
-            "以${role}身份邀请「$subject」。$invite"
+            ui("以{0}身份邀请「{1}」。{2}", role, subject, invite)
         }
-        AccessOperation.Rename -> "将主机上的账号名称改为「$subject」。"
+        AccessOperation.Rename -> ui("将主机上的账号名称改为「{0}」。", subject)
     }
 }

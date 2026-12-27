@@ -36,17 +36,17 @@ private var activePreview by mutableStateOf<Any?>(null)
 internal fun richMediaOrigin(target: RichTarget): String =
     when {
         target.external ->
-            runCatching { URI(target.raw).host }.getOrNull()?.let { "外部链接 · $it" } ?: "外部链接"
-        target.outside -> "工作区外 · ${target.path.substringBefore('?')}"
-        else -> "主机文件"
+            runCatching { URI(target.raw).host }.getOrNull()?.let { ui("外部链接 · {0}", it) } ?: ui("外部链接")
+        target.outside -> ui("工作区外 · {0}", target.path.substringBefore('?'))
+        else -> ui("主机文件")
     }
 
 @Composable
 internal fun RichMedia(m: PaseoModel, target: RichTarget, label: String) {
     val (name, icon) =
         when (target.kind) {
-            RichKind.VIDEO -> "视频" to I.Movie
-            RichKind.AUDIO -> "音频" to I.GraphicEq
+            RichKind.VIDEO -> ui("视频") to I.Movie
+            RichKind.AUDIO -> ui("音频") to I.GraphicEq
             RichKind.PDF -> "PDF" to I.PictureAsPdf
             else -> return
         }
@@ -88,16 +88,16 @@ internal fun RichMedia(m: PaseoModel, target: RichTarget, label: String) {
                 Column(Modifier.weight(1f)) {
                     MediaText(title, strong = true)
                     MediaText(
-                        if (open) "$name · $source" else "点击加载$name · $source",
+                        if (open) "$name · $source" else ui("点击加载{0} · {1}", name, source),
                         color = muted,
                         lines = 2,
                     )
                 }
-                if (open) Action(I.Close, "关闭预览") { close() }
+                if (open) Action(I.Close, ui("关闭预览")) { close() }
                 else
                     Image(
                         I.Download,
-                        "下载到内存",
+                        ui("下载到内存"),
                         Modifier.size(30.dp).padding(4.dp),
                         colorFilter = ColorFilter.tint(muted),
                     )
@@ -126,13 +126,13 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
                         allowExternal = target.external || target.outside,
                         maxBytes = RICH_MEDIA_LIMIT,
                     )
-                require(data.bytes.isNotEmpty()) { "文件为空" }
-                require(data.bytes.size <= RICH_MEDIA_LIMIT) { "文件超过 16 MiB 预览上限" }
+                require(data.bytes.isNotEmpty()) { ui("文件为空") }
+                require(data.bytes.size <= RICH_MEDIA_LIMIT) { ui("文件超过 16 MiB 预览上限") }
                 bytes = data.bytes
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                error = e.message?.takeIf { it.isNotBlank() }?.take(160) ?: "加载失败"
+                error = e.message?.takeIf { it.isNotBlank() }?.take(160) ?: ui("加载失败")
             }
         }
         val content = bytes
@@ -143,9 +143,9 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MediaText(error.orEmpty(), Modifier.weight(1f), color = muted, lines = 3)
-                    Action(I.Refresh, "重试") { attempt++ }
+                    Action(I.Refresh, ui("重试")) { attempt++ }
                 }
-            content == null -> MediaText("正在加载到内存…", Modifier.padding(14.dp), color = muted)
+            content == null -> MediaText(ui("正在加载到内存…"), Modifier.padding(14.dp), color = muted)
             target.kind == RichKind.PDF -> RichMediaPdf(content, title) { error = it }
             else -> RichMediaPlayer(content, title, target.kind == RichKind.VIDEO) { error = it }
         }
@@ -202,7 +202,7 @@ internal fun MediaViewport(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MediaText(title, Modifier.weight(1f), strong = true)
-                    Action(I.FullscreenExit, "退出全屏") { setFullscreen(false) }
+                    Action(I.FullscreenExit, ui("退出全屏")) { setFullscreen(false) }
                 }
                 Column(
                     Modifier.weight(1f).fillMaxWidth(),

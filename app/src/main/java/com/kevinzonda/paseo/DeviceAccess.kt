@@ -4,7 +4,7 @@ import java.time.Instant
 import org.json.JSONArray
 
 // Keep these in sync with protocol/access.ts ACCESS_PERMISSION_PRESETS.
-internal enum class AccessGrant(val title: String, val permissions: List<String>) {
+internal enum class AccessGrant(private val source: String, val permissions: List<String>) {
     Owner("管理者", listOf(
         "daemon.read", "daemon.manage", "tunnel.manage", "access.manage", "workspace.read",
         "workspace.write", "workspace.manage", "automation.manage", "hub.execute",
@@ -12,10 +12,12 @@ internal enum class AccessGrant(val title: String, val permissions: List<String>
     Collaborator("协作者", listOf(
         "daemon.read", "workspace.read", "workspace.write", "workspace.manage",
         "automation.manage", "hub.execute",
-    )),
+    ));
+
+    val title get() = ui(source)
 }
 
-internal enum class AccessOperation(val title: String, val rpc: String) {
+internal enum class AccessOperation(private val source: String, val rpc: String) {
     Pair("添加设备", "access.invitation.create.request"),
     Invite("邀请成员", "access.invitation.create.request"),
     SignOut("退出设备", "access.credential.revoke.request"),
@@ -24,7 +26,9 @@ internal enum class AccessOperation(val title: String, val rpc: String) {
     Protect("开启访问控制", "access.policy.set.request"),
     Open("关闭访问控制", "access.policy.set.request"),
     LockRelay("永久要求中继验证", "access.policy.set.request"),
-    Rename("修改我的名称", "access.account.update.request"),
+    Rename("修改我的名称", "access.account.update.request");
+
+    val title get() = ui(source)
 }
 
 internal data class AccessChange(
@@ -105,7 +109,7 @@ internal data class HostAccess(
         name.isNotBlank() && name.length <= 128 && name.none { it.isISOControl() }
 }
 
-private fun Json.displayName() = str("label", "未命名").filterNot { it.isISOControl() }.take(128)
+private fun Json.displayName() = str("label", ui("未命名")).filterNot { it.isISOControl() }.take(128)
 
 internal fun hostAccess(
     info: Json,
@@ -136,9 +140,9 @@ internal fun hostAccess(
         val label = account.displayName()
         val permissions = (if (id == me.id) me else account).values("permissions")
         val role = when {
-            id == "owner" -> "内置所有者"
-            "access.manage" in permissions -> "管理者"
-            else -> "协作者"
+            id == "owner" -> ui("内置所有者")
+            "access.manage" in permissions -> ui("管理者")
+            else -> ui("协作者")
         }
         val devices = account.rows("credentials").filter {
             it.id.isNotBlank() && it.str("accountId") == id && it.has("revokedAt") && it.isNull("revokedAt")
@@ -164,8 +168,8 @@ internal fun hostAccess(
         if (expires == null || expires <= now || it.id.isBlank()) return@mapNotNull null
         val target = it.str("targetAccountId")
         val person = people.find { p -> p.id == target }
-        val role = person?.role ?: if ("access.manage" in it.values("targetPermissions")) "管理者" else "协作者"
-        val name = it.str("targetLabel", person?.name ?: "新成员") + " · $role · " + it.id.takeLast(6)
+        val role = person?.role ?: if ("access.manage" in it.values("targetPermissions")) ui("管理者") else ui("协作者")
+        val name = it.str("targetLabel", person?.name ?: ui("新成员")) + " · $role · " + it.id.takeLast(6)
         val revoke = if (canTouch(target)) AccessChange(AccessOperation.Revoke, it.id, name) else null
         PendingInvite(it.id, name, expires, revoke)
     }.sortedBy { it.expiresAt }

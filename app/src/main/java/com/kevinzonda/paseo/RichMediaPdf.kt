@@ -45,9 +45,9 @@ internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Uni
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: IOException) {
-            fail(e.message ?: "无法打开此 PDF")
+            fail(e.message ?: ui("无法打开此 PDF"))
         } catch (_: Exception) {
-            fail("无法启动 PDF 阅读器")
+            fail(ui("无法启动 PDF 阅读器"))
         }
     }
     MediaViewport(title, full, { full = it }) {
@@ -90,14 +90,14 @@ internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Uni
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (image == null) MediaText("正在渲染第 ${page+1} 页…", color = muted)
+                if (image == null) MediaText(ui("正在渲染第 {0} 页…", page+1), color = muted)
                 else {
                     val state = rememberTransformableState { centroid, factor, pan, _ ->
                         transform(factor, pan, centroid)
                     }
                     Image(
                         image,
-                        "第 ${page+1} 页，共 $total 页",
+                        ui("第 {0} 页，共 {1} 页", page+1, total),
                         Modifier.fillMaxSize()
                             .transformable(state, canPan = { zoom > 1f })
                             .pointerInput(image) {
@@ -124,14 +124,14 @@ internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Uni
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                if (page > 0) Action(I.ChevronLeft, "上一页") { page-- }
+                if (page > 0) Action(I.ChevronLeft, ui("上一页")) { page-- }
                 else Spacer(Modifier.width(44.dp))
                 MediaText(if (total > 0) "${page+1} / $total" else "…")
-                if (page + 1 < total) Action(I.ChevronRight, "下一页") { page++ }
+                if (page + 1 < total) Action(I.ChevronRight, ui("下一页")) { page++ }
                 else Spacer(Modifier.width(44.dp))
-                Action(I.ZoomOut, "缩小") { transform(.75f) }
-                Action(I.ZoomIn, "放大") { transform(1.4f) }
-                if (!full) Action(I.Fullscreen, "全屏阅读") { full = true }
+                Action(I.ZoomOut, ui("缩小")) { transform(.75f) }
+                Action(I.ZoomIn, ui("放大")) { transform(1.4f) }
+                if (!full) Action(I.Fullscreen, ui("全屏阅读")) { full = true }
             }
         }
     }

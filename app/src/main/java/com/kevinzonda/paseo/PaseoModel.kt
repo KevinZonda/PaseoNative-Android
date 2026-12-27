@@ -31,7 +31,7 @@ enum class Page {
 val Json.id
     get() = str("id")
 val Json.title
-    get() = str("title", str("name", str("provider", "未命名")))
+    get() = str("title", str("name", str("provider", ui("未命名"))))
 val Json.cwd
     get() = str("workspaceDirectory", str("cwd"))
 val Json.busy
@@ -40,12 +40,13 @@ val Json.busy
 class PaseoModel(app: Application) : AndroidViewModel(app) {
     val storage = Storage(app)
     internal val rich = RichResources(app, storage)
+    internal val pairing = PairingReview()
     val prefs = storage.prefs
     var error by mutableStateOf("")
     var hosts by
         mutableStateOf(
             runCatching { storage.hosts() }
-                .onFailure { error = "无法打开已保存的主机" }
+                .onFailure { error = ui("无法打开已保存的主机") }
                 .getOrDefault(emptyList())
         )
     private val pool = mutableStateMapOf<String, HostSession>()
@@ -55,7 +56,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     )
     val active get() = selected?.host
     val daemon get() = selected?.daemon
-    val status get() = selected?.status ?: "未连接"
+    val status get() = ui(selected?.status ?: "未连接")
     val info get() = selected?.info ?: Json()
     val agents get() = selected?.agents.orEmpty()
     val spaces get() = selected?.spaces.orEmpty()
@@ -243,7 +244,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             val filesCleared = runCatching { rich.cache.clear(uid) }.isSuccess
             val success = runCatching { cache.clear(uid) }.isSuccess && filesCleared
             withContext(Dispatchers.Main.immediate) {
-                if (!success) error = "无法清除缓存，请检查设备存储"
+                if (!success) error = ui("无法清除缓存，请检查设备存储")
             }
         }
     }
@@ -302,7 +303,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             daemon == null &&
                 to !in listOf(Page.Home, Page.Chat, Page.Search, Page.CommandCenter, Page.Settings, Page.Hosts)
         ) {
-            error = "请先连接主机"
+            error = ui("请先连接主机")
             return
         }
         if (to == Page.NewChat) {
@@ -373,8 +374,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun report(e: Throwable) {
-        if (e is TimeoutCancellationException) error = "请求超时"
-        if (e !is CancellationException) error = e.message?.take(260) ?: "请求失败"
+        if (e is TimeoutCancellationException) error = ui("请求超时")
+        if (e !is CancellationException) error = e.message?.take(260) ?: ui("请求失败")
     }
 
     fun act(task: suspend () -> Unit): Job = scope.launch {
@@ -385,7 +386,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun client() = daemon ?: throw IOException("尚未连接到主机")
+    fun client() = daemon ?: throw IOException(ui("尚未连接到主机"))
 
     // A screen change only retires the foreground timeline and the jobs launched by that UI.
     private fun detach() {
@@ -440,7 +441,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private fun canSwitch(): Boolean {
         if (!sending && !uploading && !tabs.submitting && !tabs.creatingTerminal) return true
-        error = "请等待当前操作完成"
+        error = ui("请等待当前操作完成")
         return false
     }
 
@@ -458,7 +459,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (agentId.isNotBlank() && agent == null ||
             agentId.isBlank() && workspaceId.isNotBlank() && owner.spaces.none { it.id == workspaceId }
         ) {
-            error = "工作区或会话已变更，请刷新"
+            error = ui("工作区或会话已变更，请刷新")
             return false
         }
         select(owner)
@@ -572,7 +573,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     if (selected === owner && e is Refused) rich.refused = true
                     if (e is Refused || hosts.none { it.uid == host.uid }) {
                         if (selected === owner)
-                            error = if (e is TimeoutCancellationException) "连接超时" else e.message ?: "无法连接"
+                            error = if (e is TimeoutCancellationException) ui("连接超时") else e.message ?: ui("无法连接")
                         else if (hosts.none { it.uid == host.uid }) pool.remove(host.uid)
                         break
                     }
@@ -1012,7 +1013,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 }
                 if (daemon !== c) return@act
-                check(p.str("agentId") == id && p.opt("accepted") == true) { "主机未接收消息" }
+                check(p.str("agentId") == id && p.opt("accepted") == true) { ui("主机未接收消息") }
                 if (staged != null) {
                     val updated = p.optJSONObject("agent")
                     if (p.str("deliveryStatus") != "queued") {
@@ -1047,7 +1048,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     !route.matchesAgent(fresh)
                 ) {
                     if (d === daemon) reloadAgent(id)
-                    error("审批已失效，请重新查看")
+                    error(ui("审批已失效，请重新查看"))
                 }
                 d.send(
                     "agent_permission_response",

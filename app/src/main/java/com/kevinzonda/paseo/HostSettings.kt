@@ -8,8 +8,10 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import org.json.JSONArray
 
-private enum class HostSection(val heading: String) {
-    Tools("Agent 工具与指令"), Skills("Paseo Skills"), Terminal("终端配置"), Runtime("Daemon 与任务恢复")
+private enum class HostSection(private val source: String) {
+    Tools("Agent 工具与指令"), Skills("Paseo Skills"), Terminal("终端配置"), Runtime("Daemon 与任务恢复");
+
+    val heading get() = ui(source)
 }
 
 internal fun Json.hostAllows(permission: String) =
@@ -57,10 +59,10 @@ internal class HostEdits(
 
     fun verify(write: Boolean = true) {
         check(model.active?.uid == client.host.uid && model.daemon === client && !client.closed.isCompleted) {
-            "连接已变化，请重新打开设置"
+            ui("连接已变化，请重新打开设置")
         }
         check(info.hostAllows("daemon.read") && (!write || info.hostAllows("daemon.manage"))) {
-            "此设备没有所需的主机权限"
+            ui("此设备没有所需的主机权限")
         }
     }
 
@@ -74,7 +76,7 @@ internal class HostEdits(
                 operation()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                error = e.message ?: "操作失败，请重新读取主机设置"
+                error = e.message ?: ui("操作失败，请重新读取主机设置")
             } finally {
                 busy = false
             }
@@ -98,11 +100,11 @@ internal class HostEdits(
         val before = config ?: return
         run {
             val current = client.readHostSettings()
-            check(matchesHostPatch(before, current, patch)) { "该设置已在其他设备修改，请刷新后重试。" }
+            check(matchesHostPatch(before, current, patch)) { ui("该设置已在其他设备修改，请刷新后重试。") }
             verify()
             val result = client.rpc("set_daemon_config_request", json("config" to patch))
                 .getJSONObject("config")
-            check(matchesHostPatch(patch, result, patch)) { "主机未确认全部更改，请刷新查看实际设置。" }
+            check(matchesHostPatch(patch, result, patch)) { ui("主机未确认全部更改，请刷新查看实际设置。") }
             config = result
         }
     }
@@ -112,11 +114,11 @@ internal class HostEdits(
 internal fun HostSettings(m: PaseoModel, host: Host) {
     var section by remember { mutableStateOf<HostSection?>(null) }
     val c = m.daemon
-    Section("主机设置 · " + host.name)
+    Section(ui("主机设置 · ") + host.name)
     Panel {
         when {
-            c == null -> Line(I.Dns, "连接主机后可管理", m.status)
-            !m.info.hostAllows("daemon.read") -> Line(I.Lock, "此设备没有主机设置读取权限")
+            c == null -> Line(I.Dns, ui("连接主机后可管理"), m.status)
+            !m.info.hostAllows("daemon.read") -> Line(I.Lock, ui("此设备没有主机设置读取权限"))
             else -> {
                 Line(I.Build, HostSection.Tools.heading) { section = HostSection.Tools }
                 Line(I.Extension, HostSection.Skills.heading) { section = HostSection.Skills }
@@ -132,16 +134,16 @@ internal fun HostSettings(m: PaseoModel, host: Host) {
         val manage = m.info.hostAllows("daemon.manage")
         when {
             c == null -> Hint(m.status)
-            !read -> Hint("此设备没有主机设置读取权限")
+            !read -> Hint(ui("此设备没有主机设置读取权限"))
             else -> key(c, manage, selected) {
                 val scope = rememberCoroutineScope()
                 val edits = remember { HostEdits(m, c, scope) }
-                if (!manage) Hint("只读 · 当前设备没有主机管理权限", Modifier.padding(12.dp))
+                if (!manage) Hint(ui("只读 · 当前设备没有主机管理权限"), Modifier.padding(12.dp))
                 if (selected == HostSection.Skills) {
                     HostSkills(edits)
                 } else {
                     LaunchedEffect(edits) { edits.refresh() }
-                    if (!edits.busy) Line(I.Refresh, "刷新设置", "将放弃未保存的编辑") { edits.refresh() }
+                    if (!edits.busy) Line(I.Refresh, ui("刷新设置"), ui("将放弃未保存的编辑")) { edits.refresh() }
                     edits.Feedback()
                     edits.config?.let { config ->
                         key(config) {
@@ -170,8 +172,8 @@ internal fun HostEdits.setting(
     Line(I.Tune, label, hint, end = {
         if (editable) Toggle(label, checked) { next ->
             val change = patch(next)
-            confirm(if (next) "开启「$label」？" else "关闭「$label」？", hint) { save(change) }
-        } else Tag(if (checked) "开" else "关")
+            confirm(if (next) ui("开启「{0}」？", label) else ui("关闭「{0}」？", label), hint) { save(change) }
+        } else Tag(if (checked) ui("开") else ui("关"))
     })
 }
 
@@ -179,14 +181,14 @@ internal fun HostEdits.setting(
 private fun HostEdits.instructions(label: String, name: String, initial: String, allowBlank: Boolean) {
     Section(label)
     if (!info.hostAllows("daemon.manage")) {
-        Hint(initial.ifBlank { "未设置" }, Modifier.padding(12.dp))
+        Hint(initial.ifBlank { ui("未设置") }, Modifier.padding(12.dp))
         return
     }
     var draft by remember(initial) { mutableStateOf(initial) }
     Field(draft, label, multi = true) { if (!busy) draft = it }
     LinkButton(enabled = editable && draft != initial && (allowBlank || draft.isNotBlank()), onClick = {
-        confirm("保存$label？", "修改会影响此主机上的会话。") { save(json(name to draft)) }
-    }) { Text("保存$label") }
+        confirm(ui("保存{0}？", label), ui("修改会影响此主机上的会话。")) { save(json(name to draft)) }
+    }) { Text(ui("保存{0}", label)) }
 }
 
 @Composable
@@ -194,48 +196,48 @@ private fun HostToolSettings(edits: HostEdits, config: Json) = with(edits) {
     val modern = features.optBoolean("daemonToolsConfig")
     val tools = config.obj("tools")
     val enabled = tools.optBoolean("enabled", config.obj("mcp").optBoolean("injectIntoAgents", true))
-    setting("启用 Paseo 工具", "允许 Agent 使用主机提供的工具。", enabled) {
+    setting(ui("启用 Paseo 工具"), ui("允许 Agent 使用主机提供的工具。"), enabled) {
         if (modern) json("tools" to json("enabled" to it))
         else json("mcp" to json("injectIntoAgents" to it))
     }
     if (enabled) {
         val groups = mapOf(
-            "orchestration" to "编排会话与工作区",
-            "schedules" to "管理计划任务",
-            "changeRequests" to "管理变更请求",
-            "browser" to "操作主机浏览器",
+            "orchestration" to ui("编排会话与工作区"),
+            "schedules" to ui("管理计划任务"),
+            "changeRequests" to ui("管理变更请求"),
+            "browser" to ui("操作主机浏览器"),
         )
         for ((name, label) in groups) {
             if (!modern && name != "browser") continue
             val default = name != "browser" || config.obj("browserTools").optBoolean("enabled")
-            setting(label, "控制 Agent 是否可使用该组工具。", tools.obj("groups").optBoolean(name, default)) {
+            setting(label, ui("控制 Agent 是否可使用该组工具。"), tools.obj("groups").optBoolean(name, default)) {
                 if (modern) json("tools" to json("groups" to json(name to it)))
                 else json("browserTools" to json("enabled" to it))
             }
         }
     }
-    instructions("附加系统指令", "appendSystemPrompt", config.str("appendSystemPrompt"), true)
+    instructions(ui("附加系统指令"), "appendSystemPrompt", config.str("appendSystemPrompt"), true)
 }
 
 @Composable
 private fun HostRuntimeSettings(edits: HostEdits, config: Json) = with(edits) {
     if (features.optBoolean("idleRuntimeCleanupSetting"))
-        setting("清理空闲进程", "空闲一小时后停止符合条件的进程，保留会话。发送消息可恢复。", config.optBoolean("idleRuntimeCleanup", true)) {
+        setting(ui("清理空闲进程"), ui("空闲一小时后停止符合条件的进程，保留会话。发送消息可恢复。"), config.optBoolean("idleRuntimeCleanup", true)) {
             json("idleRuntimeCleanup" to it)
         }
     if (features.optBoolean("resumeOnStartupSetting")) {
         val resume = config.optBoolean("resumeOnStartup")
-        setting("重启后恢复任务", "自动向中断的 Agent 发送恢复指令，可能继续执行命令并产生费用。", resume) {
+        setting(ui("重启后恢复任务"), ui("自动向中断的 Agent 发送恢复指令，可能继续执行命令并产生费用。"), resume) {
             json("resumeOnStartup" to it)
         }
-        if (resume) instructions("恢复指令", "resumePrompt", config.str("resumePrompt", "Resume working."), false)
+        if (resume) instructions(ui("恢复指令"), "resumePrompt", config.str("resumePrompt", "Resume working."), false)
     }
     if (features.optBoolean("usageSetting"))
-        setting("用量统计", "主机读取各提供方的用量数据。", config.obj("usage").optBoolean("enabled", true)) {
+        setting(ui("用量统计"), ui("主机读取各提供方的用量数据。"), config.obj("usage").optBoolean("enabled", true)) {
             json("usage" to json("enabled" to it))
         }
     if (config.has("autoArchiveAfterMerge"))
-        setting("合并后自动归档", "PR 合并后自动归档没有未提交改动的工作区，影响此主机的所有项目。", config.optBoolean("autoArchiveAfterMerge")) {
+        setting(ui("合并后自动归档"), ui("PR 合并后自动归档没有未提交改动的工作区，影响此主机的所有项目。"), config.optBoolean("autoArchiveAfterMerge")) {
             json("autoArchiveAfterMerge" to it)
         }
 }

@@ -1,7 +1,7 @@
 // Only this file and the bundled mermaid build execute. Never mount diagram markup as live HTML.
 (async () => {
   const host = document.getElementById("diagram");
-  const fail = () => { host.textContent = "图表无法渲染，请返回查看原文"; };
+  const fail = () => { host.textContent = host.dataset.error; };
   window.addEventListener("error", fail);
   try {
     const dark = document.documentElement.classList.contains("dark");

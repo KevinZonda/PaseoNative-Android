@@ -103,13 +103,13 @@ internal fun ComposerFiles(
             if (loading) Spinner(Modifier.size(17.dp), strokeWidth = 2.dp)
             else files.firstOrNull()?.let { FilePreview(it, Modifier.size(23.dp)) }
             Text(
-                if (loading) "正在处理附件…" else "${files.size} 个附件",
+                if (loading) ui("正在处理附件…") else ui("{0} 个附件", files.size),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
             if (images > 0 && !loading)
-                Text("$images 张图片", fontSize = 13.sp, color = muted, maxLines = 1)
+                Text(ui("{0} 张图片", images), fontSize = 13.sp, color = muted, maxLines = 1)
             if (files.isNotEmpty()) {
                 val angle by
                     animateFloatAsState(
@@ -119,14 +119,14 @@ internal fun ComposerFiles(
                     )
                 Icon(
                     I.ExpandLess,
-                    if (expanded) "收起附件" else "管理附件",
+                    if (expanded) ui("收起附件") else ui("管理附件"),
                     Modifier.size(17.dp).rotate(angle),
                     tint = muted,
                 )
             }
         }
         if (expanded && short)
-            Sheet("附件", toggle) {
+            Sheet(ui("附件"), toggle) {
                 files.forEach { file ->
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 6.dp),
@@ -144,7 +144,7 @@ internal fun ComposerFiles(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (!locked) Action(I.Close, "移除 " + file.name) { remove(file) }
+                        if (!locked) Action(I.Close, ui("移除 ") + file.name) { remove(file) }
                     }
                 }
             }
@@ -176,7 +176,7 @@ internal fun ComposerFiles(
                                 )
                         }
                         if (!locked)
-                            Action(I.Close, "移除 " + file.name, Modifier.size(40.dp), muted) {
+                            Action(I.Close, ui("移除 ") + file.name, Modifier.size(40.dp), muted) {
                                 remove(file)
                             }
                     }
@@ -212,9 +212,9 @@ internal fun ComposerFiles(
                                         remove(file)
                                     }
                                 ) {
-                                    Text("移除", color = palette.error)
+                                    Text(ui("移除"), color = palette.error)
                                 }
-                            LinkButton(onClick = { selected = null }) { Text("完成") }
+                            LinkButton(onClick = { selected = null }) { Text(ui("完成")) }
                         }
                     }
                 }

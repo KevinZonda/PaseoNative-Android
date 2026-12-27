@@ -12,10 +12,12 @@ internal enum class ExplorerTab {
     Changes,
 }
 
-internal enum class ExplorerSort(val label: String) {
+internal enum class ExplorerSort(private val source: String) {
     Name("名称"),
     Modified("时间"),
-    Size("大小"),
+    Size("大小");
+
+    val label get() = ui(source)
 }
 
 internal data class PanelPosition(val index: Int = 0, val offset: Int = 0)
@@ -176,7 +178,7 @@ internal class WorkspaceTree(private val client: Daemon, private val cwd: String
                                     )
                                 val entries =
                                     response.optJSONObject("directory")?.rows("entries")
-                                        ?: error("当前主机不支持读取目录")
+                                        ?: error(ui("当前主机不支持读取目录"))
                                 FolderResult(
                                     withContext(Dispatchers.Default) {
                                         normalizeEntries(entries, cwd, path)
@@ -185,7 +187,7 @@ internal class WorkspaceTree(private val client: Daemon, private val cwd: String
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                FolderResult(error = e.message ?: "无法读取目录")
+                                FolderResult(error = e.message ?: ui("无法读取目录"))
                             }
                         folders[path] = folder
                         folder
@@ -204,7 +206,7 @@ internal class WorkspaceTree(private val client: Daemon, private val cwd: String
         fun appendFolder(parent: String, level: Int) {
             val folder = folders[parent]
             if (folder == null) {
-                add(TreeRow.Status(parent, level, "正在加载…"))
+                add(TreeRow.Status(parent, level, ui("正在加载…")))
                 return
             }
             if (folder.error != null) {
@@ -213,7 +215,7 @@ internal class WorkspaceTree(private val client: Daemon, private val cwd: String
             }
             val children =
                 sortedEntries(folder.entries, position.sort, position.descending, position.hidden)
-            if (children.isEmpty()) add(TreeRow.Status(parent, level, "空文件夹"))
+            if (children.isEmpty()) add(TreeRow.Status(parent, level, ui("空文件夹")))
             for (entry in children) {
                 add(TreeRow.Item(entry, level))
                 if (entry.directory && entry.path in position.expanded)
@@ -243,7 +245,7 @@ internal suspend fun Daemon.findWorkspaceFiles(cwd: String, query: String): List
                 "limit" to 100,
             ),
         )
-    check(reply.has("entries")) { "当前主机不支持文件搜索" }
+    check(reply.has("entries")) { ui("当前主机不支持文件搜索") }
     return normalizeEntries(reply.rows("entries"), cwd)
 }
 
@@ -278,8 +280,8 @@ internal class ExplorerChanges {
         error =
             payload.problem()
                 ?: when {
-                    payload.optBoolean("diffTooLarge") -> "改动过大，主机无法返回完整差异"
-                    !payload.has("files") -> "当前主机未返回文件列表"
+                    payload.optBoolean("diffTooLarge") -> ui("改动过大，主机无法返回完整差异")
+                    !payload.has("files") -> ui("当前主机未返回文件列表")
                     else -> null
                 }
         files = if (error == null) payload.rows("files").distinctBy { it.str("path") } else null
@@ -287,7 +289,7 @@ internal class ExplorerChanges {
 
     fun start(initial: Json) {
         id = initial.str("subscriptionId")
-        check(id.isNotBlank()) { "主机未返回改动订阅" }
+        check(id.isNotBlank()) { ui("主机未返回改动订阅") }
         accept(early[id] ?: initial)
         early.clear()
     }
@@ -295,7 +297,7 @@ internal class ExplorerChanges {
     suspend fun watch(client: Daemon, cwd: String) {
         try {
             val status = client.rpc("checkout_status_request", json("cwd" to cwd))
-            check(status.has("isGit")) { "当前主机不支持 Git 状态" }
+            check(status.has("isGit")) { ui("当前主机不支持 Git 状态") }
             git = status.getBoolean("isGit")
             if (git != true) return
             branch = status.str("currentBranch", "Detached HEAD")
@@ -313,7 +315,7 @@ internal class ExplorerChanges {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "无法读取改动"
+            error = e.message ?: ui("无法读取改动")
         } finally {
             if (id.isNotEmpty())
                 runCatching {

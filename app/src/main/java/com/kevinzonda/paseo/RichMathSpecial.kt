@@ -55,15 +55,15 @@ internal fun RichSpecial(source: String, language: String, size: Float, streamin
         .padding(horizontal = 14.dp).padding(bottom = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BasicText(title, Modifier.weight(1f), style = TextStyle(color = muted, fontSize = 13.sp))
-            if (canPreview) SpecialAction(if (html) "静态预览" else "查看图表") { preview = true }
-            if (source.length <= 96_000) SpecialAction("复制源码") {
+            if (canPreview) SpecialAction(if (html) ui("静态预览") else ui("查看图表")) { preview = true }
+            if (source.length <= 96_000) SpecialAction(ui("复制源码")) {
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, source))) }
             }
         }
         if (formula && !streaming) RichFormulaBlock(source, size)
         else RichSourceText(source, size)
         if (!streaming && (html || diagram) && !canPreview) {
-            BasicText("内容过大或包含不支持的指令，仅显示源码", Modifier.padding(top = 8.dp),
+            BasicText(ui("内容过大或包含不支持的指令，仅显示源码"), Modifier.padding(top = 8.dp),
                 style = TextStyle(color = muted, fontSize = 12.sp))
         }
     }
@@ -72,9 +72,9 @@ internal fun RichSpecial(source: String, language: String, size: Float, streamin
             Column(Modifier.fillMaxSize().background(if (LocalDark.current) Color(0xff1c1b1a) else Color.White)
                 .safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText(if (html) "HTML · 静态文本" else "Mermaid · 双指缩放", Modifier.weight(1f),
+                    BasicText(if (html) ui("HTML · 静态文本") else ui("Mermaid · 双指缩放"), Modifier.weight(1f),
                         style = TextStyle(color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium))
-                    SpecialAction("关闭") { preview = false }
+                    SpecialAction(ui("关闭")) { preview = false }
                 }
                 if (html) RichStaticPreview(source, size) else RichDiagramPreview(source)
             }

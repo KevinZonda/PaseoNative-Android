@@ -57,6 +57,7 @@ internal class NotificationController(private val model: PaseoModel) {
     fun visible(value: Boolean) {
         visible = value
         if (value) {
+            alerts.refreshChannelNames()
             canAlert = alerts.canReceive()
             if (model.notify && !canAlert) enable(false)
             else if (tracking && !alerts.allowed(SYNC_CHANNEL)) track(false)
@@ -83,7 +84,7 @@ internal class NotificationController(private val model: PaseoModel) {
 
     fun track(value: Boolean) {
         tracking = value && model.notify && alerts.allowed(SYNC_CHANNEL)
-        if (value && !tracking) model.error = "请在系统设置中允许任务进度通知"
+        if (value && !tracking) model.error = ui("请在系统设置中允许任务进度通知")
         model.prefs.edit { putBoolean("tracking", tracking) }
         if (!tracking) stopSync()
     }
@@ -228,7 +229,7 @@ internal class NotificationController(private val model: PaseoModel) {
                 ticket = route
                 return
             }
-            model.error = "提醒来自其他主机或已失效"
+            model.error = ui("提醒来自其他主机或已失效")
             return
         }
         ticket = route
@@ -241,13 +242,13 @@ internal class NotificationController(private val model: PaseoModel) {
         val origin = Triple(model.page, model.workspaceId, model.agentId)
         checking = model.act {
             val value = if (route.terminal) {
-                val workspace = model.spaces.find { it.id == route.space } ?: error("工作区已关闭")
+                val workspace = model.spaces.find { it.id == route.space } ?: error(ui("工作区已关闭"))
                 d.rpc("list_terminals_request",
                     json("workspaceId" to workspace.id, "cwd" to workspace.cwd))
-                    .rows("terminals").find(route::matchesTerminal) ?: error("终端已关闭或已移动")
+                    .rows("terminals").find(route::matchesTerminal) ?: error(ui("终端已关闭或已移动"))
             } else {
                 val agent = d.rpc("fetch_agent_request", json("agentId" to route.target)).obj("agent")
-                if (!route.matchesAgent(agent)) error("会话已移动或请求已经处理")
+                if (!route.matchesAgent(agent)) error(ui("会话已移动或请求已经处理"))
                 agent
             }
             if (model.daemon !== d || model.active?.uid != route.host || !model.notify ||

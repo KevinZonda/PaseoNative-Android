@@ -108,7 +108,7 @@ fun ChatIsland(
             Modifier.fillMaxSize().padding(horizontal = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Action(I.Menu, "切换会话", Modifier.background(fill, CircleShape), click = onDrawer)
+            Action(I.Menu, ui("切换会话"), Modifier.background(fill, CircleShape), click = onDrawer)
             Column(
                 Modifier.weight(1f).fillMaxHeight().tactile(onInfo).padding(horizontal = 8.dp),
                 verticalArrangement = Arrangement.Center,
@@ -132,9 +132,9 @@ fun ChatIsland(
                 val host = m.active?.name.orEmpty()
                 val caption =
                     when {
-                        !connected && cached > 0 -> "离线 · 缓存于 " + cacheTime(cached)
-                        !connected -> "离线 · 未缓存"
-                        m.loading -> "正在同步…"
+                        !connected && cached > 0 -> ui("离线 · 缓存于 ") + cacheTime(cached)
+                        !connected -> ui("离线 · 未缓存")
+                        m.loading -> ui("正在同步…")
                         else ->
                             listOf(project, host)
                                 .filter(String::isNotBlank)

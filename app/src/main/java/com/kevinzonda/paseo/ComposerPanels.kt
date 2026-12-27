@@ -44,7 +44,7 @@ internal fun ComposerMeter(window: ComposerUsage?, size: Dp, open: () -> Unit) {
     val track = muted.copy(alpha = .22f)
     Box(
         Modifier.size(size).tactile(open).semantics {
-            contentDescription = if (window == null) "上下文与用量，暂无窗口数据" else "上下文已用 ${window.percent}%"
+            contentDescription = if (window == null) ui("上下文与用量，暂无窗口数据") else ui("上下文已用 {0}%", window.percent)
             role = Role.Button
         },
         contentAlignment = Alignment.Center,
@@ -72,13 +72,13 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
     val context = composerUsage(usage)
     val number = remember { NumberFormat.getIntegerInstance(Locale.CHINA) }
     val metrics = a.rows("sessionMetrics")
-    Sheet("上下文窗口", close) {
+    Sheet(ui("上下文窗口"), close) {
         Column(
             Modifier.padding(horizontal = 19.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             if (context != null) {
-                Text("已使用 ${context.percent}%", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Text(ui("已使用 {0}%", context.percent), fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                 UsageBar(
                     progress = { context.fraction },
                     modifier = Modifier.fillMaxWidth(),
@@ -90,7 +90,7 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                         number.format(context.capacity) +
                         " tokens"
                 )
-            } else Hint("模型尚未报告上下文窗口用量")
+            } else Hint(ui("模型尚未报告上下文窗口用量"))
         }
         AgentQuota(m, a)
         Column(
@@ -100,12 +100,12 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
             fun token(field: String) = usage.tokenCount(field)?.let { number.format(it) }
             val lines =
                 listOfNotNull(
-                    token("inputTokens")?.let { "输入" to it },
-                    token("cachedInputTokens")?.let { "缓存输入" to it },
-                    token("outputTokens")?.let { "输出" to it },
+                    token("inputTokens")?.let { ui("输入") to it },
+                    token("cachedInputTokens")?.let { ui("缓存输入") to it },
+                    token("outputTokens")?.let { ui("输出") to it },
                 )
             if (lines.isNotEmpty()) {
-                Section("最近一轮 · tokens")
+                Section(ui("最近一轮 · tokens"))
                 lines.forEach { (label, value) -> UsageLine(label, value) }
             }
             val cost =
@@ -113,10 +113,10 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                     it.isFinite() && it >= 0
                 }
             if (cost != null || metrics.isNotEmpty()) {
-                Section("本次会话")
+                Section(ui("本次会话"))
                 if (cost != null && metrics.none { it.str("label").equals("cost", true) })
                     UsageLine(
-                        "费用",
+                        ui("费用"),
                         NumberFormat.getCurrencyInstance(Locale.US)
                             .apply { maximumFractionDigits = 6 }
                             .format(cost),
@@ -169,9 +169,9 @@ internal fun ModelPanel(
     val thoughts = config.thinking
     val available =
         listOfNotNull(
-            "model" to "模型",
-            if (thoughts.isNotEmpty()) "thinking" to "思考" else null,
-            if (modes.isNotEmpty()) "mode" to "权限" else null,
+            "model" to ui("模型"),
+            if (thoughts.isNotEmpty()) "thinking" to ui("思考") else null,
+            if (modes.isNotEmpty()) "mode" to ui("权限") else null,
         )
     val currentTab = tab.takeIf { t -> available.any { it.first == t } } ?: "model"
     val current =
@@ -210,7 +210,7 @@ internal fun ModelPanel(
             else -> m.agentAction("set_agent_model_request", args.put("modelId", id))
         }
     }
-    Sheet("模型与权限", close) {
+    Sheet(ui("模型与权限"), close) {
         Row(
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -222,7 +222,7 @@ internal fun ModelPanel(
                 fontWeight = FontWeight.Medium,
             )
             if (m.info.obj("features").opt("providerSwitching") == true)
-                LinkButton(onClick = { switch("provider") }) { Text("切换提供方", color = accent) }
+                LinkButton(onClick = { switch("provider") }) { Text(ui("切换提供方"), color = accent) }
         }
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -260,7 +260,7 @@ internal fun ModelPanel(
                         color = if (selected) accent else ink,
                     )
                     Text(
-                        selection ?: "默认",
+                        selection ?: ui("默认"),
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
                         color = muted,
@@ -271,7 +271,7 @@ internal fun ModelPanel(
             }
         }
         if (values.isEmpty())
-            Line(I.Refresh, "重新检测模型", "主机还没有返回可选模型") { m.loadProviders(config.agent.cwd) }
+            Line(I.Refresh, ui("重新检测模型"), ui("主机还没有返回可选模型")) { m.loadProviders(config.agent.cwd) }
         values.forEach { opt ->
             val selected = current == opt.id
             val unattended = currentTab == "mode" && opt.optBoolean("isUnattended")
@@ -287,7 +287,7 @@ internal fun ModelPanel(
         }
     }
     confirm?.let { choice ->
-        Confirm("切换到无人值守模式？", "该模式可能允许模型在无需逐项确认的情况下执行操作。", { confirm = null }, "切换") {
+        Confirm(ui("切换到无人值守模式？"), ui("该模式可能允许模型在无需逐项确认的情况下执行操作。"), { confirm = null }, ui("切换")) {
             if (currentTab == "mode") apply(choice.id)
         }
     }

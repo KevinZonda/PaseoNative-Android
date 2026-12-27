@@ -88,8 +88,8 @@ class TaskSyncService : Service() {
         val stop = PendingIntent.getService(this, 0,
             Intent(this, TaskSyncService::class.java).setAction(STOP_ACTION),
             PendingIntent.FLAG_IMMUTABLE)
-        val title = if (current.reconnecting) "正在重新连接主机" else "${current.tasks.size} 个任务运行中"
-        val detail = if (current.reconnecting) "连接中断，正在恢复进度同步"
+        val title = if (current.reconnecting) ui("正在重新连接主机") else ui("{0} 个任务运行中", current.tasks.size)
+        val detail = if (current.reconnecting) ui("连接中断，正在恢复进度同步")
             else current.tasks.take(5).joinToString("\n")
         val builder = Notification.Builder(this, SYNC_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(title)
@@ -101,7 +101,7 @@ class TaskSyncService : Service() {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setWhen(started).setUsesChronometer(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(null, "停止跟踪", stop)
+            .addAction(Notification.Action.Builder(null, ui("停止跟踪"), stop)
                 .setAuthenticationRequired(true).build())
         // Promotion is requested only during explicit ongoing monitoring, never for chat alerts.
         if (Build.VERSION.SDK_INT >= 36 && Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1 &&

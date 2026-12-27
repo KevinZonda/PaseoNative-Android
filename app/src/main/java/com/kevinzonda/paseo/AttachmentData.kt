@@ -38,10 +38,10 @@ internal fun fileLimit(mime: String) = (if (mime in imageMimes) 3 else 16) * FIL
 internal fun readAttachment(input: InputStream, mime: String, inlineBytes: Int = 0): ByteArray {
     val limit = fileLimit(mime)
     val bytes = input.readNBytes(limit + 1)
-    require(bytes.isNotEmpty()) { "文件为空，请重新选择" }
-    require(bytes.size <= limit) { "单个附件上限为 ${limit / FILE_MIB} MiB" }
+    require(bytes.isNotEmpty()) { ui("文件为空，请重新选择") }
+    require(bytes.size <= limit) { ui("单个附件上限为 {0} MiB", limit / FILE_MIB) }
     if (mime in imageMimes) {
-        require(inlineBytes + 4 * ((bytes.size + 2) / 3) <= 10 * FILE_MIB) { "图片总量过大，请减少附件" }
+        require(inlineBytes + 4 * ((bytes.size + 2) / 3) <= 10 * FILE_MIB) { ui("图片总量过大，请减少附件") }
     }
     return bytes
 }
@@ -53,7 +53,7 @@ internal fun addSelections(
 ): List<String> {
     val combined = (selected + offered).distinct()
     require(combined.size <= remaining) {
-        "最多可添加 $FILE_LIMIT 个附件，还可选 ${(remaining - selected.size).coerceAtLeast(0)} 个"
+        ui("最多可添加 {0} 个附件，还可选 {1} 个", FILE_LIMIT, (remaining - selected.size).coerceAtLeast(0))
     }
     return combined
 }
@@ -64,7 +64,7 @@ internal sealed class PendingFile(val name: String, val mime: String) {
     // Already on this host. Preserve the full attachment, including image role and review context.
     class Remote(val attachment: Json) :
         PendingFile(
-            attachment.str("fileName", attachment.str("title", attachment.str("type", "附件"))),
+            attachment.str("fileName", attachment.str("title", attachment.str("type", ui("附件")))),
             attachment.str("mimeType"),
         )
 
@@ -73,7 +73,7 @@ internal sealed class PendingFile(val name: String, val mime: String) {
     class Document(name: String, mime: String, val uri: String, private val digest: ByteArray) :
         PendingFile(name, mime) {
         fun verify(bytes: ByteArray) {
-            require(digest.contentEquals(attachmentDigest(bytes))) { "文件已变化，请移除并重新选择" }
+            require(digest.contentEquals(attachmentDigest(bytes))) { ui("文件已变化，请移除并重新选择") }
         }
     }
 }
@@ -179,7 +179,7 @@ internal fun ContentResolver.recentAttachments(): List<GalleryItem> {
 }
 
 private fun ContentResolver.readDocument(uri: String, mime: String, used: Int = 0) =
-    openInputStream(uri.toUri())?.use { readAttachment(it, mime, used) } ?: error("无法打开文件")
+    openInputStream(uri.toUri())?.use { readAttachment(it, mime, used) } ?: error(ui("无法打开文件"))
 
 // The system camera may always return a full resolution JPEG. Resample only these captures,
 // respecting EXIF orientation. Existing library and SAF files are never silently modified.
@@ -210,14 +210,14 @@ internal suspend fun Context.stageAttachments(
     captures: List<String>,
 ): List<PendingFile> =
     withContext(Dispatchers.IO) {
-        require(existing.size + chosen.size <= FILE_LIMIT) { "最多可添加 $FILE_LIMIT 个附件" }
+        require(existing.size + chosen.size <= FILE_LIMIT) { ui("最多可添加 {0} 个附件", FILE_LIMIT) }
         var used = existing.filterIsInstance<PendingFile.Photo>().sumOf { it.data.length }
         val resolver = contentResolver
         val cameraUris = captures.map { photoUri(it).toString() }
         chosen.map { uri ->
             ensureActive()
             val captured = uri in cameraUris
-            require(captured || pickerUriAllowed(uri.toUri())) { "请选择有效的本地文件" }
+            require(captured || pickerUriAllowed(uri.toUri())) { ui("请选择有效的本地文件") }
             val meta = resolver.describeAttachment(uri)
             val name = if (captured) "拍摄-${meta.name.take(8)}.jpg" else meta.name
             val mime = if (captured) "image/jpeg" else meta.mime
@@ -273,7 +273,7 @@ internal suspend fun packageAttachments(
                         try {
                             read(file).also(file::verify)
                         } catch (e: Exception) {
-                            throw IllegalStateException("${file.name} 无法读取或已更改，请重新选择", e)
+                            throw IllegalStateException(ui("{0} 无法读取或已更改，请重新选择", file.name), e)
                         }
                     }
                 attachments.put(upload(file.name, file.mime, data))

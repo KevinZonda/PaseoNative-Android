@@ -49,7 +49,7 @@ private val publicClient by lazy {
                 override fun lookup(hostname: String): List<InetAddress> {
                     val addresses = Dns.SYSTEM.lookup(hostname)
                     if (addresses.isEmpty() || !addresses.all(::richPublicAddress))
-                        throw UnknownHostException("禁止访问本地或专用地址")
+                        throw UnknownHostException(ui("禁止访问本地或专用地址"))
                     return addresses
                 }
             }
@@ -64,7 +64,7 @@ internal suspend fun loadPublicRich(path: String, limit: Int): RichData =
         if (url.host.contains(':') || url.host.all { it.isDigit() || it == '.' }) {
             val address = runCatching { InetAddress.getByName(url.host) }.getOrNull()
             if (address == null || !richPublicAddress(address)) {
-                continuation.resumeWithException(IOException("禁止加载本地或专用地址"))
+                continuation.resumeWithException(IOException(ui("禁止加载本地或专用地址")))
                 return@suspendCancellableCoroutine
             }
         }
@@ -73,7 +73,7 @@ internal suspend fun loadPublicRich(path: String, limit: Int): RichData =
         call.enqueue(
             object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWithException(IOException("无法连接公网资源，请检查网络和地址"))
+                    continuation.resumeWithException(IOException(ui("无法连接公网资源，请检查网络和地址")))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -81,8 +81,8 @@ internal suspend fun loadPublicRich(path: String, limit: Int): RichData =
                         runCatching {
                             response.use {
                                 if (!it.isSuccessful)
-                                    throw IOException("公网资源不可用（HTTP " + it.code + "）")
-                                val body = it.body ?: throw IOException("未收到文件")
+                                    throw IOException(ui("公网资源不可用（HTTP ") + it.code + "）")
+                                val body = it.body ?: throw IOException(ui("未收到文件"))
                                 if (body.contentLength() > limit) throw tooLarge(limit)
                                 val source = body.source()
                                 val buffer = Buffer()

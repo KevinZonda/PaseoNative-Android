@@ -87,13 +87,13 @@ internal fun ShareDeviceInvite(invite: DeviceInvite, close: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("一次性邀请 · ${stamp(invite.expiry.toString())} 到期")
-                qr?.let { Image(it.asImageBitmap(), "邀请二维码", Modifier.fillMaxWidth().aspectRatio(1f)) }
-                Hint("仅交给受信任的人。可在添加主机时扫码或粘贴链接。关闭后无法再次查看，未使用的邀请仍可撤销。")
+                Text(ui("一次性邀请 · {0} 到期", stamp(invite.expiry.toString())))
+                qr?.let { Image(it.asImageBitmap(), ui("邀请二维码"), Modifier.fillMaxWidth().aspectRatio(1f)) }
+                Hint(ui("仅交给受信任的人。可在添加主机时扫码或粘贴链接。关闭后无法再次查看，未使用的邀请仍可撤销。"))
                 if (invite.link.startsWith("tcp:") && !invite.link.contains("?ssl=true&"))
-                    Text("此直连地址不加密，请仅在受信任的网络中使用。", color = palette.error)
+                    Text(ui("此直连地址不加密，请仅在受信任的网络中使用。"), color = palette.error)
                 if (message.isNotBlank()) Hint(message)
-                Cta("复制邀请链接") {
+                Cta(ui("复制邀请链接")) {
                     if (Instant.now() >= invite.expiry) close()
                     else message = runCatching {
                         val clip = ClipData.newPlainText("Paseo", invite.link)
@@ -101,10 +101,10 @@ internal fun ShareDeviceInvite(invite: DeviceInvite, close: () -> Unit) {
                             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
                         }
                         checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
-                        "已复制。分享后请清空剪贴板。"
-                    }.getOrDefault("复制失败，请扫码。")
+                        ui("已复制。分享后请清空剪贴板。")
+                    }.getOrDefault(ui("复制失败，请扫码。"))
                 }
-                LinkButton(onClick = close) { Text("关闭") }
+                LinkButton(onClick = close) { Text(ui("关闭")) }
             }
         }
     }

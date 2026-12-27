@@ -74,7 +74,7 @@ internal fun agentHeartbeats(rows: List<Json>, agentId: String): List<Json> =
     )
 
 internal fun backgroundItems(payload: Json, agentId: String): List<Json> {
-    require(payload.str("agentId") == agentId) { "后台任务与当前会话不匹配" }
+    require(payload.str("agentId") == agentId) { ui("后台任务与当前会话不匹配") }
     return payload.rows("items").filter { it.id.isNotBlank() && it.str("kind") != "heartbeat" }
 }
 
@@ -129,7 +129,7 @@ internal suspend fun archiveChildren(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failure = e.message ?: "请求失败"
+            failure = e.message ?: ui("请求失败")
         }
     }
     val ids = selection.provider.intersect(current().provider.toSet())
@@ -138,7 +138,7 @@ internal suspend fun archiveChildren(
             "agent.provider_subagents.archive.request",
             json("parentAgentId" to parent, "subagentIds" to JSONArray(ids)),
         )
-        require(reply.str("parentAgentId") == parent) { "主机返回的父会话不匹配" }
+        require(reply.str("parentAgentId") == parent) { ui("主机返回的父会话不匹配") }
         reply.rows("archived").filter { it.str("archivedAt").isNotBlank() }
             .map { it.str("subagentId") }.intersect(ids).forEach {
                 removed(it, false)
@@ -152,13 +152,13 @@ internal suspend fun archiveChildren(
         if (fresh.id != id || !fresh.managedChild(server, parent) || !fresh.finishedManaged ||
             id !in current().managed) return@attempt
         val reply = rpc("archive_agent_request", json("agentId" to id))
-        require(reply.str("agentId") == id && reply.str("archivedAt").isNotBlank()) { "主机未确认归档" }
+        require(reply.str("agentId") == id && reply.str("archivedAt").isNotBlank()) { ui("主机未确认归档") }
         removed(id, true)
         archived++
     }
     return listOfNotNull(
-        "已归档 $archived 个",
-        if (archived < selection.size) "${selection.size - archived} 个未归档" else null,
+        ui("已归档 {0} 个", archived),
+        if (archived < selection.size) ui("{0} 个未归档", selection.size - archived) else null,
         failure.take(150).ifBlank { null },
     ).joinToString(" · ")
 }

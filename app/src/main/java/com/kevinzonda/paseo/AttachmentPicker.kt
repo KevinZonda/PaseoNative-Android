@@ -78,7 +78,7 @@ internal fun AttachmentPicker(
                 withContext(Dispatchers.IO) {
                     selected.map { uri ->
                         runCatching { resolver.describeAttachment(uri) }
-                            .getOrElse { GalleryItem(uri, "文件不可用", "", -1) }
+                            .getOrElse { GalleryItem(uri, ui("文件不可用"), "", -1) }
                     }
                 }
         }
@@ -127,7 +127,7 @@ internal fun AttachmentPicker(
         }
     }
     fun accept(uris: List<Uri>) {
-        if (uris.any { !context.pickerUriAllowed(it) }) notice = "请选择有效的本地文件"
+        if (uris.any { !context.pickerUriAllowed(it) }) notice = ui("请选择有效的本地文件")
         else add(uris.map { it.toString() })
     }
     fun toggle(uri: String) {
@@ -148,7 +148,7 @@ internal fun AttachmentPicker(
     val mediaPermission =
         rememberLauncherForActivityResult(RequestMultiplePermissions()) {
             generation++
-            if (!it.values.any { value -> value }) notice = "可通过系统相册选择，无需开放图库"
+            if (!it.values.any { value -> value }) notice = ui("可通过系统相册选择，无需开放图库")
         }
     val takePhoto =
         rememberLauncherForActivityResult(TakePicture()) { ok ->
@@ -161,7 +161,7 @@ internal fun AttachmentPicker(
                     add(listOf(context.photoUri(id).toString()))
                 } else {
                     file.delete()
-                    if (ok) notice = "未获取照片，请重试"
+                    if (ok) notice = ui("未获取照片，请重试")
                 }
             }
         }
@@ -176,21 +176,21 @@ internal fun AttachmentPicker(
             .onFailure {
                 context.photoFile(id).delete()
                 pending = null
-                notice = "没有可用的相机，请从相册选择"
+                notice = ui("没有可用的相机，请从相册选择")
             }
     }
     val cameraPermission =
         rememberLauncherForActivityResult(RequestPermission()) {
             generation++
-            if (it) shoot() else notice = "相机未授权，可从相册或文件选择"
+            if (it) shoot() else notice = ui("相机未授权，可从相册或文件选择")
         }
     fun launchPicker(open: () -> Unit) {
         if (working || closing) return
         if (selected.size >= remaining) {
-            notice = "已达 $FILE_LIMIT 个附件上限"
+            notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
             return
         }
-        runCatching(open).onFailure { notice = "无法打开选择器" }
+        runCatching(open).onFailure { notice = ui("无法打开选择器") }
     }
 
     var importJob by remember { mutableStateOf<Job?>(null) }
@@ -211,9 +211,9 @@ internal fun AttachmentPicker(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalArgumentException) {
-                notice = e.message ?: "附件无法读取"
+                notice = e.message ?: ui("附件无法读取")
             } catch (_: Exception) {
-                notice = "附件无法读取或授权已过期，请重新选择"
+                notice = ui("附件无法读取或授权已过期，请重新选择")
             } finally {
                 working = false
             }

@@ -58,7 +58,7 @@ internal class SentDocuments {
 internal fun UploadedDocuments(m: PaseoModel, entry: Entry) {
     val files = m.sentDocuments.forItem(entry.item)
     if (files.isEmpty() && entry.text.isBlank() && entry.item.rows("images").isEmpty())
-        Hint("未提供附件详情")
+        Hint(ui("未提供附件详情"))
     files.forEach { file ->
         val path = file.str("path")
         val name = file.str("fileName").safeAttachmentName()
@@ -86,7 +86,7 @@ internal fun UploadedDocuments(m: PaseoModel, entry: Entry) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (canOpen) Icon(I.ChevronRight, "查看文件", Modifier.size(17.dp), muted)
+            if (canOpen) Icon(I.ChevronRight, ui("查看文件"), Modifier.size(17.dp), muted)
         }
     }
 }

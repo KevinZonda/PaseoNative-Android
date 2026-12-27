@@ -210,7 +210,7 @@ internal fun PaseoSheet(
         showDragHandle = true,
         nestedScrollEnabled = true,
         scrollableContent = scrollable,
-        dismissDescription = "关闭面板",
+        dismissDescription = ui("关闭面板"),
         titleContent =
             title?.let { heading ->
                 @Composable {
@@ -276,7 +276,7 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
                     style = CouiButtonStyle.Transparent,
                     colors = CouiButtonDefaults.transparentColors().copy(content = palette.surface),
                 ) {
-                    com.itos.coui.text.Text(text = "关闭", kind = CouiTextKind.Button)
+                    com.itos.coui.text.Text(text = ui("关闭"), kind = CouiTextKind.Button)
                 }
             }
         }

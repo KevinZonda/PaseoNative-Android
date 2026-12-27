@@ -21,16 +21,24 @@ internal class SessionNotifications(private val app: Application, private val st
     private val posted = mutableMapOf<String, Long>()
     private val tickets = linkedMapOf<String, AlertRoute>()
 
+    private var channelLocale: java.util.Locale? = null
+
     init {
         runCatching {
             JSONArray(storage.load(TICKETS).ifBlank { "[]" }).objects().forEach { j ->
                 tickets[j.str("token")] = AlertRoute.read(j)
             }
         }
+        refreshChannelNames()
+    }
+
+    fun refreshChannelNames() {
+        if (channelLocale == uiLocale) return
+        channelLocale = uiLocale
         manager.createNotificationChannels(listOf(
-            NotificationChannel(MESSAGES, "任务完成", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(ACTIONS, "需要处理", NotificationManager.IMPORTANCE_HIGH),
-            NotificationChannel(SYNC_CHANNEL, "任务进度", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(MESSAGES, ui("任务完成"), NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(ACTIONS, ui("需要处理"), NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(SYNC_CHANNEL, ui("任务进度"), NotificationManager.IMPORTANCE_LOW),
         ))
     }
 
@@ -57,7 +65,7 @@ internal class SessionNotifications(private val app: Application, private val st
         val notification = Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Paseo Native")
-            .setContentText("$count 个任务有更新")
+            .setContentText(ui("{0} 个任务有更新", count))
             .setGroup(group).setGroupSummary(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
@@ -98,15 +106,15 @@ internal class SessionNotifications(private val app: Application, private val st
             .setCategory(if (a.urgent) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(Notification.Builder(app, channel).setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Paseo Native").setContentText("有新的任务消息").build())
+                .setContentTitle("Paseo Native").setContentText(ui("有新的任务消息")).build())
             .setContentTitle(a.title).setContentText(a.body).setSubText(a.location)
             .setStyle(Notification.BigTextStyle().bigText(a.body))
             .setGroup(route.group).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
             .setAutoCancel(true).setContentIntent(tap)
         val label = when {
-            a.review && route.request.isNotBlank() -> "核对请求"
-            route.terminal -> "打开终端"
-            else -> "打开会话"
+            a.review && route.request.isNotBlank() -> ui("核对请求")
+            route.terminal -> ui("打开终端")
+            else -> ui("打开会话")
         }
         builder.addAction(Notification.Action.Builder(null, label, tap)
             .setAuthenticationRequired(true).build())

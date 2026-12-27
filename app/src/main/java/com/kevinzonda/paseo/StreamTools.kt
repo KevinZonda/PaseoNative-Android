@@ -31,7 +31,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal enum class ToolKind(val label: String) {
+internal enum class ToolKind(private val source: String) {
     Command("执行命令"),
     Read("读取"),
     Write("写入"),
@@ -41,7 +41,9 @@ internal enum class ToolKind(val label: String) {
     Setup("准备工作树"),
     Agent("子代理"),
     Plan("更新计划"),
-    Other("工具调用"),
+    Other("工具调用");
+
+    val label get() = ui(source)
 }
 
 private fun ToolKind.icon(): ImageVector =
@@ -104,11 +106,11 @@ internal fun toolSummary(tools: List<Entry>): String {
             val writes = n(ToolKind.Write) + n(ToolKind.Edit)
             val searches = n(ToolKind.Search) + n(ToolKind.Fetch)
             val other = tools.size - commands - reads - writes - searches
-            if (commands > 0) add("$commands 条命令")
-            if (reads > 0) add("$reads 次读取")
-            if (writes > 0) add("$writes 次修改")
-            if (searches > 0) add("$searches 次检索")
-            if (other > 0) add("$other 次其他操作")
+            if (commands > 0) add(ui("{0} 条命令", commands))
+            if (reads > 0) add(ui("{0} 次读取", reads))
+            if (writes > 0) add(ui("{0} 次修改", writes))
+            if (searches > 0) add(ui("{0} 次检索", searches))
+            if (other > 0) add(ui("{0} 次其他操作", other))
         }
         .joinToString(" · ")
 }
@@ -120,17 +122,17 @@ private val Entry.status
 private fun ToolStatus(status: String, connected: Boolean) {
     when (status) {
         "running" ->
-            if (!connected) Icon(I.CloudOff, "断线前运行中", Modifier.size(15.dp), tint = muted)
+            if (!connected) Icon(I.CloudOff, ui("断线前运行中"), Modifier.size(15.dp), tint = muted)
             else if (LocalMotion.current)
                 Spinner(
-                    Modifier.size(14.dp).semantics { contentDescription = "运行中" },
+                    Modifier.size(14.dp).semantics { contentDescription = ui("运行中") },
                     strokeWidth = 1.8.dp,
                     color = accent,
                 )
-            else Icon(I.Schedule, "运行中", Modifier.size(15.dp), tint = accent)
-        "failed" -> Icon(I.ErrorOutline, "失败", Modifier.size(16.dp), tint = palette.error)
-        "canceled" -> Icon(I.Block, "已取消", Modifier.size(15.dp), tint = muted)
-        "completed" -> Icon(I.Check, "完成", Modifier.size(15.dp), tint = green)
+            else Icon(I.Schedule, ui("运行中"), Modifier.size(15.dp), tint = accent)
+        "failed" -> Icon(I.ErrorOutline, ui("失败"), Modifier.size(16.dp), tint = palette.error)
+        "canceled" -> Icon(I.Block, ui("已取消"), Modifier.size(15.dp), tint = muted)
+        "completed" -> Icon(I.Check, ui("完成"), Modifier.size(15.dp), tint = green)
     }
 }
 
@@ -150,13 +152,13 @@ internal fun StreamDisclosure(
         animateFloatAsState(
             if (expanded && !leaf) 90f else 0f,
             tween(if (LocalMotion.current) 170 else 0),
-            label = "工具详情",
+            label = ui("工具详情"),
         )
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 42.dp)
             .semantics {
-                if (!leaf) stateDescription = if (expanded) "已展开" else "已收起"
+                if (!leaf) stateDescription = if (expanded) ui("已展开") else ui("已收起")
             }
             .clickable(onClick = click)
             .padding(vertical = 5.dp),
@@ -216,11 +218,11 @@ internal fun StreamToolGroup(
     val failures = entries.count { it.status == "failed" }
     val canceled = entries.count { it.status == "canceled" }
     val detail = buildList {
-        if (failures > 0) add("$failures 项失败")
-        if (canceled > 0) add("$canceled 项取消")
+        if (failures > 0) add(ui("{0} 项失败", failures))
+        if (canceled > 0) add(ui("{0} 项取消", canceled))
         if (active != null) {
             val kind = toolKind(active)
-            add((if (connected) "正在" else "断线前正在") + kind.label + " " + toolSubject(active, kind))
+            add((if (connected) ui("正在") else ui("断线前正在")) + kind.label + " " + toolSubject(active, kind))
         }
     }
         .joinToString(" · ")
@@ -256,7 +258,7 @@ internal fun StreamToolGroup(
                             focus = ""
                         }
                     ) {
-                        Text("从头查看整组操作")
+                        Text(ui("从头查看整组操作"))
                     }
                 } else {
                     entries.take(visible).forEach { e ->
@@ -269,7 +271,7 @@ internal fun StreamToolGroup(
                                 visible += 24
                             }
                         ) {
-                            Text("再显示 " + minOf(24, entries.size - visible) + " 项")
+                            Text(ui("再显示 ") + minOf(24, entries.size - visible) + ui(" 项"))
                         }
                 }
             }
@@ -297,11 +299,11 @@ private fun ToolEntry(
             row.status != "canceled"
     val label =
         when {
-            row.status == "failed" -> "失败"
-            row.status == "canceled" -> "已取消"
-            row.status == "running" && !connected -> "断线前运行中"
-            kind == ToolKind.Agent && row.status == "completed" -> "已启动"
-            row.status == "running" -> "运行中"
+            row.status == "failed" -> ui("失败")
+            row.status == "canceled" -> ui("已取消")
+            row.status == "running" && !connected -> ui("断线前运行中")
+            kind == ToolKind.Agent && row.status == "completed" -> ui("已启动")
+            row.status == "running" -> ui("运行中")
             else -> ""
         }
     Column {
@@ -340,7 +342,7 @@ private fun ToolEntry(
                     .padding(13.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (chunks.isEmpty()) Hint("此操作没有返回详情")
+                if (chunks.isEmpty()) Hint(ui("此操作没有返回详情"))
                 chunks.forEach { section ->
                     Column {
                         Hint(section.title)
@@ -370,7 +372,7 @@ internal data class ToolSection(
     val error: Boolean = false,
 )
 
-private fun String.limitTo(n: Int) = if (length <= n) this else take(n) + "\n… 已截断"
+private fun String.limitTo(n: Int) = if (length <= n) this else take(n) + ui("\n… 已截断")
 
 // Render protocol values by meaning. Arbitrary MCP payloads may contain secrets and large blobs,
 // so do not dump unknown maps or log them. Display the provider's human-readable result only.
@@ -381,7 +383,7 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
         val text = body.limitTo(24000)
         val bounded =
             if (text.count { it == '\n' } >= 700)
-                text.lineSequence().take(700).joinToString("\n") + "\n… 仅显示前 700 行"
+                text.lineSequence().take(700).joinToString("\n") + ui("\n… 仅显示前 700 行")
             else text
         add(ToolSection(title, bounded, diff, error))
     }
@@ -401,20 +403,20 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
         }
     when (d.str("type")) {
         "shell" -> {
-            section("目录", d.str("cwd"))
-            section("命令", d.str("command"))
-            section("输出", d.str("output"))
-            section("退出码", d.str("exitCode"))
+            section(ui("目录"), d.str("cwd"))
+            section(ui("命令"), d.str("command"))
+            section(ui("输出"), d.str("output"))
+            section(ui("退出码"), d.str("exitCode"))
         }
         "read",
         "write",
         "edit" -> {
-            section("文件", d.str("filePath", d.str("path")))
-            if (!d.isNull("offset")) section("起始行", d.str("offset"))
-            if (!d.isNull("limit")) section("行数上限", d.str("limit"))
-            section("内容", d.str("content"))
+            section(ui("文件"), d.str("filePath", d.str("path")))
+            if (!d.isNull("offset")) section(ui("起始行"), d.str("offset"))
+            if (!d.isNull("limit")) section(ui("行数上限"), d.str("limit"))
+            section(ui("内容"), d.str("content"))
             val diff = d.str("unifiedDiff")
-            if (diff.isNotEmpty()) section("代码变更", diff, true)
+            if (diff.isNotEmpty()) section(ui("代码变更"), diff, true)
             else if (!d.isNull("oldString") || !d.isNull("newString")) {
                 fun block(k: String, prefix: String): String {
                     val source = d.optString(k, "")
@@ -422,7 +424,7 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
                     return source.limitTo(11000).lineSequence().joinToString("\n") { prefix + it }
                 }
                 section(
-                    "替换片段",
+                    ui("替换片段"),
                     listOf(block("oldString", "- "), block("newString", "+ "))
                         .filter { it.isNotEmpty() }
                         .joinToString("\n"),
@@ -431,50 +433,50 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
             }
         }
         "search" -> {
-            section("搜索", d.str("query"))
+            section(ui("搜索"), d.str("query"))
             val count = buildList {
-                if (!d.isNull("numFiles")) add(d.str("numFiles") + " 个文件")
-                if (!d.isNull("numMatches")) add(d.str("numMatches") + " 处匹配")
+                if (!d.isNull("numFiles")) add(d.str("numFiles") + ui(" 个文件"))
+                if (!d.isNull("numMatches")) add(d.str("numMatches") + ui(" 处匹配"))
                 if (!d.isNull("durationMs")) add(d.str("durationMs") + " ms")
-                else if (!d.isNull("durationSeconds")) add(d.str("durationSeconds") + " 秒")
+                else if (!d.isNull("durationSeconds")) add(d.str("durationSeconds") + ui(" 秒"))
             }
-            section("统计", count.joinToString(" · "))
-            section("匹配文件", d.values("filePaths").take(80).joinToString("\n"))
-            section("结果", d.str("content"))
+            section(ui("统计"), count.joinToString(" · "))
+            section(ui("匹配文件"), d.values("filePaths").take(80).joinToString("\n"))
+            section(ui("结果"), d.str("content"))
             section(
-                "网页",
+                ui("网页"),
                 d.rows("webResults").take(30).joinToString("\n\n") {
                     it.str("title") + "\n" + it.str("url")
                 },
             )
-            if (d.optBoolean("truncated")) section("范围", "主机仅返回了部分结果")
+            if (d.optBoolean("truncated")) section(ui("范围"), ui("主机仅返回了部分结果"))
         }
         "fetch" -> {
-            section("地址", d.str("url"))
-            section("结果", d.str("result"))
+            section(ui("地址"), d.str("url"))
+            section(ui("结果"), d.str("result"))
             section("HTTP", d.str("code"))
         }
         "worktree_setup" -> {
-            section("工作树", d.str("worktreePath"))
-            section("分支", d.str("branchName"))
-            section("命令", d.rows("commands").take(100).joinToString("\n") { it.str("command") })
-            section("日志", d.str("log"))
+            section(ui("工作树"), d.str("worktreePath"))
+            section(ui("分支"), d.str("branchName"))
+            section(ui("命令"), d.rows("commands").take(100).joinToString("\n") { it.str("command") })
+            section(ui("日志"), d.str("log"))
         }
         "sub_agent" -> {
-            section("任务", d.str("description"))
-            section("角色", d.str("subAgentType"))
-            section("子会话", d.str("childSessionId"))
+            section(ui("任务"), d.str("description"))
+            section(ui("角色"), d.str("subAgentType"))
+            section(ui("子会话"), d.str("childSessionId"))
         }
         "plan",
-        "plain_text" -> section(d.str("label", "详情"), d.str("text"))
+        "plain_text" -> section(d.str("label", ui("详情")), d.str("text"))
         else -> {
-            section("工具", item.str("name"))
-            section("输入", describe(d.opt("input")))
-            section("输出", describe(d.opt("output")))
+            section(ui("工具"), item.str("name"))
+            section(ui("输入"), describe(d.opt("input")))
+            section(ui("输出"), describe(d.opt("output")))
         }
     }
     if (item.str("status") == "failed")
-        section("失败原因", describe(item.opt("error")).ifBlank { "主机未提供错误说明" }, error = true)
+        section(ui("失败原因"), describe(item.opt("error")).ifBlank { ui("主机未提供错误说明") }, error = true)
 }
 
 @Composable

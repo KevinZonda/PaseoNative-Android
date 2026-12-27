@@ -39,13 +39,13 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp) {
     val approval = status == "approval"
     val name =
         when (status) {
-            "running" -> "运行中"
-            "approval" -> "等待审批"
-            "unread" -> "未读"
-            "offline" -> "离线"
-            "error" -> "失败"
-            "completed" -> "已完成"
-            else -> "空闲"
+            "running" -> ui("运行中")
+            "approval" -> ui("等待审批")
+            "unread" -> ui("未读")
+            "offline" -> ui("离线")
+            "error" -> ui("失败")
+            "completed" -> ui("已完成")
+            else -> ui("空闲")
         }
     val color =
         when (status) {

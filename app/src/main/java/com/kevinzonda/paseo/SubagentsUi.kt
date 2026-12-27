@@ -86,11 +86,11 @@ fun SubagentDock(
         }
     val label =
         when (signal) {
-            "offline" -> "子代理 · 离线"
-            "running" -> "$running 个运行中"
-            "error" -> "$failed 个失败"
-            "completed" -> "已完成"
-            else -> "子代理 · ${children.size + managed.size}"
+            "offline" -> ui("子代理 · 离线")
+            "running" -> ui("{0} 个运行中", running)
+            "error" -> ui("{0} 个失败", failed)
+            "completed" -> ui("已完成")
+            else -> ui("子代理 · {0}", children.size + managed.size)
         }
     val maxWidth = (LocalConfiguration.current.screenWidthDp / 2 - 48).coerceAtLeast(96).dp
     val motion = LocalMotion.current
@@ -108,7 +108,7 @@ fun SubagentDock(
                 .tactile { state.showList() }
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    stateDescription = "子代理，$label"
+                    stateDescription = ui("子代理，{0}", label)
                 }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -141,17 +141,17 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("子代理", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
+                Text(ui("子代理"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
                 if (state.loading)
                     Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else if (client != null)
-                    Action(I.Refresh, "刷新子代理", tint = muted, click = state::refresh)
-                Action(I.Close, "关闭", tint = muted, click = state::dismiss)
+                    Action(I.Refresh, ui("刷新子代理"), tint = muted, click = state::refresh)
+                Action(I.Close, ui("关闭"), tint = muted, click = state::dismiss)
             }
             if (client == null)
-                Hint("离线 · 状态可能已变化", Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Hint(ui("离线 · 状态可能已变化"), Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             else if (state.failure)
-                Hint("子代理列表同步失败，可点刷新重试", Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                Hint(ui("子代理列表同步失败，可点刷新重试"), Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             ChildDirectory(m, parent, children, managed)
         } else
             key(selected) {
@@ -163,7 +163,7 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                     ) {
                         Action(
                             Icons.AutoMirrored.Outlined.ArrowBack,
-                            "返回子代理列表",
+                            ui("返回子代理列表"),
                             tint = muted,
                             click = state::showList,
                         )
@@ -177,8 +177,8 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (client != null)
-                            Action(I.Refresh, "刷新执行记录", tint = muted, click = state::refreshDetail)
-                        Action(I.Close, "关闭", tint = muted, click = state::dismiss)
+                            Action(I.Refresh, ui("刷新执行记录"), tint = muted, click = state::refreshDetail)
+                        Action(I.Close, ui("关闭"), tint = muted, click = state::dismiss)
                     }
                     val desc = child.str("description")
                     if (desc.isNotBlank() && desc != child.childTitle)
@@ -226,7 +226,7 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(Icons.AutoMirrored.Outlined.Reply, null, Modifier.size(17.dp))
-                            Text("返回父会话", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(ui("返回父会话"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -292,12 +292,12 @@ private fun ChildProgress(
     val status = if (!online) "offline" else child.str("status")
     val text =
         when (status) {
-            "running" -> "运行中"
-            "completed" -> "已完成"
-            "failed" -> "失败"
-            "canceled" -> "已取消"
-            "offline" -> "离线 · 上次同步"
-            else -> "启动记录"
+            "running" -> ui("运行中")
+            "completed" -> ui("已完成")
+            "failed" -> ui("失败")
+            "canceled" -> ui("已取消")
+            "offline" -> ui("离线 · 上次同步")
+            else -> ui("启动记录")
         }
     val elapsed = if (online) childElapsed(child, now) else ""
     val action = if (status == "running") state.nowDoing(child.id) else ""
@@ -382,8 +382,8 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            if (client == null) "离线，无法加载更多"
-                            else if (log.loading) "正在加载…" else "加载更早的记录"
+                            if (client == null) ui("离线，无法加载更多")
+                            else if (log.loading) ui("正在加载…") else ui("加载更早的记录")
                         )
                     }
                 }
@@ -391,11 +391,11 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
         if (rows.isEmpty())
             Box(Modifier.align(Alignment.Center)) {
                 when {
-                    client == null -> Empty(I.CloudOff, "离线，无法获取执行记录")
+                    client == null -> Empty(I.CloudOff, ui("离线，无法获取执行记录"))
                     log.loading ->
                         Spinner(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    log.failure -> Empty(I.SyncProblem, "暂时无法读取执行记录", "点右上角刷新，或返回父会话")
-                    else -> Empty(I.HourglassEmpty, "暂无执行记录")
+                    log.failure -> Empty(I.SyncProblem, ui("暂时无法读取执行记录"), ui("点右上角刷新，或返回父会话"))
+                    else -> Empty(I.HourglassEmpty, ui("暂无执行记录"))
                 }
             }
         else {
@@ -404,12 +404,12 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                     state::refreshDetail,
                     Modifier.align(Alignment.TopCenter).background(palette.surface, CircleShape),
                 ) {
-                    Text("同步失败 · 重试")
+                    Text(ui("同步失败 · 重试"))
                 }
             if (list.canScrollBackward)
                 Action(
                     I.ArrowDownward,
-                    "跳到最新记录",
+                    ui("跳到最新记录"),
                     Modifier.align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
                         .background(palette.surfaceVariant, CircleShape),

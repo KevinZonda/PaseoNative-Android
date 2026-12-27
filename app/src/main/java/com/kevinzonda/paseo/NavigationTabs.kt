@@ -19,13 +19,13 @@ import com.itos.coui.shape.CouiShape
 
 @Composable
 internal fun navigationGuard(m: PaseoModel): (() -> Unit) -> Unit = { action ->
-    if (m.uploading || m.sending || m.tabs.submitting) m.error = "请等待发送完成" else action()
+    if (m.uploading || m.sending || m.tabs.submitting) m.error = ui("请等待发送完成") else action()
 }
 
 @Composable
 internal fun TabCount(count: Int, label: String, click: () -> Unit) {
     Box(
-        Modifier.size(40.dp).tactile(click).semantics { contentDescription = "$label，$count 个标签" },
+        Modifier.size(40.dp).tactile(click).semantics { contentDescription = ui("{0}，{1} 个标签", label, count) },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -63,7 +63,7 @@ fun NavigationTabs(m: PaseoModel) {
             m.tabs.close(keys)
         }
     }
-    TabCount(group.tabs.size, "工作区标签") { guard { show = true } }
+    TabCount(group.tabs.size, ui("工作区标签")) { guard { show = true } }
     if (!show) return
     val workspace = m.space
     val selected = group.tabs.find { it.key == menu }
@@ -79,7 +79,7 @@ fun NavigationTabs(m: PaseoModel) {
             m.report(e)
         }
     }
-    PaseoSheet(::dismiss, title = "工作区标签") {
+    PaseoSheet(::dismiss, title = ui("工作区标签")) {
         val height = LocalWindowInfo.current.containerSize.height
         val limit = with(LocalDensity.current) { (height * .48f).toDp() }.coerceIn(92.dp, 480.dp)
         val list =
@@ -126,9 +126,9 @@ fun NavigationTabs(m: PaseoModel) {
                                 )
                             }
                         TabKind.Terminal ->
-                            Icon(I.Terminal, "终端", Modifier.size(22.dp), tint = muted)
+                            Icon(I.Terminal, ui("终端"), Modifier.size(22.dp), tint = muted)
                         TabKind.Draft ->
-                            Icon(I.EditNote, "新会话草稿", Modifier.size(23.dp), tint = muted)
+                            Icon(I.EditNote, ui("新会话草稿"), Modifier.size(23.dp), tint = muted)
                     }
                     Text(
                         title,
@@ -138,58 +138,58 @@ fun NavigationTabs(m: PaseoModel) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (ended) Hint("已结束")
-                    if (active) Icon(I.Check, "当前标签", Modifier.size(19.dp), tint = accent)
-                    Action(I.MoreHoriz, "更多操作 · $title", tint = muted) { menu = tab.key }
+                    if (ended) Hint(ui("已结束"))
+                    if (active) Icon(I.Check, ui("当前标签"), Modifier.size(19.dp), tint = accent)
+                    Action(I.MoreHoriz, ui("更多操作 · {0}", title), tint = muted) { menu = tab.key }
                 }
             }
         }
-        if (group.tabs.isEmpty()) Hint("当前工作区还没有打开的标签", Modifier.padding(18.dp))
+        if (group.tabs.isEmpty()) Hint(ui("当前工作区还没有打开的标签"), Modifier.padding(18.dp))
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .12f)))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TabAction(I.EditNote, "新建会话", online) {
+            TabAction(I.EditNote, ui("新建会话"), online) {
                 dismiss()
                 m.navigate(Page.NewChat)
             }
             TabAction(
                 I.Terminal,
-                if (m.tabs.creatingTerminal) "正在创建" else "新建终端",
+                if (m.tabs.creatingTerminal) ui("正在创建") else ui("新建终端"),
                 online && workspace != null && !m.tabs.creatingTerminal,
             ) {
                 dismiss()
                 m.tabs.createTerminal()
             }
         }
-        if (!online) Hint("离线浏览 · 连接后可新建会话或终端", Modifier.padding(horizontal = 18.dp))
+        if (!online) Hint(ui("离线浏览 · 连接后可新建会话或终端"), Modifier.padding(horizontal = 18.dp))
     }
     if (selected != null) {
         val agent = m.agents.find { it.id == selected.id }
         Sheet(tabTitle(selected, agent, group), { menu = "" }) {
             Line(
                 I.Close,
-                "关闭标签",
+                ui("关闭标签"),
                 when (selected.kind) {
-                    TabKind.Agent -> "保留会话记录和草稿"
-                    TabKind.Terminal -> "不结束终端进程"
-                    TabKind.Draft -> "丢弃未发送的草稿"
+                    TabKind.Agent -> ui("保留会话记录和草稿")
+                    TabKind.Terminal -> ui("不结束终端进程")
+                    TabKind.Draft -> ui("丢弃未发送的草稿")
                 },
             ) {
                 close(setOf(selected.key))
             }
             if (group.tabs.size > 1)
-                Line(I.TabUnselected, "关闭其他标签", "保留会话和运行中的终端") {
+                Line(I.TabUnselected, ui("关闭其他标签"), ui("保留会话和运行中的终端")) {
                     close(group.tabs.map { it.key }.toSet() - selected.key)
                 }
             if (online && workspace != null)
-                Line(I.Terminal, "查看工作区终端") {
+                Line(I.Terminal, ui("查看工作区终端")) {
                     dismiss()
                     m.tabs.showTerminals()
                 }
-            Line(I.GridView, "所有工作区") {
+            Line(I.GridView, ui("所有工作区")) {
                 dismiss()
                 m.home()
             }
@@ -198,7 +198,7 @@ fun NavigationTabs(m: PaseoModel) {
     if (discard.isNotEmpty()) {
         val keys = discard
         val count = group.tabs.count { it.key in keys && it.kind == TabKind.Draft }
-        Confirm("丢弃草稿？", "将移除 $count 个未发送的会话草稿。已有会话和终端会保留。", { discard = emptySet() }, "丢弃并关闭") {
+        Confirm(ui("丢弃草稿？"), ui("将移除 {0} 个未发送的会话草稿。已有会话和终端会保留。", count), { discard = emptySet() }, ui("丢弃并关闭")) {
             dismiss()
             m.tabs.close(keys)
         }
@@ -207,9 +207,9 @@ fun NavigationTabs(m: PaseoModel) {
 
 private fun tabTitle(tab: WorkspaceTab, agent: Json?, group: WorkspaceGroup) =
     when (tab.kind) {
-        TabKind.Agent -> agent?.title ?: "会话暂不可用"
+        TabKind.Agent -> agent?.title ?: ui("会话暂不可用")
         TabKind.Terminal -> group.terminalTitle(tab)
-        TabKind.Draft -> tab.title.ifBlank { tab.fields().str("prompt", "新建会话") }
+        TabKind.Draft -> tab.title.ifBlank { tab.fields().str("prompt", ui("新建会话")) }
     }
 
 @Composable

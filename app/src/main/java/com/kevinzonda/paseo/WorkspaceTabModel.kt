@@ -55,7 +55,7 @@ internal data class WorkspaceGroup(
 
     fun terminalTitle(tab: WorkspaceTab): String {
         val matching = tabs.filter { it.kind == TabKind.Terminal && it.title == tab.title }
-        val title = tab.title.ifBlank { "终端" }
+        val title = tab.title.ifBlank { ui("终端") }
         if (matching.size < 2) return title
         val short = title.substringAfterLast('/').substringAfterLast('\\')
         return short + " · " + (matching.indexOfFirst { it.id == tab.id } + 1)

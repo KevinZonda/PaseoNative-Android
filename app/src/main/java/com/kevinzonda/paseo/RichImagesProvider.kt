@@ -42,11 +42,11 @@ class RichImagesProvider : ContentProvider() {
                 Intent(Intent.ACTION_SEND).apply {
                     type = image.mime
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newRawUri("图片", uri)
+                    clipData = ClipData.newRawUri(ui("图片"), uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             try {
-                context.startActivity(Intent.createChooser(send, "分享图片"))
+                context.startActivity(Intent.createChooser(send, ui("分享图片")))
             } catch (e: RuntimeException) {
                 expire(app, uri)
                 throw e

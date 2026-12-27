@@ -23,11 +23,11 @@ internal fun importSessionProblem(info: Json, workspace: Json?): String? {
         !info.isNull("permissions") &&
             ("workspace.read" !in permissions || "workspace.write" !in permissions ||
                 ("daemon.read" !in permissions && "hub.execute" !in permissions)) ->
-            "当前连接没有读取提供方和读写工作区所需的权限"
-        !features.optBoolean("providersSnapshot") -> "请更新主机以导入历史会话"
+            ui("当前连接没有读取提供方和读写工作区所需的权限")
+        !features.optBoolean("providersSnapshot") -> ui("请更新主机以导入历史会话")
         workspace == null -> null
-        workspace.id.isBlank() || workspace.cwd.isBlank() -> "工作区缺少目录信息"
-        !features.optBoolean("importSessionWorkspaceTarget") -> "请更新主机以导入到指定工作区"
+        workspace.id.isBlank() || workspace.cwd.isBlank() -> ui("工作区缺少目录信息")
+        !features.optBoolean("importSessionWorkspaceTarget") -> ui("请更新主机以导入到指定工作区")
         else -> null
     }
 }
@@ -55,7 +55,7 @@ internal fun importSessionFields(entry: Json, workspace: Json?, scoped: Boolean)
     val provider = entry.str("providerId")
     val handle = entry.str("providerHandleId")
     require(provider.isNotBlank() && handle.isNotBlank() && entry.cwd.isNotBlank()) {
-        "会话缺少提供方、标识或工作目录"
+        ui("会话缺少提供方、标识或工作目录")
     }
     // Only scoped listings have already been matched by the host using real paths.
     val target = workspace?.takeIf { scoped || importPath(it.cwd) == importPath(entry.cwd) }
@@ -71,7 +71,7 @@ internal fun importedSessionAgent(reply: Json): Json {
     reply.problem()?.let { error(it) }
     val agent = reply.obj("agent")
     check(reply.str("status") == "agent_resumed" && agent.id.isNotBlank()) {
-        "主机没有返回导入后的会话，请刷新工作区"
+        ui("主机没有返回导入后的会话，请刷新工作区")
     }
     return agent
 }
@@ -122,14 +122,14 @@ internal fun ImportSessions(
         m.daemon === client && !client.closed.isCompleted &&
             (workspace == null || m.spaces.any { it.id == workspace.id && it.cwd == workspace.cwd })
 
-    PaseoSheet(dismiss, title = "导入历史会话") {
+    PaseoSheet(dismiss, title = ui("导入历史会话")) {
         if (problem != null) {
             Hint(problem, Modifier.padding(18.dp))
             return@PaseoSheet
         }
         if (importing) {
             BusyLine(Modifier.fillMaxWidth())
-            Hint("正在导入会话…", Modifier.padding(18.dp))
+            Hint(ui("正在导入会话…"), Modifier.padding(18.dp))
             return@PaseoSheet
         }
         Row(
@@ -137,20 +137,20 @@ internal fun ImportSessions(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                cwd ?: (client.host.name + " · 全部目录"),
+                cwd ?: (client.host.name + ui(" · 全部目录")),
                 Modifier.weight(1f),
                 color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (workspace != null)
-                LinkButton({ scoped = !scoped }) { Text(if (scoped) "全部目录" else "当前工作区") }
-            Action(I.Refresh, "刷新历史会话", Modifier.size(40.dp)) {
+                LinkButton({ scoped = !scoped }) { Text(if (scoped) ui("全部目录") else ui("当前工作区")) }
+            Action(I.Refresh, ui("刷新历史会话"), Modifier.size(40.dp)) {
                 generation++
                 failure = ""
             }
         }
         if (features.optBoolean("importSessionSearch"))
-            Field(search, "搜索历史会话", Modifier.padding(horizontal = 16.dp)) { search = it }
-        else Hint("更新主机后可搜索会话", Modifier.padding(horizontal = 16.dp))
+            Field(search, ui("搜索历史会话"), Modifier.padding(horizontal = 16.dp)) { search = it }
+        else Hint(ui("更新主机后可搜索会话"), Modifier.padding(horizontal = 16.dp))
         if (failure.isNotBlank())
             Text(failure, Modifier.padding(16.dp), color = palette.error, maxLines = 3)
         Request(
@@ -161,7 +161,7 @@ internal fun ImportSessions(
             },
         ) { snapshot ->
             val providers = remember(snapshot) { importProviders(snapshot) }
-            if (providers.isEmpty()) Empty(I.History, "没有已启用的提供方")
+            if (providers.isEmpty()) Empty(I.History, ui("没有已启用的提供方"))
             else key(cwd, generation) {
                 SessionResults(client, providers, cwd, search.trim()) { pending = it }
             }
@@ -172,7 +172,7 @@ internal fun ImportSessions(
         val details = listOf(entry.str("providerLabel"), entry.cwd,
             entry.str("title"), entry.str("firstPromptPreview"), entry.str("lastPromptPreview"))
             .filter { it.isNotBlank() }.distinct().joinToString("\n").take(550)
-        Confirm("导入并打开会话？", details, { pending = null }, "导入") {
+        Confirm(ui("导入并打开会话？"), details, { pending = null }, ui("导入")) {
             if (importing || !current()) return@Confirm
             importing = true
             failure = ""
@@ -188,7 +188,7 @@ internal fun ImportSessions(
                     throw e
                 } catch (e: Exception) {
                     if (current()) {
-                        failure = "导入失败 · " + (e.message ?: "请重试").take(180)
+                        failure = ui("导入失败 · ") + (e.message ?: ui("请重试")).take(180)
                         importing = false
                     }
                 }
@@ -208,7 +208,7 @@ private fun SessionResults(
     var selected by remember { mutableStateOf("") }
     if (providers.size > 1)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            (mapOf("" to "全部") + providers).forEach { (id, label) ->
+            (mapOf("" to ui("全部")) + providers).forEach { (id, label) ->
                 val active = selected == id
                 Box(Modifier.clip(CircleShape).clickable { selected = id }
                     .semantics { this.selected = active }.padding(4.dp)) {
@@ -231,12 +231,12 @@ private fun SessionResults(
                     val response = client.rpc("fetch_recent_provider_sessions_request",
                         recentSessionFields(id, cwd, query, limit), 100000)
                     val error = response.rows("providerErrors").find { it.str("provider") == id }
-                    if (error != null) errors[id] = error.str("message", "加载失败")
+                    if (error != null) errors[id] = error.str("message", ui("加载失败"))
                     else pages[id] = response
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    errors[id] = e.message ?: "加载失败"
+                    errors[id] = e.message ?: ui("加载失败")
                 }
                 completed[id] = true
             }
@@ -254,7 +254,7 @@ private fun SessionResults(
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = max), state = list) {
         visible.forEach { (id, label) ->
             errors[id]?.let { message ->
-                item { Line(I.Refresh, "重试 · $label", message.take(150)) {
+                item { Line(I.Refresh, ui("重试 · {0}", label), message.take(150)) {
                     errors.remove(id)
                     retries[id] = (retries[id] ?: 0) + 1
                 } }
@@ -268,7 +268,7 @@ private fun SessionResults(
             Row(Modifier.fillMaxWidth().clickable { choose(entry) }.padding(16.dp)) {
                 ProviderIcon(provider)
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(entry.str("title", first.ifBlank { "未命名会话" }),
+                    Text(entry.str("title", first.ifBlank { ui("未命名会话") }),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (preview.isNotBlank())
                         Text(preview, fontSize = 14.sp, color = muted,
@@ -283,14 +283,14 @@ private fun SessionResults(
         if (rows.isEmpty() && !loading && visible.keys.none { it in errors })
             item {
                 val label = when {
-                    query.isNotBlank() -> "没有匹配的会话"
+                    query.isNotBlank() -> ui("没有匹配的会话")
                     results.values.any { it.optInt("filteredAlreadyImportedCount") > 0 } ->
-                        "最近的会话均已导入"
-                    else -> "暂无可导入的会话"
+                        ui("最近的会话均已导入")
+                    else -> ui("暂无可导入的会话")
                 }
                 Empty(I.History, label)
             }
         if (!loading && next != null && results.values.any { (it.optJSONArray("entries")?.length() ?: 0) >= limit })
-            item { Line(I.ExpandMore, "加载更多") { limit = next } }
+            item { Line(I.ExpandMore, ui("加载更多")) { limit = next } }
     }
 }

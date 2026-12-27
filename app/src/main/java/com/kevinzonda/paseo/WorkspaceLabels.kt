@@ -28,14 +28,14 @@ internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (Stri
     val client = m.daemon ?: return
     val guard = navigationGuard(m)
     if (m.info.obj("features").optBoolean("workspaceLabels") && m.info.workspaceAllows("workspace.read"))
-        Line(Icons.AutoMirrored.Outlined.Label, "工作区标签", w.values("labels").joinToString(" · ")) {
+        Line(Icons.AutoMirrored.Outlined.Label, ui("工作区标签"), w.values("labels").joinToString(" · ")) {
             setMenu("workspaceLabels")
         }
     val request = workspaceAttentionRequest(m.info, w.str("status")) ?: return
     val unread = request == "workspace.mark_unread.request"
     Line(
         if (unread) I.RadioButtonUnchecked else I.CheckCircle,
-        if (unread) "标记为未读" else "标记为已读",
+        if (unread) ui("标记为未读") else ui("标记为已读"),
     ) {
         setMenu("")
         guard {
@@ -46,7 +46,7 @@ internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (Stri
                 val result = client.rpc(request, json("workspaceId" to w.id))
                 if (client !== m.daemon) return@act
                 check(result.str("workspaceId") == w.id && result.optBoolean("success")) {
-                    "未能更新工作区已读状态"
+                    ui("未能更新工作区已读状态")
                 }
                 m.refresh(client)
             }
@@ -63,7 +63,7 @@ private val labelColors = linkedMapOf(
     "teal" to Color(0xff14b8a6), "red" to Color(0xffef4444),
     "amber" to Color(0xfff59e0b), "blue" to Color(0xff3b82f6),
 )
-private val colorNames = listOf("紫色", "天蓝", "翠绿", "橙色", "粉色", "靛蓝", "青绿", "红色", "琥珀", "蓝色")
+private val colorNames get() = listOf(ui("紫色"), ui("天蓝"), ui("翠绿"), ui("橙色"), ui("粉色"), ui("靛蓝"), ui("青绿"), ui("红色"), ui("琥珀"), ui("蓝色"))
 
 @Composable
 internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
@@ -93,7 +93,7 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
                 revision++
                 m.refresh(c)
             } catch (e: Exception) {
-                if (m.daemon === c) error = e.message ?: "标签更新失败"
+                if (m.daemon === c) error = e.message ?: ui("标签更新失败")
             } finally {
                 saving = false
             }
@@ -104,10 +104,10 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
         json("workspaceId" to w.id, "label" to label, "assigned" to assigned),
     )
 
-    Sheet("工作区标签 · " + w.title, close) {
+    Sheet(ui("工作区标签 · ") + w.title, close) {
         val padding = Modifier.padding(16.dp)
         if (saving) {
-            Hint("正在保存…", padding)
+            Hint(ui("正在保存…"), padding)
             return@Sheet
         }
         if (error.isNotBlank()) Text(error, padding, color = palette.error)
@@ -115,8 +115,8 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
             val labels = catalog.rows("labels")
             val label = editing
             if (label == null) {
-                if (manage) Line(I.Add, "新建并添加标签") { editing = Json() }
-                else Hint("当前仅可查看标签", padding)
+                if (manage) Line(I.Add, ui("新建并添加标签")) { editing = Json() }
+                else Hint(ui("当前仅可查看标签"), padding)
                 val assigned = w.values("labels")
                 labels.forEach { item ->
                     val name = item.str("name")
@@ -130,7 +130,7 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
                                 item.str("color"),
                                 tint = labelColors[item.str("color")] ?: muted,
                             )
-                            if (manage) Action(I.Edit, "编辑标签 " + name) { editing = item }
+                            if (manage) Action(I.Edit, ui("编辑标签 ") + name) { editing = item }
                         },
                         click = if (manage) ({ assign(item, !active) }) else null,
                     )
@@ -143,8 +143,8 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
                     it.rpc("workspace.label.delete.inspect.request", json("name" to old))
                 }) { data ->
                     val count = data.optInt("affectedWorkspaceCount", -1)
-                    Text("从 ${c.host.name} 的全部工作区删除「$old」？将影响 $count 个工作区。", padding)
-                    Cta("删除标签", count >= 0, padding) {
+                    Text(ui("从 {0} 的全部工作区删除「{1}」？将影响 {2} 个工作区。", c.host.name, old, count), padding)
+                    Cta(ui("删除标签"), count >= 0, padding) {
                         save("workspace.label.delete.request", json("name" to old))
                     }
                 }
@@ -152,7 +152,7 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
             }
             val name = workspaceLabelName(text)
             val duplicate = labels.any { it.str("name") != old && it.str("name").equals(name, true) }
-            Field(text, "标签名称", padding) { text = it }
+            Field(text, ui("标签名称"), padding) { text = it }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 labelColors.entries.forEachIndexed { i, (key, tint) ->
                     Action(if (key == color) I.CheckCircle else I.Circle, colorNames[i], tint = tint) {
@@ -160,13 +160,13 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
                     }
                 }
             }
-            if (duplicate) Hint("已有同名标签，请从列表中选择。", padding)
-            if (old.isNotEmpty()) Hint("修改将同步到该主机上使用此标签的所有工作区。", padding)
-            Cta(if (old.isEmpty()) "创建并添加" else "保存更改", name.isNotBlank() && !duplicate, padding) {
+            if (duplicate) Hint(ui("已有同名标签，请从列表中选择。"), padding)
+            if (old.isNotEmpty()) Hint(ui("修改将同步到该主机上使用此标签的所有工作区。"), padding)
+            Cta(if (old.isEmpty()) ui("创建并添加") else ui("保存更改"), name.isNotBlank() && !duplicate, padding) {
                 if (old.isEmpty()) assign(json("name" to name, "color" to color), true)
                 else save("workspace.label.update.request", json("name" to old, "newName" to name, "color" to color))
             }
-            if (old.isNotEmpty()) Line(I.DeleteOutline, "从主机删除此标签", color = palette.error) {
+            if (old.isNotEmpty()) Line(I.DeleteOutline, ui("从主机删除此标签"), color = palette.error) {
                 deleting = true
             }
         }

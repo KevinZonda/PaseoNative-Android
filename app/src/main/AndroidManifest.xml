@@ -10,7 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
-    <application android:label="Paseo Native" android:icon="@drawable/logo" android:theme="@style/AppTheme"
+    <application android:name=".PaseoApplication" android:localeConfig="@xml/app_locales"
+        android:label="Paseo Native" android:icon="@drawable/logo" android:theme="@style/AppTheme"
         android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true">
@@ -20,10 +21,20 @@
             android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".RichMediaPdfService" android:isolatedProcess="true" android:exported="false"/>
         <service android:name=".TaskSyncService" android:exported="false" android:foregroundServiceType="dataSync"/>
-        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="paseo" android:ssp="//pair"/>
+                <data android:ssp="//pair/"/>
+                <data android:ssp="///"/>
+                <data android:ssp="//"/>
             </intent-filter>
         </activity>
     </application>

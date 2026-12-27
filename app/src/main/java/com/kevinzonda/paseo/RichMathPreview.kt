@@ -74,7 +74,7 @@ internal fun RichStaticPreview(source: String, size: Float) {
     }
     SelectionContainer {
         BasicText(
-            content?.takeIf { it.isNotBlank() } ?: AnnotatedString(if (content == null) "正在排版…" else "没有可显示的静态文本"),
+            content?.takeIf { it.isNotBlank() } ?: AnnotatedString(if (content == null) ui("正在排版…") else ui("没有可显示的静态文本")),
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
             style = TextStyle(color = ink, fontSize = size.sp, lineHeight = (size * 1.6f).sp)
         )
@@ -97,6 +97,9 @@ internal fun richDiagramPage(template: String, source: String, dark: Boolean): S
     require(richDiagramAllowed(source))
     return template.replace("THEME_CLASS", if (dark) "dark" else "light")
         .replace("PAGE_NONCE", UUID.randomUUID().toString().replace("-", ""))
+        .replace("DIAGRAM_LANGUAGE", uiLocale.language)
+        .replace("DIAGRAM_LOADING", ui("正在绘制…"))
+        .replace("DIAGRAM_ERROR", ui("图表无法渲染，请返回查看原文"))
         .replace("SOURCE_BASE64", Base64.getEncoder().encodeToString(source.toByteArray()))
 }
 
@@ -137,7 +140,7 @@ internal fun RichDiagramPreview(source: String) {
     val dark = LocalDark.current
     var failed by remember(source) { mutableStateOf(WebView.getCurrentWebViewPackage() == null) }
     if (failed || !richDiagramAllowed(source)) {
-        BasicText("图表无法显示，请返回查看原文", Modifier.padding(20.dp), style = TextStyle(color = muted))
+        BasicText(ui("图表无法显示，请返回查看原文"), Modifier.padding(20.dp), style = TextStyle(color = muted))
         return
     }
     key(source, dark) {
