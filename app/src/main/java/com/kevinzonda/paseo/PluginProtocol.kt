@@ -1,0 +1,117 @@
+package com.kevinzonda.paseo
+
+import org.json.JSONArray
+
+internal class PluginAccess(info: Json) {
+    private val features = info.obj("features")
+    val manage = info.isNull("permissions") || "daemon.manage" in info.values("permissions")
+    val read = info.isNull("permissions") || "daemon.read" in info.values("permissions")
+    fun supports(key: String) = features.optBoolean(key)
+}
+
+internal val Json.listingId: String
+    get() = obj("installation").obj("identity").obj("registry").id
+
+internal fun Json.listingText(key: String): String {
+    val translations = obj(if (key == "readme") "overviewTranslations" else "translations")
+    fun localized(language: String) =
+        if (key == "readme") translations.str(language) else translations.obj(language).str(key)
+    return localized("zh-CN").ifBlank { localized("zh").ifBlank { str(key) } }
+}
+
+internal fun Json.pluginVersion(): String =
+    str("version", str("commit", str("currentRevision"))).let {
+        if (it.matches(Regex("[0-9a-f]{40,64}"))) it.take(7) else it
+    }
+
+internal fun filterPlugins(plugins: List<Json>, query: String, category: String = ""): List<Json> {
+    val needle = query.trim()
+    return plugins.filter { p ->
+        (category.isEmpty() || category in p.values("categories")) &&
+            (needle.isEmpty() || listOf(
+                p.id, p.str("name"), p.str("description"), p.listingText("name"),
+                p.listingText("description"), p.obj("author").str("name"), p.obj("author").str("github"),
+            ).any { it.contains(needle, ignoreCase = true) })
+    }
+}
+
+internal data class PluginChange(val label: String, val detail: String, val type: String, val fields: Json) {
+    fun result(reply: Json): String {
+        val plugin = when (type) {
+            "plugin.remove.request" -> return "已卸载 ${fields.str("pluginId")}"
+            "set_daemon_config_request" -> {
+                check(reply.getJSONObject("config").getBoolean("pluginsEnabled") ==
+                    fields.obj("config").getBoolean("pluginsEnabled")) { "主机未应用此配置" }
+                return "已更新主机插件开关"
+            }
+            "plugin.source.update.apply.request" -> {
+                val id = fields.rows("proposals").single().id
+                val row = reply.rows("plugins").singleOrNull { it.id == id }
+                check(row != null && row.str("outcome") == "updated" && row.obj("plugin").id == id) {
+                    row?.str("error", "更新失败，请重新检查版本") ?: "主机没有返回此插件的更新结果"
+                }
+                if (row.str("warning").isNotBlank()) return "$id 已更新 · ${row.str("warning")}"
+                row.obj("plugin")
+            }
+            else -> reply.getJSONObject("plugin")
+        }
+        check(plugin.id.isNotEmpty() && plugin.id == fields.str("pluginId", plugin.id)) { "主机返回了其他插件" }
+        return if (plugin.str("status") == "failed") {
+            "${plugin.id} 启动失败 · ${plugin.str("error", "请检查日志")}"
+        } else "已$label ${plugin.str("name", plugin.id)}"
+    }
+}
+
+internal const val pluginTrust = "插件能在主机上运行代码并访问主机数据。请仅使用可信来源。"
+
+internal fun installChange(source: String, description: String = source) = PluginChange(
+    "安装", "$pluginTrust\n$description", "plugin.source.install.request", json("source" to source)
+)
+
+// Preserve the full host proposal for the server-side installation/revision comparison.
+internal fun pluginUpdate(preview: Json): PluginChange? {
+    val proposal = preview.optJSONObject("proposal") ?: return null
+    val target = proposal.obj("target")
+    val revision = when (target.str("kind")) {
+        "git" -> target.str("commit")
+        "npm" -> target.str("version")
+        else -> return null
+    }
+    val from = proposal.obj("expected").str("revision")
+    if (preview.str("outcome") != "update" || preview.id.isBlank() || preview.id != proposal.id ||
+        revision.isBlank() || from.isBlank()) return null
+    return PluginChange(
+        "更新", "$pluginTrust\n${preview.id}\n$from → $revision", "plugin.source.update.apply.request",
+        json("proposals" to JSONArray().put(proposal))
+    )
+}
+
+internal val settingsIdPattern = Regex("[a-z][a-z0-9_-]*")
+
+// Only the host-scoped SDK settings contract is available without evaluating a client bundle.
+internal class PluginSettingsApi(
+    private val pluginId: String,
+    private val settingsId: String,
+    private val rpc: suspend (String, Json) -> Json,
+) {
+    init { require(settingsIdPattern.matches(settingsId)) }
+    suspend fun read() = invoke("read", json())
+    suspend fun reset(revision: String) = invoke("reset", json("revision" to revision))
+    suspend fun write(revision: String, values: Any) =
+        invoke("write", json("revision" to revision, "values" to values))
+
+    private suspend fun invoke(action: String, input: Json): Json {
+        val output = rpc(
+            "plugin.rpc.invoke.request",
+            json("pluginId" to pluginId, "method" to "settings.$settingsId.$action", "input" to input)
+        ).getJSONObject("output")
+        val status = output.str("status")
+        if (status == "conflict") error("设置已被他人更改，请重新读取后再编辑。${output.str("error")}")
+        check(output.opt("revision") is String &&
+            (if (action == "read") status in listOf("ready", "invalid") else status == "saved") &&
+            (status == "invalid" || output.has("values"))) {
+            output.str("error", "此插件不支持标准主机设置")
+        }
+        return output
+    }
+}

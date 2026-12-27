@@ -1,0 +1,192 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private enum class PluginTab(val label: String) { Installed("已安装"), Browse("目录"), Updates("检查更新") }
+
+@Composable
+internal fun PluginGallery(m: PaseoModel) {
+    val client = m.daemon
+    val access = remember(m.info) { PluginAccess(m.info) }
+    key(m.active?.uid, client, access) {
+        var tab by remember { mutableStateOf(PluginTab.Installed) }
+        var refresh by remember { mutableIntStateOf(0) }
+        var pending by remember { mutableStateOf<PluginChange?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        var source by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val host = m.active?.name.orEmpty()
+        val ask: (PluginChange) -> Unit = { if (!busy) pending = it }
+
+        Screen(m, "插件 · $host", buttons = {
+            if (!busy && client != null) {
+                if (access.manage && access.supports("pluginSourceInstallation"))
+                    Action(I.Add, "从来源安装") { source = true }
+                Action(I.Refresh, "刷新") { refresh++ }
+            }
+        }) {
+            when {
+                client == null -> Empty(I.Extension, "主机已断开", m.status)
+                !access.manage && !access.read -> Empty(I.Extension, "没有读取插件的权限")
+                !access.supports("pluginManagement") -> Empty(I.Extension, "请升级主机以管理插件")
+                busy -> Empty(I.Extension, "正在等待主机完成操作…")
+                else -> Request(m, refresh, load = { it.rpc("plugin.list.request") }) { data ->
+                    val plugins = remember(data) { data.rows("plugins") }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        for (item in PluginTab.entries) {
+                            LinkButton({ tab = item }) {
+                                if (item == tab) Tag(item.label) else Text(item.label)
+                            }
+                        }
+                    }
+                    when {
+                        tab == PluginTab.Installed -> InstalledPlugins(m, plugins, access, ask)
+                        !access.manage -> Empty(I.Extension, "需要主机管理权限")
+                        tab == PluginTab.Browse && access.supports("pluginRegistry") ->
+                            PluginDirectory(m, plugins, ask)
+                        tab == PluginTab.Updates && access.supports("pluginSourceUpdates") ->
+                            PluginUpdates(m, ask)
+                        else -> Empty(I.Extension, "此主机版本不支持${tab.label}")
+                    }
+                }
+            }
+        }
+        if (source) {
+            Prompt("从来源安装", placeholder = "作者/插件、主机目录、Git URL 或 npm 包", close = { source = false }) {
+                if (it.isNotBlank() && it.none { ch -> ch.isISOControl() }) ask(installChange(it))
+                else m.error = "请输入有效的单行插件来源"
+            }
+        }
+        pending?.let { op ->
+            Confirm("${op.label}？", "主机 $host · 将影响所有客户端\n${op.detail}", { pending = null }, op.label) {
+                if (busy || client == null || m.daemon !== client || !access.manage) return@Confirm
+                busy = true
+                scope.launch {
+                    try {
+                        val result = op.result(client.rpc(op.type, op.fields, timeout = 120000))
+                        if (m.daemon === client) m.error = result
+                        if (op.type == "plugin.source.install.request") tab = PluginTab.Installed
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (m.daemon === client) m.report(e)
+                    } finally {
+                        busy = false
+                        refresh++
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InstalledPlugins(m: PaseoModel, plugins: List<Json>, access: PluginAccess, ask: (PluginChange) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<Json?>(null) }
+    val rows = remember(plugins, query) { filterPlugins(plugins, query) }
+    Field(query, "搜索已安装插件", Modifier.padding(horizontal = 16.dp)) { query = it }
+    LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        item {
+            if (!access.manage) Hint("当前连接只有读取权限")
+            else if (access.read) Request(m, load = {
+                val enabled = it.rpc("get_daemon_config_request").getJSONObject("config").optBoolean("pluginsEnabled")
+                json("enabled" to enabled)
+            }) {
+                val enabled = it.optBoolean("enabled")
+                Line(I.Extension, "主机插件总开关", if (enabled) "" else "开启后才能运行已启用的插件", end = {
+                    Toggle("主机插件总开关", enabled) { value ->
+                        ask(PluginChange(
+                            if (value) "开启主机插件" else "关闭主机插件",
+                            if (value) pluginTrust else "主机上的插件将停止运行。",
+                            "set_daemon_config_request", json("config" to json("pluginsEnabled" to value))
+                        ))
+                    }
+                })
+            }
+        }
+        if (rows.isEmpty()) item { Empty(I.Extension, if (query.isBlank()) "主机未安装插件" else "没有匹配的插件") }
+        items(rows) { p ->
+            val status = when (p.str("status")) {
+                "running" -> "运行中"
+                "failed" -> "启动失败"
+                else -> "已停用"
+            }
+            val version = p.obj("installation").pluginVersion()
+            Panel {
+                Line(I.Extension, p.str("name", p.id),
+                    listOf(status, version, if (p.optBoolean("required")) "必需" else "", p.id)
+                        .filter(String::isNotBlank).joinToString(" · ")
+                ) { selected = p }
+            }
+        }
+    }
+    selected?.let { p -> PluginDetails(m, p, access, { selected = null }, ask) }
+}
+
+@Composable
+private fun PluginDetails(
+    m: PaseoModel, plugin: Json, access: PluginAccess, close: () -> Unit, ask: (PluginChange) -> Unit,
+) {
+    val id = plugin.id
+    val enabled = plugin.optBoolean("enabled")
+    val required = plugin.optBoolean("required")
+    var logs by remember { mutableStateOf(false) }
+    fun change(op: String, label: String, note: String = "") {
+        val fields = json("pluginId" to id)
+        if (op == "set_required") fields.put("required", !required)
+        ask(PluginChange(label, "$id\n$note", "plugin.$op.request", fields))
+    }
+    Sheet(plugin.str("name", id), close) {
+        Hint(listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
+            .filter(String::isNotBlank).joinToString("\n"))
+        if (access.manage) {
+            Line(I.Extension, "启用插件", end = {
+                Toggle("启用插件", enabled) {
+                    if (it) change("enable", "启用", pluginTrust) else change("disable", "停用")
+                }
+            })
+            if (enabled) Line(I.Refresh, "重新加载") { change("reload", "重新加载", pluginTrust) }
+            if (access.supports("pluginRequired") && (required || plugin.str("status") == "running")) {
+                val warning = "必需插件启动失败将导致主机停止。"
+                Line(I.Warning, "标为必需", warning, end = {
+                    Toggle("标为必需", required) {
+                        change("set_required", if (it) "标为必需" else "取消必需", warning)
+                    }
+                })
+            }
+            if (access.supports("pluginLogs")) {
+                Line(I.Code, if (logs) "收起日志" else "查看日志") { logs = !logs }
+                if (logs) Request(m, id, load = {
+                    it.rpc("plugin.logs.get.request", json("pluginId" to id)).also { p ->
+                        check(p.str("pluginId") == id) { "日志与当前插件不匹配" }
+                    }
+                }) { data ->
+                    val text = data.rows("entries").takeLast(100).joinToString("\n") {
+                        "${it.str("timestamp")} ${it.str("stream")} · ${it.str("message")}"
+                    }
+                    SelectionContainer { Hint(text.takeLast(16000).ifBlank { "暂无日志" }) }
+                }
+            }
+            Line(I.DeleteOutline, "卸载插件") {
+                change("remove", "卸载", if (plugin.isNull("installation")) "保留本地目录。" else "将删除主机上下载的插件。")
+            }
+        }
+        Section("设置与插件页面")
+        if (plugin.str("status") == "running" && access.manage) {
+            if (id == "local-example") key(m.workspaceId) { PluginCounter(m, id) }
+            if (access.supports("pluginSettings")) PluginSettings(m, id)
+            else Hint("请升级主机以使用主机设置。")
+        } else Hint("需要管理权限和正在运行的插件。")
+        Hint("仅支持原生适配页面和标准主机设置。设备设置及其他 React Native 页面请在官方客户端打开。")
+    }
+}
