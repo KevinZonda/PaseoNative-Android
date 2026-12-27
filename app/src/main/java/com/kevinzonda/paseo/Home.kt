@@ -1,7 +1,5 @@
 package com.kevinzonda.paseo
 
-import android.graphics.ImageDecoder
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
@@ -23,8 +21,6 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import com.google.zxing.*
-import com.google.zxing.common.HybridBinarizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -128,66 +124,46 @@ fun Hosts(m: PaseoModel) {
     var deleting by remember { mutableStateOf<Host?>(null) }
     var pending by remember { mutableStateOf<Host?>(null) }
     val context = LocalContext.current
-    fun scan(uri: Uri?, capture: java.io.File? = null) {
+    var scanning by remember(form) { mutableStateOf(false) }
+    var reading by remember(form) { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val destination = form
-        if (uri != null)
-            m.act {
-                val read =
-                    withContext(Dispatchers.IO) {
-                        try {
-                            val src = ImageDecoder.createSource(context.contentResolver, uri)
-                            val image =
-                                ImageDecoder.decodeBitmap(src) { d, info, _ ->
-                                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                                    d.setTargetSampleSize(
-                                        (maxOf(info.size.width, info.size.height) / 1600)
-                                            .coerceAtLeast(1)
-                                    )
-                                }
-                            val px = IntArray(image.width * image.height)
-                            image.getPixels(px, 0, image.width, 0, 0, image.width, image.height)
-                            val lum = RGBLuminanceSource(image.width, image.height, px)
-                            runCatching {
-                                MultiFormatReader()
-                                    .decode(
-                                        BinaryBitmap(HybridBinarizer(lum)),
-                                        mapOf(DecodeHintType.TRY_HARDER to true),
-                                    )
-                                    .text
-                            }
-                                .getOrElse { error(ui("图片中没有可识别的二维码")) }
-                        } finally {
-                            capture?.delete()
-                        }
-                    }
-                if (form === destination) form.importLink(read)
+        if (uri != null) scope.launch {
+            val address = destination.address
+            val kind = destination.kind
+            val password = destination.password
+            reading = true
+            try {
+                val qr = withContext(Dispatchers.IO) {
+                    readPairingPhoto(context.contentResolver, uri)
+                }
+                if (form !== destination || form.kind != kind || form.manual ||
+                    form.address != address || form.password != password
+                ) return@launch
+                when (qr) {
+                    is PairingQr.Match -> destination.importLink(qr.link)
+                    PairingQr.Empty -> m.error = ui("图片中没有可识别的二维码，请裁剪到二维码附近重试")
+                    PairingQr.Unsupported -> m.error = ui("未找到有效的 Paseo 配对链接")
+                    PairingQr.Multiple -> m.error = ui("请只保留一个配对码")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                m.error = ui("无法读取图片，请重新选择")
+            } finally {
+                reading = false
             }
-    }
-    val picker =
-        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { scan(it) }
-    val photo = remember { java.io.File(context.cacheDir, "pair/code.jpg") }
-    fun photoUri() =
-        androidx.core.content.FileProvider.getUriForFile(
-            context,
-            context.packageName + ".capture",
-            photo,
-        )
-    val camera =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-            if (ok) scan(photoUri(), photo) else photo.delete()
         }
-    fun takeCodePhoto() {
-        runCatching {
-            photo.parentFile?.mkdirs()
-            camera.launch(photoUri())
-        }
-            .onFailure { m.error = ui("无法启动相机，请从相册选择二维码") }
     }
-    // Declaring CAMERA for the inline preview also gates ACTION_IMAGE_CAPTURE.
     val cameraAccess =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            if (it) takeCodePhoto() else m.error = ui("请允许使用相机，或从相册选择二维码")
+            if (it) scanning = true else m.error = ui("请允许使用相机，或从相册选择二维码")
         }
+    if (scanning) PairingScanner(
+        close = { scanning = false },
+        gallery = { scanning = false; picker.launch("image/*") },
+        accept = { link -> scanning = false; form.importLink(link) },
+    )
     Screen(m, ui("主机")) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
             if (editing == null && m.hosts.isNotEmpty()) {
@@ -236,9 +212,10 @@ fun Hosts(m: PaseoModel) {
                     form, editing, m,
                     camera = {
                         if (context.hasAttachmentPermission(android.Manifest.permission.CAMERA))
-                            takeCodePhoto()
+                            scanning = true
                         else cameraAccess.launch(android.Manifest.permission.CAMERA)
                     },
+                    reading = reading,
                     gallery = { picker.launch("image/*") },
                     submit = { host ->
                         val e = host.endpoint

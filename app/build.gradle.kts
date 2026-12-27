@@ -11,8 +11,8 @@ android {
         applicationId = "com.kevinzonda.paseo"
         minSdk = 34
         targetSdk = 37
-        versionCode = 22
-        versionName = "0.22.0"
+        versionCode = 23
+        versionName = "0.23.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->
@@ -63,7 +63,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.9.0")
     implementation("org.jsoup:jsoup:1.24.1")
     implementation(files("libs/AndroidMath-v1.1.0.aar"))
+    implementation("io.github.zxing-cpp:android:3.2.2")
     implementation("com.google.zxing:core:3.5.3")
+    androidTestImplementation("androidx.test:runner:1.6.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }

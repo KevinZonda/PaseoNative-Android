@@ -18,7 +18,7 @@ https://github.com/xtermjs/xterm.js
 Noise-Java 0.1.1 (org.signal.forks) · MIT · see noise-java-LICENSE
 https://github.com/signalapp/noise-java
 
-Kotlin, Kotlin Coroutines, AndroidX, Material, OkHttp, Okio, Tink, ZXing, Coil, Media3,
+Kotlin, Kotlin Coroutines, AndroidX, Material, OkHttp, Okio, Tink, ZXing, ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp), Coil, Media3,
 JetBrains Markdown, SnipMe Highlights
 and their Apache-licensed components are used under Apache License 2.0 (Apache-2.0.txt).
 Dependency coordinates are listed in app/build.gradle.kts.

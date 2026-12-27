@@ -76,6 +76,7 @@ internal fun RouteEditor(
     host: Host?,
     model: PaseoModel,
     camera: () -> Unit,
+    reading: Boolean,
     gallery: () -> Unit,
     submit: (Host) -> Unit,
 ) {
@@ -134,13 +135,13 @@ internal fun RouteEditor(
                         if (text.isNullOrBlank()) model.error = ui("剪贴板中没有文本")
                         else form.importLink(text)
                     }) { Text(ui("粘贴")) }
-                    LinkButton(onClick = camera) {
-                        Icon(I.PhotoCamera, null)
-                        Text(ui("  拍码"))
-                    }
-                    LinkButton(onClick = gallery) {
+                    LinkButton(onClick = camera, enabled = !reading) {
                         Icon(I.QrCode2, null)
-                        Text(ui("  相册"))
+                        Text(ui("  扫码"))
+                    }
+                    LinkButton(onClick = gallery, enabled = !reading) {
+                        Icon(I.PhotoLibrary, null)
+                        Text(if (reading) ui("  识别中…") else ui("  相册"))
                     }
                 }
             }
@@ -165,7 +166,7 @@ internal fun RouteEditor(
     }
     val existing = if (host == null && parsed?.relay == true) matchingHost(model, parsed) else host
     Spacer(Modifier.height(14.dp))
-    Cta(ui("连接"), form.retain || form.address.isNotBlank() || (form.manual && form.authority.isNotBlank())) {
+    Cta(ui("连接"), !reading && (form.retain || form.address.isNotBlank() || (form.manual && form.authority.isNotBlank()))) {
         if (parsed == null) {
             model.error = if (relay) ui("中继需要完整配对链接，或请检查地址、主机 ID、公钥与路由。")
                 else ui("配对链接或主机地址无效")
