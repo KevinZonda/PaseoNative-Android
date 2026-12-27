@@ -181,6 +181,11 @@ private fun ExplorerFiles(
     var query by rememberSaveable { mutableStateOf("") }
     var creating by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<ExplorerEntry?>(null) }
+    var oversized by remember { mutableStateOf<String?>(null) }
+    oversized?.let { DownloadInstead(m, cwd, it) { oversized = null } }
+    fun open(entry: ExplorerEntry) {
+        if (exceedsPreview(entry.size)) oversized = entry.path else preview(entry.path)
+    }
     var reveal by remember { mutableStateOf("") }
     val rows by remember(tree) { derivedStateOf { tree.visibleRows(state) } }
     LaunchedEffect(tree, state.expanded, state.hidden) {
@@ -250,7 +255,7 @@ private fun ExplorerFiles(
                 reveal = it.path
                 query = ""
                 focus.clearFocus()
-            } else preview(it.path)
+            } else open(it)
         }
     } else if (!tree.ready) BusyLine()
     else {
@@ -281,7 +286,7 @@ private fun ExplorerFiles(
                             false,
                             { target = entry },
                         ) {
-                            if (entry.directory) state.toggle(entry.path) else preview(entry.path)
+                            if (entry.directory) state.toggle(entry.path) else open(entry)
                         }
                     }
                     is TreeRow.Status -> {
@@ -486,13 +491,15 @@ private fun WorkspacePreview(m: PaseoModel, path: String, exit: () -> Unit) {
             Action(I.ArrowBack, ui("返回文件树"), click = exit)
             Text(
                 label,
+                Modifier.weight(1f),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Action(I.Download, ui("下载文件")) { m.downloadFile(m.richCwd, path) }
         }
         if (target.kind == RichKind.IMAGE) RichImage(m, target, label)
-        else RichMedia(m, target, label)
+        else RichMedia(m, target, label, showDownload = false)
     }
 }

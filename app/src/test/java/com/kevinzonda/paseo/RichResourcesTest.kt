@@ -227,6 +227,69 @@ class RichResourcesTest {
     }
 
     @Test
+    fun filePreviewBoundaryAndRemoteRejection() = runBlocking {
+        assertFalse(exceedsPreview(2L * 1024 * 1024))
+        assertTrue(exceedsPreview(2L * 1024 * 1024 + 1))
+        lateinit var reads: RichTransfers
+        reads = RichTransfers { _, request ->
+            assertEquals(FILE_PREVIEW_LIMIT, request.getInt("maxBytes"))
+            val id = request.getString("requestId")
+            if (request.str("path") == "known") reads.frame(begin(id, FILE_PREVIEW_LIMIT + 1))
+            else reads.response(id, json("error" to "File is too large to display"))
+        }
+        for (path in listOf("known", "unknown")) {
+            val result = runCatching { reads.read("cwd", path, FILE_PREVIEW_LIMIT) }
+            assertTrue(result.exceptionOrNull() is PreviewTooLarge)
+        }
+    }
+
+    @Test
+    fun downloadsStreamPastMemoryLimitAndCheckFinalSize() = runBlocking {
+        val chunk = ByteArray(65536) { it.toByte() }
+        val count = RICH_MAX_BYTES / chunk.size + 1
+        lateinit var reads: RichTransfers
+        reads = RichTransfers { _, request ->
+            assertFalse(request.has("maxBytes"))
+            assertTrue(request.getBoolean("acceptBinary"))
+            val id = request.getString("requestId")
+            val size = request.getString("path").toInt()
+            reads.frame(begin(id, size))
+            if (size > 0) repeat(count) { reads.frame(frame(id, 17, chunk)) }
+            reads.frame(frame(id, 18))
+        }
+        val output = temp.newFile()
+        suspend fun download(size: Int) {
+            output.outputStream().use { reads.download("cwd", size.toString(), it) { _, _ -> } }
+        }
+        download(0)
+        assertEquals(0L, output.length())
+        val size = chunk.size * count
+        download(size)
+        assertEquals(size.toLong(), output.length())
+        output.inputStream().use { input ->
+            repeat(count) { assertArrayEquals(chunk, input.readNBytes(chunk.size)) }
+        }
+        assertTrue(runCatching { download(size + 1) }.exceptionOrNull() is IOException)
+        assertTrue(runCatching { download(size - 1) }.exceptionOrNull() is IOException)
+    }
+
+    @Test
+    fun cancellingDownloadStopsWritesAndIgnoresLateFrames() = runBlocking {
+        var id = ""
+        val reads = RichTransfers { _, request -> id = request.getString("requestId") }
+        val output = java.io.ByteArrayOutputStream()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            reads.download("cwd", "file", output) { _, _ -> }
+        }
+        reads.frame(begin(id, 2))
+        reads.frame(frame(id, 17, byteArrayOf(4)))
+        job.cancelAndJoin()
+        reads.frame(frame(id, 17, byteArrayOf(5)))
+        reads.frame(frame(id, 18))
+        assertArrayEquals(byteArrayOf(4), output.toByteArray())
+    }
+
+    @Test
     fun legacyFileFallback() = runBlocking {
         lateinit var reads: RichTransfers
         reads = RichTransfers { _, fields ->
@@ -245,6 +308,9 @@ class RichResourcesTest {
             )
         }
         assertEquals("ABC", reads.read("cwd", "a.png", 4).bytes.decodeToString())
+        val output = java.io.ByteArrayOutputStream()
+        reads.download("cwd", "a.png", output) { _, _ -> }
+        assertEquals("ABC", output.toByteArray().decodeToString())
     }
 
     @Test
@@ -296,6 +362,9 @@ class RichResourcesTest {
                 val data = daemon.richTransfers.read(cwd, "README.md", 1024 * 1024)
                 assertTrue(data.bytes.isNotEmpty())
                 assertEquals(text, data.bytes.decodeToString())
+                val output = java.io.ByteArrayOutputStream()
+                daemon.richTransfers.download(cwd, "README.md", output) { _, _ -> }
+                assertArrayEquals(data.bytes, output.toByteArray())
             } finally {
                 daemon.close()
             }

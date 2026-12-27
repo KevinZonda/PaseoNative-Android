@@ -157,6 +157,7 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
             restore?.let { CommandRestore(m, it) { restore = null } }
             RichLinkHost(m)
             PairingLinkHost(m)
+            DownloadStatus(m, Modifier.align(Alignment.BottomCenter))
             Notice(
                 m,
                 Modifier.align(Alignment.BottomCenter)

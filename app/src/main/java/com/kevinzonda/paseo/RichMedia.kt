@@ -41,7 +41,12 @@ internal fun richMediaOrigin(target: RichTarget): String =
     }
 
 @Composable
-internal fun RichMedia(m: PaseoModel, target: RichTarget, label: String) {
+internal fun RichMedia(
+    m: PaseoModel,
+    target: RichTarget,
+    label: String,
+    showDownload: Boolean = true,
+) {
     val (name, icon) =
         when (target.kind) {
             RichKind.VIDEO -> ui("视频") to I.Movie
@@ -92,14 +97,10 @@ internal fun RichMedia(m: PaseoModel, target: RichTarget, label: String) {
                         lines = 2,
                     )
                 }
+                if (showDownload && !target.external && m.daemon != null)
+                    Action(I.Download, ui("下载文件"), click = mediaDownload(m, target))
                 if (open) Action(I.Close, ui("关闭预览")) { close() }
-                else
-                    Image(
-                        I.Download,
-                        ui("下载到内存"),
-                        Modifier.size(30.dp).padding(4.dp),
-                        colorFilter = ColorFilter.tint(muted),
-                    )
+                else if (target.external) Icon(I.ChevronRight, ui("预览"), Modifier.size(24.dp), muted)
             }
             if (open) {
                 DisposableEffect(token) { onDispose { close() } }
@@ -116,6 +117,7 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
     key(attempt) {
         var bytes by remember { mutableStateOf<ByteArray?>(null) }
         var error by remember { mutableStateOf<String?>(null) }
+        var oversized by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             try {
                 val data =
@@ -131,6 +133,7 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
+                oversized = e is PreviewTooLarge
                 error = e.message?.takeIf { it.isNotBlank() }?.take(160) ?: ui("加载失败")
             }
         }
@@ -142,7 +145,7 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MediaText(error.orEmpty(), Modifier.weight(1f), color = muted, lines = 3)
-                    Action(I.Refresh, ui("重试")) { attempt++ }
+                    if (!oversized) Action(I.Refresh, ui("重试")) { attempt++ }
                 }
             content == null -> MediaText(ui("正在加载到内存…"), Modifier.padding(14.dp), color = muted)
             target.kind == RichKind.PDF -> RichMediaPdf(content, title) { error = it }

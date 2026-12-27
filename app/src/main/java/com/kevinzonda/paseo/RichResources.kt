@@ -84,7 +84,6 @@ internal suspend fun loadRichResource(
 ): RichData =
     withContext(Dispatchers.Main.immediate) {
         require(maxBytes > 0)
-        val limit = minOf(maxBytes, RICH_MAX_BYTES)
         val link = RichLink(target, m.active?.uid, m.richCwd, m.agentId)
         validateTarget(target, link.cwd)
         if (!allowExternal && (target.external || target.outside)) throw IOException(ui("请先确认加载此资源"))
@@ -93,6 +92,7 @@ internal suspend fun loadRichResource(
         val socket = m.daemon
         val inline = target.path.startsWith("data:", true)
         val hostResource = !inline && !target.external
+        val limit = minOf(maxBytes, if (hostResource) FILE_PREVIEW_LIMIT else RICH_MAX_BYTES)
         fun checkSource() {
             if (
                 !link.matches(m) ||

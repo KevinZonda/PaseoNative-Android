@@ -105,6 +105,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                                         selected = index
                                     },
                                 crop = !single,
+                                onDownload = if (tile.oversized) mediaDownload(m, tile.target) else null,
                             )
                             if (index == TILE_LIMIT - 1 && tiles.size > TILE_LIMIT) {
                                 BasicText(
@@ -141,6 +142,9 @@ internal class ImageTile(val target: RichTarget, val label: String) {
     var file by mutableStateOf<RichImageFile?>(null)
         private set
 
+    var oversized by mutableStateOf(false)
+        private set
+
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -175,14 +179,17 @@ internal class ImageTile(val target: RichTarget, val label: String) {
         LaunchedEffect(m.daemon, revision) {
             if (blocked || pending || file != null) return@LaunchedEffect
             error = null
+            oversized = false
             try {
                 val data = loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
                 file = withContext(Dispatchers.Default) { inspectRichImage(data) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                oversized = e is PreviewTooLarge
                 error =
                     when {
+                        oversized -> e.message
                         e is IllegalArgumentException &&
                             e.message in listOf(ui("图片尺寸过大"), ui("图片为空或超过 12 MB"), ui("不支持的图片格式")) -> e.message
                         m.daemon == null &&
@@ -228,6 +235,7 @@ internal fun RichImageContent(
     full: Boolean,
     modifier: Modifier,
     crop: Boolean = false,
+    onDownload: (() -> Unit)? = null,
     onRatio: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -265,6 +273,7 @@ internal fun RichImageContent(
         val caption =
             when {
                 tile.blocked -> ui("无法预览图片")
+                tile.oversized -> ui("文件超过 2 MB，不支持预览")
                 failed -> (tile.error ?: ui("图片解码失败")) + ui(" · 点按重试")
                 tile.target.external && tile.pending -> {
                     val uri = tile.target.raw.toUri()
@@ -276,7 +285,9 @@ internal fun RichImageContent(
         Column(
             Modifier.fillMaxSize()
                 .then(
-                    if (actionable) Modifier.clickable(role = Role.Button) { tile.request() }
+                    if (tile.oversized && onDownload != null)
+                        Modifier.clickable(role = Role.Button, onClickLabel = ui("下载文件"), onClick = onDownload)
+                    else if (actionable && !tile.oversized) Modifier.clickable(role = Role.Button) { tile.request() }
                     else Modifier
                 )
                 .padding(8.dp),
@@ -284,7 +295,8 @@ internal fun RichImageContent(
             verticalArrangement = Arrangement.Center,
         ) {
             Image(
-                if (failed || tile.blocked) I.BrokenImage
+                if (tile.oversized && onDownload != null) I.Download
+                else if (failed || tile.blocked) I.BrokenImage
                 else if (actionable) I.CloudDownload else I.Image,
                 tile.title,
                 Modifier.size(22.dp),
@@ -292,7 +304,7 @@ internal fun RichImageContent(
             )
             Spacer(Modifier.height(5.dp))
             BasicText(
-                caption,
+                if (tile.oversized && onDownload != null) caption + "\n" + ui("下载文件") else caption,
                 style = TextStyle(color = tint, fontSize = 13.sp, textAlign = TextAlign.Center),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,

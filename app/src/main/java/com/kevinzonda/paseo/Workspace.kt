@@ -31,6 +31,8 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
     var file by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath != null) }
     var version by remember { mutableIntStateOf(0) }
     var target by remember { mutableStateOf<Json?>(null) }
+    var oversized by remember(cwd) { mutableStateOf<String?>(null) }
+    oversized?.let { DownloadInstead(m, cwd, it) { oversized = null } }
     var creating by remember { mutableStateOf("") }
     var dirty by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
@@ -70,6 +72,8 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                 Action(I.CreateNewFolder, ui("新建文件夹")) { creating = "directory" }
                 Action(I.NoteAdd, ui("新建文件")) { creating = "file" }
                 Action(I.Refresh, ui("刷新")) { version++ }
+            } else if (!dirty) {
+                Action(I.Download, ui("下载文件")) { m.downloadFile(cwd, path) }
             }
         }
         Request(
@@ -80,16 +84,21 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
             version,
             hold = file,
             load = { c ->
-                c.rpc(
-                    "file_explorer_request",
-                    json(
-                        "cwd" to cwd,
-                        "path" to path,
-                        "mode" to if (file) "file" else "list",
-                        "acceptBinary" to false,
-                        "maxBytes" to 4194304,
-                    ),
-                )
+                try {
+                    c.rpc(
+                        "file_explorer_request",
+                        json(
+                            "cwd" to cwd,
+                            "path" to path,
+                            "mode" to if (file) "file" else "list",
+                            "acceptBinary" to false,
+                            "maxBytes" to FILE_PREVIEW_LIMIT,
+                        ),
+                    )
+                } catch (e: java.io.IOException) {
+                    if (!file || e.message?.contains("too large", ignoreCase = true) != true) throw e
+                    json("tooLarge" to true)
+                }
             },
         ) { result ->
             if (!file) {
@@ -119,15 +128,25 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                                 }
                             },
                         ) {
-                            file = !folder
-                            path = entry.getString("path")
-                            search = ""
+                            if (!folder && exceedsPreview(entry.optLong("size"))) {
+                                oversized = entry.getString("path")
+                            } else {
+                                file = !folder
+                                path = entry.getString("path")
+                                search = ""
+                            }
                         }
                     }
                     if (list.isEmpty()) item { Empty(I.FolderOpen, ui("没有文件")) }
                 }
             } else {
                 val data = result.obj("file")
+                if (result.optBoolean("tooLarge") || exceedsPreview(data.optLong("size"))) {
+                    Line(I.Download, ui("下载文件"), ui("文件超过 2 MB，不支持预览")) {
+                        m.downloadFile(cwd, path)
+                    }
+                    return@Request
+                }
                 when (data.str("kind")) {
                     "text" -> {
                         val text = data.optString("content", "")
@@ -286,6 +305,11 @@ internal fun FileOperations(
             }
         else ->
             Sheet(name, close) {
+                if (entry.str("kind") == "file")
+                    Line(I.Download, ui("下载文件")) {
+                        close()
+                        m.downloadFile(cwd, selectedPath)
+                    }
                 if (m.agent != null)
                     Line(I.AlternateEmail, ui("插入聊天")) {
                         m.insertText = "@" + selectedPath + " "

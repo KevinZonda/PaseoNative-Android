@@ -63,21 +63,25 @@ private fun RichButton(text: String, click: () -> Unit) {
 @Composable
 private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
     val target = link.target
-    var failure by remember { mutableStateOf("") }
+    var failure by remember { mutableStateOf<Exception?>(null) }
+    val download = {
+        m.rich.link = null
+        m.downloadLink(link)
+    }
     var content by remember { mutableStateOf<List<String>?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     val socket = m.daemon
     val refused = m.rich.refused
     LaunchedEffect(revision, socket, refused) {
-        failure = ""
+        failure = null
         content = null
         try {
-            val file = loadRichResource(m, target, allowExternal = true, maxBytes = 2 * 1024 * 1024)
+            val file = loadRichResource(m, target, allowExternal = true, maxBytes = FILE_PREVIEW_LIMIT)
             content = withContext(Dispatchers.Default) { richTextLines(file) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failure = e.message ?: ui("无法预览文件")
+            failure = e
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -96,15 +100,20 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (socket != null && !refused && failure == null)
+            Action(I.Download, ui("下载文件"), click = download)
         RichButton(ui("关闭")) { m.rich.link = null }
     }
-    if (failure.isNotEmpty()) {
+    failure?.let { problem ->
         BasicText(
-            failure,
+            problem.message ?: ui("无法预览文件"),
             Modifier.padding(vertical = 14.dp),
             style = TextStyle(color = muted, fontSize = 15.sp),
         )
-        RichButton(ui("重试")) { revision++ }
+        Row {
+            if (problem !is PreviewTooLarge) RichButton(ui("重试")) { revision++ }
+            if (socket != null && !refused) RichButton(ui("下载文件"), download)
+        }
         return
     }
     val lines = content
@@ -178,7 +187,11 @@ internal fun RichLinkHost(m: PaseoModel) {
     val context = LocalContext.current
     val dismiss = { m.rich.link = null }
     key(link) {
-        var approved by remember { mutableStateOf(!target.outside && !target.external) }
+        val canDownload = !target.external && !target.path.startsWith("data:", true) &&
+            m.daemon != null && !m.rich.refused
+        var approved by remember {
+            mutableStateOf(!target.outside && !target.external && (!canDownload || target.lineStart != null))
+        }
         Dialog(
             onDismissRequest = dismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -192,7 +205,11 @@ internal fun RichLinkHost(m: PaseoModel) {
                     .padding(16.dp)
             ) {
                 if (!approved) {
-                    val title = if (target.external) ui("打开外部链接？") else ui("读取工作区外的文件？")
+                    val title = when {
+                        target.external -> ui("打开外部链接？")
+                        target.outside -> ui("读取工作区外的文件？")
+                        else -> ui("查看文件")
+                    }
                     val origin =
                         if (target.external) target.path.toHttpUrl().host
                         else ui("主机 · ") + m.active?.name.orEmpty()
@@ -219,9 +236,13 @@ internal fun RichLinkHost(m: PaseoModel) {
                             style = TextStyle(color = muted, fontSize = 14.sp, lineHeight = 20.sp),
                         )
                     }
-                    Row(Modifier.align(Alignment.End).padding(top = 12.dp)) {
+                    FlowRow(Modifier.align(Alignment.End).padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                         RichButton(ui("取消"), dismiss)
-                        RichButton(if (target.external) ui("打开") else ui("仅本次读取")) {
+                        if (canDownload) RichButton(ui("下载文件")) {
+                            dismiss()
+                            m.downloadLink(link)
+                        }
+                        RichButton(if (target.external) ui("打开") else ui("预览")) {
                             if (!link.matches(m)) dismiss()
                             else if (target.external) {
                                 dismiss()

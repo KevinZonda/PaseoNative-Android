@@ -39,6 +39,7 @@ val Json.busy
 
 class PaseoModel(app: Application) : AndroidViewModel(app) {
     val storage = Storage(app)
+    internal var download by mutableStateOf<FileDownload?>(null)
     internal val rich = RichResources(app, storage)
     internal val pairing = PairingReview()
     val prefs = storage.prefs
