@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginChange) -> Unit) {
-    Request(m, load = { it.rpc("plugin.registry.list.request", timeout = 60000).getJSONObject("index") }) { index ->
+    Request(m, load = { it.pluginRead("plugin.registry.list.request").getJSONObject("index") }) { index ->
         var query by remember { mutableStateOf("") }
         var category by remember { mutableStateOf("") }
         var selected by remember { mutableStateOf<Json?>(null) }
@@ -45,15 +45,15 @@ internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginCha
         }
         selected?.let { p ->
             Sheet(p.listingText("name"), { selected = null }) {
-                Hint(index.obj("registry").str("url"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Hint(pluginDisplay(index.obj("registry").str("url")), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 Request(m, p.id, load = {
-                    it.rpc("plugin.registry.get.request", json("id" to p.id), 60000)
+                    it.pluginRead("plugin.registry.get.request", json("id" to p.id))
                         .getJSONObject("plugin").also { detail ->
                             require(detail.id == p.id && detail.id.isNotBlank()) { ui("目录条目不匹配") }
                         }
                 }) { detail ->
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                        ListingDetails(detail, p.id in installed, ask)
+                        ListingDetails(detail, p.id in installed, PluginAccess(m.info).installSource, ask)
                     }
                 }
             }
@@ -62,7 +62,7 @@ internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginCha
 }
 
 @Composable
-private fun ListingDetails(p: Json, installed: Boolean, ask: (PluginChange) -> Unit) {
+private fun ListingDetails(p: Json, installed: Boolean, canInstall: Boolean, ask: (PluginChange) -> Unit) {
     val artifact = p.obj("artifact")
     val version = artifact.str("version", artifact.str("commit"))
     val source = artifact.str("package", p.obj("repository").str("url"))
@@ -70,7 +70,7 @@ private fun ListingDetails(p: Json, installed: Boolean, ask: (PluginChange) -> U
     val notes = review.rows("notes")
     val requirements = p.obj("requirements")
     val description = "${p.id} · @${p.obj("author").str("github")}\n$source\n$version"
-    SelectionContainer { Hint(description) }
+    SelectionContainer { Hint(pluginDisplay(description)) }
     Text(p.listingText("description"), Modifier.padding(vertical = 10.dp))
     if (requirements.length() > 0)
         Hint(ui("版本要求 · Paseo {0} · App {1}", requirements.str("paseo", "—"), requirements.str("app", "—")))
@@ -79,7 +79,7 @@ private fun ListingDetails(p: Json, installed: Boolean, ask: (PluginChange) -> U
         Text(it.str("summary"))
         if (it.str("details").isNotBlank()) Hint(it.str("details"))
     }
-    if (installed) Tag(ui("已安装")) else {
+    if (installed) Tag(ui("已安装")) else if (canInstall) {
         Hint(pluginTrust, Modifier.padding(vertical = 8.dp))
         Cta(ui("安装到当前主机")) {
             ask(installChange(p.id, ui("{0}\n审核提示 {1} 项", description, notes.size)))
@@ -94,7 +94,7 @@ private fun ListingDetails(p: Json, installed: Boolean, ask: (PluginChange) -> U
 
 @Composable
 internal fun PluginUpdates(m: PaseoModel, ask: (PluginChange) -> Unit) {
-    Request(m, load = { it.rpc("plugin.source.update.preview.request", timeout = 120000) }) { reply ->
+    Request(m, load = { it.pluginRead("plugin.source.update.preview.request") }) { reply ->
         val previews = remember(reply) { reply.rows("plugins").sortedBy { it.str("outcome") != "update" } }
         LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (previews.isEmpty()) item { Empty(I.Extension, ui("没有可检查的插件")) }
@@ -111,7 +111,7 @@ internal fun PluginUpdates(m: PaseoModel, ask: (PluginChange) -> Unit) {
                     }
                 }
                 Panel {
-                    Line(I.Extension, preview.id, status, end = {
+                    Line(I.Extension, preview.id, pluginDisplay(status), end = {
                         if (change != null) LinkButton({ ask(change) }) { Text(ui("更新")) }
                     })
                 }

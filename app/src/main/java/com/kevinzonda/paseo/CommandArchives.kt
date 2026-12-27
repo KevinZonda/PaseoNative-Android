@@ -6,6 +6,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** One independent cursor per host and archive type. Never merge pages across connections. */
 internal class CommandArchives(
@@ -22,11 +24,41 @@ internal class CommandArchives(
     var truncated by mutableStateOf(false)
     private var cursor: String? = null
 
-    suspend fun load() {
+    private val lock = Mutex()
+
+    suspend fun start() {
+        if (!heads) {
+            load()
+            return
+        }
+        delay(250)
+        try {
+            client.archiveEvents.watch(client, workspace) { head ->
+                lock.withLock {
+                    cursor = null
+                    failure = ""
+                    more = false
+                    truncated = false
+                    val snapshot = head.rowsOrNull(query)
+                    rows = snapshot.orEmpty()
+                    if (snapshot == null) page() else loading = false
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Some hosts advertise archive heads but cannot serve this partition.
+            load()
+        }
+    }
+
+    suspend fun load() = lock.withLock { page() }
+
+    private suspend fun page() {
         failure = ""
         loading = true
         try {
-            if (rows.isEmpty()) delay(250)
+            if (!heads && rows.isEmpty()) delay(250)
             if (workspace == null) {
                 val before = rows.lastOrNull()?.let {
                     json("archivedAt" to it.str("archivedAt"), "workspaceId" to it.str("workspaceId"))
@@ -62,7 +94,8 @@ internal class CommandArchives(
 @Composable
 internal fun commandArchives(client: Daemon, workspace: String?, query: String, heads: Boolean): CommandArchives {
     val source = remember(client, workspace, query, heads) { CommandArchives(client, workspace, query, heads) }
-    LaunchedEffect(source, source.attempt) { source.load() }
+    LaunchedEffect(source) { source.start() }
+    LaunchedEffect(source, source.attempt) { if (source.attempt > 0) source.load() }
     return source
 }
 

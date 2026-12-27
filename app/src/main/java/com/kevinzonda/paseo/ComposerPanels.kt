@@ -189,8 +189,10 @@ internal fun ModelPanel(
 ) {
     val active = m.daemon
     ModelSettings(config, tab, switch, close,
-        allowSwitch = m.info.obj("features").opt("providerSwitching") == true,
-        refresh = { if (m.composerClient() != null) m.loadProviders(config.agent.cwd) },
+        allowSwitch = m.info.workspaceAllows("workspace.write") &&
+            m.info.obj("features").opt("providerSwitching") == true,
+        refresh = { if (m.composerClient() != null) m.loadProviders(config.agent.cwd, force = true) },
+        profile = { LiveAgentOptions(m, config, draft, close) },
     ) { currentTab, id ->
         close()
         if (
@@ -206,6 +208,26 @@ internal fun ModelPanel(
             return@ModelSettings
         }
         val args = json("expectedProvider" to config.providerId)
+        // Hub executors can apply config, but the single-field RPCs require workspace.write.
+        if (!m.info.workspaceAllows("workspace.write")) {
+            if (!m.info.canApplyConfig()) {
+                m.error = ui("主机未授予写入权限")
+                return@ModelSettings
+            }
+            val field = when (currentTab) {
+                "mode" -> "modeId"
+                "thinking" -> "thinkingOptionId"
+                else -> "modelId"
+            }
+            val agent = config.agent.id
+            m.act {
+                if (active !== m.daemon || agent != m.agentId || !m.info.canApplyConfig()) return@act
+                val payload = args.put("agentId", agent).put("config", json(field to id))
+                active.rpc("agent.config.apply.request", payload, 90000).checkConfigReply(agent)
+                if (active === m.daemon) m.reloadAgent(agent)
+            }
+            return@ModelSettings
+        }
         when (currentTab) {
             "mode" -> m.agentAction("set_agent_mode_request", args.put("modeId", id))
             "thinking" ->

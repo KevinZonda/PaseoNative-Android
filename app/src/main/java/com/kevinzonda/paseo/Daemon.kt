@@ -20,6 +20,11 @@ class Daemon(
 ) : WebSocketListener() {
     internal val richTransfers = RichTransfers(::send)
     internal val projects = ProjectEvents()
+    internal val archiveEvents = ArchiveEvents()
+    internal val providerUpdates = ProviderUpdateEvents()
+    internal val authEvents = McpEvents()
+    internal val voice = VoiceEvents()
+    internal val hostChannels = HostChannels(::send, ::binary)
     internal val providerCatalog = ProviderCatalog()
     internal val pluginStreams = PluginStreams(::send, ::release)
     internal val dictation = DictationEvents()
@@ -31,6 +36,7 @@ class Daemon(
     private val connected = CompletableDeferred<Json>()
     val closed = CompletableDeferred<Throwable>()
     private val stopped = AtomicBoolean()
+    internal val terminalDirectories = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
     internal val fileEvents = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
     private val scopedUsage = ConcurrentHashMap<String, LinkedHashMap<String, Json>>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Json>>()
@@ -77,8 +83,7 @@ class Daemon(
                 "hello_rejection" to true,
                 "evolvable_hello_rejection" to true,
                 "device_auth" to true,
-                "keeps_host_password" to (endpoint.password.isNotEmpty() &&
-                    host.alternatives.all { it.password == endpoint.password }),
+                "keeps_host_password" to host.keepsHostPassword(),
                 "selective_agent_timeline" to true,
                 "owned_subscriptions" to true,
                 "explicit_event_subscriptions" to true,
@@ -218,6 +223,35 @@ class Daemon(
         transmit(json("type" to "session", "message" to fields.put("type", type)))
     }
 
+    internal val creating = kotlinx.coroutines.flow.MutableStateFlow<CreationProgress?>(null)
+
+    internal suspend fun createWithProgress(type: String, fields: Json, timeout: Long): Json {
+        val kind = type.substringBefore('.')
+        val info = connected.await()
+        if (!info.obj("features").optBoolean("creationLifecycle"))
+            return rpc(type, fields, timeout).getJSONObject(kind)
+        val progress = CreationProgress(kind, fields.getString("idempotencyKey"))
+        creating.value = progress
+        try {
+            return rpc(type, fields.put("subscribe", true), timeout).getJSONObject(kind)
+        } catch (timeoutError: RequestTimeout) {
+            // A dropped acknowledgement must not cause a second create or a duplicate prompt.
+            if (!info.hostAllows("workspace.read") || closed.isCompleted) throw timeoutError
+            val receipt = try {
+                rpc("creation.subscribe.request", json(
+                    "kind" to kind, "idempotencyKey" to progress.key, "subscribe" to false,
+                ), 8000)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                throw timeoutError
+            }
+            return progress.completed(receipt.obj("snapshot")) ?: throw timeoutError
+        } finally {
+            creating.compareAndSet(progress, null)
+        }
+    }
+
     suspend fun rpc(
         type: String,
         fields: Json = Json(),
@@ -244,10 +278,11 @@ class Daemon(
                 else send(type, fields.put("requestId", id))
                 val p =
                     withTimeoutOrNull(timeout) { reply.await() }
-                        ?: throw IOException(ui("请求超时 · {0}", type))
+                        ?: throw RequestTimeout(type)
                 if (type == "read_project_config_request" || type == "write_project_config_request")
                     p.ensureProjectConfigResult()
-                p.problem()?.let { throw IOException(it) }
+                // Project removal returns a structured warning or a partial list of removals.
+                if (type != "project.remove.request") p.problem()?.let { throw IOException(it) }
                 if (type == "fs.file.write.request") {
                     val result = p.getJSONObject("result")
                     when (result.str("status")) {
@@ -362,6 +397,7 @@ class Daemon(
     private fun receive(frame: Pair<Boolean, ByteArray>) {
         val (binary, b) = frames.receive(frame) ?: return
         if (!binary) message(Json(b.decodeToString(throwOnInvalidSequence = true)))
+        else if (connected.isCompleted && b.firstOrNull()?.toInt() == 0x30) hostChannels.binary(b)
         else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in 0x10..0x12)
             richTransfers.frame(b)
         else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in 0x20..0x21)
@@ -390,13 +426,26 @@ class Daemon(
                 // Keep agent-specific account data out of the global usage strip. Even
                 // an update after cancellation must never escape to the shared listener.
                 val requestId = p.str("requestId")
-                if (pluginStreams.message(type, p)) return
+                if (hostChannels.message(type, p) || pluginStreams.message(type, p)) return
                 when (type) {
+                    "agent.create.update", "workspace.create.update" -> {
+                        creating.value?.update(p)
+                        return
+                    }
+                    "terminals_changed" -> if (requestId.isBlank()) {
+                        terminalDirectories.forEach { it.trySend(p) }
+                        return
+                    }
                     "workspace_setup_progress" -> return projects.progress(p)
+                    "provider.installation.update.progress", "provider.installation.update.cleared" ->
+                        return providerUpdates.emit(type, p)
+                    "authentication.sources.update", "authentication.attempt.update" ->
+                        return authEvents.emit(type, p)
                     "mcp_server.status.changed", "mcp_server.access.changed" -> return mcpEvents.emit(type, p)
                     "tunnel.exposure.changed" -> return tunnelEvents.accept(p)
                     "status" -> if (p.str("status") == "server_info") frames.negotiate(p.obj("features"))
                 }
+                voice.accept(type, p)
                 if (type.startsWith("dictation_stream_")) {
                     dictation.accept(type, p)
                     return
@@ -438,6 +487,7 @@ class Daemon(
 
     fun close(error: Throwable = IOException(ui("已断开"))) {
         if (!stopped.compareAndSet(false, true)) return
+        hostChannels.close()
         frames.close()
         pluginStreams.close(error)
         richTransfers.close()

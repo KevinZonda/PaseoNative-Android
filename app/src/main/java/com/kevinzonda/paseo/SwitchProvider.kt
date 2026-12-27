@@ -40,7 +40,7 @@ internal fun SwitchProviderSheet(
                     draft.staged = if (id == current) null else json("provider" to id)
             }
         }
-        Line(I.Refresh, ui("重新检测")) { m.loadProviders(agent.cwd) }
+        Line(I.Refresh, ui("重新检测")) { m.loadProviders(agent.cwd, force = true) }
     }
 }
 

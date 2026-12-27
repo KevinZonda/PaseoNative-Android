@@ -84,12 +84,15 @@ internal fun WorkspacePlacementSheet(
                 val label = if (p.newBranch) ui("基础分支") else ui("已有分支")
                 Line(I.Search, ui("搜索{0}", label)) { picker = "branch" }
                 Field(p.base, label, formInset) { update("placement", t.put("base", it)) }
+                WorkspaceBranchHint(client, p.root, p.base, false, formInset)
             }
         }
-        if (p.newBranch && mode in p.choices)
+        if (p.newBranch && mode in p.choices) {
             Field(p.branch, ui("新分支名称"), formInset.padding(top = 10.dp)) {
                 update("placement", t.put("branch", it))
             }
+            WorkspaceBranchHint(client, p.root, p.branch, true, formInset)
+        }
         if (mode in p.choices && (p.newBranch || p.isPr || mode == Placement.Checkout))
             Hint(ui("将在新工作树中检出，可能执行项目初始化脚本。"), formInset.padding(top = 10.dp))
         if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"), formInset)
@@ -102,6 +105,8 @@ internal fun WorkspacePlacementSheet(
                     picker = "browse"
                 }
                 if (canCreate) Line(I.CreateNewFolder, ui("新建文件夹")) { picker = "create" }
+                if (m.info.canCloneGithubProject())
+                    Line(I.CloudDownload, ui("克隆仓库"), client.host.name) { picker = "clone" }
                 if (Placement.Managed in p.choices)
                     Line(I.Add, ui("无项目"), ui("由主机分配独立目录")) {
                         move(target = json("mode" to Placement.Managed.name))
@@ -117,6 +122,17 @@ internal fun WorkspacePlacementSheet(
                 Line(I.FolderOpen, w.title, w.cwd) { move(w.id) }
             }
         }
+        "clone" -> if (client != null && m.info.canCloneGithubProject()) key(client, tab.id) {
+            var active by remember { mutableStateOf(true) }
+            DisposableEffect(Unit) { onDispose { active = false } }
+            GithubProjectSheet(m, client, registering, back = { picker = "work" }, close = close) { source, parent ->
+                fun current() = active && m.daemon === client && m.info.canCloneGithubProject() &&
+                    m.tabs.draft?.id == tab.id && m.page == Page.NewChat && !m.tabs.submitting
+                check(current()) { ui("当前主机或工作区已变更") }
+                val project = client.cloneGithubProject(source, parent)
+                if (current()) move(target = project)
+            }
+        } else LaunchedEffect(Unit) { close() }
         "browse", "create" -> if (client != null && canBrowse) key(client) {
             val preference = "project-folder/" + client.host.uid
             val initialFolder = remember {
@@ -147,6 +163,7 @@ internal fun WorkspacePlacementSheet(
             }
         } else LaunchedEffect(Unit) { close() }
         "project" -> Sheet(ui("选择项目"), close) {
+            ProjectActions(m) { move(target = it.projectTarget()) }
             Request(m, client, client?.projects?.revision, load = { it.rpc("project.list.request") }) { result ->
                 val projects = result.rows("projects")
                 if (projects.isEmpty()) Hint(ui("暂无项目"))

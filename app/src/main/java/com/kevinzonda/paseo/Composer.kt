@@ -512,9 +512,9 @@ internal fun ComposerSurface(
                 }
                 val client = m.daemon
                 if (client != null && online && editable && !waiting &&
-                    LocalPageActive.current && m.info.allowsDictation()) {
-                    key(input, client) {
-                        DictationButton(m, client, iconSize, editor, current, change)
+                    LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))) {
+                    key(input, client, agentId) {
+                        DictationButton(m, client, iconSize, editor, current, change, agentId)
                     }
                 }
                 actions(iconSize, narrow)

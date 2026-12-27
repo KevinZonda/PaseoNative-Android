@@ -6,6 +6,11 @@ internal class PluginAccess(info: Json) {
     private val features = info.obj("features")
     val manage = info.isNull("permissions") || "daemon.manage" in info.values("permissions")
     val read = info.isNull("permissions") || "daemon.read" in info.values("permissions")
+    val browseFolders = info.isNull("permissions") || "workspace.read" in info.values("permissions")
+    val installDirectory get() = manage && supports("pluginManagement")
+    val installSource get() = installDirectory && supports("pluginSourceInstallation")
+    val catalog get() = (read || manage) && supports("plugins")
+    val sourceStatus get() = manage && (supports("pluginGitManagement") || supports("pluginSourceUpdates"))
     fun supports(key: String) = features.optBoolean(key)
 }
 
@@ -56,7 +61,7 @@ internal data class PluginChange(val label: String, val detail: String, val type
             }
             else -> reply.getJSONObject("plugin")
         }
-        check(plugin.id.isNotEmpty() && plugin.id == fields.str("pluginId", plugin.id)) { ui("主机返回了其他插件") }
+        check(plugin.id.isNotEmpty() && plugin.id == fields.str("pluginId", fields.str("id", plugin.id))) { ui("主机返回了其他插件") }
         return if (plugin.str("status") == "failed") {
             ui("{0} 启动失败 · {1}", plugin.id, plugin.str("error", ui("请检查日志")))
         } else ui("已{0} {1}", label, plugin.str("name", plugin.id))
@@ -66,7 +71,7 @@ internal data class PluginChange(val label: String, val detail: String, val type
 internal val pluginTrust get() = ui("插件能在主机上运行代码并访问主机数据。请仅使用可信来源。")
 
 internal fun installChange(source: String, description: String = source) = PluginChange(
-    ui("安装"), "$pluginTrust\n$description", "plugin.source.install.request", json("source" to source)
+    ui("安装"), "$pluginTrust\n${pluginDisplay(description)}", "plugin.source.install.request", json("source" to source)
 )
 
 // Preserve the full host proposal for the server-side installation/revision comparison.
@@ -80,7 +85,9 @@ internal fun pluginUpdate(preview: Json): PluginChange? {
     }
     val from = proposal.obj("expected").str("revision")
     if (preview.str("outcome") != "update" || preview.id.isBlank() || preview.id != proposal.id ||
-        revision.isBlank() || from.isBlank()) return null
+        revision.isBlank() || from.isBlank() || proposal.obj("expected").obj("identity").str("kind") != target.str("kind") ||
+        (target.str("kind") == "git" && !Regex("[0-9a-f]{40,64}").matches(revision)) ||
+        (target.str("kind") == "npm" && (target.str("resolved").isBlank() || target.str("integrity").isBlank()))) return null
     return PluginChange(
         ui("更新"), "$pluginTrust\n${preview.id}\n$from → $revision", "plugin.source.update.apply.request",
         json("proposals" to JSONArray().put(proposal))

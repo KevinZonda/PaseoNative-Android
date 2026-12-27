@@ -351,6 +351,7 @@ internal fun FileOperations(
         }
     }
     when (op) {
+        "editor" -> RemoteEditorPicker(m, cwd, selectedPath, close)
         "rename" -> Prompt(ui("重命名"), name, close = close) { apply("rename", it) }
         "delete" ->
             Confirm(ui("删除主机上的文件或目录？"), ui("此操作会删除 ") + selectedPath + ui(" 及其内容，无法在这里撤销。"), close, ui("删除"), dangerous = true) {
@@ -358,6 +359,8 @@ internal fun FileOperations(
             }
         else ->
             Sheet(name, close) {
+                if (m.info.canUseRemoteEditor())
+                    Line(I.Computer, ui("在主机编辑器中打开")) { op = "editor" }
                 if (entry.str("kind") == "file")
                     Line(I.Download, ui("下载文件")) {
                         close()

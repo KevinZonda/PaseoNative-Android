@@ -8,7 +8,8 @@ import java.io.IOException
 import kotlinx.coroutines.*
 
 internal enum class WorkerAction(private val source: String) {
-    Restart("重启 Daemon"), CloseTerminals("关闭全部终端并重启"), Update("更新并重启 Daemon");
+    Restart("重启 Daemon"), CloseTerminals("关闭全部终端并重启"), Update("更新并重启 Daemon"),
+    Stop("停止 Daemon");
 
     val title get() = ui(source)
 
@@ -18,6 +19,7 @@ internal enum class WorkerAction(private val source: String) {
             !features.optBoolean("daemonStatusRpc")) return false
         return when (this) {
             Restart -> true
+            Stop -> features.optBoolean("terminalsSurviveRestart") && !info.optBoolean("desktopManaged")
             CloseTerminals -> features.optBoolean("terminalsSurviveRestart")
             Update -> features.optBoolean("daemonSelfUpdate") && !info.optBoolean("desktopManaged")
         }
@@ -60,6 +62,12 @@ private suspend fun manageWorker(
     verify()
     val before = status(c)
     verify()
+    if (action == WorkerAction.Stop) {
+        val reply = c.rpc("shutdown_server_request", json("keepTerminals" to true))
+        check(reply.str("status") == "shutdown_requested") { ui("主机未确认停止请求") }
+        if (m.daemon === c) m.disconnect(host)
+        return ui("主机已收到停止请求")
+    }
     val kill = action == WorkerAction.CloseTerminals
     var version: String? = null
     if (action == WorkerAction.Update) {
@@ -120,15 +128,21 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
     if (!m.info.obj("features").optBoolean("daemonStatusRpc"))
         Hint(ui("主机不支持验证进程状态，无法远程重启或更新。"), Modifier.padding(12.dp))
     for (action in WorkerAction.entries.filter { it.supported(m.info) }) {
-        Line(I.Refresh, action.title, color = palette.error) { pending = action }
+        Line(if (action == WorkerAction.Stop) I.Stop else I.Refresh, action.title, color = palette.error) {
+            pending = action
+        }
     }
     pending?.let { action ->
         val risk = if (action == WorkerAction.CloseTerminals || !m.info.obj("features").optBoolean("terminalsSurviveRestart"))
             ui("终端进程将被关闭，未保存的工作可能丢失。")
         else ui("终端通常会保留，请先保存工作。")
-        val update = if (action == WorkerAction.Update) ui("将在远端下载并安装新版本。") else ""
+        val update = when (action) {
+            WorkerAction.Update -> ui("将在远端下载并安装新版本。")
+            WorkerAction.Stop -> ui("停止后可能需要在主机上手动启动 Daemon。")
+            else -> ""
+        }
         Confirm(action.title + "？", ui("{0} · {1}\n{2}所有设备的连接及运行中任务可能中断。{3}", host.name, host.endpoint.host, update, risk),
-            { pending = null }, action.title) {
+            { pending = null }, action.title, dangerous = true) {
             if (running) return@Confirm
             running = true
             message = ui("正在检查主机进程")

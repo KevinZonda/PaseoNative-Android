@@ -58,7 +58,7 @@ internal fun ProviderList(writer: AgentSettingsWriter, reload: () -> Unit) {
                     }
             }) { editing = item }
     }
-    Line(I.Refresh, ui("刷新列表"), click = reload)
+    ProviderListActions(writer, reload)
 }
 
 @Composable
@@ -106,6 +106,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
         Section(ui("主机登录命令"))
         SelectionContainer { Text(entry.str("signInCommand"), Modifier.padding(horizontal = 16.dp)) }
     }
+    ProviderMaintenance(writer, id, label)
     Line(I.Info, ui("诊断信息")) { diagnostic = !diagnostic }
     if (diagnostic) Request(writer.m, writer.client, id, load = {
         it.rpc("provider_diagnostic_request", json("provider" to id))

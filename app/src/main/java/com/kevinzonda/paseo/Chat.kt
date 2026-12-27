@@ -500,12 +500,15 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
                 }
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
                 Line(I.Archive, ui("归档会话"), color = palette.error) { menu.value = "archive" }
+                if (m.info.workspaceAllows("workspace.write"))
+                    Line(I.DeleteOutline, ui("永久删除会话"), color = palette.error) { menu.value = "permanent-delete" }
             }
         "queue" -> QueueSheet(m, a.id, queue, close)
         "rename" ->
             Prompt(ui("重命名"), a.title, close = close) {
                 m.agentAction("update_agent_request", json("name" to it))
             }
+        "permanent-delete" -> DeleteChatDialog(m, a, close)
         "archive" ->
             Confirm(ui("归档会话？"), a.title, close, ui("归档")) { m.agentAction("archive_agent_request") }
         "info" ->

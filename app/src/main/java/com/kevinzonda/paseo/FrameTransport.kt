@@ -66,7 +66,8 @@ internal class FrameTransport(
     suspend fun send(binary: Boolean, data: ByteArray, write: suspend (Boolean, ByteArray) -> Unit) {
         require(data.size <= maxBytes) { ui("消息超过大小限制") }
         val negotiated = features
-        val encoded = if (negotiated.deflate && data.size >= 1024) compress(data) else null
+        val encoded = if (negotiated.deflate && data.size >= 1024 && !(binary && routedDeflate(data)))
+            compress(data) else null
         if (encoded == null && (!negotiated.chunks || data.size <= frameBytes)) {
             write(binary, data)
             return

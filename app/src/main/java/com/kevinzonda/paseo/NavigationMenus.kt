@@ -123,6 +123,8 @@ internal fun NavigationMenus(
             ) {
                 if (online)
                     Line(I.History, ui("导入历史会话"), ui("浏览当前主机上保存的会话")) { setMenu("importHost") }
+                if (online && m.info.canOpenHostProject())
+                    Line(I.FolderOpen, ui("打开项目目录")) { setMenu("openHostProject") }
                 Line(I.Settings, ui("设置")) {
                     dismiss()
                     go(Page.Settings)
@@ -144,6 +146,15 @@ internal fun NavigationMenus(
                         close()
                     }
             }
+        "openHostProject" -> OpenHostProject(m, dismiss) { workspace ->
+            dismiss()
+            enter(workspace, Page.Files)
+        }
+        "bulkArchive" -> if (target != null) ArchiveSelection(m, target, dismiss)
+        else LaunchedEffect(Unit) { dismiss() }
+        "workspaceEditor" -> if (target != null && online && m.info.canUseRemoteEditor())
+            RemoteEditorPicker(m, target.cwd, ".", dismiss)
+        else LaunchedEffect(Unit) { dismiss() }
         "importHost", "importWorkspace" -> {
             val workspace =
                 if (menu == "importWorkspace") m.spaces.find { it.id == target?.id } else null
@@ -181,6 +192,12 @@ internal fun NavigationMenus(
                         Line(I.Terminal, ui("终端")) { show(Page.Terminal) }
                         Line(I.Difference, ui("Git 与改动")) { show(Page.Git) }
                         Line(I.PlayCircleOutline, ui("工作区脚本")) { show(Page.Scripts) }
+                        if (m.info.canUseRemoteEditor())
+                            Line(I.Computer, ui("在主机编辑器中打开")) { setMenu("workspaceEditor") }
+                        if (m.info.workspaceAllows("workspace.manage") &&
+                            m.agents.count { it.availableForArchive(w.id) } > 1)
+                            Line(I.Archive, ui("批量归档会话")) { setMenu("bulkArchive") }
+                        ProjectActions(m, w)
                         WorkspaceReadAndLabelActions(m, w, setMenu)
                         if (!m.info.workspaceAllows("workspace.manage", hub = true)) return@Sheet
                         Line(I.Edit, ui("重命名工作区")) { setMenu("renameWorkspace") }
@@ -251,6 +268,7 @@ internal fun NavigationMenus(
                             }
                             if (online) {
                                 Line(I.Edit, ui("重命名会话")) { setMenu("renameAgent") }
+                                EntityDetailsEntry(m, a, agent = true)
                                 Line(I.Archive, ui("归档会话"), color = palette.error) {
                                     setMenu("archive")
                                 }

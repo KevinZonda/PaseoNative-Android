@@ -75,17 +75,25 @@ fun HostTools(m: PaseoModel, close: () -> Unit) {
         Line(I.Dns, ui("MCP 服务器")) { tool = HostService.Mcp }
     if (info.supportsTunnels())
         Line(I.Share, ui("隧道管理")) { tool = HostService.Tunnels }
-    if (info.hostAllows("tunnel.manage") || info.canReadHostDirectory())
-        Line(I.Cloud, ui("Hub 管理")) { tool = HostService.Hub }
+    Line(I.Cloud, ui("Hub 管理")) { tool = HostService.Hub }
+    if (info.hostAllows("daemon.read"))
+        Line(I.GraphicEq, ui("本地语音模型")) { tool = HostService.Speech }
+    if (info.supportsAuthentication())
+        Line(I.Fingerprint, ui("服务登录与授权")) { tool = HostService.Auth }
+    if (DaemonAdmin(info).visible)
+        Line(I.Settings, ui("主机管理")) { tool = HostService.Admin }
     when (tool) {
         HostService.Mcp -> McpManagement(m) { tool = null }
         HostService.Tunnels -> TunnelManagement(m) { tool = null }
         HostService.Hub -> HubManagement(m) { tool = null }
+        HostService.Auth -> AuthenticationManagement(m) { tool = null }
+        HostService.Admin -> DaemonManagement(m) { tool = null }
+        HostService.Speech -> SpeechModelManagement(m) { tool = null }
         null -> Unit
     }
 }
 
-private enum class HostService { Mcp, Tunnels, Hub }
+private enum class HostService { Mcp, Tunnels, Hub, Auth, Admin, Speech }
 
 @Composable
 fun Welcome(m: PaseoModel) {

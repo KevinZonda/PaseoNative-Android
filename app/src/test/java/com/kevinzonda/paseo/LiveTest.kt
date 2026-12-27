@@ -143,7 +143,12 @@ class LiveTest {
                         "config" to config,
                         "labels" to Json(),
                     )
-                val created = daemon.rpc("agent.create.request", data).getJSONObject("agent")
+                val created = daemon.createWithProgress("agent.create.request", data, 120000)
+                val key = data.getString("idempotencyKey")
+                val receipt = daemon.rpc("creation.subscribe.request", json(
+                    "kind" to "agent", "idempotencyKey" to key, "subscribe" to false,
+                ))
+                assertEquals(created.id, CreationProgress("agent", key).completed(receipt.obj("snapshot"))?.id)
                 assertTrue(created.id.isNotBlank())
                 val id = json("agentId" to created.id)
                 assertTrue(
@@ -167,6 +172,12 @@ class LiveTest {
                         .has("scripts")
                 )
                 assertTrue(daemon.rpc("plugin.list.request").has("plugins"))
+                if (info.canBrowseRoute(null)) {
+                    daemon.hostChannels.use(info, null, { type, fields -> daemon.rpc(type, fields) }) { linked ->
+                        assertTrue(linked.canQueue)
+                        linked.queueText(created, "Local link test", "msg_" + uuid().replace("-", ""))
+                    }
+                }
                 daemon.rpc("archive_agent_request", id)
             } finally {
                 daemon.close()

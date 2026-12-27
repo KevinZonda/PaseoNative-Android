@@ -771,7 +771,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val activeCatalog = ActiveProviderCatalog()
-    fun loadProviders(cwd: String? = null) = activeCatalog.load(this, cwd)
+    fun loadProviders(cwd: String? = null, force: Boolean = false) = activeCatalog.load(this, cwd, force)
 
     internal fun refreshNotificationAgent(a: Json) = upsert(a)
 
@@ -804,7 +804,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun onEvent(owner: HostSession, type: String, p: Json) {
-        if (owner.refreshing && (type == "agent_update" || type == "workspace_update" || type == "project.update")) {
+        if (owner.refreshing && (type == "agent_update" || type == "agent_deleted" ||
+                type == "workspace_update" || type == "project.update")) {
             owner.directoryEvents.add(type to p)
             return
         }
@@ -812,6 +813,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val uid = owner.host.uid
         when (type) {
             "agent.queue.update" -> owner.daemon?.let { queueEvents.accept(it, p) }
+            "agent_deleted" -> if (id.isNotBlank()) removeAgent(id, owner)
+            "agent.archive.update", "workspace.archive.update" -> owner.daemon?.archiveEvents?.accept(type, p)
             "agent.background_work.update", "heartbeat.live.update" -> owner.daemon?.tracks?.accept(type, p)
             "status" -> if (p.str("status") == "server_info" &&
                 p.str("serverId").isNotBlank() && p.str("serverId") == owner.info.str("serverId")

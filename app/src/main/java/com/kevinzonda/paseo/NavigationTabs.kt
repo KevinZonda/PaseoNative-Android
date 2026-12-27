@@ -75,7 +75,7 @@ fun NavigationTabs(
     trigger(group.tabs.size) { guard { show = true } }
     if (!show) return
     val workspace = m.space
-    val hasTerms = group.tabs.any { it.kind == TabKind.Terminal }
+    val hasTerms = m.info.workspaceAllows("workspace.read") && group.tabs.any { it.kind == TabKind.Terminal }
     LaunchedEffect(workspace?.id, m.daemon, hasTerms) {
         val c = m.daemon ?: return@LaunchedEffect
         if (!hasTerms || workspace == null) return@LaunchedEffect
@@ -172,7 +172,7 @@ fun NavigationTabs(
             TabAction(
                 I.Terminal,
                 if (m.tabs.creatingTerminal) ui("正在创建") else ui("新建终端"),
-                online && workspace != null && !m.tabs.creatingTerminal,
+                online && workspace != null && m.info.canWriteTerminal() && !m.tabs.creatingTerminal,
             ) {
                 dismiss()
                 m.tabs.createTerminal()
@@ -181,7 +181,7 @@ fun NavigationTabs(
     }
     if (workspaceActions) {
         Sheet(ui("工作区操作"), { workspaceActions = false }) {
-            if (online && workspace != null)
+            if (online && workspace != null && m.info.workspaceAllows("workspace.read"))
                 Line(I.Terminal, ui("查看工作区终端")) {
                     dismiss()
                     m.tabs.showTerminals()

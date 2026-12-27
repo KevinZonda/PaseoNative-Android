@@ -48,6 +48,9 @@ fun Archive(m: PaseoModel) {
     var q by remember(m.active?.uid) { mutableStateOf("") }
     var section by remember(m.active?.uid) { mutableIntStateOf(0) }
     var selected by remember(m.daemon) { mutableStateOf<Json?>(null) }
+    var deleting by remember(m.daemon) { mutableStateOf<Json?>(null) }
+    var resuming by remember(m.daemon) { mutableStateOf<Json?>(null) }
+    var revision by remember(m.daemon) { mutableIntStateOf(0) }
     Screen(m, ui("已归档")) {
         SelectRow("", listOf(ui("会话"), ui("工作区")), section) { section = it }
         SearchField(q, ui("搜索归档")) { q = it }
@@ -58,6 +61,8 @@ fun Archive(m: PaseoModel) {
         Request(
             m,
             q,
+            m.daemon,
+            revision,
             load = { c ->
                 delay(240)
                 c.rpc(
@@ -81,11 +86,25 @@ fun Archive(m: PaseoModel) {
                     .filter { it.str("archivedAt").isNotBlank() }
             LazyColumn {
                 if (rows.isEmpty()) item { Empty(I.Archive, ui("暂无归档会话")) }
-                items(rows) { a -> Line(I.Unarchive, a.title, a.cwd) { selected = a } }
+                items(rows, key = { it.id }) { a ->
+                    Line(
+                        I.Unarchive, a.title, a.cwd,
+                        end = {
+                            if (m.info.workspaceAllows("workspace.write")) Row {
+                                if (m.info.workspaceAllows("workspace.read") && a.resumableHandle() != null)
+                                    Action(I.PlayArrow, ui("恢复并启动")) { resuming = a }
+                                Action(I.DeleteOutline, ui("永久删除会话")) { deleting = a }
+                            }
+                        },
+                        click = if (m.info.canRestoreChat()) ({ selected = a }) else null,
+                    )
+                }
             }
         }
     }
     selected?.let { RestoreAgentDialog(m, it) { selected = null } }
+    resuming?.let { ResumeSession(m, it) { resuming = null } }
+    deleting?.let { DeleteChatDialog(m, it, { deleting = null }) { revision++ } }
 }
 
 @Composable
@@ -94,7 +113,11 @@ internal fun RestoreAgentDialog(m: PaseoModel, a: Json, dismiss: () -> Unit) {
     val page = m.page
     Confirm(ui("恢复会话？"), "${client.host.name} · ${a.title}", dismiss, ui("恢复")) {
         if (m.daemon !== client || m.page != page) return@Confirm
-        if (!m.info.workspaceAllows("workspace.write", hub = true)) {
+        if (!m.info.obj("features").optBoolean("unarchiveAgent")) {
+            m.error = ui("主机不支持恢复会话")
+            return@Confirm
+        }
+        if (!m.info.canRestoreChat()) {
             m.error = ui("当前账号没有恢复会话的权限")
             return@Confirm
         }

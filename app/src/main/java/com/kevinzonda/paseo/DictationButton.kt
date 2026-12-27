@@ -32,19 +32,31 @@ internal fun DictationButton(
     editor: TextFieldValue,
     current: () -> Boolean,
     change: (TextFieldValue) -> Unit,
+    agentId: String,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var requesting by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<TextFieldValue?>(null) }
     var recording by remember { mutableStateOf<Job?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    var conversation by remember { mutableStateOf(false) }
+    var inCall by remember { mutableStateOf(false) }
+    val voice = m.info.allowsVoice(agentId)
+    val dictation = m.info.allowsDictation()
     val latest by rememberUpdatedState(editor)
     val update by rememberUpdatedState(change)
     val isCurrent by rememberUpdatedState(current)
-    fun active() = client === m.daemon && isCurrent() && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    fun active() = client === m.daemon && isCurrent() && m.info.workspaceAllows("workspace.write") &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    fun start() {
+        if (!active()) return
+        if (conversation && voice) inCall = true
+        else if (!conversation && dictation) draft = latest
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (requesting && active()) {
-            if (granted) draft = latest else m.error = ui("请在系统设置中允许使用麦克风")
+            if (granted) start() else m.error = ui("请在系统设置中允许使用麦克风")
         }
         requesting = false
     }
@@ -53,18 +65,32 @@ internal fun DictationButton(
     val cancel = {
         recording?.cancel()
         requesting = false
+        choosing = false
+        inCall = false
         draft = null
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP, onEvent = cancel)
-    Action(I.GraphicEq, ui("语音输入"), Modifier.size(size)) {
-        if (active() && !requesting && draft == null) {
-            if (context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) draft = editor
-            else {
-                requesting = true
-                permission.launch(RECORD_AUDIO)
-            }
+    fun request(call: Boolean) {
+        if (!active() || requesting || draft != null || inCall) return
+        choosing = false
+        conversation = call
+        if (context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) start()
+        else {
+            requesting = true
+            permission.launch(RECORD_AUDIO)
         }
     }
+    Action(I.GraphicEq, if (voice) ui("语音") else ui("语音输入"), Modifier.size(size)) {
+        if (voice) choosing = true else request(false)
+    }
+    if (choosing) Sheet(ui("语音"), { choosing = false }) {
+        if (dictation) Line(I.EditNote, ui("语音输入"), ui("转写到草稿，确认后再发送")) { request(false) }
+        if (voice) Line(I.GraphicEq, ui("语音对话"),
+            ui("持续向主机 {0} 传输语音，识别后直接发送到当前会话", m.active?.name.orEmpty()),
+            unlimitedSubtitle = true) { request(true) }
+    }
+    if (inCall && voice) VoicePanel(m, client, agentId, ::active) { inCall = false }
+    if (inCall && !voice) LaunchedEffect(Unit) { inCall = false }
     val original = draft ?: return
     val stop = remember { CompletableDeferred<Unit>() }
     var seconds by remember { mutableIntStateOf(-1) }
@@ -75,7 +101,7 @@ internal fun DictationButton(
         try {
             if (draft == null || !active()) return@LaunchedEffect
             val text = client.dictation.transcribe(client.closed, client::send, { transcript = it }) { emit ->
-                recordDictation(context, stop, emit) { seconds = it }
+                recordMicrophone(context, stop, emit) { seconds = it }
                 processing = true
             }
             ensureActive()
@@ -115,9 +141,9 @@ internal fun DictationButton(
     )
 }
 
-private suspend fun recordDictation(
+internal suspend fun recordMicrophone(
     context: Context,
-    stop: Deferred<Unit>,
+    stop: Deferred<Unit>?,
     emit: (ByteArray) -> Unit,
     elapsed: (Int) -> Unit,
 ) = withContext(Dispatchers.IO) {
@@ -127,7 +153,9 @@ private suspend fun recordDictation(
     check(min > 0) { ui("无法启动麦克风") }
     check(context.checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) { ui("请在系统设置中允许使用麦克风") }
     val buffer = ByteArray(DICTATION_RATE * 2 / 10) // 100 ms of mono PCM16
-    val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, DICTATION_RATE, mono, pcm,
+    val source = if (stop == null) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+        else MediaRecorder.AudioSource.VOICE_RECOGNITION
+    val recorder = AudioRecord(source, DICTATION_RATE, mono, pcm,
         maxOf(min, 4 * buffer.size))
     try {
         check(recorder.state == AudioRecord.STATE_INITIALIZED) { ui("无法启动麦克风") }
@@ -135,7 +163,7 @@ private suspend fun recordDictation(
         check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { ui("无法启动麦克风") }
         var bytes = 0
         var seconds = -1
-        while (!stop.isCompleted && seconds < MAX_SECONDS) {
+        while (stop == null || (!stop.isCompleted && seconds < MAX_SECONDS)) {
             ensureActive()
             val count = recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
             check(count >= 0) { ui("录音失败，请重试") }
@@ -143,6 +171,7 @@ private suspend fun recordDictation(
                 delay(40)
                 continue
             }
+            ensureActive()
             emit(if (count == buffer.size) buffer else buffer.copyOf(count))
             bytes += count
             val now = bytes / (DICTATION_RATE * 2)

@@ -36,30 +36,28 @@ fun TerminalScreen(m: PaseoModel) {
     val current = tabs.terminalId
     val host = m.active?.uid ?: return
     val c = m.daemon
+    if (c != null && !m.info.workspaceAllows("workspace.read")) {
+        Screen(m, ui("终端")) { Empty(I.Terminal, ui("当前账号没有读取终端的权限")) }
+        return
+    }
+    val writable = m.info.canWriteTerminal()
     var refresh by remember { mutableIntStateOf(0) }
     var kill by remember(c, workspace.id, current) { mutableStateOf(false) }
     var rename by remember(c, workspace.id, current) { mutableStateOf(false) }
     var chooser by remember(c, workspace.id, current) { mutableStateOf(false) }
     var profiles by remember(c, workspace.id, current) { mutableStateOf(false) }
+    var capture by remember(c, workspace.id, current) { mutableStateOf(false) }
     var terminals by
         remember(c, workspace.id, current, refresh) { mutableStateOf<List<Json>?>(null) }
     var problem by remember(c, workspace.id, current, refresh) { mutableStateOf("") }
     LaunchedEffect(refresh, c, workspace.id, current) {
         if (c == null) return@LaunchedEffect
         try {
-            val result =
-                c.rpc(
-                    "list_terminals_request",
-                    json("workspaceId" to workspace.id, "cwd" to workspace.cwd),
-                )
-            check(result.has("terminals")) { ui("未能获取终端列表") }
-            val list =
-                result.rows("terminals").filter {
-                    it.str("workspaceId", workspace.id) == workspace.id
+            c.observeWorkspaceTerminals(workspace) { list ->
+                if (c === m.daemon && m.workspaceId == workspace.id && tabs.terminalId == current) {
+                    terminals = list
+                    tabs.snapshot(workspace.id, list)
                 }
-            if (c === m.daemon && m.workspaceId == workspace.id && tabs.terminalId == current) {
-                terminals = list
-                tabs.snapshot(workspace.id, list)
             }
         } catch (e: Exception) {
             ensureActive()
@@ -79,10 +77,12 @@ fun TerminalScreen(m: PaseoModel) {
             NavigationTabs(m)
             if (c != null) {
                 Action(I.List, ui("终端列表")) { chooser = true }
-                if (selected != null && !ended) {
+                if (!writable && selected != null && !ended)
+                    Action(I.ContentCopy, ui("查看终端输出")) { capture = true }
+                else if (writable && selected != null && !ended) {
                     Action(I.Edit, ui("重命名")) { rename = true }
                     Action(I.DeleteOutline, ui("结束终端")) { kill = true }
-                } else if (!tabs.creatingTerminal) Action(I.Add, ui("新建终端")) { tabs.createTerminal() }
+                } else if (writable && !tabs.creatingTerminal) Action(I.Add, ui("新建终端")) { tabs.createTerminal() }
             }
         },
     ) {
@@ -90,7 +90,7 @@ fun TerminalScreen(m: PaseoModel) {
             // The renderer belongs to a terminal, not to its current socket. Keep its output
             // through reconnect and list validation, but only subscribe after checking membership.
             current.isNotEmpty() && !ended && (terminals == null || selected != null) ->
-                key(host, workspace.id, current) {
+                key(host, workspace.id, current, writable) {
                     TerminalView(m, c.takeIf { selected != null }, host, workspace.id, current, problem) {
                         refresh++
                     }
@@ -99,7 +99,8 @@ fun TerminalScreen(m: PaseoModel) {
             problem.isNotBlank() -> Line(I.Refresh, ui("重新加载"), problem) { refresh++ }
             terminals == null -> BusyLine(Modifier.fillMaxWidth())
             current.isEmpty() -> {
-                if (terminals.isNullOrEmpty()) Empty(I.Terminal, ui("暂无终端"), ui("点右上角加号，在当前工作区启动 Shell。"))
+                if (terminals.isNullOrEmpty()) Empty(I.Terminal, ui("暂无终端"),
+                    if (writable) ui("点右上角加号，在当前工作区启动 Shell。") else "")
                 LazyColumn {
                     items(terminals.orEmpty(), key = { it.id }) { t ->
                         Line(I.Terminal, t.title, t.str("cwd")) { tabs.terminal(t) }
@@ -115,10 +116,17 @@ fun TerminalScreen(m: PaseoModel) {
             }
         }
     }
-    if (profiles && c != null)
+    if (capture && c != null && selected != null && !ended)
+        TerminalCapture(m, c, current) { capture = false }
+    if (profiles && c != null && writable)
         TerminalProfileLauncher(m, c, workspace.id) { profiles = false }
     if (chooser)
         Sheet(ui("工作区终端"), { chooser = false }) {
+            if (c != null && selected != null && !ended)
+                Line(I.ContentCopy, ui("查看终端输出"), selected.title) {
+                    chooser = false
+                    capture = true
+                }
             terminals.orEmpty().forEach { t ->
                 Line(I.Terminal, t.title, t.str("cwd")) {
                     chooser = false
@@ -126,7 +134,8 @@ fun TerminalScreen(m: PaseoModel) {
                 }
             }
             Line(I.Refresh, ui("刷新列表")) { refresh++ }
-            if (c != null) Line(I.Tune, ui("用配置新建终端")) {
+            if (c == null || !writable) return@Sheet
+            Line(I.Tune, ui("用配置新建终端")) {
                 chooser = false
                 profiles = true
             }
@@ -135,7 +144,7 @@ fun TerminalScreen(m: PaseoModel) {
                 tabs.createTerminal()
             }
         }
-    if (kill && selected != null && c != null)
+    if (kill && selected != null && c != null && writable)
         Confirm(
             ui("结束终端？"),
             ui("将中止 ") + selected.title + ui(" 中正在运行的进程。仅关闭标签可保留进程。"),
@@ -153,7 +162,7 @@ fun TerminalScreen(m: PaseoModel) {
                 }
             }
         }
-    if (rename && selected != null && c != null)
+    if (rename && selected != null && c != null && writable)
         Prompt(ui("重命名终端"), selected.title, close = { rename = false }) { name ->
             m.act {
                 val reply =
@@ -177,6 +186,7 @@ private fun ColumnScope.TerminalView(
     retry: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val writable = m.info.canWriteTerminal()
     var web by remember { mutableStateOf<WebView?>(null) }
     var size by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val epoch = remember(c) { uuid() }
@@ -191,7 +201,7 @@ private fun ColumnScope.TerminalView(
         m.page == Page.Terminal && m.active?.uid == host && m.workspaceId == workspace &&
             id == m.tabs.terminalId && !m.tabs.ended(id)
     fun input(message: Json): Boolean {
-        if (c == null || c !== m.daemon || !current()) return false
+        if (c == null || c !== m.daemon || !current() || !m.info.canWriteTerminal()) return false
         return try {
             c.send("terminal_input", json("terminalId" to id, "message" to message))
             true
@@ -221,7 +231,7 @@ private fun ColumnScope.TerminalView(
     }
     LaunchedEffect(web, size != null, epoch, attached) {
         if (size != null) web?.evaluateJavascript(
-            "window.setInputEpoch('${if (attached) epoch else ""}')", null,
+            "window.setInputEpoch('${if (attached && writable) epoch else ""}')", null,
         )
     }
     fun resize(cols: Int, rows: Int, intent: String) {
@@ -242,7 +252,11 @@ private fun ColumnScope.TerminalView(
         val view = web ?: return@LaunchedEffect
         val (cols, rows) = size ?: return@LaunchedEffect
         if (c == null || m.daemon !== c || !current()) return@LaunchedEffect
-        resize(cols, rows, "claim")
+        if (writable) {
+            resize(cols, rows, "claim")
+            if (m.info.obj("features").optBoolean("terminal-palette-ownership"))
+                input(json("type" to "palette", "intent" to "claim", "defaultColors" to terminalDefaultColors()))
+        }
         val sink = TerminalSlot(
             terminalId = id,
             current = { isActive && m.daemon === c && current() && !streamFailure.isCompleted },
@@ -252,7 +266,7 @@ private fun ColumnScope.TerminalView(
             view.evaluateJavascript("window.frame('${bytes.b64()}',$opcode,'$token')", null)
         }
         m.terminalSink = sink
-        var subscription = ""
+        var subscription: String? = null
         try {
             val result =
                 withContext(NonCancellable) {
@@ -260,19 +274,14 @@ private fun ColumnScope.TerminalView(
                             "subscribe_terminal_request",
                             json(
                                 "terminalId" to id,
-                                "restore" to
-                                    json(
-                                        "mode" to "visible-snapshot",
-                                        "scrollbackLines" to 500,
-                                        "size" to json("cols" to cols, "rows" to rows),
-                                    ),
+                                "restore" to terminalRestoreOptions(cols, rows, writable),
                             ),
                         )
                         .also { subscription = it.str("subscriptionId") }
                 }
             ensureActive()
             if (m.terminalSink !== sink || m.daemon !== c || !current()) return@LaunchedEffect
-            if (!streamFailure.isCompleted) sink.bind(result.getInt("slot"), subscription)
+            if (!streamFailure.isCompleted) sink.bind(result.getInt("slot"), subscription.orEmpty())
             val watchdog = launch {
                 snapshotFlow { pendingReplay }.collectLatest { token ->
                     if (token.isNotEmpty()) {
@@ -290,7 +299,9 @@ private fun ColumnScope.TerminalView(
             failure = e.message.orEmpty().ifBlank { ui("无法连接终端") }
         } finally {
             if (m.terminalSink === sink) m.terminalSink = null
-            c.release(subscription)
+            if (subscription == "") runCatching {
+                c.send("unsubscribe_terminal_request", json("terminalId" to id))
+            } else c.release(subscription)
         }
     }
     AndroidView(
@@ -375,7 +386,7 @@ private fun ColumnScope.TerminalView(
             it.destroy()
         },
     )
-    if (commandMode)
+    if (writable && commandMode)
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -421,6 +432,10 @@ private fun ColumnScope.TerminalView(
                 Hint(ui("正在连接"))
             }
         }
+        return
+    }
+    if (!writable) {
+        Hint(ui("只读终端"), Modifier.padding(14.dp))
         return
     }
     TerminalToolbar(

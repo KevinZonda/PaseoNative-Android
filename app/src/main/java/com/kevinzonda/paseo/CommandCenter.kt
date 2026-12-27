@@ -80,7 +80,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         if (tab != CenterTab.Workspaces && client != null && work != null &&
             m.info.workspaceAllows("workspace.read") &&
             m.info.obj("features").optBoolean("archivedAgentsFilter"))
-            archives += commandArchives(client, work.id, needle, false)
+            archives += commandArchives(client, work.id, needle, m.info.obj("features").optBoolean("archiveHeads"))
     }
 
     Screen(m, ui("搜索与命令")) {

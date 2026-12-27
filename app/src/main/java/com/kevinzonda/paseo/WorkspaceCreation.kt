@@ -160,17 +160,24 @@ internal suspend fun DraftPlacement.resolve(
 ): Json {
     check(ready && stillConnected()) { ui("请重新检查工作区选项") }
     if (mode == Placement.Current) return checkNotNull(workspace)
+    // New branches may already exist after an interrupted idempotent create.
+    // Only checkout requires the named branch to exist before creation.
+    if (mode == Placement.Checkout) {
+        val name = localBranch(base)
+        c.validateBranch(root, name).requireExistingBranch(name)
+        check(stillConnected()) { ui("连接已更改") }
+    }
     if (listTrees && (mode == Placement.Existing || mode == Placement.Checkout))
         checkWorktrees(c.worktrees(root))
     val added = if (mode == Placement.Directory && !hasProject)
         c.rpc("project.add.request", json("cwd" to cwd)).getJSONObject("project").getString("projectId")
     else ""
     check(stillConnected()) { ui("连接已更改") }
-    return c.rpc(
+    return c.createWithProgress(
         "workspace.create.request",
         workspaceCreationRequest(tabId, title, source(added)),
         180000,
-    ).getJSONObject("workspace").also {
+    ).also {
         check(it.id.isNotBlank() && it.cwd.isNotBlank()) { ui("主机没有返回工作区目录") }
     }
 }

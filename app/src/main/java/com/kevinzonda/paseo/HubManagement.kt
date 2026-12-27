@@ -16,22 +16,25 @@ private class HubAction(
 
 @Composable
 internal fun HubManagement(m: PaseoModel, close: () -> Unit) {
+    var manual by remember { mutableStateOf(false) }
+    if (manual) {
+        HubManualRun { manual = false }
+        return
+    }
     Sheet(ui("Hub 管理"), close) {
         val client = m.daemon
+        val info = m.info
+        var busy by remember(client, info.has("permissions"), info.values("permissions")) { mutableStateOf(false) }
+        if (!busy) Line(I.PlayArrow, ui("运行 Hub 任务"), ui("使用 Hub API 密钥手动触发工作流")) { manual = true }
         if (client == null) {
             Hint(m.status, Modifier.padding(16.dp))
             return@Sheet
         }
-        val info = m.info
         val hub = info.hostAllows("tunnel.manage")
         val directory = info.canReadHostDirectory()
-        if (!hub && !directory) {
-            Hint(ui("此设备没有所需的主机权限"), Modifier.padding(16.dp))
-            return@Sheet
-        }
+        if (!hub && !directory) return@Sheet
         key(client, info.has("permissions"), info.values("permissions")) {
             var page by remember { mutableIntStateOf(if (hub) 0 else 1) }
-            var busy by remember { mutableStateOf(false) }
             var notice by remember { mutableStateOf("") }
             var revision by remember { mutableIntStateOf(0) }
             val scope = rememberCoroutineScope()
@@ -57,7 +60,7 @@ internal fun HubManagement(m: PaseoModel, close: () -> Unit) {
                 var pending by remember(current) { mutableStateOf<HubAction?>(null) }
                 val ask: (HubAction) -> Unit = { if (!busy) pending = it }
                 if (isHub) HubRelationship(info, current, busy, ask)
-                else HostDirectory(current, hub, busy, ask)
+                else HostDirectory(client, info, current, hub, busy, ask)
                 pending?.let { action ->
                     Confirm(
                         action.title, client.host.name + "\n" + action.detail, { pending = null },
@@ -185,9 +188,12 @@ private fun HubRelationship(info: Json, status: Json, busy: Boolean, ask: (HubAc
 }
 
 @Composable
-private fun HostDirectory(directory: Json, editable: Boolean, busy: Boolean, ask: (HubAction) -> Unit) {
+private fun HostDirectory(
+    client: Daemon, info: Json, directory: Json, editable: Boolean, busy: Boolean, ask: (HubAction) -> Unit,
+) {
     val self = directory.obj("self")
     Hint(ui("这些连接由主机 {0} 保存。", self.str("label", self.str("serverId"))), Modifier.padding(12.dp))
+    RoutedHostSessions(client, info, null)
     var adding by remember(directory) { mutableStateOf(false) }
     if (editable) {
         val add = ui("添加主机连接")
@@ -223,6 +229,7 @@ private fun HostDirectory(directory: Json, editable: Boolean, busy: Boolean, ask
                 val grants = host.values("permissions").map(::hubPermissionName)
                 val extra = listOf(id, host.obj("source").str("id"), stamp(host.str("connectedAt"))) + grants
                 Hint(extra.filter(String::isNotBlank).joinToString("\n"), Modifier.padding(16.dp))
+                RoutedHostSessions(client, info, host)
             }
             if (expanded && editable && !busy && id.isNotBlank()) {
                 var label by remember(host) { mutableStateOf(host.str("label")) }

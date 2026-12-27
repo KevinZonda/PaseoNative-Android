@@ -77,6 +77,14 @@ internal fun PaseoModel.writeGit(owner: WorkspaceKey, status: Json, write: GitWr
                 client.refreshGit(cwd)
             val latest = client.rpc("checkout_status_request", json("cwd" to cwd))
             check(status.sameCheckout(latest)) { changed }
+            if (info.workspaceAccess("read") &&
+                write.type in listOf("checkout_switch_branch_request", "checkout.rename_branch.request")
+            ) {
+                val branch = write.args.getString("branch")
+                val validation = client.validateBranch(cwd, branch)
+                if (write.type == "checkout_switch_branch_request") validation.requireExistingBranch(branch)
+                else validation.requireUnusedLocalBranch(branch)
+            }
             write.stashes?.let {
                 check(it == client.listGitStashes(cwd).gitStashes()) { changed }
             }

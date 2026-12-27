@@ -25,6 +25,7 @@ internal fun PluginGallery(m: PaseoModel) {
         var refresh by remember { mutableIntStateOf(0) }
         var pending by remember { mutableStateOf<PluginChange?>(null) }
         var busy by remember { mutableStateOf(false) }
+        var catalog by remember { mutableStateOf(false) }
         var source by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val host = m.active?.name.orEmpty()
@@ -32,7 +33,8 @@ internal fun PluginGallery(m: PaseoModel) {
 
         Screen(m, ui("插件 · {0}", host), buttons = {
             if (!busy && client != null) {
-                if (access.manage && access.supports("pluginSourceInstallation"))
+                if (access.catalog) Action(I.Code, ui("客户端插件目录")) { catalog = true }
+                if (access.installDirectory)
                     Action(I.Add, ui("从来源安装")) { source = true }
                 Action(I.Refresh, ui("刷新")) { refresh++ }
             }
@@ -42,7 +44,7 @@ internal fun PluginGallery(m: PaseoModel) {
                 !access.manage && !access.read -> Empty(I.Extension, ui("没有读取插件的权限"))
                 !access.supports("pluginManagement") -> Empty(I.Extension, ui("请升级主机以管理插件"))
                 busy -> Empty(I.Extension, ui("正在等待主机完成操作…"))
-                else -> Request(m, refresh, load = { it.rpc("plugin.list.request") }) { data ->
+                else -> Request(m, refresh, load = { it.pluginRead("plugin.list.request") }) { data ->
                     val plugins = remember(data) { data.rows("plugins") }
                     FilterTabs(PluginTab.entries.map { it.label }, tab.ordinal) { tab = PluginTab.entries[it] }
                     when {
@@ -57,25 +59,26 @@ internal fun PluginGallery(m: PaseoModel) {
                 }
             }
         }
-        if (source) {
-            Prompt(ui("从来源安装"), placeholder = ui("作者/插件、主机目录、Git URL 或 npm 包"), close = { source = false }) {
-                if (it.isNotBlank() && it.none { ch -> ch.isISOControl() }) ask(installChange(it))
-                else m.error = ui("请输入有效的单行插件来源")
+        if (catalog && access.catalog) PluginCatalog(m) { catalog = false }
+        if (source && access.installDirectory) {
+            PluginInstaller(m, access, { source = false }) {
+                source = false
+                ask(it)
             }
         }
         pending?.let { op ->
-            Confirm(ui("{0}？", op.label), ui("主机 {0} · 将影响所有客户端\n{1}", host, op.detail), { pending = null }, op.label) {
+            Confirm(ui("{0}？", op.label), ui("主机 {0} · 将影响所有客户端\n{1}", host, pluginDisplay(op.detail)), { pending = null }, op.label, dangerous = true) {
                 if (busy || client == null || m.daemon !== client || !access.manage) return@Confirm
                 busy = true
                 scope.launch {
                     try {
-                        val result = op.result(client.rpc(op.type, op.fields, timeout = 120000))
-                        if (m.daemon === client) m.error = result
-                        if (op.type == "plugin.source.install.request") tab = PluginTab.Installed
+                        val result = op.result(client.rpc(op.type, op.fields, timeout = 300000))
+                        if (m.daemon === client) m.error = pluginDisplay(result)
+                        if (op.type.endsWith(".install.request")) tab = PluginTab.Installed
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (m.daemon === client) m.report(e)
+                        if (m.daemon === client) m.error = pluginDisplay(e.message ?: ui("操作失败"))
                     } finally {
                         busy = false
                         refresh++
@@ -145,8 +148,8 @@ private fun PluginDetails(
     }
     Sheet(plugin.str("name", id), close) {
         Hint(
-            listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
-                .filter(String::isNotBlank).joinToString("\n"),
+            pluginDisplay(listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
+                .filter(String::isNotBlank).joinToString("\n")),
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (access.manage) {
@@ -164,10 +167,11 @@ private fun PluginDetails(
                     }
                 })
             }
+            if (access.sourceStatus) PluginSourcePanel(m, id, access, ask)
             if (access.supports("pluginLogs")) {
                 Line(I.Code, if (logs) ui("收起日志") else ui("查看日志")) { logs = !logs }
                 if (logs) Request(m, id, load = {
-                    it.rpc("plugin.logs.get.request", json("pluginId" to id)).also { p ->
+                    it.pluginRead("plugin.logs.get.request", json("pluginId" to id)).also { p ->
                         check(p.str("pluginId") == id) { ui("日志与当前插件不匹配") }
                     }
                 }) { data ->
@@ -175,12 +179,12 @@ private fun PluginDetails(
                         "${it.str("timestamp")} ${it.str("stream")} · ${it.str("message")}"
                     }
                     SelectionContainer(Modifier.padding(horizontal = 16.dp)) {
-                        Hint(text.takeLast(16000).ifBlank { ui("暂无日志") })
+                        Hint(pluginDisplay(text.takeLast(16000)).ifBlank { ui("暂无日志") })
                     }
                 }
             }
             Line(I.DeleteOutline, ui("卸载插件")) {
-                change("remove", ui("卸载"), if (plugin.isNull("installation")) ui("保留本地目录。") else ui("将删除主机上下载的插件。"))
+                change("remove", ui("卸载"), if (plugin.pluginSourceKind !in listOf("git", "npm")) ui("保留本地目录。") else ui("将删除主机上下载的插件。"))
             }
         }
         Section(ui("设置与插件页面"), Modifier.padding(horizontal = 12.dp))

@@ -154,7 +154,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     )
                 check(m.daemon === c) { ui("连接已更改") }
                 val created =
-                    c.rpc("agent.create.request", request, 120000).getJSONObject("agent")
+                    c.createWithProgress("agent.create.request", request, 120000)
                 if (c === m.daemon) {
                     m.tabs.created(tab.id, created)
                     if (m.agentId == created.id)
@@ -296,7 +296,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         "title" -> Prompt(ui("会话标题（可选）"), title, close = close) { update("title", it) }
         "model", "thinking", "mode" -> ModelSettings(
             config, menu, { menu = it }, close, allowSwitch = true,
-            refresh = { if (m.composerClient() != null) m.loadProviders(providerRoot) },
+            refresh = { if (m.composerClient() != null) m.loadProviders(providerRoot, force = true) },
             profile = { DraftProfilePicker(m, tab, data, available, profileIssue) },
         ) { key, id ->
             if (current()) update(key, id)
@@ -317,7 +317,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     }
                 }
                 Line(I.Refresh, ui("重新检测"), end = {}) {
-                    if (m.composerClient() != null) m.loadProviders(providerRoot)
+                    if (m.composerClient() != null) m.loadProviders(providerRoot, force = true)
                     close()
                 }
             }
@@ -376,6 +376,8 @@ private fun PendingPrompt(m: PaseoModel, prompt: String) {
             .background(if (LocalDark.current) ink.copy(.14f) else palette.primaryContainer,
                 RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp)).padding(15.dp, 11.dp),
             color = ink, fontSize = m.font.sp, lineHeight = (m.font * 1.54f).sp)
-        Hint(ui("正在创建会话…"), Modifier.padding(top = 8.dp))
+        val progress = m.daemon?.creating?.collectAsState()?.value
+        val label = progress?.let { it.label(it.phase.collectAsState().value) } ?: ui("正在创建会话…")
+        Hint(label, Modifier.padding(top = 8.dp))
     }
 }

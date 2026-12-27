@@ -78,12 +78,12 @@ internal class ActiveProviderCatalog {
     private var running: Job? = null
     private var pending: Json? = null
 
-    fun load(m: PaseoModel, directory: String?): Job {
+    fun load(m: PaseoModel, directory: String?, force: Boolean = false): Job {
         running?.cancel()
         pending = null
         cwd = directory ?: m.agent?.cwd?.takeIf { m.page == Page.Chat }
         resolved = null
-        return refresh(m)
+        return refresh(m, force)
     }
 
     fun update(m: PaseoModel, payload: Json) {
@@ -93,8 +93,13 @@ internal class ActiveProviderCatalog {
         if (running?.isActive != true) refresh(m)
     }
 
-    private fun refresh(m: PaseoModel): Job = m.act {
+    private fun refresh(m: PaseoModel, force: Boolean = false): Job = m.act {
         val client = m.client()
+        if (force && ProviderAccess(m.info).refresh) {
+            client.refreshProviderSnapshot(cwd)
+            if (client !== m.daemon) return@act
+            pending = null
+        }
         val fields = json("cwd" to cwd)
         do {
             val announcement = pending

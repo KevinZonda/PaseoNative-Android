@@ -11,7 +11,7 @@ import kotlinx.coroutines.channels.Channel
 internal const val DICTATION_RATE = 16000
 private const val FORMAT = "audio/pcm;rate=$DICTATION_RATE;bits=16"
 
-internal fun Json.allowsDictation() =
+internal fun Json.allowsDictation() = workspaceAllows("workspace.write") &&
     obj("capabilities").obj("voice").obj("dictation").optBoolean("enabled", true)
 
 internal fun TextFieldValue.insertDictation(text: String) = TextFieldValue(

@@ -25,6 +25,9 @@ internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (Stri
     val client = m.daemon ?: return
     val guard = navigationGuard(m)
     WorkspaceSetupEntry(m, w)
+    EntityDetailsEntry(m, w, agent = false)
+    if (w.str("archivingAt").isNotBlank() && m.info.canUndoArchive())
+        UndoArchiveEntry(m, w, running = true)
     if (m.info.obj("features").optBoolean("workspaceLabels") && m.info.workspaceAllows("workspace.read"))
         Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(" · ")) {
             setMenu("workspaceLabels")

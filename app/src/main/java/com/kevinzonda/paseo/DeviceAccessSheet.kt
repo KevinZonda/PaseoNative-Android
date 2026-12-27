@@ -50,6 +50,12 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
         } else client.rpc("access.accounts.list.request")
         currentCoroutineContext().ensureActive()
         checkHost(info)
+        val parsed = hostAccess(info, status, accounts, host.publicKey)
+        if (!parsed.manager || accounts.optJSONArray("invitations") != null) return parsed
+        // Older directory snapshots omit invitations even for managers.
+        val invites = client.rpc("access.invitation.list.request")
+        checkHost(info)
+        accounts.put("invitations", invites.getJSONArray("invitations"))
         return hostAccess(info, status, accounts, host.publicKey)
     }
 
@@ -70,6 +76,7 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
                         return@withLock
                     }
                     loadedInfo = info
+                    if (data?.currentId != latest.currentId) pending = null
                     data = latest
                     pending = pending?.takeIf { latest.allows(it) }
                     invite = invite?.takeIf { link -> latest.invitations.any { it.id == link.id } }
@@ -102,6 +109,7 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
 
     suspend fun confirm(previous: HostAccess, change: AccessChange) {
         if (busy) return
+        pending = null
         busy = true
         message = ""
         try {
@@ -116,6 +124,14 @@ private class AccessSheetState(val m: PaseoModel, val client: Daemon, val host: 
                     return@withLock
                 }
                 val target = if (change.createsInvite) checkNotNull(address) else null
+                if (change.session != null) {
+                    checkHost(info)
+                    val sessions = client.rpc("daemon.clients.list.request", timeout = 5000).rows("sessions")
+                    if (!change.matchesConnection(sessions, m.spaces)) {
+                        message = ui("账号、目标或权限已改变，请重新确认。")
+                        return@withLock
+                    }
+                }
                 checkHost(info)
                 val reply = client.rpc(change.op.rpc, change.fields())
                 if (client !== m.daemon || host.uid != m.active?.uid) return@withLock
@@ -189,6 +205,9 @@ private fun AccessContents(state: AccessSheetState) {
             state.host.name + "\n" + action.explanation(access),
             { state.pending = null },
             action.op.title,
+            dangerous = action.op in setOf(AccessOperation.Role, AccessOperation.External, AccessOperation.Evict,
+                AccessOperation.Scope, AccessOperation.Remove, AccessOperation.Revoke, AccessOperation.Open,
+                AccessOperation.LockRelay, AccessOperation.SignOut),
         ) { scope.launch { state.confirm(access, action) } }
     }
     val ask = { change: AccessChange -> state.pending = change }
@@ -218,7 +237,12 @@ private fun AccessContents(state: AccessSheetState) {
         val self = person.id == access.currentId
         Section(if (self) ui("我的账号") else ui("共享账号"))
         Line(I.Person, person.name, person.role + " · " + person.id.takeLast(6))
-        if (self) RenameAccessPerson(person, access, ask)
+        if (self) {
+            RenameAccessPerson(person, access, ask)
+            key(state.client, person.id, person.avatarRevision) {
+                AccessAvatar(state.client, person, ask)
+            }
+        } else AccessRolePicker(person, access, ask)
         if (person.devices.isEmpty()) Hint(ui("没有已授权设备"), Modifier.padding(horizontal = 16.dp))
         person.devices.forEach { device ->
             val online = state.sessions?.any { it.str("credentialId") == device.id && it.optInt("socketCount") > 0 }
@@ -238,15 +262,7 @@ private fun AccessContents(state: AccessSheetState) {
         person.remove?.let { Line(I.PersonRemove, it.op.title, color = palette.error) { ask(it) } }
     }
     if (!access.manager) return
-    val known = access.people.flatMap { it.devices }.map { it.id }.toSet()
-    val others = state.sessions.orEmpty().filter { it.optInt("socketCount") > 0 && it.str("credentialId") !in known }
-    if (others.isNotEmpty()) {
-        Section(ui("其他在线连接"))
-        others.forEach {
-            val current = if (it.optBoolean("isCurrentSession")) ui("本机 · ") else ""
-            Line(I.Devices, it.str("name", it.str("clientType")), current + it.str("transport"))
-        }
-    }
+    AccessSessions(state.sessions, access, state.m.spaces, ask)
     Section(ui("待使用的邀请"))
     val active = access.invitations.filter { it.expiresAt > now }
     if (active.isEmpty()) Hint(ui("暂无有效邀请"), Modifier.padding(horizontal = 16.dp))
@@ -258,6 +274,7 @@ private fun AccessContents(state: AccessSheetState) {
     if (!access.protected) Hint(ui("开启访问控制后可邀请新成员。"), Modifier.padding(16.dp))
     else if (access.grants.isEmpty()) Hint(ui("当前权限不足以授予新成员完整角色。"), Modifier.padding(16.dp))
     else if (state.address != null) InviteAccessPerson(access, ask)
+    ExternalAccessForm(access, ask)
 }
 
 @Composable
@@ -294,6 +311,16 @@ private fun AccessChange.explanation(access: HostAccess): String {
     }
     val invite = ui("链接 10 分钟内有效，任何持有链接的人都能使用一次。")
     return when (op) {
+        AccessOperation.Avatar -> if (avatar == null) ui("将我的头像恢复为默认头像。")
+            else ui("将所选照片居中裁剪为正方形，并上传为我的账号头像。")
+        AccessOperation.Role -> ui("将「{0}」的权限替换为{1}的全部权限。", subject,
+            AccessGrant.entries.first { it.permissions == permissions }.title)
+        AccessOperation.External -> ui("提供方 {0}，用户标识 {1}。将创建或覆盖匹配账号的名称和权限，设为「{2}」和{3}角色。不会恢复已撤销的账号。",
+            provider, identity, subject, AccessGrant.entries.first { it.permissions == permissions }.title)
+        AccessOperation.Evict -> ui("断开「{0}」的当前连接。设备凭据仍有效，可以重新连接。", session!!.description)
+        AccessOperation.Scope -> if (workspaceId == null)
+            ui("移除「{0}」的所有项目、工作区和路径限制。账号权限仍然生效。", session!!.description)
+            else ui("将「{0}」的范围替换为工作区「{1}」。原有的项目和路径限制会被清除。", session!!.description, subject + " · " + workspaceId)
         AccessOperation.Protect -> ui("本机将保持登录。其他未验证连接可能断开，中继将永久要求验证。")
         AccessOperation.Open -> if (access.password) ui("关闭后主机密码仍有效，中继仍要求验证。")
             else ui("任何可以直连主机的人都能以所有者身份访问。中继仍要求验证。")

@@ -54,6 +54,45 @@ class ProtocolLiveTest {
         }
     }
 
+    @Test fun linkedChannelReadsProjectedHistory() = fixture { c, info, _ ->
+        assertTrue(info.canBrowseRoute(null))
+        c.hostChannels.use(info, null, { type, fields -> c.rpc(type, fields) }) { channel ->
+            val agents = channel.agents("检查深色模式")
+            val agent = agents.first { it.title == "检查深色模式" }
+            assertTrue(channel.messages(agent.id).isNotEmpty())
+        }
+    }
+
+    @Test fun directoryAndArchiveSnapshots() = fixture { c, _, workspace ->
+        val detail = c.rpc("fetch_workspace_request", json("workspaceId" to workspace.id))
+        assertEquals(workspace.id, detail.obj("workspace").id)
+        for (id in listOf(null, workspace.id)) {
+            val args = if (id == null) Json() else json("workspaceId" to id)
+            val type = if (id == null) "workspace.archive.sync.request" else "agent.archive.sync.request"
+            val reply = c.rpc(type, json("args" to args, "subscribe" to Json()))
+            ArchiveHead(id, reply)
+            c.release(reply.getString("subscriptionId"))
+        }
+    }
+
+    @Test fun readLocalHostSettings() = fixture { c, info, _ ->
+        if (info.supportsAuthentication()) {
+            val sources = c.rpc("authentication.list_sources.request", json("subscribe" to true))
+            sources.getJSONArray("sources")
+            c.release(sources.getString("subscriptionId"))
+        }
+        if (DaemonAdmin(info).diagnostics)
+            assertTrue(c.rpc("diagnostics.request").str("diagnostic").isNotBlank())
+        // The demo host intentionally has no speech library. Distinguish that response
+        // from a protocol mismatch, transport error or denied permission.
+        val catalog = SpeechModelCatalog({ info }) { type, fields -> c.rpc(type, fields) }
+        try {
+            catalog.list()
+        } catch (unavailable: SpeechModelsUnavailable) {
+            assertTrue(unavailable.message.orEmpty().isNotEmpty())
+        }
+    }
+
     @Test fun providerReferencesAndWorkspaceSetup() = fixture { c, info, workspace ->
         val first = c.rpc("get_providers_snapshot_request", json("cwd" to workspace.cwd))
         val hash = first.getString("snapshotHash")

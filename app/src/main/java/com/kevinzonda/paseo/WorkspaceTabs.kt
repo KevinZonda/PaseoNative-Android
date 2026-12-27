@@ -253,6 +253,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     }
 
     fun showTerminals() {
+        if (!m.info.workspaceAllows("workspace.read")) return
         rememberReturn()
         terminalId = ""
         m.enterWorkspacePage(Page.Terminal)
@@ -288,6 +289,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     }
 
     fun createTerminal(profile: Json? = null) {
+        if (!m.info.canWriteTerminal()) return
         val workspace = m.space ?: return
         val c = m.daemon ?: return
         if (creatingTerminal) return
@@ -303,6 +305,9 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
                                 "workspaceId" to workspace.id,
                                 "cwd" to workspace.cwd,
                                 "terminalId" to uuid().takeIf { m.info.obj("features").optBoolean("terminalCreateWithId") },
+                                "defaultColors" to terminalDefaultColors().takeIf {
+                                    m.info.obj("features").optBoolean("terminal-palette-ownership")
+                                },
                                 "name" to profile?.getString("name"),
                                 "command" to profile?.getString("command"),
                                 "args" to profile?.getJSONArray("args"),
