@@ -149,7 +149,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = list,
-                contentPadding = PaddingValues(bottom = if (split || searching) 12.dp else 80.dp),
+                contentPadding = PaddingValues(bottom = if (split || searching) 12.dp else PhoneDockSize + 32.dp),
             ) {
                 if (!online)
                     item("offline") {

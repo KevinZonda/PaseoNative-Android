@@ -131,19 +131,16 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
     val client = m.daemon
     val selected = state.selected
     val record = state.find(selected)
-    PaseoSheet(close = state::dismiss) {
-        if (selected.isEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(ui("子代理"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
-                if (state.loading)
-                    Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else if (client != null)
-                    Action(I.Refresh, ui("刷新子代理"), tint = muted, click = state::refresh)
-                Action(I.Close, ui("关闭"), tint = muted, click = state::dismiss)
-            }
+    val detail = selected.isNotEmpty()
+    PaseoSheet(
+        close = state::dismiss,
+        title = if (detail) record?.childTitle ?: selected else ui("子代理"),
+        back = if (detail) sheetAction(I.ArrowBack, ui("返回子代理列表"), state::showList) else null,
+        trailing = if (!detail && client != null && !state.loading)
+            sheetAction(I.Refresh, ui("刷新子代理"), state::refresh) else null,
+    ) {
+        if (!detail) {
+            if (state.loading) BusyLine(Modifier.fillMaxWidth())
             if (client == null)
                 Hint(ui("离线 · 状态可能已变化"), Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             else if (state.failure)
@@ -157,24 +154,11 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Action(
-                            I.ArrowBack,
-                            ui("返回子代理列表"),
-                            tint = muted,
-                            click = state::showList,
-                        )
                         ProviderIcon(child.str("provider", parent.str("provider")))
-                        Text(
-                            child.childTitle,
-                            Modifier.weight(1f).padding(horizontal = 9.dp),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        ChildProgress(state, child, client != null,
+                            Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp))
                         if (client != null)
                             Action(I.Refresh, ui("刷新执行记录"), tint = muted, click = state::refreshDetail)
-                        Action(I.Close, ui("关闭"), tint = muted, click = state::dismiss)
                     }
                     val desc = child.str("description")
                     if (desc.isNotBlank() && desc != child.childTitle)
@@ -186,12 +170,6 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    ChildProgress(
-                        state,
-                        child,
-                        client != null,
-                        Modifier.padding(horizontal = 20.dp, vertical = 7.dp),
-                    )
                     Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(palette.outlineVariant))
                     ChildHistory(m, state, Modifier.weight(1f))
                     val nested = state.find(child.str("parentSubagentId"))

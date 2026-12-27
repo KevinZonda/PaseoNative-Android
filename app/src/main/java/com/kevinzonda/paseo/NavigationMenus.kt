@@ -122,12 +122,13 @@ internal fun NavigationMenus(
                 }
             }
         "more" ->
-            Sheet(ui("更多操作"), dismiss) {
-                if (online)
-                    Line(I.Refresh, ui("刷新工作区")) {
-                        dismiss()
-                        m.act { m.refresh() }
-                    }
+            PaseoSheet(
+                dismiss, title = ui("更多操作"), scrollable = true,
+                trailing = if (online) sheetAction(I.Refresh, ui("刷新工作区")) {
+                    dismiss()
+                    m.act { m.refresh() }
+                } else null,
+            ) {
                 if (online)
                     Line(I.History, ui("导入历史会话"), ui("浏览当前主机上保存的会话")) { setMenu("importHost") }
                 Line(I.Settings, ui("设置")) {

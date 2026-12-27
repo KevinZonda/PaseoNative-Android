@@ -25,6 +25,10 @@ import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.progressbar.ProgressBar
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.sheet.BottomSheet
+import com.itos.coui.sheet.CouiSheetButton
+import com.itos.coui.sheet.CouiSheetDefaults
+import com.itos.coui.menu.rememberCouiWindowBackdrop
+import androidx.compose.ui.platform.LocalView
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.theme.CouiTheme
 import com.itos.coui.theme.LocalCouiTextStyle
@@ -196,32 +200,54 @@ internal fun BusyLine(modifier: Modifier = Modifier) {
     }
 }
 
+internal fun sheetAction(icon: ImageVector, label: String, click: () -> Unit) =
+    CouiSheetButton(onClick = click, icon = { Icon(icon, label, Modifier.size(22.dp), ink) })
+
 @Composable
 internal fun PaseoSheet(
     close: () -> Unit,
-    title: String? = null,
+    title: String,
     scrollable: Boolean = false,
+    back: CouiSheetButton? = null,
+    trailing: CouiSheetButton? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val visible = remember { mutableStateOf(true) }
     val dismiss by rememberUpdatedState(close)
+    val backdrop = rememberCouiWindowBackdrop()
+    val glass = LocalGlassLevel.current > 0 && backdrop != null && LocalView.current.isHardwareAccelerated
+    val closeLabel = ui("关闭")
+    val closeButton = if (closeLabel.length <= 5 && title.length <= 12)
+        CouiSheetButton(onClick = { visible.value = false }, label = closeLabel)
+    else sheetAction(I.Close, closeLabel) { visible.value = false }
     BottomSheet(
+        backdrop = backdrop,
+        material = if (glass) CouiSheetDefaults.material(LocalDark.current) else null,
+        colors = com.itos.coui.dialog.CouiDialogDefaults.themeColors(LocalDark.current)
+            .copy(surface = palette.background),
+        leadingButton = back ?: closeButton,
+        trailingButton = if (back != null) closeButton else trailing,
         visible = visible,
         showDragHandle = true,
         nestedScrollEnabled = true,
         scrollableContent = scrollable,
         dismissDescription = ui("关闭面板"),
-        titleContent =
-            title?.let { heading ->
-                @Composable {
-                    com.itos.coui.text.Text(text = heading, kind = CouiTextKind.SheetTitle)
-                }
-            },
+        titleContent = {
+            com.itos.coui.text.Text(
+                text = title, kind = CouiTextKind.SheetTitle, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        },
     ) {
         // Keep the dialog mounted until COUI finishes the drag/back exit transition.
         DisposableEffect(Unit) { onDispose { if (!visible.value) dismiss() } }
-        content()
-        Spacer(Modifier.height(16.dp))
+        // Only the outer shell samples the window. Text and controls sit on an
+        // opaque surface, including lazy lists that own their scrolling.
+        Column(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
+                .clip(CouiShape(22.dp)).background(palette.surface).padding(vertical = 4.dp),
+            content = content,
+        )
     }
 }
 

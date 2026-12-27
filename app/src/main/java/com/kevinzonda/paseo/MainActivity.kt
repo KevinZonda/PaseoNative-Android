@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
+import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.theme.CouiTheme
 import kotlinx.coroutines.*
 
@@ -93,7 +94,15 @@ class MainActivity : ComponentActivity() {
                 com.itos.coui.effect.LocalCouiContourGlowEnabled provides (m.glass == 2),
             ) {
                 CouiTheme(darkTheme = dark, colorScheme = colors.scheme) {
-                    CompositionLocalProvider(LocalPaseoPalette provides colors) { NativeApp(m) }
+                    CompositionLocalProvider(LocalPaseoPalette provides colors) {
+                        // Record the opaque host window, never the dialog consuming its pixels.
+                        ProvideCouiMenuBackdrop(isolateContent = false) { source ->
+                            val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
+                            ProvideCouiMenuBackdrop(backdrop = window.takeIf { m.glass > 0 }) {
+                                NativeApp(m, if (m.glass > 0) source else Modifier)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -101,11 +110,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun NativeApp(m: PaseoModel) {
+fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
     // Host switches recreate the page subtree. Keep cross-host restore confirmation outside it.
     var restore by remember { mutableStateOf<CommandRestoreTarget?>(null) }
     BackHandler(enabled = m.page != Page.Home) { m.back() }
-    Box(Modifier.fillMaxSize().background(palette.background)) {
+    Box(modifier.fillMaxSize().background(palette.background)) {
         Box(
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))

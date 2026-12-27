@@ -175,8 +175,10 @@ internal fun AttachmentSheet(
                         child.placeRelative(0, bounds.maxHeight - height)
                     }
                 }
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(palette.surface)
+                .clip(RoundedCornerShape(
+                    topStart = com.itos.coui.sheet.CouiSheetDefaults.cornerRadius,
+                    topEnd = com.itos.coui.sheet.CouiSheetDefaults.cornerRadius,
+                ))
                 .semantics { paneTitle = ui("添加附件") }
                 .nestedScroll(connection)
                 .clickable(remember { MutableInteractionSource() }, null) {}

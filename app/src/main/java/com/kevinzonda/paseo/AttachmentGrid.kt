@@ -67,45 +67,47 @@ internal fun AttachmentGrid(
             }
     }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().couiBackdrop(backdrop).background(palette.surface)) {
+        val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
+        Column(Modifier.fillMaxSize().couiBackdrop(backdrop)) {
             Box(Modifier.fillMaxWidth().then(modifier)) {
-                Box(
-                    Modifier.align(Alignment.TopCenter)
-                        .fillMaxWidth(.5f)
-                        .height(40.dp)
-                        .tactile(changeSize)
-                        .semantics { contentDescription = if (expanded) ui("收起相册") else ui("展开相册") }
-                ) {
-                    Spacer(
-                        Modifier.align(Alignment.TopCenter)
-                            .padding(top = 9.dp)
-                            .width(39.dp)
-                            .height(4.dp)
-                            .background(muted.copy(alpha = .34f), CircleShape)
-                    )
-                }
+                // Keep the gallery's two detents and camera lifecycle. Only its header
+                // samples the host window, never the thumbnails or their own controls.
+                Box(Modifier.matchParentSize().glassOrSolid(window, 0.dp, glass))
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, top = 9.dp, end = 5.dp),
+                    Modifier.fillMaxWidth().padding(start = 16.dp, top = 18.dp, end = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Action(I.Close, ui("关闭附件"), Modifier.size(40.dp)
+                        .background(palette.surface.copy(.85f), CircleShape), click = close)
                     Row(
-                        Modifier.tactile(system).height(45.dp),
+                        Modifier.weight(1f).height(48.dp).tactile(system),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            if (granted) ui("最近项目") else ui("系统相册"),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Text(if (granted) ui("最近项目") else ui("系统相册"),
+                            Modifier.weight(1f, fill = false), fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Icon(I.ExpandMore, null, Modifier.size(19.dp))
                     }
-                    Spacer(Modifier.weight(1f))
-                    if (granted && !full) LinkButton(authorize) { Text(ui("管理访问"), fontSize = 14.sp) }
-                    Action(I.Close, ui("关闭附件"), tint = muted, click = close)
+                    if (granted && !full)
+                        Action(I.Settings, ui("管理访问"), Modifier.size(40.dp)
+                            .background(palette.surface.copy(.85f), CircleShape), click = authorize)
+                    else
+                        Action(if (expanded) I.ExpandMore else I.ExpandLess,
+                            if (expanded) ui("收起相册") else ui("展开相册"),
+                            Modifier.size(40.dp).background(palette.surface.copy(.85f), CircleShape),
+                            click = changeSize)
+                }
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.5f).height(22.dp)
+                    .tactile(changeSize)
+                    .semantics { contentDescription = if (expanded) ui("收起相册") else ui("展开相册") },
+                    contentAlignment = Alignment.Center) {
+                    Spacer(Modifier.width(36.dp).height(4.dp)
+                        .background(muted.copy(alpha = .34f), CircleShape))
                 }
             }
             LazyColumn(
-                Modifier.fillMaxWidth().weight(1f).padding(horizontal = gap),
+                Modifier.fillMaxWidth().weight(1f).background(palette.surface).padding(horizontal = gap),
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(gap),
                 contentPadding = PaddingValues(bottom = bottomInset + footer),

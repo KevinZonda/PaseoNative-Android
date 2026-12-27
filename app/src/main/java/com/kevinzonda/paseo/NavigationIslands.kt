@@ -22,9 +22,12 @@ import com.itos.coui.shape.CouiShape
 // Share its material and dimensions while anchoring to either edge inside the drawer.
 @Composable
 internal fun NavigationIsland(
-    backdrop: CouiBackdrop, level: Int, content: @Composable RowScope.() -> Unit,
+    backdrop: CouiBackdrop,
+    level: Int,
+    height: Dp = CouiFloatingToolbarDefaults.height,
+    content: @Composable RowScope.() -> Unit,
 ) {
-    val height = CouiFloatingToolbarDefaults.height
+    val target = height.coerceAtLeast(48.dp)
     val style = CouiFloatingToolbarDefaults.style(dark = LocalDark.current)
     // The default toolbar projects over a full bottom inset area. Keep the shadow
     // local to these edge-aligned controls, especially under a light status bar.
@@ -41,7 +44,7 @@ internal fun NavigationIsland(
     }
     Box(contentAlignment = Alignment.Center) {
         Box(
-            Modifier.matchParentSize().padding(vertical = (48.dp - height) / 2)
+            Modifier.matchParentSize().padding(vertical = (target - height) / 2)
                 .then(
                     if (renderer == null)
                         Modifier.shadow(3.dp, style.shape, clip = false)
@@ -61,8 +64,8 @@ internal fun NavigationIsland(
                             )), style.shape)
                 )
         )
-        // 48dp center pitch, 4dp at each end. Keep hit boxes outside the visual clip.
-        Row(Modifier.padding(horizontal = 4.dp), content = content)
+        // Keep targets at least 48dp high, independent of the visible capsule.
+        Row(Modifier.padding(horizontal = 4.dp).height(target), content = content)
     }
 }
 
@@ -70,7 +73,7 @@ internal fun NavigationIsland(
 internal fun IslandAction(
     icon: ImageVector, label: String, tint: Color = ink, click: () -> Unit,
 ) {
-    Box(Modifier.size(48.dp).tactile(click).semantics { role = Role.Button },
+    Box(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).tactile(click).semantics { role = Role.Button },
         contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(24.dp), tint)
     }

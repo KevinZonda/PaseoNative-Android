@@ -223,49 +223,30 @@ internal fun ModelPanel(
             if (m.info.obj("features").opt("providerSwitching") == true)
                 LinkButton(onClick = { switch("provider") }) { Text(ui("切换提供方"), color = accent) }
         }
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                .fillMaxWidth()
-                .background(palette.surfaceVariant, CircleShape)
-                .padding(3.dp)
-        ) {
-            available.forEach { (id, label) ->
-                val selected = currentTab == id
-                val colour by
-                    animateColorAsState(
-                        if (selected) palette.surface else Color.Transparent,
-                        tween(if (LocalMotion.current) 170 else 0),
-                        label = "model tab",
-                    )
-                val selection =
-                    when (id) {
+        if (available.size > 1) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp)
+                .background(palette.outlineVariant.copy(alpha = .55f)))
+            com.itos.coui.segmentbutton.SegmentedControl(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                labels = available.map { it.second },
+                selectedIndex = available.indexOfFirst { it.first == currentTab },
+                onSelected = { index -> available.getOrNull(index)?.let { switch(it.first) } },
+                commitOnRelease = true,
+                containerColor = palette.surfaceVariant,
+                indicatorColor = if (LocalDark.current) palette.outlineVariant else palette.surface,
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 6.dp)) {
+                available.forEach { (id, _) ->
+                    val selection = when (id) {
                         "mode" -> modes.find { it.id == config.mode }?.str("label", config.mode)
-                        "thinking" ->
-                            thoughts.find { it.id == config.effort }?.str("label", config.effort)
+                        "thinking" -> thoughts.find { it.id == config.effort }?.str("label", config.effort)
                         else -> config.label
                     }
-                Column(
-                    Modifier.weight(1f)
-                        .clip(CircleShape)
-                        .background(colour)
-                        .clickable { switch(id) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        label,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        color = if (selected) accent else ink,
-                    )
-                    Text(
-                        selection ?: ui("默认"),
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = muted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Box(Modifier.weight(1f).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+                        Text(selection ?: ui("默认"), fontSize = 12.sp, lineHeight = 16.sp,
+                            color = if (currentTab == id) accent else muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

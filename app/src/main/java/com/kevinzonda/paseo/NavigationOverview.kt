@@ -272,6 +272,8 @@ internal fun SessionFilters(
     }
 }
 
+internal val PhoneDockSize = 52.dp
+
 @Composable
 internal fun NavigationDock(
     m: PaseoModel, backdrop: CouiBackdrop,
@@ -298,17 +300,17 @@ internal fun NavigationDock(
                 Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = palette.onPrimary)
             }
         } else {
-            NavigationIsland(backdrop, m.glass) {
+            NavigationIsland(backdrop, m.glass, height = PhoneDockSize) {
                 IslandAction(I.Search, ui("搜索与命令"), click = search)
                 IslandAction(I.Settings, ui("设置"), click = settings)
                 IslandAction(I.MoreHoriz, ui("更多操作"), click = more)
             }
             if (useFloatingControls())
-                Fab(modifier = Modifier.size(48.dp), backdrop = backdrop,
+                Fab(modifier = Modifier.size(PhoneDockSize), backdrop = backdrop,
                     onClick = action, contentColor = palette.onPrimary) {
                     Icon(icon, label, Modifier.size(26.dp), tint = palette.onPrimary)
                 }
-            else Action(icon, label, Modifier.size(48.dp).background(accent, CircleShape),
+            else Action(icon, label, Modifier.size(PhoneDockSize).background(accent, CircleShape),
                 tint = palette.onPrimary, click = action)
         }
     }

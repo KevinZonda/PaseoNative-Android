@@ -51,12 +51,14 @@ fun NavigationTabs(
     val host = m.active?.uid ?: return
     val group = m.tabs.group
     var show by remember(host, m.workspaceId) { mutableStateOf(false) }
+    var workspaceActions by remember(host, m.workspaceId) { mutableStateOf(false) }
     var menu by remember(host, m.workspaceId) { mutableStateOf("") }
     var discard by remember(host, m.workspaceId) { mutableStateOf(emptySet<String>()) }
     val online = m.daemon != null
     val guard = navigationGuard(m)
     fun dismiss() {
         show = false
+        workspaceActions = false
         menu = ""
     }
     fun close(keys: Set<String>) {
@@ -83,7 +85,11 @@ fun NavigationTabs(
             m.report(e)
         }
     }
-    PaseoSheet(::dismiss, title = ui("工作区标签")) {
+    PaseoSheet(
+        ::dismiss,
+        title = ui("工作区标签"),
+        trailing = sheetAction(I.MoreVert, ui("工作区操作")) { workspaceActions = true },
+    ) {
         val height = LocalWindowInfo.current.containerSize.height
         val limit = with(LocalDensity.current) { (height * .48f).toDp() }.coerceIn(92.dp, 480.dp)
         val list =
@@ -91,7 +97,7 @@ fun NavigationTabs(
                 group.tabs.indexOfFirst { it.key == group.selected }.coerceAtLeast(0)
             )
         LazyColumn(
-            Modifier.fillMaxWidth().heightIn(max = limit).padding(horizontal = 10.dp),
+            Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = limit),
             state = list,
         ) {
             items(group.tabs, key = { it.key }) { tab ->
@@ -149,10 +155,9 @@ fun NavigationTabs(
             }
         }
         if (group.tabs.isEmpty()) Hint(ui("当前工作区还没有打开的标签"), Modifier.padding(18.dp))
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .12f)))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(muted.copy(alpha = .12f)))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             TabAction(I.EditNote, ui("新建会话"), online) {
@@ -188,6 +193,10 @@ fun NavigationTabs(
                 Line(I.TabUnselected, ui("关闭其他标签"), ui("保留会话和运行中的终端")) {
                     close(group.tabs.map { it.key }.toSet() - selected.key)
                 }
+        }
+    }
+    if (workspaceActions) {
+        Sheet(ui("工作区操作"), { workspaceActions = false }) {
             if (online && workspace != null)
                 Line(I.Terminal, ui("查看工作区终端")) {
                     dismiss()
