@@ -213,7 +213,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     item("empty") {
                         if (query.isNotBlank() || filter != NavigationFilter.All)
                             Empty(I.SearchOff, ui("没有符合条件的会话"), ui("试试其他关键词或筛选条件。"))
-                        else if (online) Empty(I.FolderOpen, ui("还没有工作区"), ui("新建会话时可输入主机上的项目路径。"))
+                        else if (online) Empty(I.FolderOpen, ui("还没有工作区"), ui("新建会话时可浏览主机目录或输入项目路径。"))
                         else if (m.directoryTime != 0L) Empty(I.FolderOpen, ui("还没有工作区"))
                         else Line(I.Dns, host.name, m.status) { menu = "connection" }
                     }

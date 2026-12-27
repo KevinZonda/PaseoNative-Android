@@ -526,7 +526,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         hosts = hosts.filterNot { it.uid == host.uid }
         storage.store(hosts)
         purge(host.uid)
-        prefs.edit().remove("fold/" + host.uid).apply()
+        prefs.edit().remove("fold/" + host.uid).remove("project-folder/" + host.uid).apply()
         prefs.all.keys
             .filter { it.startsWith("draft/${host.uid}/") }
             .forEach { storage.save(it, "") }

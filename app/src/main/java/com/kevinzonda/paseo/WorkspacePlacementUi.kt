@@ -41,11 +41,11 @@ internal fun WorkspacePlacementSheet(
     val mode = p.mode
     val managed = mode == Placement.Managed
     val client = m.daemon
-    var picker by remember(tab.id) { mutableStateOf(initial) }
+    var picker by remember(tab.id, client) { mutableStateOf(initial) }
     var adding by registering
     fun move(id: String = "", target: Json? = null) {
         m.tabs.moveDraft(tab.id, id, target)
-        if (id.isBlank() && target == null) picker = "options" else close()
+        close()
     }
     fun choose(next: Placement) {
         update("placement", t.put("mode", next.name))
@@ -54,6 +54,8 @@ internal fun WorkspacePlacementSheet(
     }
     val custom = p.workspace == null && !p.hasProject && !managed
     val canSelect = client != null && p.canManage
+    val canBrowse = canSelect && p.multiple && p.canAdd
+    val canCreate = canBrowse && p.features.optBoolean("projectCreateDirectory")
     if (picker == "options") Sheet(ui("在何处工作"), close) {
         val name = when {
             managed -> ui("无项目")
@@ -63,7 +65,7 @@ internal fun WorkspacePlacementSheet(
         }
         Line(I.FolderOpen, name, when {
             managed -> ui("由主机分配独立目录")
-            mode == Placement.Current -> p.cwd
+            mode == Placement.Current || custom -> p.cwd
             else -> p.root
         }) { picker = "work" }
         if (!managed && p.hasProject && canSelect && p.choices.any { it != Placement.Managed && it != mode })
@@ -76,38 +78,7 @@ internal fun WorkspacePlacementSheet(
         when {
             !p.canManage && mode != Placement.Current -> Hint(ui("需要主机工作区管理权限才能新建工作区"))
             mode !in p.choices || (custom && !p.canAdd) -> Hint(ui("当前主机不支持此选项，请重新选择工作区"))
-            custom -> {
-                val cwd = tab.fields().optString("cwd")
-                Field(cwd, ui("项目绝对路径"), Modifier.padding(top = 10.dp)) { update("cwd", it) }
-                Request(m, client, cwd, load = { c ->
-                    delay(300)
-                    c.rpc("directory_suggestions_request", json(
-                        "query" to cwd, "includeDirectories" to true, "includeFiles" to false, "limit" to 5,
-                    ))
-                }) { result ->
-                    result.values("directories").filter { it != cwd }.forEach { path ->
-                        Line(I.Folder, path) { update("cwd", path) }
-                    }
-                }
-                if (adding) BusyLine()
-                else if (cwd.isNotBlank() && canSelect)
-                    Line(I.Add, ui("添加项目并选择工作树"), ui("将此目录登记到主机项目列表")) {
-                        if (adding || m.tabs.submitting) return@Line
-                        adding = true
-                        m.act {
-                            try {
-                                val project = checkNotNull(client).rpc("project.add.request",
-                                    json("cwd" to cwd.trim())).getJSONObject("project")
-                                val live = m.tabs.draft?.takeIf { it.id == tab.id }?.fields()
-                                if (m.daemon === client && !m.tabs.submitting && live != null &&
-                                    live.str("cwd") == cwd && !live.has("placement"))
-                                    move(target = project.projectTarget())
-                            } finally {
-                                adding = false
-                            }
-                        }
-                    }
-            }
+            custom && canBrowse -> Line(I.FolderOpen, ui("浏览主机目录")) { picker = "browse" }
             mode == Placement.Branch || mode == Placement.Checkout -> {
                 val label = if (p.newBranch) ui("基础分支") else ui("已有分支")
                 Line(I.Search, ui("搜索{0}", label)) { picker = "branch" }
@@ -123,21 +94,57 @@ internal fun WorkspacePlacementSheet(
         if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
     }
     when (picker) {
-        "work" -> Sheet(ui("工作区"), close) {
+        "work" -> Sheet(ui("选择工作区"), close) {
             if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
             if (canSelect) {
+                if (canBrowse) Line(I.FolderOpen, ui("浏览主机目录"), client.host.name) {
+                    picker = "browse"
+                }
+                if (canCreate) Line(I.CreateNewFolder, ui("新建文件夹")) { picker = "create" }
                 if (Placement.Managed in p.choices)
                     Line(I.Add, ui("无项目"), ui("由主机分配独立目录")) {
                         move(target = json("mode" to Placement.Managed.name))
                     }
-                if (p.multiple && p.canAdd) Line(I.Add, ui("使用其他目录")) { move() }
                 if (p.multiple && p.features.optBoolean("projectList"))
-                    Line(I.Folder, ui("从主机项目新建")) { picker = "project" }
+                    Line(I.Folder, ui("全部项目")) { picker = "project" }
             }
-            m.spaces.filter { it.str("archivingAt").isBlank() }.forEach { w ->
+            val spaces = m.spaces.filter { it.str("archivingAt").isBlank() }
+                .sortedByDescending { it.str("activityAt", it.str("updatedAt")) }
+            if (spaces.isNotEmpty()) Section(ui("最近使用"))
+            spaces.forEachIndexed { index, w ->
+                if (index == 5) Section(ui("其他工作区"))
                 Line(I.FolderOpen, w.title, w.cwd) { move(w.id) }
             }
         }
+        "browse", "create" -> if (client != null && canBrowse) key(client) {
+            val preference = "project-folder/" + client.host.uid
+            val initialFolder = remember {
+                val saved = runCatching { m.storage.load(preference) }.getOrDefault("")
+                HostDirectory.parse(if (custom && p.cwd.isNotBlank()) p.cwd else saved)
+                    ?: HostDirectory.home
+            }
+            val known = m.spaces.mapNotNull { w ->
+                HostDirectory.parse(w.str("projectRootPath", w.cwd))?.let { it to (w.str("projectKind") == "git") }
+            }.toMap()
+            HostDirectoryPicker(
+                client.host.name, initialFolder, known, canCreate, picker == "create",
+                list = client::listHostFolders, suggest = client::suggestHostFolders,
+                close = close, back = { picker = "work" },
+            ) { folder, name ->
+                fun current() = m.daemon === client && m.tabs.draft?.id == tab.id &&
+                    m.page == Page.NewChat && !m.tabs.submitting
+                check(!adding && current()) { ui("当前主机或工作区已变更") }
+                adding = true
+                try {
+                    val project = client.selectHostProject(folder, name)
+                    check(current()) { ui("当前主机或工作区已变更") }
+                    runCatching { m.storage.save(preference, project.getString("projectRootPath")) }
+                    move(target = project)
+                } finally {
+                    adding = false
+                }
+            }
+        } else LaunchedEffect(Unit) { close() }
         "project" -> Sheet(ui("选择项目"), close) {
             Request(m, client, load = { it.rpc("project.list.request") }) { result ->
                 val projects = result.rows("projects")
