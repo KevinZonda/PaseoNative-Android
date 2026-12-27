@@ -48,6 +48,7 @@ internal fun Text(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     autoSize: androidx.compose.foundation.text.TextAutoSize? = null,
+    textAlign: TextAlign = TextAlign.Unspecified,
 ) {
     val style =
         LocalCouiTextStyle.current.merge(
@@ -58,6 +59,7 @@ internal fun Text(
                 fontFamily = fontFamily,
                 lineHeight = lineHeight,
                 letterSpacing = letterSpacing,
+                textAlign = textAlign,
             )
         )
     BasicText(text, modifier, style, maxLines = maxLines, overflow = overflow, autoSize = autoSize)

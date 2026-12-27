@@ -125,9 +125,9 @@ fun NavigationTabs(
                         .padding(start = 10.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    when (tab.kind) {
-                        TabKind.Agent ->
-                            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        when (tab.kind) {
+                            TabKind.Agent -> {
                                 ProviderIcon(agent?.str("provider").orEmpty())
                                 StatusDot(
                                     if (agent != null) navigationStatus(agent)
@@ -138,10 +138,11 @@ fun NavigationTabs(
                                     11.dp, animate = online,
                                 )
                             }
-                        TabKind.Terminal ->
-                            Icon(I.Terminal, ui("终端"), Modifier.size(22.dp), tint = muted)
-                        TabKind.Draft ->
-                            Icon(I.EditNote, ui("新会话草稿"), Modifier.size(23.dp), tint = muted)
+                            TabKind.Terminal ->
+                                Icon(I.Terminal, ui("终端"), Modifier.size(22.dp), tint = muted)
+                            TabKind.Draft ->
+                                Icon(I.EditNote, ui("新会话草稿"), Modifier.size(23.dp), tint = muted)
+                        }
                     }
                     Text(
                         title,

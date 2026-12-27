@@ -86,7 +86,9 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         val scroll = rememberLazyListState()
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (results.isNotEmpty()) item { Section(ui("工作区 · {0}", displayCount(results.size))) }
+            if (results.isNotEmpty()) item {
+                Section(ui("工作区 · {0}", displayCount(results.size)), Modifier.padding(horizontal = 12.dp))
+            }
             items(if (all) results.take(5) else results) { result ->
                 val space = result.workspace
                 val agent = result.agent
@@ -114,7 +116,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
             if (all && results.size > 5)
                 item { Line(I.ExpandMore, ui("查看全部工作区")) { tab = CenterTab.Workspaces } }
 
-            if (actions.isNotEmpty()) item { Section(ui("操作")) }
+            if (actions.isNotEmpty()) item { Section(ui("操作"), Modifier.padding(horizontal = 12.dp)) }
             items(if (all) actions.take(4) else actions) { action ->
                 val page = action.page
                 val context = when (page) {
@@ -181,7 +183,7 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
                 Action(I.ArrowBack, ui("返回搜索"), click = close)
                 SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = LocalPageActive.current) { query = it }
             }
-            Section("${client.host.name} · ${work.title}")
+            Section("${client.host.name} · ${work.title}", Modifier.padding(horizontal = 12.dp))
             val needle = query.trim()
             Request(m, client, work.id, work.cwd, needle, load = { daemon ->
                 delay(180)

@@ -1,7 +1,10 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
 /** One independent cursor per host and archive type. Never merge pages across connections. */
@@ -73,7 +76,7 @@ internal fun LazyListScope.archiveSection(
     val name = source.client.host.name
     val label = if (sessions) ui("当前工作区的归档会话") else ui("归档工作区")
     val visible = if (compact) source.rows.take(3) else source.rows
-    if (visible.isNotEmpty()) item { Section("$label · $name") }
+    if (visible.isNotEmpty()) item { Section("$label · $name", Modifier.padding(horizontal = 12.dp)) }
     items(visible) { row ->
         val detail =
             if (sessions) listOf(row.str("provider"), row.cwd)

@@ -112,13 +112,13 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
     Section("Daemon · " + m.info.str("version"))
     if (message.isNotBlank()) Text(message, Modifier.padding(12.dp))
     if (running) {
-        BusyLine(Modifier.fillMaxWidth())
+        BusyLine(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         return
     }
     if (c == null || !m.info.hostAllows("daemon.read")) return
-    if (m.info.optBoolean("desktopManaged")) Hint(ui("此主机由桌面应用管理，请在电脑端更新。"))
+    if (m.info.optBoolean("desktopManaged")) Hint(ui("此主机由桌面应用管理，请在电脑端更新。"), Modifier.padding(12.dp))
     if (!m.info.obj("features").optBoolean("daemonStatusRpc"))
-        Hint(ui("主机不支持验证进程状态，无法远程重启或更新。"))
+        Hint(ui("主机不支持验证进程状态，无法远程重启或更新。"), Modifier.padding(12.dp))
     for (action in WorkerAction.entries.filter { it.supported(m.info) }) {
         Line(I.Refresh, action.title, color = palette.error) { pending = action }
     }

@@ -237,7 +237,7 @@ private fun ProviderField(field: Json, values: Json, secrets: Json, snapshot: Js
         "directory" -> {
             val dir = values.obj(name)
             val modes = listOf("", "managed", "custom")
-            SelectRow(label, listOf(ui("默认"), ui("托管"), ui("自定义")), modes.indexOf(dir.str("mode"))) {
+            SelectRow(label, listOf(ui("默认"), ui("托管"), ui("自定义")), modes.indexOf(dir.str("mode")), inset = 0.dp) {
                 edit(name, modes[it].takeIf(String::isNotEmpty)?.let { mode -> json("mode" to mode) })
             }
             if (dir.str("mode") == "custom")

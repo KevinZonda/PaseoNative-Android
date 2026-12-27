@@ -13,6 +13,9 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,15 +60,12 @@ internal fun AttachmentGrid(
             GalleryAccess.Videos -> ui("本机最近添加 · 仅视频")
             GalleryAccess.Full -> ui("本机最近添加")
         }
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // A moving sheet crosses many heights during a drag. Keep its controls stable until resize.
+    val compact =
+        LocalWindowInfo.current.containerSize.height <= with(LocalDensity.current) { 420.dp.roundToPx() }
     val gap = 2.dp
     val motion = LocalMotion.current
     val hasSelection = selected.isNotEmpty()
-    val footer by animateDpAsState(
-        if (hasSelection) 160.dp else 94.dp,
-        if (motion) tween(PaseoMotion.Resize) else snap(),
-        label = "Gallery bottom clearance",
-    )
     @Composable
     fun cell(position: Int, modifier: Modifier) {
         val item = items.getOrNull(position)
@@ -75,20 +75,23 @@ internal fun AttachmentGrid(
                 GalleryCell(item, loader, modifier, selected.indexOf(item.uri) + 1, preview, toggle)
             }
     }
-    Box(Modifier.fillMaxSize()) {
-        val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
+    val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
+    GalleryLayout(content = { footer ->
         Column(Modifier.fillMaxSize().couiBackdrop(backdrop)) {
             Box(Modifier.fillMaxWidth().then(modifier)) {
                 // Only the header samples the host window, never thumbnails or controls.
                 Box(Modifier.matchParentSize().glassOrSolid(window, 0.dp, glass))
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, top = 18.dp, end = 16.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth().padding(
+                        start = 16.dp, top = if (compact) 14.dp else 18.dp,
+                        end = 16.dp, bottom = if (compact) 2.dp else 8.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Action(I.Close, ui("关闭附件"), Modifier.size(40.dp)
                         .background(palette.surface.copy(.85f), CircleShape), click = close)
                     Column(
-                        Modifier.weight(1f).heightIn(min = 48.dp).tactile(system)
+                        Modifier.weight(1f).heightIn(min = if (compact) 42.dp else 48.dp).tactile(system)
                             .semantics { onClick(label = ui("系统相册"), action = null) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -112,7 +115,7 @@ internal fun AttachmentGrid(
                             Modifier.size(40.dp).background(palette.surface.copy(.85f), CircleShape),
                             click = changeSize)
                 }
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.5f).height(22.dp)
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth(.5f).height(if (compact) 18.dp else 22.dp)
                     .tactile(changeSize)
                     .semantics { contentDescription = if (expanded) ui("收起相册") else ui("展开相册") },
                     contentAlignment = Alignment.Center) {
@@ -124,7 +127,7 @@ internal fun AttachmentGrid(
                 Modifier.fillMaxWidth().weight(1f).background(palette.surface).padding(horizontal = gap),
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(gap),
-                contentPadding = PaddingValues(bottom = bottomInset + footer),
+                contentPadding = PaddingValues(bottom = footer),
             ) {
                 if (items.isEmpty())
                     item(key = "empty") {
@@ -196,14 +199,13 @@ internal fun AttachmentGrid(
                     }
             }
         }
-
+    }) {
         Column(
-            Modifier.align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 11.dp)
+            Modifier.navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, bottom = if (compact) 5.dp else 11.dp)
                 .widthIn(max = 520.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 9.dp),
         ) {
             val message =
                 notice
@@ -214,10 +216,11 @@ internal fun AttachmentGrid(
                     message,
                     Modifier.clip(RoundedCornerShape(16.dp))
                         .background(Color(0xdd151519))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 8.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     color = Color.White,
                     fontSize = 13.sp,
+                    lineHeight = if (compact) 17.sp else TextUnit.Unspecified,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -243,7 +246,7 @@ internal fun AttachmentGrid(
                 }
                 val enabled = hasSelection && !working
                 Row(
-                    Modifier.fillMaxWidth().glass(backdrop, 28.dp, glass).padding(6.dp)
+                    Modifier.fillMaxWidth().glass(backdrop, 28.dp, glass).padding(if (compact) 3.dp else 6.dp)
                         .then(if (hasSelection) Modifier else Modifier.clearAndSetSemantics {}),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -327,13 +330,30 @@ internal fun AttachmentGrid(
                 }
             }
             Row(
-                Modifier.fillMaxWidth().islandMotion().glass(backdrop, 34.dp, glass).padding(5.dp),
+                Modifier.fillMaxWidth().islandMotion().glass(backdrop, 34.dp, glass)
+                    .padding(if (compact) 3.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AttachmentShortcut(ui("相册"), I.PhotoLibrary, system)
-                AttachmentShortcut(ui("文件"), I.Description, files)
-                AttachmentShortcut(ui("相机"), I.PhotoCamera, shoot)
+                AttachmentShortcut(ui("相册"), I.PhotoLibrary, compact, system)
+                AttachmentShortcut(ui("文件"), I.Description, compact, files)
+                AttachmentShortcut(ui("相机"), I.PhotoCamera, compact, shoot)
             }
+        }
+    }
+}
+
+// Measure the floating controls first, including the navigation bar, any notice and the
+// selection tray's current animation frame. Keep the gallery behind them for the glass effect.
+@Composable
+private fun GalleryLayout(content: @Composable (Dp) -> Unit, controls: @Composable () -> Unit) {
+    SubcomposeLayout(Modifier.fillMaxSize()) { bounds ->
+        val footer = subcompose("controls", controls).single()
+            .measure(bounds.copy(minWidth = 0, minHeight = 0))
+        val clearance = footer.height.toDp() + 6.dp
+        val gallery = subcompose("gallery") { content(clearance) }.single().measure(bounds)
+        layout(gallery.width, gallery.height) {
+            gallery.placeRelative(0, 0)
+            footer.placeRelative((gallery.width - footer.width) / 2, gallery.height - footer.height)
         }
     }
 }
@@ -342,6 +362,7 @@ internal fun AttachmentGrid(
 private fun RowScope.AttachmentShortcut(
     title: String,
     icon: ImageVector,
+    compact: Boolean,
     open: () -> Unit,
 ) {
     // These launch external actions. Only highlight the current press or keyboard focus.
@@ -356,7 +377,7 @@ private fun RowScope.AttachmentShortcut(
     val tint = lerp(ink, accent, emphasis)
     Column(
         Modifier.weight(1f)
-            .height(57.dp)
+            .heightIn(min = if (compact) 48.dp else 57.dp)
             .clip(CircleShape)
             .background(accent.copy(alpha = .16f * emphasis))
             .tactile(source, open)

@@ -50,9 +50,7 @@ fun ChatIsland(
             if (!motion) snap() else if (pressed) tween(82) else spring(.72f, 580f),
             label = "Island press",
         )
-    val fontScale = LocalDensity.current.fontScale
-    // Keep header text accessible without growing into the first timeline item.
-    val height = (60f + 36f * (fontScale - 1.15f).coerceIn(0f, .4f)).dp
+    val height = LocalDensity.current.chatIslandHeight
     Box(
         Modifier.statusBarsPadding()
             .padding(top = 6.dp)

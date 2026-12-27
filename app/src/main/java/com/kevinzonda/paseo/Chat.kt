@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
@@ -117,15 +118,12 @@ private fun Conversation(
         }
     }
     val backdrop = rememberCouiBackdrop()
-    var dockHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val motion = LocalMotion.current
     var chipHeight by remember { mutableIntStateOf(0) }
     // Use the actual animated height, including the first and last few pixels.
     val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
     val queue = rememberLiveQueue(m, a.id)
-    val dockDp = with(density) { dockHeight.toDp() }.coerceAtLeast(142.dp)
-    val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val menu = remember { mutableStateOf("") }
     val bottom by remember {
         derivedStateOf {
@@ -151,8 +149,6 @@ private fun Conversation(
         }
     val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
     val tailAnchor = !m.older && rows.lastOrNull()?.hasDisclosure == true
-    val spacing = 14.dp
-    val topPadding = top + 82.dp - (if (tailAnchor) spacing else 0.dp)
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
     val running = a.busy && approvals.isEmpty() && !compacting
@@ -242,18 +238,29 @@ private fun Conversation(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Box(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
+        BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
+            val viewport = chatViewport(maxHeight)
+            val singleRow = viewport.singleRow
+            var dockHeight by remember(singleRow) { mutableIntStateOf(0) }
+            val dockDp = viewport.dock(with(density) { dockHeight.toDp() })
+            val spacing = if (singleRow) 6.dp else 14.dp
+            // In the keyboard strip, clip the list to the space between system
+            // icons and the editor. Keep the same reverse list and reading anchor.
+            val padding = if (singleRow) PaddingValues(horizontal = 18.dp, vertical = 2.dp)
+                else PaddingValues(18.dp, viewport.header - (if (tailAnchor) spacing else 0.dp),
+                    18.dp, dockDp + chipDp + 12.dp)
             Box(
                 Modifier.fillMaxSize()
                     .couiBackdrop(backdrop)
                     .background(if (LocalDark.current) palette.background else palette.surface)
+                    .then(if (singleRow) Modifier.padding(top = viewport.status, bottom = dockDp)
+                        .clipToBounds() else Modifier)
             ) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = list,
                     reverseLayout = true,
-                    contentPadding =
-                        PaddingValues(18.dp, topPadding, 18.dp, dockDp + chipDp + 12.dp),
+                    contentPadding = padding,
                     verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Top),
                 ) {
                     inlineApprovals.forEach { req ->
@@ -261,7 +268,7 @@ private fun Conversation(
                     }
                     if (running)
                         item("running") {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!singleRow) Row(verticalAlignment = Alignment.CenterVertically) {
                                 StatusDot("running", size = 15.dp, animate = connected)
                                 Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
@@ -280,8 +287,9 @@ private fun Conversation(
                                 highlight = streamTarget,
                                 listState = list,
                                 pin = pin,
+                                compact = singleRow,
                             )
-                            if (!m.rich.refused && changesRow != null && it.containsId(changesRow)) {
+                            if (!singleRow && !m.rich.refused && changesRow != null && it.containsId(changesRow)) {
                                 WorkspaceChangesChip(summary.value, ::reviewChanges)
                             }
                         }
@@ -304,18 +312,18 @@ private fun Conversation(
                     Spinner(Modifier.align(Alignment.Center))
                 if (!m.loading && rows.isEmpty() && !running && approvals.isEmpty())
                     Box(Modifier.align(Alignment.Center)) {
-                        if (!connected)
-                            Empty(
-                                I.ChatBubbleOutline,
-                                if (m.messageTime == 0L) ui("尚未缓存此会话") else ui("暂无消息"),
-                            )
-                        else Empty(I.ChatBubbleOutline, ui("开始对话"))
+                        val title = when {
+                            connected -> ui("开始对话")
+                            m.messageTime == 0L -> ui("尚未缓存此会话")
+                            else -> ui("暂无消息")
+                        }
+                        if (singleRow) Hint(title) else Empty(I.ChatBubbleOutline, title)
                     }
             }
             val bg = if (LocalDark.current) palette.background else palette.surface
-            Box(
+            if (!singleRow) Box(
                 Modifier.fillMaxWidth()
-                    .height(top + 85.dp)
+                    .height(viewport.header + 3.dp)
                     .background(
                         Brush.verticalGradient(
                             0f to bg,
@@ -325,7 +333,7 @@ private fun Conversation(
                         )
                     )
             )
-            Box(
+            if (!singleRow) Box(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .height(dockDp + 14.dp)
@@ -336,7 +344,7 @@ private fun Conversation(
                     )
             )
             NavigationTabs(m) { count, openTabs ->
-                ChatIsland(
+                if (!singleRow) ChatIsland(
                     m, a, backdrop, progress,
                     { scope.launch { drawer.open() } }, openTabs, count,
                 ) {
@@ -356,7 +364,12 @@ private fun Conversation(
                 tween(if (motion) PaseoMotion.Move else 0),
                 label = "Scroll button position",
             )
-            AnimatedVisibility(
+            fun jumpToBottom() {
+                scope.launch {
+                    if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
+                }
+            }
+            if (!singleRow) AnimatedVisibility(
                 !bottom,
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
@@ -373,14 +386,14 @@ private fun Conversation(
                     I.ArrowDownward,
                     ui("回到底部"),
                     Modifier.size(46.dp).glass(backdrop, 23.dp, m.glass),
-                ) {
-                    scope.launch {
-                        if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
-                    }
-                }
+                    click = ::jumpToBottom,
+                )
             }
+            // Keep task subscriptions and their sheets mounted while typing.
             Row(
                 Modifier.align(Alignment.BottomStart)
+                    .then(if (singleRow) Modifier.height(0.dp).clipToBounds().clearAndSetSemantics {}
+                        else Modifier)
                     .padding(end = 64.dp, bottom = dockDp + 12.dp)
                     .onSizeChanged { chipHeight = it.height },
                 verticalAlignment = Alignment.CenterVertically,
@@ -397,6 +410,8 @@ private fun Conversation(
                 a,
                 backdrop,
                 Modifier.align(Alignment.BottomCenter).keepPanelStill().onSizeChanged { dockHeight = it.height },
+                viewport,
+                jump = if (singleRow && !bottom) ::jumpToBottom else null,
             ) {
                 following = true
                 scope.launch { list.scrollToItem(0) }

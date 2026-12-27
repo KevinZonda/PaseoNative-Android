@@ -34,7 +34,7 @@ internal fun ScheduleEditor(
             }
             Field(form.name, ui("任务名称（可选）")) { form = form.copy(name = it) }
             Field(form.prompt, ui("定时发送的指令"), multi = true) { form = form.copy(prompt = it) }
-            SelectRow(ui("周期"), listOf(ui("间隔"), "Cron"), if (form.cron) 1 else 0) { index ->
+            SelectRow(ui("周期"), listOf(ui("间隔"), "Cron"), if (form.cron) 1 else 0, inset = 0.dp) { index ->
                 val cron = index == 1
                 if (cron != form.cron) form = form.copy(
                     cron = cron,
@@ -52,7 +52,9 @@ internal fun ScheduleEditor(
             Hint(ui("最多运行次数 · 留空不限"))
             Field(form.limit, ui("不限")) { form = form.copy(limit = it.trim()) }
             if (!form.validLimit) Hint(ui("请输入正整数，或留空取消限制"))
-            if (create) SelectRow(ui("目标"), listOf(ui("已有会话"), ui("项目新会话")), if (project == null) 0 else 1) {
+            if (create) SelectRow(
+                ui("目标"), listOf(ui("已有会话"), ui("项目新会话")), if (project == null) 0 else 1, inset = 0.dp,
+            ) {
                 form = form.copy(project = if (it == 0) null else project ?: ScheduleProject())
             }
 
@@ -145,7 +147,9 @@ private fun ProjectOptions(
         val root = roots.find { it.str("projectRootPath").trim() == cwd }
         if (root == null) Hint(ui("保留主机上原有的目录 · {0}", cwd))
         if (lifecycle && root?.str("projectKind") == "git")
-            SelectRow(ui("运行目录"), listOf(ui("本地目录"), ui("独立工作树")), if (project.worktree) 1 else 0) {
+            SelectRow(
+                ui("运行目录"), listOf(ui("本地目录"), ui("独立工作树")), if (project.worktree) 1 else 0, inset = 0.dp,
+            ) {
                 change(project.copy(worktree = it == 1))
             }
         var revision by remember(cwd) { mutableIntStateOf(0) }

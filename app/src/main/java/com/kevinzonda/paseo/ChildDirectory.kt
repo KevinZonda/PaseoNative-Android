@@ -75,6 +75,7 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
                     Action(I.Archive, ui("归档 {0}", child.childTitle)) {
                         archive = ChildSelection(emptyList(), listOf(child.id))
                     }
+                else Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
             }
         }
     }

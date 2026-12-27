@@ -64,7 +64,7 @@ internal fun PairingToolbar(
             .couiBackdrop(source).background(palette.surface))
         NavigationIsland(source, LocalGlassLevel.current, height = 48.dp) {
             IslandAction(I.Close, ui("关闭"), click = close)
-            Text(title, Modifier.weight(1f, fill = false).padding(end = 14.dp),
+            Text(title, Modifier.weight(1f, fill = false).align(Alignment.CenterVertically).padding(end = 14.dp),
                 color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()

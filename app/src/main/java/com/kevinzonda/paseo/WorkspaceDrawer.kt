@@ -248,39 +248,7 @@ private fun ExplorerFiles(
         }
         Action(I.Refresh, if (client == null) ui("重新连接") else ui("刷新文件"), tint = muted, click = ::refresh)
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).keepPanelStill()) {
-        SearchField(query, ui("搜索工作区文件"), Modifier.fillMaxWidth()) { query = it }
-        if (query.isNotEmpty())
-            Action(I.Close, ui("清空文件搜索"), Modifier.align(Alignment.CenterEnd), muted) {
-                query = ""
-                focus.clearFocus()
-            }
-    }
-    Spacer(Modifier.height(8.dp))
-    val rootName = cwd.replace('\\', '/').trimEnd('/').substringAfterLast('/').ifBlank { cwd }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(36.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (query.isNotBlank()) {
-            Hint(ui("搜索范围 · ") + rootName)
-        } else {
-            val selected = state.selected != "."
-            val tint = if (selected) accent else muted
-            Icon(I.FolderOpen, null, Modifier.size(16.dp), tint)
-            Spacer(Modifier.width(7.dp))
-            Text(
-                rootName + if (selected) "   /   " + state.selected.replace("/", "   /   ") else "",
-                Modifier.weight(1f).semantics { contentDescription = ui("新建位置 ") + state.selected },
-                fontSize = 13.sp,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.StartEllipsis,
-            )
-            if (selected)
-                Action(I.Close, ui("改为根目录"), Modifier.size(36.dp), muted) { state.selected = "." }
-        }
-    }
+    ExplorerSearch(query, cwd, state) { query = it }
     if (query.isNotBlank()) {
         SearchFiles(client, cwd, tree, query.trim(), revision, state.hidden, ::more) {
             if (it.directory) {
@@ -323,18 +291,7 @@ private fun ExplorerFiles(
                             if (entry.directory) state.toggle(entry.path) else open(entry)
                         }
                     }
-                    is TreeRow.Status -> Box(Modifier.navigationRow(this)) {
-                        if (row.retry) Line(I.Refresh, ui("重试"), row.message) { refresh() }
-                        else
-                            Hint(
-                                row.message,
-                                Modifier.padding(
-                                    start = (row.depth.coerceAtMost(8) * 16 + 36).dp,
-                                    top = 10.dp,
-                                    bottom = 10.dp,
-                                ),
-                            )
-                    }
+                    is TreeRow.Status -> ExplorerStatus(row, ::refresh)
                 }
             }
         }
@@ -348,6 +305,69 @@ private fun ExplorerFiles(
     }
     target?.let { entry ->
         FileOperations(m, cwd, entry.asJson(), { target = null }, close) { revision++ }
+    }
+}
+
+@Composable
+internal fun ExplorerSearch(query: String, cwd: String, state: ExplorerPosition, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    SearchField(
+        query,
+        ui("搜索工作区文件"),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp).keepPanelStill(),
+        clearDescription = ui("清空文件搜索"),
+        onClearClick = { focus.clearFocus() },
+        change = change,
+    )
+    Spacer(Modifier.height(8.dp))
+    val rootName = cwd.replace('\\', '/').trimEnd('/').substringAfterLast('/').ifBlank { cwd }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (query.isNotBlank()) {
+            Text(
+                ui("搜索范围 · ") + rootName,
+                color = muted,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            val selected = state.selected != "."
+            val tint = if (selected) accent else muted
+            Icon(I.FolderOpen, null, Modifier.size(16.dp), tint)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                rootName + if (selected) "   /   " + state.selected.replace("/", "   /   ") else "",
+                Modifier.weight(1f).semantics { contentDescription = ui("新建位置 ") + state.selected },
+                fontSize = 13.sp,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.StartEllipsis,
+            )
+            if (selected)
+                Action(I.Close, ui("改为根目录"), Modifier.size(36.dp), muted) { state.selected = "." }
+        }
+    }
+}
+
+private fun treeIndent(depth: Int) = (depth.coerceAtMost(8) * 16).dp
+
+@Composable
+internal fun LazyItemScope.ExplorerStatus(row: TreeRow.Status, refresh: () -> Unit) {
+    // ExplorerLine names start at 60 dp. Line already reserves 51 dp for its leading icon.
+    val inset = treeIndent(row.depth) + 60.dp
+    if (row.retry) {
+        Box(Modifier.navigationRow(this).padding(start = inset - 51.dp)) {
+            Line(I.Refresh, ui("重试"), row.message, click = refresh)
+        }
+    } else {
+        Hint(
+            row.message,
+            Modifier.navigationRow(this).padding(start = inset, top = 10.dp, bottom = 10.dp, end = 16.dp),
+        )
     }
 }
 
@@ -465,7 +485,7 @@ private fun LazyItemScope.ExplorerLine(
             .clip(CouiShape(14.dp))
             .background(highlight)
             .combinedClickable(onClick = open, onLongClick = more, onLongClickLabel = ui("文件操作"))
-            .padding(start = (depth.coerceAtMost(8) * 16 + 6).dp, end = 2.dp)
+            .padding(start = treeIndent(depth) + 6.dp, end = 2.dp)
             .heightIn(min = 45.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

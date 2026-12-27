@@ -187,11 +187,11 @@ internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Com
     Row(
         Modifier.fillMaxWidth()
             .clickable { state.showChild(child.id) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 17.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ProviderIcon(child.str("provider"), size = 23.dp)
+        ProviderIcon(child.str("provider"), size = 21.dp)
+        Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 child.childTitle,
@@ -217,7 +217,6 @@ internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Com
             ChildProgress(state, child, online)
         }
         end()
-        Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
     }
 }
 

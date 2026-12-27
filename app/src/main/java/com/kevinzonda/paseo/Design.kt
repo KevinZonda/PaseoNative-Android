@@ -195,14 +195,14 @@ fun Tag(text: String, color: Color = accent) {
 }
 
 @Composable
-fun Hint(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, fontSize = 13.sp, lineHeight = 19.sp, color = muted)
+fun Hint(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Unspecified) {
+    Text(text, modifier, fontSize = 13.sp, lineHeight = 19.sp, color = muted, textAlign = textAlign)
 }
 
 @Composable
-fun Section(title: String) {
+fun Section(title: String, modifier: Modifier = Modifier) {
     com.itos.coui.text.Text(
-        modifier = Modifier.padding(start = 6.dp, top = 19.dp, bottom = 9.dp),
+        modifier = modifier.padding(start = 6.dp, top = 19.dp, bottom = 9.dp),
         text = title,
         kind = CouiTextKind.GroupTitle,
         color = muted,
@@ -228,6 +228,7 @@ fun Line(
     subtitle: String = "",
     color: Color = ink,
     end: (@Composable () -> Unit)? = null,
+    unlimitedSubtitle: Boolean = false,
     click: (() -> Unit)? = null,
 ) {
     Row(
@@ -253,7 +254,7 @@ fun Line(
                     color = muted,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    maxLines = 3,
+                    maxLines = if (unlimitedSubtitle) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis,
                 )
         }
@@ -370,10 +371,15 @@ fun Screen(
     }
 }
 
+internal val FormMaxWidth = 760.dp
+
 @Composable
 fun Form(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = FormMaxWidth)
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 30.dp),
         content = content,
@@ -387,8 +393,9 @@ fun Empty(icon: ImageVector, title: String, detail: String = "") {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(40.dp), tint = muted)
-        Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 14.dp))
-        if (detail.isNotBlank()) Hint(detail, Modifier.padding(top = 6.dp))
+        Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 14.dp),
+            textAlign = TextAlign.Center)
+        if (detail.isNotBlank()) Hint(detail, Modifier.padding(top = 6.dp), textAlign = TextAlign.Center)
     }
 }
 

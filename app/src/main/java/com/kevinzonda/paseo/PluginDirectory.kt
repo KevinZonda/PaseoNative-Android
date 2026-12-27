@@ -45,13 +45,17 @@ internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginCha
         }
         selected?.let { p ->
             Sheet(p.listingText("name"), { selected = null }) {
-                Hint(index.obj("registry").str("url"))
+                Hint(index.obj("registry").str("url"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 Request(m, p.id, load = {
                     it.rpc("plugin.registry.get.request", json("id" to p.id), 60000)
                         .getJSONObject("plugin").also { detail ->
                             require(detail.id == p.id && detail.id.isNotBlank()) { ui("目录条目不匹配") }
                         }
-                }) { detail -> ListingDetails(detail, p.id in installed, ask) }
+                }) { detail ->
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                        ListingDetails(detail, p.id in installed, ask)
+                    }
+                }
             }
         }
     }

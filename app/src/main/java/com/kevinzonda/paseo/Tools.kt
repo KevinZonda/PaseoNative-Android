@@ -159,7 +159,7 @@ private fun WorkspaceScripts(m: PaseoModel) {
     val id = m.workspaceId
     Screen(m, ui("工作区脚本"), buttons = { Action(I.Refresh, ui("刷新")) { refresh++ } }) {
         if (!m.info.workspaceAccess("read")) {
-            Hint(ui("主机未授予读取权限"))
+            Hint(ui("主机未授予读取权限"), Modifier.padding(18.dp))
             return@Screen
         }
         if (root.isNotBlank() && !m.space?.str("projectId").isNullOrBlank())

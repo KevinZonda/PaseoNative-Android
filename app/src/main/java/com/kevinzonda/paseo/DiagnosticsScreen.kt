@@ -76,7 +76,7 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
         Action(I.Refresh, ui("刷新"), click = { notice = ""; revision++ })
         Action(I.DeleteOutline, ui("清除诊断记录"), click = { confirm = true })
     }) {
-        LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
+        LazyColumn(Modifier.widthIn(max = FormMaxWidth).fillMaxWidth().align(Alignment.CenterHorizontally),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
             item {
                 Panel {
@@ -124,7 +124,7 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                 item {
                     Section(ui("系统进程退出记录"))
                     Hint(ui("包括正常退出和应用更新。旧版闪退可能只有退出原因，没有调用栈。"),
-                        Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                        Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp))
                 }
                 if (data.exits.isNullOrEmpty()) item {
                     Line(I.History, if (data.exits == null) ui("系统记录不可用") else ui("暂无退出记录"))

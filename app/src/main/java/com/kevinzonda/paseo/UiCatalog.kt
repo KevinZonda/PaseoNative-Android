@@ -1121,6 +1121,7 @@ private val english = buildMap {
     put("收起相册", "Hide albums")
     put("收起表格", "Collapse table")
     put("收起输入框", "Collapse composer")
+    put("收起键盘", "Hide keyboard")
     put("收起附件", "Collapse attachments")
     put("改为根目录", "Use root directory")
     put("改动", "Changes")

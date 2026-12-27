@@ -81,6 +81,7 @@ internal fun LazyListScope.otherHosts(
             items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
                 NavigationSession(
                     agent, false, owner.daemon != null,
+                    startPadding = 36.dp,
                     open = {
                         guard {
                             close()

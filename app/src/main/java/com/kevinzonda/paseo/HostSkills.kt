@@ -35,7 +35,7 @@ private fun Json.checkedSkills(): Json = apply {
 @Composable
 internal fun HostSkills(edits: HostEdits) = with(edits) {
     if (!features.optBoolean("skillManagement")) {
-        Hint(ui("此主机不支持管理 Skills。"))
+        Hint(ui("此主机不支持管理 Skills。"), Modifier.padding(12.dp))
         return@with
     }
     var status by remember { mutableStateOf<Json?>(null) }
@@ -114,7 +114,7 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
         })
     }
     if (info.hostAllows("daemon.manage"))
-        Cta(ui("保存并应用选择"), editable && (choice != initial || state == "drift")) {
+        Cta(ui("保存并应用选择"), editable && (choice != initial || state == "drift"), Modifier.padding(16.dp)) {
             val draft = choice
             confirm(ui("应用 Skills 选择？"), ui("主机会同步所选技能，可能覆盖同名文件。如需删除目录，将另行确认。")) {
                 change("agent.skills.save_selection.request", draft)

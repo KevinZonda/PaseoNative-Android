@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,18 +57,15 @@ internal fun BoxScope.MediaPreviewHeader(
     counter: String? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        Modifier.align(Alignment.TopCenter)
+    Layout(
+        modifier = Modifier.align(Alignment.TopCenter)
             .fillMaxWidth()
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Action(I.ArrowBack, ui("返回"), Modifier.previewPill(), Color.White, back)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        content = {
+            Action(I.ArrowBack, ui("返回"), Modifier.previewPill(), Color.White, back)
             Row(
                 Modifier.widthIn(max = 360.dp).previewPill().padding(14.dp, 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -90,7 +88,24 @@ internal fun BoxScope.MediaPreviewHeader(
                         maxLines = 1,
                     )
             }
+            Box { action?.invoke() }
+        },
+    ) { children, bounds ->
+        // The selection action changes width with its label. Keep the same clearance on both
+        // sides of the title and allow long filenames to ellipsize inside that centered slot.
+        val free = bounds.copy(minWidth = 0, minHeight = 0)
+        val width = bounds.maxWidth
+        val gap = 10.dp.roundToPx()
+        val backButton = children[0].measure(free)
+        val actionLimit = ((width - 72.dp.roundToPx()) / 2 - gap).coerceAtLeast(backButton.width)
+        val end = children[2].measure(free.copy(maxWidth = actionLimit))
+        val side = maxOf(backButton.width, end.width) + gap
+        val pill = children[1].measure(free.copy(maxWidth = (width - 2 * side).coerceAtLeast(0)))
+        val height = maxOf(backButton.height, end.height, pill.height)
+        layout(width, height) {
+            backButton.placeRelative(0, (height - backButton.height) / 2)
+            pill.placeRelative((width - pill.width) / 2, (height - pill.height) / 2)
+            end.placeRelative(width - end.width, (height - end.height) / 2)
         }
-        if (action == null) Spacer(Modifier.width(44.dp)) else action()
     }
 }

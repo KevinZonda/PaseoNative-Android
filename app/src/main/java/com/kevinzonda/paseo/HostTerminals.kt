@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 
@@ -54,7 +55,7 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
         var command by remember { mutableStateOf(base?.str("command").orEmpty()) }
         val args = remember { base?.values("args").orEmpty().toMutableStateList() }
         Section(if (base == null) ui("新建终端配置") else ui("编辑终端配置"))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(name, ui("名称")) { if (!busy) name = it }
             Field(command, ui("可执行文件或路径")) { if (!busy) command = it }
             Hint(ui("每行一个独立参数，无需引号。用 {0} 标记启动时填写的提示词。", PROMPT))
@@ -66,7 +67,7 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
                     Action(I.RemoveCircleOutline, ui("移除参数 {0}", i + 1)) { if (!busy) args.removeAt(i) }
                 }
             }
-            Row {
+            FlowRow {
                 LinkButton({ args.add("") }, enabled = editable) { Text(ui("添加参数")) }
                 LinkButton({ editing = null }, enabled = !busy) { Text(ui("取消")) }
             }
@@ -83,20 +84,40 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
         profiles.forEachIndexed { i, p ->
             val title = p.str("name")
             fun move(to: Int) = persist(profiles.toMutableList().apply { add(to, removeAt(i)) })
-            Line(I.Terminal, title, p.str("command"), end = {
-                if (editable) {
-                    if (i > 0) Action(I.KeyboardArrowUp, ui("上移 {0}", title)) { move(i - 1) }
-                    if (i < profiles.lastIndex) Action(I.KeyboardArrowDown, ui("下移 {0}", title)) { move(i + 1) }
-                    Action(I.Edit, ui("编辑 {0}", title)) { editing = i }
-                    Action(I.DeleteOutline, ui("删除 {0}", title), tint = palette.error) {
-                        confirm(ui("删除终端配置？"), ui("将从主机中移除「{0}」，已启动的终端不受影响。", title)) {
-                            persist(profiles.filterIndexed { j, _ -> j != i })
-                        }
+            TerminalProfileLine(title, p.str("command"), editable) {
+                if (i > 0) Action(I.KeyboardArrowUp, ui("上移 {0}", title)) { move(i - 1) }
+                if (i < profiles.lastIndex) Action(I.KeyboardArrowDown, ui("下移 {0}", title)) { move(i + 1) }
+                Action(I.Edit, ui("编辑 {0}", title)) { editing = i }
+                Action(I.DeleteOutline, ui("删除 {0}", title), tint = palette.error) {
+                    confirm(ui("删除终端配置？"), ui("将从主机中移除「{0}」，已启动的终端不受影响。", title)) {
+                        persist(profiles.filterIndexed { j, _ -> j != i })
                     }
                 }
-            })
+            }
         }
         if (editable) Line(I.Add, ui("添加启动配置")) { editing = profiles.size }
+    }
+}
+
+@Composable
+private fun TerminalProfileLine(title: String, command: String, editable: Boolean, actions: @Composable () -> Unit) {
+    if (!editable) {
+        Line(I.Terminal, title, command)
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Keep every row aligned, including the middle rows with four actions.
+        val textWidth = maxWidth - 68.dp - 44.dp * 4 // Line insets, icon and actions
+        if (textWidth >= 176.dp * LocalDensity.current.fontScale) {
+            Line(I.Terminal, title, command, end = actions)
+        } else {
+            Column {
+                Line(I.Terminal, title, command)
+                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 17.dp), horizontalArrangement = Arrangement.End) {
+                    actions()
+                }
+            }
+        }
     }
 }
 
@@ -104,12 +125,12 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
 internal fun TerminalProfileLauncher(m: PaseoModel, c: Daemon, workspace: String, close: () -> Unit) {
     Sheet(ui("用配置新建终端"), close) {
         if (!m.info.hostAllows("daemon.read") || !m.info.hostAllows("workspace.write")) {
-            Hint(ui("此设备缺少读取主机配置或创建终端的权限。"))
+            Hint(ui("此设备缺少读取主机配置或创建终端的权限。"), Modifier.padding(12.dp))
             return@Sheet
         }
         Request(m, c, workspace, load = { it.readHostSettings() }) { config ->
             val profiles = remember(config) { hostProfiles(config) }
-            if (profiles.isEmpty()) Hint(ui("请先到主机设置添加终端配置。"))
+            if (profiles.isEmpty()) Hint(ui("请先到主机设置添加终端配置。"), Modifier.padding(12.dp))
             var selected by remember(config) { mutableStateOf<Json?>(null) }
             var prompt by remember(selected) { mutableStateOf("") }
             val chosen = selected
@@ -120,16 +141,17 @@ internal fun TerminalProfileLauncher(m: PaseoModel, c: Daemon, workspace: String
             } else {
                 Line(I.SwapHoriz, chosen.str("name"), ui("更换配置")) { selected = null }
                 if (PROMPT in chosen.str("command") || chosen.values("args").any { PROMPT in it })
-                    Field(prompt, ui("启动提示词（可选）"), multi = true) { prompt = it }
+                    Field(prompt, ui("启动提示词（可选）"), Modifier.padding(horizontal = 16.dp), multi = true) { prompt = it }
                 val launch = resolvedProfile(chosen, prompt)
                 val command = launch.str("command")
                 val preview = JSONArray(listOf(command) + launch.values("args")).toString()
                 val cwd = m.space?.cwd.orEmpty()
                 Section(ui("即将在 {0} 执行", c.host.name))
-                Text(cwd, Modifier.padding(8.dp))
-                Text(preview, Modifier.padding(8.dp))
-                Hint(ui("请核对可执行文件及参数，仅运行可信命令。"), Modifier.padding(8.dp))
-                Cta(ui("确认并启动终端"), command.isNotBlank() && !m.tabs.creatingTerminal) {
+                val inset = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                Text(cwd, inset)
+                Text(preview, inset)
+                Hint(ui("请核对可执行文件及参数，仅运行可信命令。"), inset)
+                Cta(ui("确认并启动终端"), command.isNotBlank() && !m.tabs.creatingTerminal, inset) {
                     if (m.daemon === c && m.active?.uid == c.host.uid && m.workspaceId == workspace &&
                         m.space?.cwd == cwd && m.info.hostAllows("workspace.write")) {
                         close()

@@ -204,9 +204,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.TopCenter) {
             BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
                 Box(Modifier.matchParentSize().couiBackdrop(backdrop).background(bg))
-                val short = maxHeight < 300.dp
+                val viewport = chatViewport(maxHeight)
+                val short = maxHeight < 300.dp || viewport.singleRow
                 val width = maxWidth
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().then(if (short) Modifier.statusBarsPadding() else Modifier)) {
                     if (!short) NavigationTabs(m) { count, open ->
                         ChatIsland(
                             m, null, backdrop, 0f, { scope.launch { drawer.open() } }, open, count,
@@ -265,8 +266,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
                         else config.label.ifBlank { ui("选择提供方") }, connected, busy,
                         current = { current() }, openModel = { remoteMenu(settings) },
-                        cwd = placement.cwd, editable = !busy,
-                    ) { size ->
+                        cwd = placement.cwd, editable = !busy, viewport = viewport,
+                    ) { size, _ ->
                         val action = when {
                             busy || registering.value -> ComposerAction.BUSY
                             prompt.isBlank() -> ComposerAction.EMPTY

@@ -51,6 +51,8 @@ internal fun SearchField(
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
     onCancel: (() -> Unit)? = null,
+    clearDescription: String = ui("清空搜索"),
+    onClearClick: (() -> Unit)? = null,
     change: (String) -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(autoFocus || query.isNotEmpty()) }
@@ -64,11 +66,12 @@ internal fun SearchField(
             SearchBar(
                 state = rememberCouiSearchBarState(expanded),
                 query = query,
+                // COUI sends the same edit for clear and backspace. Only cancel ends editing.
                 onQueryChange = change,
                 onExpandedChange = { if (it) expanded = true else cancel() },
                 placeholder = hint,
                 cancelText = ui("取消"),
-                clearDescription = ui("清空搜索"),
+                clearDescription = clearDescription,
                 backdrop = source,
             )
         }
@@ -77,7 +80,10 @@ internal fun SearchField(
         LaunchedEffect(focus) { if (autoFocus) focus.requestFocus() }
         Row(modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Field(query, hint, Modifier.weight(1f).focusRequester(focus), update = change)
-            if (query.isNotEmpty()) Action(I.Close, ui("清空搜索")) { change("") }
+            if (query.isNotEmpty()) Action(I.Close, clearDescription) {
+                change("")
+                onClearClick?.invoke()
+            }
             if (onCancel != null) LinkButton(cancel) { Text(ui("取消")) }
         }
     }
@@ -97,7 +103,7 @@ internal fun FilterTabs(labels: List<String>, selected: Int, modifier: Modifier 
             )
         }
     } else {
-        Box(modifier) { SelectRow("", labels, selected, select) }
+        Box(modifier) { SelectRow("", labels, selected, change = select) }
     }
 }
 

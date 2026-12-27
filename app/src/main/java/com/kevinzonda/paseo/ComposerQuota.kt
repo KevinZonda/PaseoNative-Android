@@ -237,16 +237,11 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
         }
         Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(palette.outlineVariant))
         Row(
-            Modifier.fillMaxWidth().padding(start = 19.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 19.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                ui("账号额度"),
-                Modifier.weight(1f),
-                fontWeight = FontWeight.Medium,
-                fontSize = 15.sp,
-                color = muted,
-            )
+            // Balance Section's 19/9 dp vertical padding beside the refresh action.
+            Section(ui("账号额度"), Modifier.weight(1f).padding(bottom = 10.dp))
             if (loading)
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)

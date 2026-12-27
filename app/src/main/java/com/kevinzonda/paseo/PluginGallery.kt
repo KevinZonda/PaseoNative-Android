@@ -144,8 +144,11 @@ private fun PluginDetails(
         ask(PluginChange(label, "$id\n$note", "plugin.$op.request", fields))
     }
     Sheet(plugin.str("name", id), close) {
-        Hint(listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
-            .filter(String::isNotBlank).joinToString("\n"))
+        Hint(
+            listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
+                .filter(String::isNotBlank).joinToString("\n"),
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
         if (access.manage) {
             Line(I.Extension, ui("启用插件"), end = {
                 Toggle(ui("启用插件"), enabled) {
@@ -171,19 +174,26 @@ private fun PluginDetails(
                     val text = data.rows("entries").takeLast(100).joinToString("\n") {
                         "${it.str("timestamp")} ${it.str("stream")} · ${it.str("message")}"
                     }
-                    SelectionContainer { Hint(text.takeLast(16000).ifBlank { ui("暂无日志") }) }
+                    SelectionContainer(Modifier.padding(horizontal = 16.dp)) {
+                        Hint(text.takeLast(16000).ifBlank { ui("暂无日志") })
+                    }
                 }
             }
             Line(I.DeleteOutline, ui("卸载插件")) {
                 change("remove", ui("卸载"), if (plugin.isNull("installation")) ui("保留本地目录。") else ui("将删除主机上下载的插件。"))
             }
         }
-        Section(ui("设置与插件页面"))
-        if (plugin.str("status") == "running" && access.manage) {
-            if (id == "local-example") key(m.workspaceId) { PluginCounter(m, id) }
-            if (access.supports("pluginSettings")) PluginSettings(m, id)
-            else Hint(ui("请升级主机以使用主机设置。"))
-        } else Hint(ui("需要管理权限和正在运行的插件。"))
-        Hint(ui("仅支持原生适配页面和标准主机设置。设备设置及其他 React Native 页面请在官方客户端打开。"))
+        Section(ui("设置与插件页面"), Modifier.padding(horizontal = 12.dp))
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (plugin.str("status") == "running" && access.manage) {
+                if (id == "local-example") key(m.workspaceId) { PluginCounter(m, id) }
+                if (access.supports("pluginSettings")) PluginSettings(m, id)
+                else Hint(ui("请升级主机以使用主机设置。"))
+            } else Hint(ui("需要管理权限和正在运行的插件。"))
+            Hint(ui("仅支持原生适配页面和标准主机设置。设备设置及其他 React Native 页面请在官方客户端打开。"))
+        }
     }
 }

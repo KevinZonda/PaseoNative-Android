@@ -432,6 +432,7 @@ internal fun LazyItemScope.NavigationSession(
     open: () -> Unit,
     more: (() -> Unit)? = null,
     closing: AnimationState<Float, AnimationVector1D>? = null,
+    startPadding: Dp = 14.dp,
 ) {
     val status = navigationStatus(a)
     val label = navigationStatusLabel(status)
@@ -445,7 +446,7 @@ internal fun LazyItemScope.NavigationSession(
                 stateDescription = label
                 this.selected = selected
             }
-            .padding(start = 14.dp)
+            .padding(start = startPadding)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

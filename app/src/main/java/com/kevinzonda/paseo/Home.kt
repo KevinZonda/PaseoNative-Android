@@ -73,27 +73,68 @@ fun HostTools(m: PaseoModel, close: () -> Unit) {
 
 @Composable
 fun Welcome(m: PaseoModel) {
-    Column(
-        Modifier.fillMaxSize()
-            .safeDrawingPadding()
-            .padding(26.dp)
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    BoxWithConstraints(
+        Modifier.fillMaxSize().safeDrawingPadding(),
+        contentAlignment = Alignment.Center,
     ) {
-        Spacer(Modifier.height(82.dp))
+        val compact = maxHeight < 600.dp
+        if (compact && maxWidth >= 560.dp) {
+            Row(
+                Modifier.widthIn(max = FormMaxWidth).fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WelcomeIntro(
+                    compact,
+                    Modifier.weight(0.4f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                )
+                WelcomeActions(
+                    m, compact,
+                    Modifier.weight(0.6f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                )
+            }
+        } else {
+            Column(
+                Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(if (compact) 16.dp else 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                WelcomeIntro(compact)
+                Spacer(Modifier.height(if (compact) 16.dp else 40.dp))
+                WelcomeActions(m, compact)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeIntro(compact: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Image(
             painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
             contentDescription = null,
-            modifier = Modifier.size(82.dp),
+            modifier = Modifier.size(if (compact) 60.dp else 82.dp),
         )
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
         Text(
             "Paseo Native",
-            fontSize = 32.sp,
+            fontSize = if (compact) 26.sp else 32.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-1).sp,
+            textAlign = TextAlign.Center,
         )
-        Hint(ui("连接电脑，在手机上继续开发。"), Modifier.padding(top = 9.dp, bottom = 40.dp))
+        Hint(
+            ui("连接电脑，在手机上继续开发。"),
+            Modifier.padding(top = 9.dp),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun WelcomeActions(m: PaseoModel, compact: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         if (m.hosts.isNotEmpty())
             Panel {
                 m.hosts.forEach { h -> Line(I.Computer, h.name, h.endpoint.description) { m.connect(h) } }
@@ -103,7 +144,7 @@ fun Welcome(m: PaseoModel) {
                 Line(I.Terminal, ui("在电脑上运行"), "paseo daemon pair --relay")
                 Line(I.QrCode2, ui("使用配对链接或二维码"), ui("也可以通过局域网或 VPN 直连主机。"))
             }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(if (compact) 12.dp else 20.dp))
         Cta(ui("连接主机")) { m.navigate(Page.Hosts) }
         LinkButton(onClick = { m.navigate(Page.Settings) }) { Text(ui("外观与设置")) }
     }
@@ -165,7 +206,10 @@ fun Hosts(m: PaseoModel) {
         accept = { link -> scanning = false; form.importLink(link) },
     )
     Screen(m, ui("主机")) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
+        Column(
+            Modifier.widthIn(max = FormMaxWidth).fillMaxSize().align(Alignment.CenterHorizontally)
+                .verticalScroll(scroll).padding(horizontal = 16.dp),
+        ) {
             if (editing == null && m.hosts.isNotEmpty()) {
                 Section(ui("已保存"))
                 Panel {
@@ -337,16 +381,14 @@ fun Settings(m: PaseoModel) {
                 Line(
                     I.Image,
                     ui("自动预览图片"),
+                    subtitle = ui("自动加载消息中的工作区外图片和网络图片。网络图片可能消耗流量并暴露 IP 地址。"),
+                    unlimitedSubtitle = true,
                     end = {
                         Toggle(ui("自动预览图片"), m.autoPreviewImages) {
                             m.autoPreviewImages = it
                             m.prefs.edit().putBoolean("autoPreviewImages", it).apply()
                         }
                     },
-                )
-                Hint(
-                    ui("自动加载消息中的工作区外图片和网络图片。网络图片可能消耗流量并暴露 IP 地址。"),
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
                 Line(I.FormatSize, ui("消息字号"), end = { Text("${m.font.toInt()} sp") })
                 com.itos.coui.slider.Slider(
@@ -433,8 +475,14 @@ fun Settings(m: PaseoModel) {
 }
 
 @Composable
-fun SelectRow(label: String, options: List<String>, selected: Int, change: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)) {
+fun SelectRow(
+    label: String,
+    options: List<String>,
+    selected: Int,
+    inset: Dp = 16.dp,
+    change: (Int) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 9.dp)) {
         if (label.isNotEmpty()) Text(label, Modifier.padding(bottom = 7.dp), fontSize = 16.sp)
         com.itos.coui.segmentbutton.SegmentedControl(
             modifier = Modifier.fillMaxWidth(),

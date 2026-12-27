@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -49,6 +50,8 @@ internal fun Composer(
     a: Json,
     backdrop: CouiBackdrop,
     modifier: Modifier,
+    viewport: ChatViewport,
+    jump: (() -> Unit)?,
     scroll: () -> Unit,
 ) {
     val host = m.active?.uid
@@ -223,6 +226,7 @@ internal fun Composer(
         current = { current() && !m.sending && !m.uploading },
         openModel = { if (m.composerClient() != null) menu = "model" },
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
+        viewport = viewport, jump = jump,
         reserved = (if (delivery.visible) 38.dp else 0.dp) +
             (if (state.recovered != null || staged != null) 42.dp else 0.dp),
         notices = { resize ->
@@ -234,15 +238,16 @@ internal fun Composer(
                     QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
             }
         },
-    ) { iconSize ->
+    ) { iconSize, narrow ->
         key(route, providerId) {
             ComposerSendControls(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
                 iconSize, ::send,
+                narrow = narrow,
                 ready = { choice -> m.composerClient(choice != ComposerAction.STOP) != null },
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
-                ComposerMeter(meter, iconSize) { menu = "usage" }
+                if (!narrow) ComposerMeter(meter, iconSize) { menu = "usage" }
             }
         }
     }
@@ -292,12 +297,14 @@ internal fun ComposerSurface(
     current: () -> Boolean,
     openModel: () -> Unit,
     cwd: String,
+    viewport: ChatViewport,
+    jump: (() -> Unit)? = null,
     agentId: String = "",
     editable: Boolean = true,
     uploading: Boolean = false,
     reserved: Dp = 0.dp,
     notices: @Composable (Modifier) -> Unit = {},
-    actions: @Composable RowScope.(Dp) -> Unit,
+    actions: @Composable RowScope.(Dp, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -312,6 +319,7 @@ internal fun ComposerSurface(
     var picking by rememberSaveable { mutableStateOf(false) }
     var restoreIme by rememberSaveable { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
+    val singleRow = viewport.singleRow
     LaunchedEffect(picking, restoreIme) {
         if (!picking && restoreIme && current()) {
             restoreIme = false
@@ -323,12 +331,13 @@ internal fun ComposerSurface(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+            .padding(start = 14.dp, end = 14.dp, bottom = if (singleRow) 2.dp else 8.dp)
     ) {
         // Chat already consumes IME insets. Calculate the remaining room from
         // these constraints so a landscape keyboard never buries Send.
-        val short = maxHeight < 300.dp
+        val short = singleRow || maxHeight < 300.dp
         val compact = maxWidth < 340.dp
+        val narrow = singleRow && maxWidth < 420.dp
         val iconSize = if (compact) 38.dp else 44.dp
         val attachmentRow = (editable && files.isNotEmpty()) || uploading
         val attachmentHeight =
@@ -346,8 +355,11 @@ internal fun ComposerSurface(
                     if (it.command) agentId.isNotBlank() else cwd.isNotBlank()
                 }
             else null
-        val suggestionHeight =
-            if (token != null) (room - 40.dp).coerceIn(0.dp, if (short) 42.dp else 126.dp) else 0.dp
+        val suggestionHeight = when {
+            token == null -> 0.dp
+            singleRow -> (viewport.extraHeight - reserved).coerceIn(0.dp, 42.dp)
+            else -> (room - 40.dp).coerceIn(0.dp, if (short) 42.dp else 126.dp)
+        }
         val available = (room - suggestionHeight).coerceAtLeast(30.dp)
         val compactInput = available.coerceAtMost(if (short) 58.dp else 138.dp)
         val fullInput = available.coerceAtMost(420.dp)
@@ -365,7 +377,7 @@ internal fun ComposerSurface(
         }
         // Animate each changing section once. A single bottom-aligned clip over the
         // expanded editor can hide its first line and caret until the very last frame.
-        val resize = if (LocalMotion.current && collapse.progress == 0f)
+        val resize = if (!singleRow && LocalMotion.current && collapse.progress == 0f)
             Modifier.animateContentSize(tween(PaseoMotion.Resize), alignment = Alignment.TopStart)
         else Modifier
         Column(
@@ -373,11 +385,14 @@ internal fun ComposerSurface(
                 .glass(backdrop, if (short) 23.dp else 28.dp, m.glass)
                 .padding(
                     horizontal = if (compact) 7.dp else 9.dp,
-                    vertical = if (short) 4.dp else 7.dp,
+                    vertical = if (singleRow) 1.dp else if (short) 4.dp else 7.dp,
                 )
         ) {
-            notices(resize)
-            if (editable) ComposerFiles(
+            // Delivery timers must stay mounted, even when multiple banners
+            // need to share a small scrollable area above the editor.
+            Column(if (singleRow) Modifier.heightIn(max = viewport.extraHeight - suggestionHeight)
+                .verticalScroll(rememberScrollState()) else Modifier) { notices(resize) }
+            if (editable && !singleRow) ComposerFiles(
                 files,
                 uploading,
                 filesOpen,
@@ -396,22 +411,35 @@ internal fun ComposerSurface(
                         change(TextFieldValue(value, TextRange(caret)))
                     }
             }
-            Row(
-                Modifier.fillMaxWidth().then(resize)
-                    .padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
+            val fieldModifier = resize.padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
+            ComposerRows(singleRow, fieldModifier, editor = {
+                if (singleRow) {
+                    Action(I.KeyboardArrowDown, ui("收起键盘"), Modifier.size(iconSize)) {
+                        keyboard?.hide()
+                    }
+                    if (attachmentRow) Box {
+                        Action(I.InsertDriveFile, ui("{0} 个附件", files.size), Modifier.size(iconSize), accent) {
+                            filesOpen = true
+                            keyboard?.hide()
+                        }
+                        Text(files.size.toString(), Modifier.align(Alignment.TopEnd), color = accent,
+                            fontSize = 11.sp, maxLines = 1)
+                    }
+                }
                 BasicTextField(
                     editor,
                     { m.notices.input(); change(it) },
                     Modifier.weight(1f)
                         .focusRequester(focus)
-                        .padding(start = 9.dp, top = 5.dp, end = 4.dp)
-                        .heightIn(min = minInput, max = maxInput),
+                        .padding(start = 9.dp, top = if (singleRow) 0.dp else 5.dp, end = 4.dp)
+                        .then(if (singleRow) Modifier.heightIn(max = iconSize)
+                            else Modifier.heightIn(min = minInput, max = maxInput)),
                     readOnly = !editable,
                     textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = 23.sp),
                     cursorBrush = SolidColor(accent),
-                    maxLines = if (expanded) 20 else 6,
+                    // Keep the multiline IME session and its composing range
+                    // intact while showing only the line containing the caret.
+                    maxLines = if (singleRow) 1 else if (expanded) 20 else 6,
                     decorationBox = { body ->
                         Box {
                             if (draft.isEmpty())
@@ -430,7 +458,7 @@ internal fun ComposerSurface(
                         }
                     },
                 )
-                if (!short || expanded)
+                if (!singleRow && (!short || expanded))
                     Action(
                         if (expanded) I.CloseFullscreen else I.OpenInFull,
                         if (expanded) ui("收起输入框") else ui("展开输入框"),
@@ -439,16 +467,17 @@ internal fun ComposerSurface(
                     ) {
                         expanded = !expanded
                     }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Action(I.Add, ui("添加附件"), Modifier.size(iconSize)) {
+            }, controls = {
+                if (jump != null && !narrow)
+                    Action(I.ArrowDownward, ui("回到底部"), Modifier.size(iconSize), accent, jump)
+                if (!narrow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize)) {
                     if (!waiting && files.size < FILE_LIMIT) {
                         restoreIme = imeVisible
                         keyboard?.hide()
                         picking = true
                     } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
                 }
-                Row(
+                if (!singleRow) Row(
                     Modifier.weight(1f)
                         .tactile { if (!waiting) openModel() }
                         .heightIn(min = iconSize)
@@ -466,8 +495,8 @@ internal fun ComposerSurface(
                     )
                     Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                 }
-                actions(iconSize)
-            }
+                actions(iconSize, narrow)
+            })
         }
     }
     if (picking) {
@@ -487,6 +516,42 @@ internal fun ComposerSurface(
     }
 }
 
+// Measure controls first so the editor receives exactly the remaining width.
+// Both children stay at the same composition site across IME size changes,
+// retaining text focus, selection, the send menu and confirmation dialogs.
+@Composable
+internal fun ComposerRows(
+    singleRow: Boolean,
+    fieldModifier: Modifier = Modifier,
+    editor: @Composable RowScope.() -> Unit,
+    controls: @Composable RowScope.() -> Unit,
+) {
+    Layout(modifier = Modifier.fillMaxWidth(), content = {
+        Row(Modifier.fillMaxWidth().then(fieldModifier),
+            verticalAlignment = if (singleRow) Alignment.CenterVertically else Alignment.Top,
+            content = editor)
+        Row(if (singleRow) Modifier else Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically, content = controls)
+    }) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val tools = children[1].measure(loose)
+        val field = children[0].measure(
+            if (singleRow) loose.copy(maxWidth = loose.maxWidth - tools.width)
+            else loose.copy(maxHeight = loose.maxHeight - tools.height)
+        )
+        val height = if (singleRow) maxOf(field.height, tools.height) else field.height + tools.height
+        layout(constraints.maxWidth, height) {
+            if (singleRow) {
+                field.placeRelative(0, (height - field.height) / 2)
+                tools.placeRelative(constraints.maxWidth - tools.width, (height - tools.height) / 2)
+            } else {
+                field.placeRelative(0, 0)
+                tools.placeRelative(0, field.height)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ComposerSendControls(
     action: ComposerAction,
@@ -495,6 +560,7 @@ private fun ComposerSendControls(
     supportsSteer: Boolean,
     size: Dp,
     send: (ComposerAction) -> Unit,
+    narrow: Boolean,
     ready: (ComposerAction) -> Boolean,
     unsupported: () -> Unit,
     meter: @Composable () -> Unit,
@@ -521,7 +587,7 @@ private fun ComposerSendControls(
         }
     }
     Row(Modifier.couiMenuAnchor(anchor), verticalAlignment = Alignment.CenterVertically) {
-        if (canChoose) {
+        if (canChoose && !narrow) {
             val tint = if (action == ComposerAction.INTERRUPT) palette.error else accent
             Row(
                 Modifier.height(size).widthIn(min = size, max = 88.dp)

@@ -132,12 +132,16 @@ private fun ScheduleDetails(
             SelectionContainer { Text(form.prompt, Modifier.padding(18.dp)) }
             Line(I.Schedule, form.description(), scheduleStatus(s.str("status")))
             if (project != null) {
-                Line(I.FolderOpen, project.cwd, listOf(project.provider, project.model,
-                    project.mode, project.thinking).filter { it.isNotBlank() }.joinToString(" · "))
-                if (m.info.obj("features").optBoolean("workspaceMultiplicity"))
-                    Hint((if (project.worktree) ui("独立工作树") else ui("本地目录")) +
-                        if (project.archive) ui(" · 完成后自动归档") else ui(" · 保留工作区"),
-                        Modifier.padding(horizontal = 18.dp))
+                val details = buildString {
+                    append(listOf(project.provider, project.model, project.mode, project.thinking)
+                        .filter { it.isNotBlank() }.joinToString(" · "))
+                    if (m.info.obj("features").optBoolean("workspaceMultiplicity")) {
+                        if (isNotEmpty()) append('\n')
+                        append(if (project.worktree) ui("独立工作树") else ui("本地目录"))
+                        append(if (project.archive) ui(" · 完成后自动归档") else ui(" · 保留工作区"))
+                    }
+                }
+                Line(I.FolderOpen, project.cwd, details, unlimitedSubtitle = true)
             } else Line(I.ChatBubbleOutline,
                 m.agents.find { it.id == form.agentId }?.title ?: form.agentId)
             if (s.str("expiresAt").isNotEmpty())

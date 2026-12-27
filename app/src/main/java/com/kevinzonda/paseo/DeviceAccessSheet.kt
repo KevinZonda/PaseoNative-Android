@@ -278,7 +278,7 @@ private fun InviteAccessPerson(access: HostAccess, ask: (AccessChange) -> Unit) 
     Section(ui("邀请新成员"))
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Field(name, ui("成员名称（最多 128 个字符）")) { name = it.take(128) }
-        if (grants.size > 1) SelectRow(ui("授权角色"), grants.map { it.title }, selected) { selected = it }
+        if (grants.size > 1) SelectRow(ui("授权角色"), grants.map { it.title }, selected, inset = 0.dp) { selected = it }
         else Tag(grants.first().title)
         Hint(ui("协作者可查看会话、运行任务并以主机用户身份操作文件。管理者还可以修改主机设置和管理其他账号。"))
         val action = AccessChange(AccessOperation.Invite, subject = name.trim(), permissions = grants[selected].permissions)

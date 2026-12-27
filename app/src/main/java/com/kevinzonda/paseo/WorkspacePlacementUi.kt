@@ -56,6 +56,7 @@ internal fun WorkspacePlacementSheet(
     val canSelect = client != null && p.canManage
     val canBrowse = canSelect && p.multiple && p.canAdd
     val canCreate = canBrowse && p.features.optBoolean("projectCreateDirectory")
+    val formInset = Modifier.padding(horizontal = 16.dp)
     if (picker == "options") Sheet(ui("在何处工作"), close) {
         val name = when {
             managed -> ui("无项目")
@@ -76,26 +77,26 @@ internal fun WorkspacePlacementSheet(
             Line(I.Search, if (p.pr.has("number")) "#${p.pr.optInt("number")} ${p.pr.str("title")}"
                 else ui("搜索 PR"), p.pr.str("headRefName")) { picker = "pr" }
         when {
-            !p.canManage && mode != Placement.Current -> Hint(ui("需要主机工作区管理权限才能新建工作区"))
-            mode !in p.choices || (custom && !p.canAdd) -> Hint(ui("当前主机不支持此选项，请重新选择工作区"))
+            !p.canManage && mode != Placement.Current -> Hint(ui("需要主机工作区管理权限才能新建工作区"), formInset)
+            mode !in p.choices || (custom && !p.canAdd) -> Hint(ui("当前主机不支持此选项，请重新选择工作区"), formInset)
             custom && canBrowse -> Line(I.FolderOpen, ui("浏览主机目录")) { picker = "browse" }
             mode == Placement.Branch || mode == Placement.Checkout -> {
                 val label = if (p.newBranch) ui("基础分支") else ui("已有分支")
                 Line(I.Search, ui("搜索{0}", label)) { picker = "branch" }
-                Field(p.base, label) { update("placement", t.put("base", it)) }
+                Field(p.base, label, formInset) { update("placement", t.put("base", it)) }
             }
         }
         if (p.newBranch && mode in p.choices)
-            Field(p.branch, ui("新分支名称"), Modifier.padding(top = 10.dp)) {
+            Field(p.branch, ui("新分支名称"), formInset.padding(top = 10.dp)) {
                 update("placement", t.put("branch", it))
             }
         if (mode in p.choices && (p.newBranch || p.isPr || mode == Placement.Checkout))
-            Hint(ui("将在新工作树中检出，可能执行项目初始化脚本。"), Modifier.padding(top = 10.dp))
-        if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
+            Hint(ui("将在新工作树中检出，可能执行项目初始化脚本。"), formInset.padding(top = 10.dp))
+        if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"), formInset)
     }
     when (picker) {
         "work" -> Sheet(ui("选择工作区"), close) {
-            if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
+            if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"), formInset)
             if (canSelect) {
                 if (canBrowse) Line(I.FolderOpen, ui("浏览主机目录"), client.host.name) {
                     picker = "browse"

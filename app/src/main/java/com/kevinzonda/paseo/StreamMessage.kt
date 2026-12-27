@@ -137,6 +137,7 @@ internal fun StreamMessage(
     running: Boolean? = null,
     listState: LazyListState? = null,
     pin: (String, Boolean) -> Unit = { _, _ -> },
+    compact: Boolean = false,
 ) {
     val entry = row.entries.first()
     val item = entry.item
@@ -145,7 +146,7 @@ internal fun StreamMessage(
     val footer = row.settledFooter(active)
     Column(Modifier.fillMaxWidth()) {
         when (row.type) {
-            "user_message" -> UserBubble(m, entry, !readOnly)
+            "user_message" -> UserBubble(m, entry, !readOnly, compact)
             "assistant_message" -> key(m.active?.uid, m.agentId, entry.id) {
                 // An interrupted stream still contains unfinished Markdown. Keep the same
                 // projection and scroll anchor until the host actually settles the turn.
@@ -234,12 +235,12 @@ internal fun StreamMessage(
                 )
             else -> Hint(entry.text.ifBlank { ui("有一条暂不支持的消息") })
         }
-        if (footer != null) ReplyActions(m, footer, readOnly)
+        if (footer != null && !compact) ReplyActions(m, footer, readOnly)
     }
 }
 
 @Composable
-private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
+private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean, compact: Boolean) {
     val item = entry.item
     var rewind by remember(entry.id) { mutableStateOf(false) }
     val time = remember(entry) { streamTime(entry) }
@@ -254,7 +255,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                         else palette.primaryContainer,
                         RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp),
                     )
-                    .padding(15.dp, 11.dp)
+                    .padding(15.dp, if (compact) 3.dp else 11.dp)
             ) {
                 RichUploadedImages(m, item.rows("images"))
                 UploadedDocuments(m, entry)
@@ -269,7 +270,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                     }
             }
         }
-        Row(
+        if (!compact) Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

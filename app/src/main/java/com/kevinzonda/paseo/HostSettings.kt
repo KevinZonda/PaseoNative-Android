@@ -88,7 +88,7 @@ internal class HostEdits(
 
     @Composable
     fun Feedback() {
-        if (busy) BusyLine(Modifier.fillMaxWidth())
+        if (busy) BusyLine(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
         if (error.isNotEmpty()) Text(error, Modifier.padding(12.dp), color = palette.error)
         decision?.let { Confirm(it.title, it.detail, { decision = null }, submit = it.apply) }
     }
@@ -132,8 +132,8 @@ internal fun HostSettings(m: PaseoModel, host: Host) {
         val read = m.info.hostAllows("daemon.read")
         val manage = m.info.hostAllows("daemon.manage")
         when {
-            c == null -> Hint(m.status)
-            !read -> Hint(ui("此设备没有主机设置读取权限"))
+            c == null -> Hint(m.status, Modifier.padding(12.dp))
+            !read -> Hint(ui("此设备没有主机设置读取权限"), Modifier.padding(12.dp))
             else -> key(c, manage, selected) {
                 val scope = rememberCoroutineScope()
                 val edits = remember { HostEdits(m, c, scope) }
@@ -184,10 +184,12 @@ private fun HostEdits.instructions(label: String, name: String, initial: String,
         return
     }
     var draft by remember(initial) { mutableStateOf(initial) }
-    Field(draft, label, multi = true) { if (!busy) draft = it }
-    LinkButton(enabled = editable && draft != initial && (allowBlank || draft.isNotBlank()), onClick = {
-        confirm(ui("保存{0}？", label), ui("修改会影响此主机上的会话。")) { save(json(name to draft)) }
-    }) { Text(ui("保存{0}", label)) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Field(draft, label, multi = true) { if (!busy) draft = it }
+        LinkButton(enabled = editable && draft != initial && (allowBlank || draft.isNotBlank()), onClick = {
+            confirm(ui("保存{0}？", label), ui("修改会影响此主机上的会话。")) { save(json(name to draft)) }
+        }) { Text(ui("保存{0}", label)) }
+    }
 }
 
 @Composable
