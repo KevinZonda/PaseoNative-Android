@@ -382,14 +382,23 @@ internal fun ComposerSurface(
             Modifier.animateContentSize(tween(PaseoMotion.Resize), alignment = Alignment.TopStart)
         else Modifier
         // Keep the jump action outside the editor and the send target stationary.
-        val jumpAction = jump?.takeIf { singleRow && !narrow }
-        if (jumpAction != null) {
-            Action(I.ArrowDownward, ui("回到底部"),
-                Modifier.align(Alignment.BottomStart).background(palette.surfaceVariant, CircleShape),
-                accent, jumpAction)
-        }
         val surface = if (singleRow) {
-            Modifier.padding(start = if (jumpAction != null) 52.dp else 0.dp)
+            val jumpInset = if (narrow) 0.dp else {
+                val inset by animateDpAsState(
+                    if (jump == null) 0.dp else 52.dp,
+                    if (LocalMotion.current) tween(PaseoMotion.Move) else snap(),
+                    label = "Jump button space",
+                )
+                JumpToLatestButton(
+                    onClick = jump,
+                    modifier = Modifier.align(Alignment.BottomStart).offset {
+                        IntOffset((inset - 52.dp).roundToPx(), 0)
+                    },
+                    tint = accent,
+                )
+                inset
+            }
+            Modifier.padding(start = jumpInset)
                 .background(palette.surfaceVariant, RoundedCornerShape(22.dp))
                 .padding(start = 4.dp, end = 1.dp)
         } else {

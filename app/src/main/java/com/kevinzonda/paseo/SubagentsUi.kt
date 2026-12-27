@@ -354,18 +354,16 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                 ) {
                     Text(ui("同步失败 · 重试"))
                 }
-            if (list.canScrollBackward)
-                Action(
-                    I.ArrowDownward,
-                    ui("跳到最新记录"),
-                    Modifier.align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp)
-                        .background(palette.surfaceVariant, CircleShape),
-                ) {
-                    scope.launch {
-                        if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
-                    }
+            fun jumpToLatest() {
+                scope.launch {
+                    if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
                 }
+            }
+            JumpToLatestButton(
+                label = ui("跳到最新记录"),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                onClick = if (list.canScrollBackward) ::jumpToLatest else null,
+            )
         }
     }
 }

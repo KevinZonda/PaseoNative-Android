@@ -29,13 +29,14 @@ import com.itos.coui.shape.CouiShape
 
 @Composable
 internal fun Modifier.islandMotion(): Modifier {
-    if (!LocalMotion.current) return this
+    // Cancel a click past touch slop even when visual motion is disabled.
+    val cancelDrag = Modifier.pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
+    if (!LocalMotion.current) return then(cancelDrag)
     val touch = rememberCouiTouchMotion(expanded = true)
     val press = rememberCouiPressMotion()
-    // COUI observes movement. Consume drags past touch slop to cancel the button's click.
     return couiTouchMotion(touch, expanded = true)
         .couiPressMotion(press, enabled = true)
-        .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
+        .then(cancelDrag)
         .graphicsLayer {
             translationX = touch.translationX.value
             translationY = touch.translationY.value

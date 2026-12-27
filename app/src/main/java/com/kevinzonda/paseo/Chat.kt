@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
@@ -371,26 +370,14 @@ private fun Conversation(
                     if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
                 }
             }
-            if (!singleRow) AnimatedVisibility(
-                !bottom,
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            if (!singleRow) JumpToLatestButton(
+                onClick = if (bottom) null else ::jumpToBottom,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
                     .wrapContentWidth(BiasAlignment.Horizontal(arrowBias)),
-                enter =
-                    if (motion)
-                        fadeIn() + scaleIn(initialScale = .76f) + slideInVertically { it / 3 }
-                    else EnterTransition.None,
-                exit =
-                    if (motion) fadeOut() + scaleOut(targetScale = .8f)
-                    else ExitTransition.None,
-            ) {
-                Action(
-                    I.ArrowDownward,
-                    ui("回到底部"),
-                    Modifier.size(46.dp).glass(backdrop, 23.dp, m.glass),
-                    click = ::jumpToBottom,
-                )
-            }
+                backdrop = backdrop,
+                glass = m.glass,
+            )
             // Keep task subscriptions and their sheets mounted while typing.
             Row(
                 Modifier.align(Alignment.BottomStart)
