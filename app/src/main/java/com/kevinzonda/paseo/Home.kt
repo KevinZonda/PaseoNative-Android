@@ -100,11 +100,11 @@ fun Welcome(m: PaseoModel) {
         Hint(ui("连接电脑，在手机上继续开发。"), Modifier.padding(top = 9.dp, bottom = 40.dp))
         if (m.hosts.isNotEmpty())
             Panel {
-                m.hosts.forEach { h -> Line(I.Computer, h.name, h.endpoint.host) { m.connect(h) } }
+                m.hosts.forEach { h -> Line(I.Computer, h.name, h.endpoint.description) { m.connect(h) } }
             }
         else
             Panel {
-                Line(I.Terminal, ui("在电脑上运行"), "paseo daemon pair")
+                Line(I.Terminal, ui("在电脑上运行"), "paseo daemon pair --relay")
                 Line(I.QrCode2, ui("使用配对链接或二维码"), ui("也可以通过局域网或 VPN 直连主机。"))
             }
         Spacer(Modifier.height(20.dp))
@@ -115,14 +115,21 @@ fun Welcome(m: PaseoModel) {
 
 @Composable
 fun Hosts(m: PaseoModel) {
-    var name by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<Host?>(null) }
+    var form by remember { mutableStateOf(RouteForm()) }
+    var removing by remember { mutableStateOf<Endpoint?>(null) }
+    val editing = m.hosts.find { it.uid == form.hostId }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    fun edit(next: RouteForm) {
+        form = next
+        scope.launch { scroll.scrollTo(0) }
+    }
+    androidx.activity.compose.BackHandler(enabled = editing != null) { edit(RouteForm()) }
     var deleting by remember { mutableStateOf<Host?>(null) }
     var pending by remember { mutableStateOf<Host?>(null) }
     val context = LocalContext.current
     fun scan(uri: Uri?, capture: java.io.File? = null) {
+        val destination = form
         if (uri != null)
             m.act {
                 val read =
@@ -153,8 +160,7 @@ fun Hosts(m: PaseoModel) {
                             capture?.delete()
                         }
                     }
-                if (read != address) password = ""
-                address = read
+                if (form === destination) form.importLink(read)
             }
     }
     val picker =
@@ -183,128 +189,97 @@ fun Hosts(m: PaseoModel) {
             if (it) takeCodePhoto() else m.error = ui("请允许使用相机，或从相册选择二维码")
         }
     Screen(m, ui("主机")) {
-        Form {
-            if (m.hosts.isNotEmpty()) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
+            if (editing == null && m.hosts.isNotEmpty()) {
                 Section(ui("已保存"))
                 Panel {
                     m.hosts.forEach { h ->
                         Line(
-                            I.Computer,
-                            h.name,
-                            m.hostStatus(h),
+                            I.Computer, h.name, m.hostStatus(h),
                             end = {
-                                Row {
-                                    if (m.connections.any { it.host.uid == h.uid })
-                                        Action(I.CloudOff, ui("断开 {0}", h.name), tint = muted) {
-                                            m.disconnect(h)
-                                        }
-                                    Action(I.Edit, ui("编辑主机"), tint = muted) {
-                                        editing = h
-                                        name = h.name
-                                        address = if (h.endpoint.relay) "" else h.endpoint.url
-                                        password = h.endpoint.password
-                                    }
-                                    Action(I.DeleteOutline, ui("移除主机"), tint = muted) { deleting = h }
-                                }
+                                if (m.connections.any { it.host.uid == h.uid })
+                                    Action(I.CloudOff, ui("断开 {0}", h.name), tint = muted) { m.disconnect(h) }
+                                LinkButton(onClick = { edit(RouteForm(h)) }) { Text(ui("管理")) }
+                            },
+                        ) { m.connect(h) }
+                    }
+                }
+            }
+            if (editing != null) {
+                Section(editing.name)
+                Panel {
+                    editing.dialOrder().forEach { route ->
+                        val active = m.connections.any {
+                            it.daemon != null && it.host.uid == editing.uid && it.host.endpoint == route
+                        }
+                        Line(
+                            if (route.relay) I.Cloud else I.Computer,
+                            route.description,
+                            if (active) ui("当前连接") else ui("点按切换"),
+                            color = if (active) accent else ink,
+                            end = {
+                                Action(I.Edit, ui("编辑连接"), tint = muted) { edit(RouteForm(editing, route)) }
+                                if (editing.alternatives.isNotEmpty())
+                                    Action(I.DeleteOutline, ui("移除连接"), tint = muted) { removing = route }
                             },
                         ) {
-                            m.connect(h)
+                            m.connect(editing.withRoute(route), explicit = true)
                         }
                     }
                 }
+                Hint(ui("优先局域网，其次 Tailscale，最后尝试中继。"), Modifier.padding(12.dp))
             }
-            if (m.active != null) {
-                if (m.hosts.none { it.uid == m.active?.uid })
-                    LinkButton(onClick = { m.disconnect() }) { Text(ui("取消当前连接")) }
-                else Hint(ui("切换主机后，已连接的主机会保持在线。点云朵图标可单独断开。"), Modifier.padding(12.dp))
-            }
-            Section(if (editing != null) ui("编辑主机") else ui("添加主机"))
-            Panel(Modifier.padding(bottom = 16.dp)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Field(name, ui("主机名称（可选）")) { name = it }
-                    Field(
-                        address,
-                        if (editing?.endpoint?.relay == true) ui("留空沿用当前配对") else ui("配对链接或 host:6767"),
-                        secret = '#' in address || '?' in address || address.startsWith("relay:"),
-                    ) {
-                        if (address != it) password = ""
-                        address = it
-                    }
-                    Field(password, ui("主机密码（如有）"), secret = true) { password = it }
-                    Row {
-                        LinkButton(
-                            onClick = {
-                                if (
-                                    context.hasAttachmentPermission(
-                                        android.Manifest.permission.CAMERA
-                                    )
-                                )
-                                    takeCodePhoto()
-                                else cameraAccess.launch(android.Manifest.permission.CAMERA)
-                            }
-                        ) {
-                            Icon(I.PhotoCamera, null)
-                            Text(ui("  拍码"))
-                        }
-                        LinkButton(onClick = { picker.launch("image/*") }) {
-                            Icon(I.QrCode2, null)
-                            Text(ui("  相册"))
-                        }
-                        if (editing != null)
-                            LinkButton(
-                                onClick = {
-                                    editing = null
-                                    address = ""
-                                    name = ""
-                                    password = ""
-                                }
-                            ) {
-                                Text(ui("取消编辑"))
-                            }
-                    }
-                }
-            }
-            Cta(ui("连接"), address.isNotBlank() || editing?.endpoint?.relay == true) {
-                m.act {
-                    val old = editing
-                    val parsed =
-                        if (address.isBlank() && old != null) old.endpoint
-                        else
-                            runCatching { parseEndpoint(address) }
-                                .getOrElse { error(ui("配对链接或主机地址无效")) }
-                    val e =
-                        parsed.copy(
-                            password =
-                                if (address.isBlank()) password
-                                else password.ifEmpty { parsed.password }
-                        )
-                    val host =
-                        if (old != null && old.endpoint.url == e.url && old.endpoint.key == e.key)
-                            old.copy(
-                                name = name.ifBlank { old.name },
-                                endpoint = e.copy(id = old.endpoint.id),
-                            )
-                        else Host.create(name, e)
-                    if (
-                        !e.relay &&
-                            e.url.startsWith("ws:") &&
+            if (m.active != null && m.hosts.none { it.uid == m.active?.uid })
+                LinkButton(onClick = { m.disconnect() }) { Text(ui("取消当前连接")) }
+            key(form) {
+                RouteEditor(
+                    form, editing, m,
+                    camera = {
+                        if (context.hasAttachmentPermission(android.Manifest.permission.CAMERA))
+                            takeCodePhoto()
+                        else cameraAccess.launch(android.Manifest.permission.CAMERA)
+                    },
+                    gallery = { picker.launch("image/*") },
+                    submit = { host ->
+                        val e = host.endpoint
+                        if (!e.relay && e.url.startsWith("ws:") &&
                             e.host !in setOf("localhost", "127.0.0.1", "[::1]")
-                    )
-                        pending = host
-                    else m.connect(host)
+                        ) pending = host
+                        else m.connect(host, explicit = true)
+                    },
+                )
+            }
+            if (editing != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    LinkButton(onClick = { edit(RouteForm(if (form.original != null) editing else null)) }) {
+                        Text(if (form.original != null) ui("取消编辑") else ui("返回主机列表"))
+                    }
+                    LinkButton(onClick = { deleting = editing }) {
+                        Text(ui("移除主机"), color = palette.error)
+                    }
                 }
             }
-            Hint(ui("在电脑上执行 paseo daemon pair 获取配对链接。配对信息和草稿加密保存在此设备。"), Modifier.padding(12.dp))
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+    removing?.let { route ->
+        if (editing != null) Confirm(
+            ui("移除连接"), ui("仅移除 {0}，保留这台主机的其他连接和本地数据。", route.description),
+            { removing = null }, ui("移除"),
+        ) {
+            m.removeRoute(editing, route)
+            edit(RouteForm())
         }
     }
     deleting?.let { h ->
         Confirm(ui("移除 {0}？", h.name), ui("将删除本机保存的连接信息、离线会话和草稿。"), { deleting = null }, ui("移除")) {
             m.removeHost(h)
+            edit(RouteForm())
         }
     }
     pending?.let { h ->
         Confirm(ui("使用明文连接？"), ui("此地址使用 ws，网络中的其他人可能读取密码和对话。建议使用配对链接或 wss。"), { pending = null }, ui("仍然连接")) {
-            m.connect(h)
+            m.connect(h, explicit = true)
         }
     }
 }

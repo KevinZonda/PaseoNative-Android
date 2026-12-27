@@ -22,7 +22,7 @@ internal fun HostSession.summary(): String {
 internal fun PaseoModel.hostStatus(host: Host) =
     listOfNotNull(
         connections.find { it.host.uid == host.uid }?.summary() ?: ui("未连接"),
-        host.endpoint.host,
+        host.endpoint.description,
     ).joinToString(" · ")
 
 internal data class HostProjects(val owner: HostSession, val projects: List<NavigationProject>)

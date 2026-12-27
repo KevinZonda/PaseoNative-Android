@@ -42,6 +42,7 @@ data class Endpoint(
     val key: String = "",
     val invite: String = "",
     val password: String = "",
+    val tailscale: Boolean = false,
 ) {
     val relay
         get() = key.isNotEmpty()
@@ -152,6 +153,8 @@ data class Host(
     val endpoint: Endpoint,
     val privateKey: String,
     val publicKey: String,
+    val alternatives: List<Endpoint> = emptyList(),
+    val daemonKey: String = endpoint.key,
 ) {
     override fun toString() = name
 
@@ -163,6 +166,11 @@ data class Host(
             "id" to endpoint.id,
             "key" to endpoint.key,
             "password" to endpoint.password,
+            "tailscale" to endpoint.tailscale,
+            "daemonKey" to daemonKey,
+            "alternatives" to org.json.JSONArray(alternatives.map {
+                json("url" to it.url, "key" to it.key, "password" to it.password, "tailscale" to it.tailscale)
+            }),
             "private" to privateKey,
             "public" to publicKey,
         )
@@ -177,9 +185,15 @@ data class Host(
                     j.str("id"),
                     j.str("key"),
                     password = j.str("password"),
+                    tailscale = j.optBoolean("tailscale"),
                 ),
                 j.getString("private"),
                 j.getString("public"),
+                j.rows("alternatives").map {
+                    Endpoint(it.getString("url"), j.getString("id"), it.str("key"),
+                        password = it.str("password"), tailscale = it.optBoolean("tailscale"))
+                },
+                j.str("daemonKey", j.str("key")),
             )
 
         fun create(name: String, endpoint: Endpoint): Host {

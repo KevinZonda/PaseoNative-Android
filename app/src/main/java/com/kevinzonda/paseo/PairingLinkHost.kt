@@ -6,7 +6,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.net.URI
-import java.security.MessageDigest
 
 @Composable
 internal fun PairingLinkHost(m: PaseoModel) {
@@ -16,7 +15,7 @@ internal fun PairingLinkHost(m: PaseoModel) {
     Sheet(ui("核对配对链接"), close) {
         val relay = remember(endpoint) { URI(endpoint.url) }
         val fingerprint = remember(endpoint) {
-            MessageDigest.getInstance("SHA-256").digest(endpoint.key.bytes64()).b64()
+            endpoint.fingerprint()
         }
         var name by remember(endpoint) { mutableStateOf("") }
         var password by remember(endpoint) { mutableStateOf("") }
@@ -32,12 +31,17 @@ internal fun PairingLinkHost(m: PaseoModel) {
                 endpoint.password.isNotEmpty() -> Hint(ui("连接时会使用链接中的主机密码。"))
                 else -> Field(password, ui("主机密码（如有）"), secret = true) { password = it }
             }
+            val existing = matchingHost(m, endpoint)
             if (m.active != null) Hint(ui("继续将切换到新主机，连接成功后保存。其他主机会保持连接。"))
             if (busy) Hint(ui("请等待发送或上传完成。"))
             Cta(ui("添加并连接"), !busy) {
                 if (!m.sending && !m.uploading && !m.tabs.submitting && review.consume(endpoint)) {
                     val target = endpoint.copy(password = password.ifEmpty { endpoint.password })
-                    m.act { m.connect(Host.create(name.ifBlank { endpoint.id }, target)) }
+                    m.act {
+                        val host = existing?.withRoute(target)?.copy(name = name.ifBlank { existing.name })
+                            ?: Host.create(name.ifBlank { endpoint.id }, target)
+                        m.connect(host, explicit = true)
+                    }
                 }
             }
             LinkButton(onClick = close, modifier = Modifier.align(Alignment.CenterHorizontally)) {

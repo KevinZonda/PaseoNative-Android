@@ -502,11 +502,27 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             .forEach { storage.save(it, "") }
     }
 
-    fun connect(initial: Host) {
+    internal fun removeRoute(host: Host, route: Endpoint) {
+        if (!canSwitch()) return
+        val current = hosts.find { it.uid == host.uid } ?: return
+        if (route !in current.routes || current.alternatives.isEmpty()) return
+        val updated = current.withoutRoute(route)
+        val next = hosts.map { if (it.uid == updated.uid) updated else it }
+        storage.store(next)
+        hosts = next
+        val owner = pool[host.uid] ?: return
+        if (owner.daemon != null && owner.host.endpoint == updated.endpoint) {
+            owner.host = updated
+        } else {
+            if (selected === owner) connect(updated) else start(updated)
+        }
+    }
+
+    fun connect(initial: Host, explicit: Boolean = false) {
         if (!canSwitch()) return
         val current = pool[initial.uid]
         if (current != null && current.host != initial && current === selected) detach()
-        val owner = start(initial)
+        val owner = start(initial, explicit = explicit)
         if (owner === selected) home() else select(owner)
     }
 
@@ -515,7 +531,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (owner.daemon == null) start(owner.host, force = true)
     }
 
-    private fun start(host: Host, force: Boolean = false): HostSession {
+    private fun start(host: Host, force: Boolean = false, explicit: Boolean = false): HostSession {
         val old = pool[host.uid]
         if (old?.host == host && !force && old.loop?.isActive == true) return old
         if (old?.pendingDirectory != null) saveDirectory(old)
@@ -526,8 +542,13 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             if (owner.directoryTime == 0L && hosts.any { it.uid == host.uid })
                 restoreDirectory(owner)
             var retry = 0
+            // A newly entered path must succeed on its own before it can become a fallback.
+            var previous = hosts.find { it.uid == host.uid && it != host }
+            var attempts = owner.host.dialOrder(host.endpoint.takeIf { explicit }).iterator()
             while (isActive) {
-                val target = owner.host
+                val route = attempts.next()
+                val base = owner.host
+                val target = if (base.endpoint == route) base else base.withRoute(route)
                 lateinit var c: Daemon
                 c = Daemon(
                     target,
@@ -537,23 +558,29 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     },
                 )
                 owner.wire = c
+                var online = false
                 try {
                     owner.status = if (retry > 0) "正在重连" else "正在连接"
-                    val hello = withContext(Dispatchers.IO) { c.connect() }
-                    val saved = target.copy(
-                        endpoint = target.endpoint.copy(id = hello.str("serverId"), invite = "")
-                    )
+                    val quickAttempt = !route.relay && attempts.hasNext() && previous == null
+                    val hello = withContext(Dispatchers.IO) {
+                        if (quickAttempt)
+                            withTimeout(5000) { c.connect() }
+                        else c.connect()
+                    }
+                    val saved = target.authenticated(hello.str("serverId"), c.verifiedKey)
                     if (hosts.none { it == saved }) {
                         val updated = listOf(saved) + hosts.filterNot { it.uid == saved.uid }
                         storage.store(updated)
                         hosts = updated
                     }
                     owner.host = saved
+                    previous = null
                     rememberHosts()
                     owner.info = hello
                     c.subscribeSession()
                     refresh(c, true)
                     owner.daemon = c
+                    online = true
                     if (TrackAccess(hello).live) launch { c.tracks.subscribe(c) }
                     saveDirectory(owner)
                     retry = 0
@@ -570,6 +597,18 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: Throwable) {
                     currentCoroutineContext().ensureActive()
                     owner.status = if (e is Refused) "连接被拒绝" else "连接中断"
+                    val rollback = previous
+                    if (rollback != null) {
+                        // Discard the unsaved edit, including any ticket or password it carried.
+                        owner.host = rollback
+                        if (selected === owner) error = if (e is Refused) e.message ?: ui("连接被拒绝")
+                            else ui("新连接未保存，已保留原有配置")
+                        if (e is Refused && selected === owner) rich.refused = true
+                        if (old == null || e is Refused) break
+                        previous = null
+                        attempts = rollback.dialOrder().iterator()
+                        continue
+                    }
                     if (selected === owner && e is Refused) rich.refused = true
                     if (e is Refused || hosts.none { it.uid == host.uid }) {
                         if (selected === owner)
@@ -592,8 +631,14 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         owner.directoryEvents.clear()
                     }
                 }
-                retry++
-                delay((1000L shl retry.coerceAtMost(4)))
+                if (online) {
+                    attempts = owner.host.dialOrder().filterNot { it.url == route.url }.iterator()
+                }
+                if (!attempts.hasNext()) {
+                    retry++
+                    delay((1000L shl retry.coerceAtMost(4)))
+                    attempts = owner.host.dialOrder().iterator()
+                }
             }
         }
         return owner

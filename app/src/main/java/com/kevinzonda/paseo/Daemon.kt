@@ -33,6 +33,8 @@ class Daemon(
     private lateinit var socket: WebSocket
     private var challenged = false
     private var provedId = ""
+    internal var verifiedKey = host.daemonKey
+        private set
 
     suspend fun connect(): Json {
         try {
@@ -143,12 +145,13 @@ class Daemon(
         }
     }
 
-    private fun verifyIdentity(id: String, key: String = endpoint.key) {
+    private fun verifyIdentity(id: String, key: String = verifiedKey) {
         if (
             id.isBlank() ||
                 (endpoint.id.isNotEmpty() && id != endpoint.id) ||
                 (provedId.isNotEmpty() && provedId != id) ||
-                (endpoint.relay && !key.bytes64().contentEquals(endpoint.key.bytes64()))
+                (host.daemonKey.isNotEmpty() && !sameDaemonKey(key, host.daemonKey)) ||
+                (endpoint.relay && !sameDaemonKey(key, endpoint.key))
         )
             throw Refused(ui("主机身份不匹配，已取消连接"))
     }
@@ -158,6 +161,7 @@ class Daemon(
         val id = j.str("serverId", endpoint.id)
         val key = j.getString("daemonPublicKeyB64")
         verifyIdentity(id, key)
+        verifiedKey = key
         challenged = true
         provedId = id
         val signature =
