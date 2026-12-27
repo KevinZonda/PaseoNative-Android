@@ -146,7 +146,8 @@ private fun Conversation(
     val tailAnchor = !m.older && rows.lastOrNull()?.needsTopAnchor == true
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
-    val running = a.busy && approvals.isEmpty() && !compacting
+    val loadingHistory = m.loading && rows.isEmpty() && approvals.isEmpty()
+    val running = !loadingHistory && a.busy && approvals.isEmpty() && !compacting
     val leadingItems = inlineApprovals.size + if (running) 1 else 0
     var streamTarget by remember { mutableStateOf("") }
     var following by rememberSaveable {
@@ -303,8 +304,13 @@ private fun Conversation(
                             }
                         }
                 }
-                if (connected && m.loading && rows.isEmpty() && !running && approvals.isEmpty())
-                    Spinner(Modifier.align(Alignment.Center))
+                if (loadingHistory) Row(
+                    Modifier.align(Alignment.Center),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Hint(ui("正在加载…"), Modifier.padding(start = 9.dp))
+                }
                 if (!m.loading && rows.isEmpty() && !running && approvals.isEmpty())
                     Box(Modifier.align(Alignment.Center)) {
                         val title = when {

@@ -167,6 +167,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     private val cache =
         OfflineStore(java.io.File(app.noBackupFilesDir, "offline-v1"), storage.cipher)
     private val cacheWrites = CoroutineScope(SupervisorJob() + cacheIO)
+    private val recentChats = RecentChats()
     private var pendingHistory: Job? = null
     private var openedKey: Conversation? = null
     val cachedIds get() = selected?.cachedIds.orEmpty()
@@ -241,8 +242,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         pendingHistory = null
         val key = openedKey ?: return
         val history = sentDocuments.cached(timeline.history() ?: return)
-        if (agent?.id != key.agent || workspaceId != key.workspace) return
+        if (active?.uid != key.host || agent?.id != key.agent || workspaceId != key.workspace) return
         messageTime = history.savedAt
+        recentChats.save(key, history, lastSpot)
         val list = agents
         writeCache(key.host) {
             cache.saveHistory(key, history)
@@ -263,6 +265,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val key = openedKey ?: return
         if (key.agent != id || entries.isEmpty() || spot == lastSpot) return
         lastSpot = spot
+        recentChats.position(key, spot)
         writeCache(key.host) {
             cache.saveSpot(key, spot)
             null
@@ -270,6 +273,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun purge(uid: String) {
+        recentChats.forget(uid)
         explorer.forget(uid)
         rich.cache.invalidate()
         if (rich.link?.uid == uid) rich.link = null
@@ -307,6 +311,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     internal fun removeAgent(id: String, owner: HostSession? = selected) {
         if (owner == null) return
+        recentChats.forget(owner.host.uid) { it.agent == id }
         notices.resolved(owner.host.uid, id, "")
         filesByChat.remove(owner.host.uid to "agent/$id")
         queueDrafts.keys.removeAll { it.host == owner.host.uid && it.agent == id }
@@ -391,7 +396,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     private fun clearSelection() {
         leavingChat = false
         subagents.clear()
-        if (pendingHistory != null) saveHistory()
+        // A stream delta can be waiting for the next 40 ms render batch.
+        if (pendingHistory != null || publishJob?.isActive == true) saveHistory()
         openedKey = null
         messageTime = 0
         lastSpot = null
@@ -517,6 +523,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
         if (owner.pendingDirectory != null) saveDirectory(owner)
         pool.remove(owner.host.uid)
+        recentChats.forget(owner.host.uid)
         tabs.forgetCommands(owner.host.uid)
         owner.stop()
         val next = connections.firstOrNull { it.daemon != null } ?: connections.firstOrNull()
@@ -697,6 +704,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             if (c !== owner.wire || serial != owner.refreshSerial) return
             owner.spaces = work
             owner.agents = list
+            recentChats.forget(owner.host.uid) { owner.findAgent(it.workspace, it.agent) == null }
             if (selected === owner) tabs.reconcile(true)
         } finally {
             if (c === owner.wire && serial == owner.refreshSerial) {
@@ -771,6 +779,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             return
         }
         directoryChanged(owner)
+        recentChats.forget(owner.host.uid) { it.agent == a.id && it.workspace != a.str("workspaceId") }
         owner.upsert(a)
     }
 
@@ -813,6 +822,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 val w = p.obj("workspace")
                 if (p.str("kind") == "remove") {
                     owner.removeWorkspace(p.id)
+                    recentChats.forget(uid) { it.workspace == p.id }
                     notices.removeWorkspace(uid, p.id)
                     if (selected === owner && workspaceId == p.id) home()
                     saveDirectory(owner)
@@ -958,12 +968,16 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val key = Conversation(uid, workspaceId, id)
         val first = openedKey != key
         if (first && openedKey != null) {
+            sentDocuments.clear()
+            restoreSpot = null
+            lastSpot = null
             entries = emptyList()
             messageTime = 0
             older = false
         }
-        val prior = if (first) null else timeline.history()
         if (pendingHistory != null) saveHistory()
+        val prior = if (first) null else timeline.history()
+        val warm = if (prior == null) recentChats[key] else null
         openedKey = key
         selection?.cancel()
         publishJob?.cancel()
@@ -973,8 +987,21 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         paging = false
         val token = selected?.cacheGeneration
         val c = daemon
+        // Paint the correct conversation before queuing any disk or network work. Keep
+        // the live Timeline empty until catch-up has merged events racing the subscription.
+        fun show(history: History, spot: ReadingSpot?) {
+            sentDocuments.restore(history)
+            entries = history.entries
+            messageTime = history.savedAt
+            older = history.older != null
+            if (first) {
+                restoreSpot = spot
+                lastSpot = spot
+            }
+        }
+        if (warm != null) show(warm.history, warm.spot)
         selection = act {
-            var saved = prior
+            var saved = prior ?: warm?.history
             var committed = false
             try {
                 if (saved == null) {
@@ -990,14 +1017,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         val pair = read.onFailure { selected?.cacheError = true }.getOrNull()
                         saved = pair?.first
                         if (saved != null) {
-                            sentDocuments.restore(saved)
-                            entries = saved.entries
-                            messageTime = saved.savedAt
-                            older = saved.older != null
-                            if (first) {
-                                restoreSpot = pair?.second
-                                lastSpot = restoreSpot
-                            }
+                            show(saved, pair?.second)
+                            recentChats.save(key, saved, lastSpot)
                         }
                     }
                 }
