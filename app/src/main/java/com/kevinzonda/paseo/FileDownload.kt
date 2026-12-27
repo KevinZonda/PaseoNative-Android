@@ -1,8 +1,12 @@
 package com.kevinzonda.paseo
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
@@ -27,6 +31,20 @@ internal class PreviewTooLarge : IOException(ui("文件超过 2 MB，不支持�
 
 internal class FileDownload(val name: String, val job: Job) {
     var percent by mutableIntStateOf(0)
+}
+
+internal data class SavedDownload(val name: String, val uri: Uri, val mime: String) {
+    fun open(context: Context): String = try {
+        context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+        ""
+    } catch (_: ActivityNotFoundException) {
+        ui("没有可打开此文件的应用，文件已保存在下载目录")
+    } catch (_: SecurityException) {
+        ui("无法打开文件，请在下载目录中查看")
+    }
 }
 
 @Composable
@@ -73,16 +91,17 @@ internal fun PaseoModel.downloadFile(cwd: String, path: String) {
     val resolver = getApplication<Application>().contentResolver
     act {
         val task = FileDownload(name, currentCoroutineContext().job)
+        if (notice.file != null) error = ""
         download = task
         try {
-            withContext(Dispatchers.IO) {
+            val saved = withContext(Dispatchers.IO) {
                 resolver.saveDownload(name) { stream ->
                     socket.richTransfers.download(cwd, relative, stream) { done, total ->
                         task.percent = if (total == 0L) 100 else (100.0 * done / total).toInt()
                     }
                 }
             }
-            error = ui("已保存到下载目录 · {0}", name)
+            notice = AppNotice(ui("已下载 · {0}", saved.name), saved)
         } finally {
             download = null
         }
@@ -91,15 +110,16 @@ internal fun PaseoModel.downloadFile(cwd: String, path: String) {
 
 // Only publish a new Downloads row once the transport has verified the complete byte count.
 // A duplicate name is resolved by MediaStore. We never overwrite or delete a previous download.
-private suspend fun ContentResolver.saveDownload(
+internal suspend fun ContentResolver.saveDownload(
     name: String,
     write: suspend (java.io.OutputStream) -> Unit,
-) {
+): SavedDownload {
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+        ?: "application/octet-stream"
     val fields = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-        put(MediaStore.MediaColumns.MIME_TYPE, mime ?: "application/octet-stream")
+        put(MediaStore.MediaColumns.MIME_TYPE, mime)
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val uri = insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fields)
@@ -116,6 +136,13 @@ private suspend fun ContentResolver.saveDownload(
     } finally {
         if (!published) runCatching { delete(uri, null, null) }
     }
+    // The provider may rename duplicates. A failed name lookup must not undo a published file.
+    val displayName = runCatching {
+        query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull()
+    return SavedDownload(displayName ?: name, uri, mime)
 }
 
 @Composable

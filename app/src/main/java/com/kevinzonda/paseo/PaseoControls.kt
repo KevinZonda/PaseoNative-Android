@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
@@ -276,11 +277,12 @@ internal fun PaseoSheet(
 
 @Composable
 internal fun Notice(m: PaseoModel, modifier: Modifier) {
-    val message = m.error
+    val message = m.notice
+    val context = LocalContext.current
     val manager = LocalAccessibilityManager.current
     val motion = LocalMotion.current
     LaunchedEffect(message, manager) {
-        if (message.isBlank()) return@LaunchedEffect
+        if (message.text.isBlank()) return@LaunchedEffect
         delay(
             manager?.calculateRecommendedTimeoutMillis(
                 5000L,
@@ -288,7 +290,7 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
                 containsControls = true,
             ) ?: 5000L
         )
-        if (m.error == message) m.error = ""
+        if (m.notice == message) m.error = ""
     }
     AnimatedContent(
         targetState = message,
@@ -301,7 +303,7 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
         },
         label = "Notice",
     ) { value ->
-        if (value.isNotBlank()) {
+        if (value.text.isNotBlank()) {
             Row(
                 Modifier.widthIn(max = 520.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite }
@@ -311,21 +313,30 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    value,
+                    value.text,
                     Modifier.weight(1f, fill = false)
                         .heightIn(max = 180.dp)
-                        .verticalScroll(rememberScrollState())
+                        .then(if (value.file == null) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                         .padding(vertical = 12.dp),
                     color = palette.surface,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
+                    maxLines = if (value.file == null) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Button(
-                    onClick = { if (m.error == value) m.error = "" },
+                    onClick = {
+                        if (m.notice == value) m.error = value.file?.open(context).orEmpty()
+                    },
                     style = CouiButtonStyle.Transparent,
                     colors = CouiButtonDefaults.transparentColors().copy(content = palette.surface),
                 ) {
-                    com.itos.coui.text.Text(text = ui("关闭"), kind = CouiTextKind.Button)
+                    com.itos.coui.text.Text(text = if (value.file != null) ui("打开") else ui("关闭"), kind = CouiTextKind.Button)
+                }
+                if (value.file != null) {
+                    Action(I.Close, ui("关闭"), tint = palette.surface) {
+                        if (m.notice == value) m.error = ""
+                    }
                 }
             }
         }

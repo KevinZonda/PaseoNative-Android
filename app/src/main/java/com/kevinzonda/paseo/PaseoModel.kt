@@ -38,13 +38,18 @@ val Json.cwd
 val Json.busy
     get() = str("status") in listOf("running", "initializing", "starting")
 
+internal data class AppNotice(val text: String, val file: SavedDownload? = null)
+
 class PaseoModel(app: Application) : AndroidViewModel(app) {
     val storage = Storage(app)
     internal var download by mutableStateOf<FileDownload?>(null)
     internal val rich = RichResources(app, storage)
     internal val pairing = PairingReview()
     val prefs = storage.prefs
-    var error by mutableStateOf("")
+    internal var notice by mutableStateOf(AppNotice(""))
+    var error: String
+        get() = notice.text
+        set(value) { notice = AppNotice(value) }
     var hosts by
         mutableStateOf(
             runCatching { storage.hosts() }
