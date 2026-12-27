@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -21,6 +23,7 @@ import androidx.core.net.toUri
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.shape.CouiShape
+import com.itos.coui.theme.LocalCouiTextStyle
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +128,79 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
     }
 }
 
+internal fun downloadSize(rows: List<Json>, cwd: String, path: String): Long? =
+    rows.firstOrNull { it.str("kind") == "file" && workspacePath(it.str("path"), cwd) == path }
+        ?.optLong("size", -1L)?.takeIf { it >= 0 }
+
+// The host exposes sizes through directory listings. Never list an outside directory
+// or request any file contents before the user confirms the download.
+@Composable
+private fun DownloadPrompt(m: PaseoModel, link: RichLink, dismiss: () -> Unit, download: () -> Unit) {
+    val socket = m.daemon
+    val target = link.target
+    val path = target.path
+    val parent = path.substringBeforeLast('/', ".")
+    var size by remember(socket, link) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(socket, link) {
+        if (target.outside || socket == null || socket.host.uid != link.uid ||
+            link.cwd.isBlank() || !link.matches(m) || m.rich.refused) return@LaunchedEffect
+        try {
+            val result = socket.rpc(
+                "file_explorer_request",
+                json("cwd" to link.cwd, "path" to parent, "mode" to "list"),
+                timeout = 5000,
+            )
+            size = withContext(Dispatchers.Default) {
+                downloadSize(result.obj("directory").rows("entries"), link.cwd, path)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A host may allow the file download but not directory listings.
+        }
+    }
+    com.itos.coui.dialog.Dialog(
+        onDismissRequest = dismiss,
+        title = if (target.outside) ui("下载工作区外的文件？") else ui("下载文件？"),
+        confirmAction = CouiDialogAction(
+            ui("下载"), download, style = CouiButtonStyle.Primary, colors = actionColors(),
+        ),
+        dismissAction = CouiDialogAction(ui("取消"), dismiss),
+    ) {
+        SelectionContainer {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+                    .heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().background(palette.surfaceVariant, CouiShape(16.dp))
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(I.Download, null, Modifier.size(24.dp), tint = accent)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BasicText(
+                            path.substringAfterLast('/'),
+                            style = LocalCouiTextStyle.current.copy(
+                                color = ink, fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp, lineHeight = 21.sp, lineBreak = LineBreak.Heading,
+                            ),
+                        )
+                        Text(listOfNotNull(size?.let(::sizeLabel), ui("将保存到下载目录")).joinToString(" · "),
+                            color = muted, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+                Column(Modifier.padding(horizontal = 4.dp)) {
+                    Text(ui("主机 · ") + m.active?.name.orEmpty(), color = muted, fontSize = 13.sp)
+                    if (parent != ".") Text("$parent/", color = muted, fontSize = 13.sp, lineHeight = 18.sp)
+                }
+            }
+        }
+    }
+}
+
 /** One overlay per model, above navigation. Keeps chat and subagent scroll positions intact. */
 @Composable
 internal fun RichLinkHost(m: PaseoModel) {
@@ -145,22 +221,22 @@ internal fun RichLinkHost(m: PaseoModel) {
                 m.downloadLink(link)
             }
         } else null
-        var approved by remember {
-            mutableStateOf(!target.outside && !target.external && (!canDownload || target.lineStart != null))
-        }
-        if (!approved) {
-            val title = when {
-                target.external -> ui("打开外部链接？")
-                target.outside -> ui("读取工作区外的文件？")
-                else -> ui("查看文件")
+        val action = target.linkAction()
+        var approved by remember { mutableStateOf(action == LinkAction.Preview) }
+        if (action == LinkAction.Download) {
+            if (download != null) DownloadPrompt(m, link, dismiss, download)
+            else LaunchedEffect(link) {
+                dismiss()
+                m.error = ui("请先连接并授权当前主机")
             }
+        } else if (!approved) {
+            val title = if (target.external) ui("打开外部链接？") else ui("读取工作区外的文件？")
             val origin = if (target.external) target.path.toHttpUrl().host
                 else ui("主机 · ") + m.active?.name.orEmpty()
             com.itos.coui.dialog.Dialog(
                 onDismissRequest = dismiss,
                 title = title,
                 dismissAction = CouiDialogAction(ui("取消"), dismiss),
-                neutralAction = download?.let { CouiDialogAction(ui("下载文件"), it) },
                 confirmAction = CouiDialogAction(
                     if (target.external) ui("打开") else ui("预览"),
                     {
@@ -178,7 +254,8 @@ internal fun RichLinkHost(m: PaseoModel) {
                 ),
             ) {
                 SelectionContainer {
-                    Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)
+                        .heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
                         Text(origin, color = ink, fontWeight = FontWeight.Medium, fontSize = 15.sp)
                         Text(target.path, Modifier.padding(top = 6.dp), color = muted, fontSize = 14.sp,
                             lineHeight = 20.sp)

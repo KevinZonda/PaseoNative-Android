@@ -40,6 +40,25 @@ private val extensions =
         .flatMap { (kind, list) -> list.split(" ").map { it to kind } }
         .toMap()
 
+// Known package, archive and binary formats have no in-app renderer. Unknown
+// extensions can still be UTF-8 source files or receive a MIME type from the host.
+private val downloadExtensions = setOf(
+    "apk", "apks", "aab", "xapk", "ipa", "exe", "msi", "msix", "dmg", "pkg", "deb", "rpm",
+    "zip", "rar", "7z", "tar", "tgz", "gz", "bz2", "xz", "zst", "jar", "aar", "war", "iso",
+    "bin", "dll", "so", "dylib", "class", "dex", "wasm", "ttf", "otf", "woff", "woff2",
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "epub", "psd",
+)
+
+internal enum class LinkAction { Preview, ConfirmPreview, Download, OpenBrowser }
+
+internal fun RichTarget.linkAction(): LinkAction = when {
+    external -> LinkAction.OpenBrowser
+    kind == RichKind.FILE && path.substringAfterLast('.', "").lowercase() in downloadExtensions ->
+        LinkAction.Download
+    outside -> LinkAction.ConfirmPreview
+    else -> LinkAction.Preview
+}
+
 private val drive = Regex("^[A-Za-z]:/")
 private val forbiddenScheme =
     Regex(
