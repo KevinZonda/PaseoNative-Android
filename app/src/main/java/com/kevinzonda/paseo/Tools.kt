@@ -225,7 +225,7 @@ fun Usage(m: PaseoModel) {
                     Section(r.str("sourceLabel", r.id) + " " + r.obj("account").str("label"))
                     Panel {
                         Line(
-                            I.DataUsage,
+                            providerVector(r.str("sourceId", r.str("sourceLabel"))) ?: I.DataUsage,
                             data.str("planLabel", data.str("status")),
                             r.str("fetchedAt"),
                         )
