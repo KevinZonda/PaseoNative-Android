@@ -86,7 +86,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
         val scroll = rememberLazyListState()
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f), state = scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (results.isNotEmpty()) item { Section(ui("工作区 · {0}", results.size)) }
+            if (results.isNotEmpty()) item { Section(ui("工作区 · {0}", displayCount(results.size))) }
             items(if (all) results.take(5) else results) { result ->
                 val space = result.workspace
                 val agent = result.agent

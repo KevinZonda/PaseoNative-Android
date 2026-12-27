@@ -102,11 +102,11 @@ internal fun toolSummary(tools: List<Entry>): String {
             val writes = n(ToolKind.Write) + n(ToolKind.Edit)
             val searches = n(ToolKind.Search) + n(ToolKind.Fetch)
             val other = tools.size - commands - reads - writes - searches
-            if (commands > 0) add(ui("{0} 条命令", commands))
-            if (reads > 0) add(ui("{0} 次读取", reads))
-            if (writes > 0) add(ui("{0} 次修改", writes))
-            if (searches > 0) add(ui("{0} 次检索", searches))
-            if (other > 0) add(ui("{0} 次其他操作", other))
+            if (commands > 0) add(ui("{0} 条命令", displayCount(commands)))
+            if (reads > 0) add(ui("{0} 次读取", displayCount(reads)))
+            if (writes > 0) add(ui("{0} 次修改", displayCount(writes)))
+            if (searches > 0) add(ui("{0} 次检索", displayCount(searches)))
+            if (other > 0) add(ui("{0} 次其他操作", displayCount(other)))
         }
         .joinToString(" · ")
 }
@@ -225,7 +225,7 @@ internal fun StreamToolGroup(
     connected: Boolean,
     highlight: String,
     onSubagent: ((Entry) -> Unit)?,
-    pin: () -> Unit,
+    pin: (settled: Boolean) -> Unit,
 ) {
     if (entries.size == 1) {
         ToolEntry(entries.first(), connected, entries.first().id == highlight, onSubagent, pin)
@@ -233,19 +233,7 @@ internal fun StreamToolGroup(
     }
     val group = entries.first().id
     var expanded by rememberSaveable(group) { mutableStateOf(false) }
-    var shown by remember(group) { mutableStateOf(expanded) }
-    val opacity = remember(group) { Animatable(if (expanded) 1f else 0f) }
     val motion = LocalMotion.current
-    val anchor by rememberUpdatedState(pin)
-    LaunchedEffect(expanded, motion) {
-        if (expanded) shown = true
-        if (!shown) return@LaunchedEffect
-        opacity.animateTo(if (expanded) 1f else 0f, tween(if (motion) 150 else 0))
-        if (!expanded) {
-            anchor()
-            shown = false
-        }
-    }
     var visible by rememberSaveable(group) { mutableIntStateOf(24) }
     // A search hit inside a collapsed group opens the right child, even when it was beyond
     // the display limit. Only the matching row appears first for precise search positioning.
@@ -262,8 +250,8 @@ internal fun StreamToolGroup(
     val failures = entries.count { it.toolStatus == "failed" }
     val canceled = entries.count { it.toolStatus == "canceled" }
     val detail = buildList {
-        if (failures > 0) add(ui("{0} 项失败", failures))
-        if (canceled > 0) add(ui("{0} 项取消", canceled))
+        if (failures > 0) add(ui("{0} 项失败", displayCount(failures)))
+        if (canceled > 0) add(ui("{0} 项取消", displayCount(canceled)))
         if (active != null) {
             val kind = toolKind(active)
             add((if (connected) ui("正在") else ui("断线前正在")) + kind.label + " " + toolSubject(active, kind))
@@ -276,7 +264,6 @@ internal fun StreamToolGroup(
             remember(entries) { toolSummary(entries) },
             expanded,
             {
-                if (!shown) pin()
                 if (!expanded) focus = ""
                 expanded = !expanded
             },
@@ -287,15 +274,14 @@ internal fun StreamToolGroup(
             if (active != null && !shimmer) ToolStatus("running", connected)
             else if (failures > 0) ToolStatus("failed", connected)
         }
-        // Insert immediately in the same remeasure as pin(). Only delay removal for fade-out.
-        if (expanded || shown) {
-            Column(Modifier.padding(start = 11.dp).graphicsLayer { alpha = opacity.value }) {
+        TranscriptDetails(expanded, pin) {
+            Column(Modifier.padding(start = 11.dp)) {
                 val hit = entries.firstOrNull { it.id == focus }
                 if (hit != null) {
                     key(hit.id) { ToolEntry(hit, connected, true, onSubagent, pin) }
                     LinkButton(
                         onClick = {
-                            pin()
+                            pin(true)
                             focus = ""
                         }
                     ) {
@@ -308,7 +294,7 @@ internal fun StreamToolGroup(
                     if (entries.size > visible)
                         LinkButton(
                             onClick = {
-                                pin()
+                                pin(true)
                                 visible += 24
                             }
                         ) {
@@ -326,7 +312,7 @@ private fun ToolEntry(
     connected: Boolean,
     highlighted: Boolean,
     onSubagent: ((Entry) -> Unit)?,
-    pin: () -> Unit,
+    pin: (settled: Boolean) -> Unit,
 ) {
     var expanded by rememberSaveable(row.id) { mutableStateOf(highlighted) }
     LaunchedEffect(highlighted) { if (highlighted) expanded = true }
@@ -357,10 +343,7 @@ private fun ToolEntry(
             expanded,
             {
                 if (launch) onSubagent(row)
-                else {
-                    pin()
-                    expanded = !expanded
-                }
+                else expanded = !expanded
             },
             tint =
                 when {
@@ -375,7 +358,7 @@ private fun ToolEntry(
             if (label.isNotEmpty()) Text(label, color = muted, fontSize = 12.sp)
             if (!shimmer) ToolStatus(status, connected)
         }
-        if (expanded && !launch) {
+        TranscriptDetails(expanded && !launch, pin) {
             val chunks = remember(row.item) { toolDetails(row.item) }
             Column(
                 Modifier.fillMaxWidth()
@@ -479,10 +462,10 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
         "search" -> {
             section(ui("搜索"), d.str("query"))
             val count = buildList {
-                if (!d.isNull("numFiles")) add(d.str("numFiles") + ui(" 个文件"))
-                if (!d.isNull("numMatches")) add(d.str("numMatches") + ui(" 处匹配"))
-                if (!d.isNull("durationMs")) add(d.str("durationMs") + " ms")
-                else if (!d.isNull("durationSeconds")) add(d.str("durationSeconds") + ui(" 秒"))
+                if (!d.isNull("numFiles")) add(displayQuantity(d.str("numFiles")) + ui(" 个文件"))
+                if (!d.isNull("numMatches")) add(displayQuantity(d.str("numMatches")) + ui(" 处匹配"))
+                if (!d.isNull("durationMs")) add(displayQuantity(d.str("durationMs")) + " ms")
+                else if (!d.isNull("durationSeconds")) add(displayQuantity(d.str("durationSeconds")) + ui(" 秒"))
             }
             section(ui("统计"), count.joinToString(" · "))
             section(ui("匹配文件"), d.values("filePaths").take(80).joinToString("\n"))

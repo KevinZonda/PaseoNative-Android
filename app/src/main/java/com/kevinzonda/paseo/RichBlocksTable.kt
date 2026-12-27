@@ -177,7 +177,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
                                 .padding(12.dp),
                             if (current > 0) accent else muted,
                         )
-                        BlockLabel(ui("列组 {0} / {1}", current+1, pageCount), Modifier.weight(1f))
+                        BlockLabel(ui("列组 {0} / {1}", displayCount(current + 1), displayCount(pageCount)), Modifier.weight(1f))
                         BlockLabel(
                             ui("后一组"),
                             Modifier.clickable(
@@ -203,9 +203,9 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
         if (!full && table.rowCount > TABLE_PREVIEW) {
             BlockFooter(
                 when {
-                    table.rowCount > TABLE_INLINE -> ui("全屏查看 {0} 行数据", table.rowCount-1)
+                    table.rowCount > TABLE_INLINE -> ui("全屏查看 {0} 行数据", displayCount(table.rowCount - 1))
                     expanded -> ui("收起表格")
-                    else -> ui("展开全部 {0} 行数据", table.rowCount-1)
+                    else -> ui("展开全部 {0} 行数据", displayCount(table.rowCount - 1))
                 }
             ) {
                 if (table.rowCount > TABLE_INLINE) open() else expanded = !expanded

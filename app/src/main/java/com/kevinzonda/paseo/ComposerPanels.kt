@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import com.itos.coui.theme.LocalCouiTextStyle
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.*
@@ -69,7 +70,6 @@ internal fun ComposerMeter(window: ComposerUsage?, size: Dp, open: () -> Unit) {
 internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
     val usage = a.obj("lastUsage")
     val context = composerUsage(usage)
-    val number = remember { NumberFormat.getIntegerInstance(Locale.CHINA) }
     val metrics = a.rows("sessionMetrics")
     Sheet(ui("上下文窗口"), close) {
         Column(
@@ -84,9 +84,9 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                     color = usageTint(context.fraction),
                 )
                 Hint(
-                    number.format(context.used) +
+                    displayCount(context.used) +
                         " / " +
-                        number.format(context.capacity) +
+                        displayCount(context.capacity) +
                         " tokens"
                 )
             } else Hint(ui("模型尚未报告上下文窗口用量"))
@@ -96,7 +96,7 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
             Modifier.padding(horizontal = 19.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            fun token(field: String) = usage.tokenCount(field)?.let { number.format(it) }
+            fun token(field: String) = usage.tokenCount(field)?.let { displayCount(it) }
             val lines =
                 listOfNotNull(
                     token("inputTokens")?.let { ui("输入") to it },
@@ -127,10 +127,24 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
 }
 
 @Composable
-internal fun UsageLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+internal fun UsageLine(label: String, value: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(label, Modifier.weight(1f), color = muted, fontSize = 14.sp)
-        Text(value, fontWeight = FontWeight.Medium)
+        BasicText(
+            value,
+            Modifier.weight(1f),
+            style = LocalCouiTextStyle.current.copy(
+                color = ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+                textAlign = TextAlign.End,
+            ),
+        )
     }
 }
 

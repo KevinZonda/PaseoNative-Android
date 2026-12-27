@@ -462,9 +462,9 @@ fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
                         I.DataUsage,
                         ui("上轮用量"),
                         ui("输入 ") +
-                            usage.optLong("inputTokens") +
+                            displayCount(usage.optLong("inputTokens")) +
                             ui("  ·  输出 ") +
-                            usage.optLong("outputTokens") +
+                            displayCount(usage.optLong("outputTokens")) +
                             " tokens",
                     )
                 SelectionContainer { Line(I.Fingerprint, ui("会话 ID"), a.id) }

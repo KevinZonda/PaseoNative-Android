@@ -48,7 +48,7 @@ internal fun ReviewFiles(
     if (comments.isNotEmpty())
         LinkButton(onClick = { summary = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(I.RateReview, null, Modifier.size(18.dp), accent)
-            Text(ui("  查看并发送 · {0} 条评论", comments.size))
+            Text(ui("  查看并发送 · {0} 条评论", displayCount(comments.size)))
         }
     else if (files.isNotEmpty())
         Hint(
@@ -75,7 +75,7 @@ internal fun ReviewFiles(
                         path,
                         file.str("oldPath").let { if (it.isEmpty()) "" else ui("原路径 · {0}", it) },
                         end = {
-                            Tag("+${file.optInt("additions")}  −${file.optInt("deletions")}", green)
+                            Tag(gitLineCounts(file), green)
                             if (!locked && discardPaths(m.info, mode, file) != null)
                                 Action(I.Undo, ui("放弃 {0} 的改动", path), tint = palette.error) {
                                     discard = file
@@ -155,7 +155,8 @@ internal fun ReviewFiles(
             }
             if (sent.size != comments.size) Hint(ui("已变化或消失的行不会发送，相关评论将保留。"))
             Cta(
-                if (agent?.busy == true) ui("加入队列 · {0} 条", sent.size) else ui("发送反馈 · {0} 条", sent.size),
+                if (agent?.busy == true) ui("加入队列 · {0} 条", displayCount(sent.size))
+                else ui("发送反馈 · {0} 条", displayCount(sent.size)),
                 ready && sent.isNotEmpty(),
                 Modifier.padding(top = 12.dp),
             ) {

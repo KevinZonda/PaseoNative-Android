@@ -34,7 +34,7 @@ fun Search(m: PaseoModel) {
                 }
             }
         LazyColumn(Modifier.padding(horizontal = 12.dp)) {
-            item { Section(if (q.isBlank()) ui("对话提纲") else ui("匹配 ") + matches.size + ui(" 条")) }
+            item { Section(if (q.isBlank()) ui("对话提纲") else ui("匹配 ") + displayCount(matches.size) + ui(" 条")) }
             if (m.older && m.daemon != null)
                 item { Line(I.History, if (m.paging) ui("加载中…") else ui("加载更早的消息")) { m.more() } }
             items(matches, key = { it.id }) { e ->
@@ -253,7 +253,11 @@ fun Usage(m: PaseoModel) {
                             Line(
                                 I.ChatBubbleOutline,
                                 a.title,
-                                ui("输入 {0} · 输出 {1} tokens", u.optLong("inputTokens"), u.optLong("outputTokens")),
+                                ui(
+                                    "输入 {0} · 输出 {1} tokens",
+                                    displayCount(u.optLong("inputTokens")),
+                                    displayCount(u.optLong("outputTokens")),
+                                ),
                             ) {
                                 m.open(a)
                             }

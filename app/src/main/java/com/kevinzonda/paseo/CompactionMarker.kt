@@ -14,8 +14,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import java.text.NumberFormat
-import java.util.Locale
 import kotlin.math.cos
 
 internal val StreamRow.compactionTrigger: String
@@ -150,7 +148,7 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
                 "manual" -> UsageLine(ui("触发方式"), ui("手动压缩"))
             }
             row.preCompactionTokens?.let {
-                UsageLine(ui("压缩前用量"), NumberFormat.getIntegerInstance(Locale.getDefault()).format(it) + " tokens")
+                UsageLine(ui("压缩前用量"), displayCount(it) + " tokens")
             }
             if (row.entries.first().item.str("status") == "loading")
                 streamTime(row.entries.first(), seconds = true).takeIf { it.isNotEmpty() }?.let { UsageLine(ui("开始时间"), it) }

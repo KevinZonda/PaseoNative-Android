@@ -71,11 +71,10 @@ class TranscriptTest {
                     Column {
                         BasicText("command", Modifier.height(48.dp).testTag("command")
                             .onGloballyPositioned { positions.add(it.positionInRoot().y) }
-                            .clickable {
-                                pin("group")
-                                open = !open
-                            })
-                        if (open) Spacer(Modifier.height(700.dp))
+                            .clickable { open = !open })
+                        TranscriptDetails(open, { pin("group", it) }) {
+                            Spacer(Modifier.height(6000.dp))
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(600.dp)) }
@@ -89,5 +88,59 @@ class TranscriptTest {
             assertEquals(listOf(false, true, false, true), atBottom)
             assertTrue("Unexpected header movement $positions", positions.distinct().size == 1)
         }
+    }
+
+    @Test fun commandsMoveFollowingRowsThroughoutCollapseAndCanReverse() {
+        val tools = listOf("echo first", "echo second").mapIndexed { index, cmd ->
+            Entry("tool:$index", json(
+                "type" to "tool_call", "status" to "completed",
+                "detail" to json("type" to "shell", "command" to cmd),
+            ), "turn", index.toLong())
+        }
+        val motion = mutableStateOf(true)
+        compose.setContent {
+            val list = rememberLazyListState()
+            val pin = rememberTranscriptPin(list) {}
+            CompositionLocalProvider(LocalMotion provides motion.value) {
+                LazyColumn(Modifier.size(310.dp, 400.dp), state = list, reverseLayout = true) {
+                    item { Spacer(Modifier.height(245.dp)) }
+                    item { BasicText("after", Modifier.height(25.dp).testTag("after")) }
+                    item(key = "group") {
+                        StreamToolGroup(tools, true, "", null) { pin("group", it) }
+                    }
+                    item { Spacer(Modifier.height(600.dp)) }
+                }
+            }
+        }
+        val group = compose.onNodeWithText(toolSummary(tools))
+        val command = compose.onNode(hasText("echo first") and hasClickAction())
+        fun top(node: SemanticsNodeInteraction) = node.getUnclippedBoundsInRoot().top.value
+        val header = top(group)
+        compose.mainClock.autoAdvance = false
+        fun after(ms: Long): Float {
+            compose.mainClock.advanceTimeBy(ms)
+            compose.waitForIdle()
+            assertEquals(header, top(group), .5f)
+            return top(compose.onNodeWithTag("after"))
+        }
+        val closed = after(16)
+        group.performClick()
+        val opening = after(96)
+        val open = after(300)
+        assertTrue(closed < opening && opening < open)
+        command.performClick()
+        val details = after(300)
+        command.performClick()
+        val shrinking = after(96)
+        assertTrue(open < shrinking && shrinking < details)
+        command.performClick()
+        assertEquals(details, after(300), .5f)
+        group.performClick()
+        val closing = after(96)
+        assertTrue(closed < closing && closing < details)
+        assertEquals(closed, after(300), .5f)
+        compose.runOnIdle { motion.value = false }
+        group.performClick()
+        assertEquals(open, after(48), .5f)
     }
 }

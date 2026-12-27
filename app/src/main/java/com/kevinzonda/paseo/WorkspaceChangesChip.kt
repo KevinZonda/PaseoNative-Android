@@ -53,10 +53,10 @@ internal fun changeSummary(files: List<Json>?): WorkspaceChangeSummary? {
 @Composable
 internal fun WorkspaceChangesChip(summary: WorkspaceChangeSummary?, open: () -> Unit) {
     val fallback = ui("工作区改动")
-    val label = when (summary?.files) {
+    val label = when (val files = summary?.files) {
         null -> fallback
         1 -> ui("工作区 · 1 个文件")
-        else -> ui("工作区 · {0} 个文件", summary.files)
+        else -> ui("工作区 · {0} 个文件", displayCount(files))
     }
     val positive = green
     val negative = palette.error
@@ -64,10 +64,10 @@ internal fun WorkspaceChangesChip(summary: WorkspaceChangeSummary?, open: () -> 
         append(label)
         if (summary != null) {
             if (summary.additions > 0) withStyle(SpanStyle(color = positive)) {
-                append("  +${summary.additions}")
+                append("  +${displayCount(summary.additions)}")
             }
             if (summary.deletions > 0) withStyle(SpanStyle(color = negative)) {
-                append("  −${summary.deletions}")
+                append("  −${displayCount(summary.deletions)}")
             }
         }
     }
@@ -88,7 +88,7 @@ internal fun WorkspaceChangesChip(summary: WorkspaceChangeSummary?, open: () -> 
         Icon(I.Difference, null, Modifier.size(16.dp), muted)
         BoxWithConstraints(Modifier.weight(1f, fill = false)) {
             val style = TextStyle(color = ink.copy(alpha = .83f), fontSize = 13.sp,
-                fontWeight = FontWeight.Medium, lineHeight = 18.sp)
+                fontWeight = FontWeight.Medium, lineHeight = 18.sp, fontFeatureSettings = "tnum")
             // Never truncate a number into a misleading partial count on narrow screens.
             val width = rememberTextMeasurer().measure(caption, style, maxLines = 1).size.width
             BasicText(

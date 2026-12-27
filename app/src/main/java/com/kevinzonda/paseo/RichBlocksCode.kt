@@ -156,7 +156,7 @@ internal fun RichCodeBlock(
                 when {
                     lines.more -> ui("全屏查看完整代码")
                     expanded -> ui("收起代码")
-                    else -> ui("展开全部 {0} 行", lines.count)
+                    else -> ui("展开全部 {0} 行", displayCount(lines.count))
                 }
             ) {
                 if (lines.more) open() else expanded = !expanded

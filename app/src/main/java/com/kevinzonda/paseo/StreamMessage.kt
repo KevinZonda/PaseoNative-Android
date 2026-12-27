@@ -1,6 +1,8 @@
 package com.kevinzonda.paseo
 
 import android.content.ClipData
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
@@ -10,14 +12,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // A zero-height neighbor gives even the oldest disclosure an anchor.
 internal val StreamRow.hasDisclosure get() = type == "tool_call" || type == "reasoning"
@@ -26,17 +32,18 @@ internal val StreamRow.hasDisclosure get() = type == "tool_call" || type == "rea
 // at its existing bottom edge. The next measure walks backwards through the NEW
 // height, so no frame can draw with the old scroll offset and the new row size.
 @Composable
-internal fun rememberTranscriptPin(list: LazyListState, onPlaced: () -> Unit): (String) -> Unit {
+internal fun rememberTranscriptPin(list: LazyListState, onPlaced: () -> Unit): (String, Boolean) -> Unit {
     val scope = rememberCoroutineScope()
     val placed by rememberUpdatedState(onPlaced)
     return remember(list) {
-        pin@{ id: String ->
+        pin@{ id: String, settled: Boolean ->
             if (list.isScrollInProgress) return@pin
             val info = list.layoutInfo
             val row = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return@pin
             val above = row.index + 1
             if (above >= info.totalItemsCount) return@pin
             list.requestScrollToItem(above, -(row.offset + row.size + info.mainAxisItemSpacing))
+            if (!settled) return@pin
             // A layout request doesn't report isScrollInProgress. Update follow mode
             // only once the temporary anchor has resolved to a real reading position.
             scope.launch {
@@ -44,6 +51,47 @@ internal fun rememberTranscriptPin(list: LazyListState, onPlaced: () -> Unit): (
                 if (!list.isScrollInProgress) placed()
             }
         }
+    }
+}
+
+// Pin before each remeasure. A one-shot scroll request would hold the header for
+// only the first frame of a size animation in a reverse-layout list.
+@Composable
+internal fun TranscriptDetails(
+    expanded: Boolean,
+    pin: (settled: Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val motion = LocalMotion.current
+    val anchor by rememberUpdatedState(pin)
+    val target = if (expanded) 1f else 0f
+    val reveal = remember { Animatable(target) }
+    var mounted by remember { mutableStateOf(expanded) }
+    LaunchedEffect(expanded, motion) {
+        if (reveal.value != target) {
+            mounted = true
+            if (motion) {
+                reveal.animateTo(target, tween(210)) { anchor(value == target) }
+            } else {
+                anchor(true)
+                reveal.snapTo(target)
+            }
+        }
+        mounted = expanded
+    }
+    if (mounted || expanded) {
+        val window = LocalWindowInfo.current.containerSize.height
+        Column(
+            Modifier.clipToBounds().layout { measurable, constraints ->
+                val body = measurable.measure(constraints)
+                // A command may have hundreds of lines. Animate only the portion that
+                // can reach the screen, then let the full output scroll normally.
+                val visible = if (window > 0) minOf(body.height, window) else body.height
+                val fraction = reveal.value
+                val height = if (fraction >= 1f) body.height else (visible * fraction).roundToInt()
+                layout(body.width, height) { body.placeRelative(0, 0) }
+            }
+        ) { content() }
     }
 }
 
@@ -86,7 +134,7 @@ internal fun StreamMessage(
     highlight: String = "",
     running: Boolean? = null,
     listState: LazyListState? = null,
-    pin: (String) -> Unit = {},
+    pin: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val entry = row.entries.first()
     val item = entry.item
@@ -113,7 +161,7 @@ internal fun StreamMessage(
                     connected,
                     highlight,
                     onSubagent,
-                    { pin(row.id) },
+                    { settled -> pin(row.id, settled) },
                 )
             "todo" -> {
                 item.rows("items").forEach { task ->
@@ -146,12 +194,9 @@ internal fun StreamMessage(
                     I.Psychology,
                     ui("思考过程"),
                     expanded,
-                    {
-                        pin(row.id)
-                        expanded = !expanded
-                    },
+                    { expanded = !expanded },
                 )
-                if (expanded)
+                TranscriptDetails(expanded, { pin(row.id, it) }) {
                     TranscriptSelection {
                         Text(
                             entry.text,
@@ -161,6 +206,7 @@ internal fun StreamMessage(
                             lineHeight = (m.font * 1.48f).sp,
                         )
                     }
+                }
             }
             "notification",
             "error" ->
@@ -312,9 +358,9 @@ internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, S
                 )
                 .forEach { (key, label) ->
                     val value = usage.optLong(key, -1)
-                    if (value >= 0) add(label to value.toString())
+                    if (value >= 0) add(label to displayCount(value))
                 }
-            if (!usage.isNull("totalCostUsd")) add(ui("费用（美元）") to usage.str("totalCostUsd"))
+            if (!usage.isNull("totalCostUsd")) add(ui("费用（美元）") to displayQuantity(usage.str("totalCostUsd")))
         }
         metrics.forEach { metric ->
             val label = metric.str("label")
@@ -322,7 +368,7 @@ internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, S
             if (
                 label.isNotBlank() &&
                     value.isNotBlank() &&
-                    none { it.first == label && it.second == value }
+                    none { it.first == label && (it.second == value || it.second == displayQuantity(value)) }
             )
                 add(label to value)
         }
@@ -409,13 +455,7 @@ private fun ReplyActions(
             if (footer?.usage == null && lastUsage != null)
                 Hint(ui("下方 Token 数据来自主机最近一次用量报告。"), Modifier.padding(16.dp))
             stats.forEach { (label, value) ->
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(label, Modifier.weight(1f), color = muted, fontSize = 14.sp)
-                    Text(value, Modifier.weight(1f, false), fontSize = 14.sp)
-                }
+                UsageLine(label, value, Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
             }
         }
 }

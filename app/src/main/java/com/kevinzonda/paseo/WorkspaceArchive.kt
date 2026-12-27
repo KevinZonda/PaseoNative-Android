@@ -22,12 +22,12 @@ internal fun workspaceArchiveRisk(response: Json, workspace: String): WorkspaceA
         val plugin = warning.obj("plugin").str("name")
         if (plugin.isNotEmpty()) ui("插件 {0} · {1}", plugin, message)
         else when (warning.str("code")) {
-            "agents.running" -> ui("{0} 个正在运行的任务将被停止。", params.getInt("count"))
-            "worktree.unpushed_submodule_commits" -> ui("子模块中有 {0} 个未推送的提交可能丢失。", params.getInt("count"))
-            "directory.not_empty" -> ui("目录内的 {0} 项内容将被永久删除。", params.getInt("entries"))
+            "agents.running" -> ui("{0} 个正在运行的任务将被停止。", displayCount(params.getInt("count")))
+            "worktree.unpushed_submodule_commits" -> ui("子模块中有 {0} 个未推送的提交可能丢失。", displayCount(params.getInt("count")))
+            "directory.not_empty" -> ui("目录内的 {0} 项内容将被永久删除。", displayCount(params.getInt("entries")))
             "worktree.uncommitted_changes" ->
-                ui("{0} 个文件的未提交改动将丢失。", params.getInt("files")) +
-                    "（+${params.optInt("additions")} / −${params.optInt("deletions")}）"
+                ui("{0} 个文件的未提交改动将丢失。", displayCount(params.getInt("files"))) +
+                    "（${gitLineCounts(params, " / ")}）"
             "check_failed" -> error(ui("归档检查未通过 · {0}", message))
             else -> message.ifBlank { error(ui("无法识别主机风险提示")) }
         }
@@ -129,9 +129,9 @@ internal fun ArchiveWorkspaceDialog(m: PaseoModel, w: Json, dismiss: () -> Unit)
             Text("${c.host.name} · ${w.title}")
             Hint(w.cwd.ifBlank { w.id })
             Hint(ui("将归档此工作区及其中的会话，并停止运行中的任务。主机可能执行清理脚本并删除不再使用的 Paseo 托管工作树或目录。恢复工作区无法找回已删除的文件。"))
-            Text(ui("当前会话 {0} · 运行中 {1}", agents.size, running.size))
+            Text(ui("当前会话 {0} · 运行中 {1}", displayCount(agents.size), displayCount(running.size)))
             running.forEach { Text("• " + it.title, color = palette.error) }
-            if (pending > 0) Text(ui("{0} 个会话的待发附件会被移除。", pending), color = palette.error)
+            if (pending > 0) Text(ui("{0} 个会话的待发附件会被移除。", displayCount(pending)), color = palette.error)
             val checked = risk
             when {
                 busy -> Hint(ui("正在归档…"))

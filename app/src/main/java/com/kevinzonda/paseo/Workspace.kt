@@ -483,7 +483,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                                         Line(
                                             I.Description,
                                             f.str("path"),
-                                            "+${f.optInt("additions")}  −${f.optInt("deletions")}",
+                                            gitLineCounts(f),
                                         )
                                     }
                             }

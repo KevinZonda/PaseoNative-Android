@@ -69,7 +69,7 @@ internal fun WorkspaceDrawer(
                     ) {
                         val count = changes.files?.size ?: 0
                         FilterTabs(
-                            listOf(ui("文件"), ui("改动") + if (count > 0) " · $count" else ""),
+                            listOf(ui("文件"), ui("改动") + if (count > 0) " · ${displayCount(count)}" else ""),
                             position.tab.ordinal,
                             Modifier.weight(1f),
                         ) {
@@ -148,10 +148,10 @@ private fun ExplorerDiff(
                 Modifier.padding(start = 18.dp, end = 16.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                Hint(ui("已更改 {0} 个文件", files.size), Modifier.weight(1f))
-                Text("+${files.sumOf { it.optLong("additions") }}", color = green, fontSize = 13.sp)
+                Hint(ui("已更改 {0} 个文件", displayCount(files.size)), Modifier.weight(1f))
+                Text("+${displayCount(files.sumOf { it.optLong("additions") })}", color = green, fontSize = 13.sp)
                 Text(
-                    "−${files.sumOf { it.optLong("deletions") }}",
+                    "−${displayCount(files.sumOf { it.optLong("deletions") })}",
                     color = palette.error,
                     fontSize = 13.sp,
                 )
