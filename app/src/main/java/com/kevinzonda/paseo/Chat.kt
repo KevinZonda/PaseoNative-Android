@@ -385,16 +385,12 @@ private fun Conversation(
             }
             Row(
                 Modifier.align(Alignment.BottomStart)
-                    .padding(start = 16.dp, end = 80.dp, bottom = dockDp + 12.dp)
+                    .padding(end = 64.dp, bottom = dockDp + 12.dp)
                     .onSizeChanged { chipHeight = it.height },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 QueueDock(m, queue, backdrop) { menu.value = "queue" }
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                TaskDockRow {
                     SubagentDock(m, a, backdrop)
                     AgentTaskTracks(m, a, backdrop, menu)
                 }

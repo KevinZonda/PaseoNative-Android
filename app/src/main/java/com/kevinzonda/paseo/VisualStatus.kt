@@ -9,13 +9,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.itos.coui.shape.CouiShape
 
 private val activityBlue
     @Composable get() = if (LocalDark.current) Color(0xff64b7ff) else Color(0xff1765d5)
@@ -102,13 +100,11 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp) {
 
 /** A quiet moving reflection. Only the drawing phase observes the animation clock. */
 @Composable
-fun Modifier.runningGlow(radius: Dp, active: Boolean = true): Modifier {
+internal fun Modifier.runningGlow(active: Boolean): Modifier {
     if (!active || !LocalMotion.current) return this
     val light = activityBlue
     val p = phase(true, 4000)
     return drawWithCache {
-        val panel = CouiShape(radius).createOutline(size, layoutDirection, this)
-        val clip = Path().apply { addOutline(panel) }
         val span = size.width * .78f
         val gleam =
             Brush.linearGradient(
@@ -117,10 +113,8 @@ fun Modifier.runningGlow(radius: Dp, active: Boolean = true): Modifier {
                 end = Offset(span, 0f),
             )
         onDrawWithContent {
-            clipPath(clip) {
-                translate(left = (size.width + span) * p.value - span) {
-                    drawRect(gleam, size = androidx.compose.ui.geometry.Size(span, size.height))
-                }
+            translate(left = (size.width + span) * p.value - span) {
+                drawRect(gleam, size = androidx.compose.ui.geometry.Size(span, size.height))
             }
             drawContent()
         }

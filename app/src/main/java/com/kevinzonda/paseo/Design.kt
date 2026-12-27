@@ -15,8 +15,11 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -28,10 +31,13 @@ import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.motion.couiPressMotion
 import com.itos.coui.motion.rememberCouiPressMotion
 import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.InputDialog
 import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.effect.CouiFloatingSurface
+import com.itos.coui.effect.couiFloatingSurface
 import com.itos.coui.effect.CouiGlassPanelDefaults
 import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.shape.CouiShape
@@ -58,8 +64,15 @@ fun Modifier.glass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
     glassOrSolid(backdrop, radius, level)
 
 @Composable
-fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modifier {
-    val shape = CouiShape(radius, cornerWeight = 2.22f)
+fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modifier =
+    glassSurface(backdrop, CouiShape(radius, cornerWeight = 2.22f), level)
+
+@Composable
+internal fun Modifier.glassButton(backdrop: CouiBackdrop, level: Int): Modifier =
+    glassSurface(backdrop, CouiButtonDefaults.shape, level)
+
+@Composable
+private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: Int): Modifier {
     val dark = LocalDark.current
     val solid = palette.surface
     val accelerated = LocalView.current.isHardwareAccelerated
@@ -90,7 +103,11 @@ fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modi
     val shadow =
         CouiGlassPanelDefaults.shadow(dark, density, glow)
             .copy(
-                elevation = density * (if (glow) 14f else 21f),
+                elevation = density * when {
+                    shape === CouiButtonDefaults.shape -> 10f
+                    glow -> 14f
+                    else -> 21f
+                },
                 color = if (dark) Color(0x66000000) else Color(0x2516223a),
                 lightY = -200f * density,
                 lightZ = 1100f * density,
@@ -104,7 +121,8 @@ fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modi
             .79f to palette.outline.copy(alpha = .05f),
             1f to Color.White.copy(alpha = if (dark) .15f else .61f),
         )
-    return couiGlassPanel(
+    val surface = if (shape is CouiShape) {
+        couiGlassPanel(
             backdrop = backdrop,
             renderer = renderer,
             dark = dark,
@@ -113,6 +131,19 @@ fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modi
             shadow = shadow,
             contourGlowEnabled = glow,
         )
+    } else {
+        // The button capsule needs the same contour for its glass shader and its outline.
+        val layer = rememberGraphicsLayer()
+        var bounds by remember { mutableStateOf(IntSize.Zero) }
+        onSizeChanged { bounds = it }
+            .couiFloatingSurface(
+                backdrop, renderer, material, shadow, shape, layer, glow, foregroundComposition = true,
+            ) {
+                CouiFloatingSurface(bounds = Rect(Offset.Zero, bounds.toSize()))
+            }
+            .drawWithContent { layer.record { this@drawWithContent.drawContent() } }
+    }
+    return surface
         .background(solid.copy(alpha = veil), shape)
         .border(.75.dp, rim, shape)
 }

@@ -1,7 +1,5 @@
 package com.kevinzonda.paseo
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
@@ -23,36 +21,6 @@ private fun localTime(value: String): String = runCatching {
 private val Json.trackTitle get() =
     str("name", str("prompt", str("description", str("command", str("kind", id)))))
 
-// Keep the last non-empty label while closing. Animate the occupied width, so
-// the other controls on the same horizontally scrolling row also move with it.
-@Composable
-internal fun <T : Any> TaskDockSlot(
-    item: T?,
-    modifier: Modifier = Modifier,
-    content: @Composable (T) -> Unit,
-) {
-    val motion = LocalMotion.current
-    AnimatedVisibility(
-        item != null,
-        modifier,
-        enter = if (motion) fadeIn(tween(PaseoMotion.Fade)) +
-            expandIn(tween(PaseoMotion.Move), expandFrom = Alignment.BottomStart)
-        else EnterTransition.None,
-        exit = if (motion) fadeOut(tween(PaseoMotion.Fade)) +
-            shrinkOut(tween(PaseoMotion.Move), shrinkTowards = Alignment.BottomStart)
-        else ExitTransition.None,
-    ) {
-        var previous by remember { mutableStateOf(item) }
-        if (item != null) SideEffect { previous = item }
-        (item ?: previous)?.let { content(it) }
-    }
-}
-
-@Composable
-internal fun Modifier.taskLabelSize(): Modifier = if (LocalMotion.current)
-    animateContentSize(tween(PaseoMotion.Move), alignment = Alignment.CenterStart)
-else this
-
 @Composable
 internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, menu: MutableState<String>) {
     val client = m.daemon ?: return
@@ -70,13 +38,7 @@ internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, men
 
 @Composable
 private fun TaskChip(icon: ImageVector, label: String, m: PaseoModel, backdrop: CouiBackdrop, open: () -> Unit) {
-    Row(
-        Modifier.heightIn(min = 38.dp).glass(backdrop, 22.dp, m.glass).tactile(open)
-            .taskLabelSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    TaskDockButton(backdrop, m.glass, open) {
         Icon(icon, null, Modifier.size(16.dp), tint = muted)
         Text(label, fontSize = 13.sp, maxLines = 1)
     }

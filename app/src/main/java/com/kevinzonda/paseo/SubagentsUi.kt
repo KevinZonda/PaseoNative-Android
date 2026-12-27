@@ -87,23 +87,15 @@ fun SubagentDock(
             else -> ui("子代理 · {0}", children.size + managed.size)
         }
     val maxWidth = (LocalConfiguration.current.screenWidthDp / 2 - 48).coerceAtLeast(96).dp
-    val motion = LocalMotion.current
     val show = children.isNotEmpty() || managed.isNotEmpty()
     TaskDockSlot(if (show) signal to label else null, modifier) { (shownSignal, shownLabel) ->
-        Row(
-            Modifier.widthIn(max = maxWidth)
-                .heightIn(min = 38.dp)
-                .glass(backdrop, 22.dp, m.glass)
-                .runningGlow(22.dp, shownSignal == "running" && motion)
-                .tactile { if (show) state.showList() }
-                .semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    stateDescription = ui("子代理，{0}", shownLabel)
-                }
-                .taskLabelSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        TaskDockButton(
+            backdrop, m.glass,
+            onClick = { if (show) state.showList() },
+            running = shownSignal == "running" && online,
+            modifier = Modifier.widthIn(max = maxWidth).semantics(mergeDescendants = true) {
+                stateDescription = ui("子代理，{0}", shownLabel)
+            },
         ) {
             if (shownSignal == "completed") Icon(I.CheckCircle, null, Modifier.size(15.dp), tint = green)
             else if (shownSignal == "idle") Icon(I.AccountTree, null, Modifier.size(15.dp), tint = muted)

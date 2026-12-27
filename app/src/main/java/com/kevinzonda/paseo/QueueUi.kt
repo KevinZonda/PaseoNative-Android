@@ -1,7 +1,5 @@
 package com.kevinzonda.paseo
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
@@ -21,24 +19,10 @@ internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, 
     val items = queue.items
     val badge = if (items.isEmpty() && queue.error.isBlank() && !queue.held) null
         else QueueBadge(items.size, queue.held, queue.error.isNotBlank(), items.all { it.str("state") == "dispatching" })
-    val ms = if (LocalMotion.current) PaseoMotion.Move else 0
     LaunchedEffect(badge) {
         if (badge != null) Diagnostics.record(LogStep.QueueVisible, count = badge.count)
     }
-    // Retain the outgoing count while the last message leaves. Shrink the reserved list
-    // padding and make room for adjacent chips in the same transition.
-    AnimatedContent(
-        targetState = badge,
-        contentKey = { it != null },
-        contentAlignment = Alignment.BottomStart,
-        transitionSpec = {
-            (fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = .9f)) togetherWith
-                (fadeOut(tween(ms / 2)) + scaleOut(tween(ms), targetScale = .9f)) using
-                SizeTransform(clip = false) { _, _ -> tween(ms) }
-        },
-        label = "Queue chip",
-    ) { state ->
-        if (state == null) return@AnimatedContent
+    TaskDockSlot(badge) { state ->
         val count = displayCount(state.count)
         val label = when {
             state.error -> ui("队列异常")
@@ -47,18 +31,13 @@ internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, 
             state.sending -> ui("正在发送")
             else -> ui("排队 · {0}", count)
         }
-        Row(
-            Modifier.padding(end = 8.dp).heightIn(min = 38.dp)
-                .glass(backdrop, 22.dp, m.glass)
-                .tactile(open)
-                .semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = ui("消息队列")
-                }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        TaskDockButton(
+            backdrop, m.glass,
+            onClick = { if (badge != null) open() },
+            modifier = Modifier.padding(start = 16.dp).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = ui("消息队列")
+            },
         ) {
             Icon(
                 when {
