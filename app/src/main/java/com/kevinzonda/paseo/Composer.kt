@@ -41,17 +41,14 @@ fun Composer(
 ) {
     val host = m.active?.uid
     val key = "draft/$host/${a.id}"
-    var editor by
-        remember(key) {
-            val saved = runCatching { m.storage.load(key) }.getOrDefault("")
-            mutableStateOf(TextFieldValue(saved, TextRange(saved.length)))
-        }
+    val route = Conversation(host.orEmpty(), m.workspaceId, a.id)
+    val state = remember(route) { m.queueDraft(route) }
+    var editor by state::editor
     val draft = editor.text
-    val latest by rememberUpdatedState(draft)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
-    fun current() = host == m.active?.uid && a.id == m.agentId
+    fun current() = host == m.active?.uid && a.id == m.agentId && route.workspace == m.workspaceId
     fun persist(text: String) {
         if (m.hosts.none { it.uid == host }) return
         runCatching { m.storage.save(key, text) }.onFailure { m.error = "草稿未保存，请检查设备存储" }
@@ -64,7 +61,7 @@ fun Composer(
                 TextRange(start + text.length),
             )
     }
-    DisposableEffect(key) { onDispose { persist(latest) } }
+    DisposableEffect(route) { onDispose { persist(editor.text) } }
     LaunchedEffect(key, draft) {
         delay(300)
         persist(draft)
@@ -88,13 +85,28 @@ fun Composer(
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
     var filesOpen by rememberSaveable(key) { mutableStateOf(false) }
     var queue by rememberSaveable(key) { mutableStateOf(true) }
-    val files = remember(key) { m.attachments }
+    val files = state.files
     val online = m.daemon != null && !m.loading
-    val waiting = m.sending || m.uploading
-    val provider = m.providers.find { it.str("provider") == a.str("provider") }
-    val config = remember(a, provider) { ComposerModel(a, provider) }
+    val waiting = m.sending || m.uploading || state.withdrawing
+    val staged = state.staged
+    val providerId = staged?.str("provider") ?: a.str("provider")
+    val provider = m.providers.find { it.str("provider") == providerId }
+    val config = remember(a, provider, staged) { ComposerModel(a, provider, staged) }
     val meter = remember(a) { composerUsage(a.obj("lastUsage")) }
-    val action = composerAction(waiting, a.busy, draft.isNotBlank() || files.isNotEmpty(), queue)
+    val action = composerAction(waiting, a.busy, draft.isNotBlank() || files.isNotEmpty(), queue || staged != null)
+    LaunchedEffect(staged, a.str("provider"), waiting) {
+        if (!waiting && staged != null && providerId == a.str("provider") && state.staged === staged)
+            state.staged = null
+    }
+    LaunchedEffect(state.restored) {
+        if (state.restored && current()) {
+            state.restored = false
+            queue = true
+            filesOpen = files.isNotEmpty()
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
     BackHandler(expanded || filesOpen) { if (filesOpen) filesOpen = false else expanded = false }
     var picking by rememberSaveable(key) { mutableStateOf(false) }
     var restoreIme by rememberSaveable(key) { mutableStateOf(false) }
@@ -128,13 +140,17 @@ fun Composer(
             .onFailure { m.error = "设备没有可用的语音输入服务" }
     }
     fun send() {
-        if (!current() || m.loading || m.sending || m.uploading) return
+        if (!current() || m.loading || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
         val c = m.daemon ?: return
         if (action == ComposerAction.STOP) {
             m.agentAction("cancel_agent_request")
             return
         }
         if (action == ComposerAction.EMPTY || action == ComposerAction.BUSY) return
+        if (staged != null && provider?.canSwitchTo() != true) {
+            m.error = "目标提供方暂不可用，请重新检测或取消切换"
+            return
+        }
         val snapshot = editor.text
         val attached = files.toList()
         val uploadImages =
@@ -151,13 +167,16 @@ fun Composer(
                         check(current() && m.daemon === c) { "会话已更改" }
                         c.upload(name, mime, bytes)
                     }
-                if (!current() || m.loading || m.daemon !== c) return@act
+                if (!current() || m.loading || m.daemon !== c || state.staged !== staged) return@act
+                check(m.agent?.str("provider") == a.str("provider")) { "提供方已更改，请重新确认" }
                 m.send(
                     snapshot,
                     images,
                     docs,
                     if (action == ComposerAction.QUEUE) "queue" else "interrupt",
+                    staged,
                 ) {
+                    if (state.staged === staged) state.staged = null
                     if (editor.text == snapshot) {
                         editor = TextFieldValue()
                         if (
@@ -196,8 +215,10 @@ fun Composer(
                 filesOpen && !short -> 105.dp
                 else -> 42.dp
             }
+        val banner = state.recovered != null || staged != null
         val room =
-            (maxHeight - attachmentHeight - if (short) 68.dp else 182.dp).coerceAtLeast(32.dp)
+            (maxHeight - attachmentHeight - (if (banner) 42.dp else 0.dp) -
+                if (short) 68.dp else 182.dp).coerceAtLeast(32.dp)
         val token =
             if (online && editor.selection.collapsed) composerToken(draft, editor.selection.start)
             else null
@@ -221,6 +242,8 @@ fun Composer(
                     vertical = if (short) 4.dp else 7.dp,
                 )
         ) {
+            if (banner)
+                QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
             ComposerFiles(
                 files,
                 m.uploading,
@@ -304,7 +327,7 @@ fun Composer(
                     }
                     Row(
                         Modifier.weight(1f)
-                            .tactile { menu = "model" }
+                            .tactile { if (!waiting) menu = "model" }
                             .heightIn(min = iconSize)
                             .padding(horizontal = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +343,7 @@ fun Composer(
                         )
                         Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                     }
-                    if (action == ComposerAction.QUEUE || action == ComposerAction.INTERRUPT) {
+                    if (staged == null && (action == ComposerAction.QUEUE || action == ComposerAction.INTERRUPT)) {
                         Action(
                             if (queue) I.ScheduleSend else I.Bolt,
                             if (queue) "正在排队，点按改为中断并发送" else "中断并发送，点按改为排队",
@@ -360,7 +383,8 @@ fun Composer(
         "usage" -> UsageDetails(m, a, close)
         "model",
         "mode",
-        "thinking" -> ModelPanel(m, config, menu, { menu = it }, close)
+        "thinking" -> ModelPanel(m, config, menu, { menu = it }, close, state)
+        "provider" -> SwitchProviderSheet(m, route, state, a, close)
     }
 }
 

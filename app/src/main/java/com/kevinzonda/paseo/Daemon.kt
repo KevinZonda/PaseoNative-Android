@@ -19,6 +19,7 @@ class Daemon(
     private val terminal: (Int, ByteArray, Boolean) -> Unit = { _, _, _ -> },
 ) : WebSocketListener() {
     internal val richTransfers = RichTransfers(::send)
+    internal val tracks = AgentTracks()
     private val endpoint = host.endpoint
     private val connected = CompletableDeferred<Json>()
     val closed = CompletableDeferred<Throwable>()
@@ -67,10 +68,12 @@ class Daemon(
                 "owned_subscriptions" to true,
                 "explicit_event_subscriptions" to true,
                 "provider_subagents" to true,
+                "provider_subagent_archive" to true,
                 "projected_subagent_timeline" to true,
                 "projectless_workspaces" to true,
                 "all_providers" to true,
                 "timeline_notifications" to true,
+                "timeline_provider_switches" to true,
                 "timeline_replacement_invalidation" to true,
             )
         val auth =
@@ -99,13 +102,15 @@ class Daemon(
 
     // This subscription belongs to the socket. Reconnect recreates it once for all screens.
     suspend fun subscribeSession() {
+        val access = TrackAccess(connected.await())
         rpc(
             "session.events.set_subscription.request",
             json(
                 "events" to
                     org.json.JSONArray(
-                        listOf(
-                            "agent.provider_subagents.update",
+                        listOfNotNull(
+                            "agent.provider_subagents.update".takeIf { access.provider },
+                            "agent.background_work.update".takeIf { access.background },
                             "providers_snapshot_update",
                             "agent_permission_request",
                             "agent_permission_resolved",

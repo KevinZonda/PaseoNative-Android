@@ -135,19 +135,23 @@ internal fun UsageLine(label: String, value: String) {
     }
 }
 
-internal class ComposerModel(val agent: Json, provider: Json?) {
-    val providerId = agent.str("provider")
+internal class ComposerModel(val agent: Json, provider: Json?, val staged: Json? = null) {
+    private val target = staged ?: agent
+    val providerId = target.str("provider")
     val providerLabel = provider?.str("label", providerId) ?: providerId
     val models = provider?.rows("models").orEmpty()
-    val selected = findComposerModel(models, agent.str("model"))
-    val label = selected?.str("label", selected.id) ?: agent.str("model", providerLabel)
-    val modes = agent.rows("availableModes").ifEmpty { provider?.rows("modes").orEmpty() }
-    val mode = agent.str("currentModeId")
+    val modelId = target.str("model")
+    val selected =
+        if (staged != null && modelId.isBlank()) models.find { it.optBoolean("isDefault") }
+        else findComposerModel(models, modelId)
+    val label = selected?.str("label", selected.id) ?: target.str("model", providerLabel)
+    val modes = target.rows("availableModes").ifEmpty { provider?.rows("modes").orEmpty() }
+    val mode = staged?.str("modeId", provider?.str("defaultModeId").orEmpty()) ?: agent.str("currentModeId")
     val thinking = selected?.rows("thinkingOptions").orEmpty()
     val effort =
-        agent.str(
+        target.str(
             "effectiveThinkingOptionId",
-            agent.str("thinkingOptionId", selected?.str("defaultThinkingOptionId").orEmpty()),
+            target.str("thinkingOptionId", selected?.str("defaultThinkingOptionId").orEmpty()),
         )
 }
 
@@ -158,6 +162,7 @@ internal fun ModelPanel(
     tab: String,
     switch: (String) -> Unit,
     close: () -> Unit,
+    draft: QueueDraft,
 ) {
     var confirm by remember { mutableStateOf<Json?>(null) }
     val modes = config.modes
@@ -173,7 +178,7 @@ internal fun ModelPanel(
         when (currentTab) {
             "mode" -> config.mode
             "thinking" -> config.effort
-            else -> config.selected?.id ?: config.agent.str("model")
+            else -> config.selected?.id ?: config.modelId
         }
     val values =
         when (currentTab) {
@@ -188,10 +193,15 @@ internal fun ModelPanel(
             active == null ||
                 active !== m.daemon ||
                 m.agentId != config.agent.id ||
+                m.sending || m.uploading || draft.withdrawing || draft.staged !== config.staged ||
                 m.loading ||
                 id == current
         )
             return
+        if (config.staged != null) {
+            draft.staged = config.staged.withSwitchSetting(currentTab, id)
+            return
+        }
         val args = json("expectedProvider" to config.providerId)
         when (currentTab) {
             "mode" -> m.agentAction("set_agent_mode_request", args.put("modeId", id))
@@ -208,9 +218,11 @@ internal fun ModelPanel(
             ProviderIcon(config.providerId, size = 21.dp, tint = ink)
             Text(
                 config.providerLabel,
-                Modifier.padding(start = 8.dp),
+                Modifier.weight(1f).padding(start = 8.dp),
                 fontWeight = FontWeight.Medium,
             )
+            if (m.info.obj("features").opt("providerSwitching") == true)
+                LinkButton(onClick = { switch("provider") }) { Text("切换提供方", color = accent) }
         }
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp)

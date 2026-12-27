@@ -61,6 +61,13 @@ internal fun addSelections(
 internal sealed class PendingFile(val name: String, val mime: String) {
     class Photo(name: String, mime: String, val data: String) : PendingFile(name, mime)
 
+    // Already on this host. Preserve the full attachment, including image role and review context.
+    class Remote(val attachment: Json) :
+        PendingFile(
+            attachment.str("fileName", attachment.str("title", attachment.str("type", "附件"))),
+            attachment.str("mimeType"),
+        )
+
     // No URI or file bytes in the JSON sent to the host. Recheck the content at send time,
     // as a provider may revoke a grant or replace the document while a draft is open.
     class Document(name: String, mime: String, val uri: String, private val digest: ByteArray) :
@@ -253,6 +260,7 @@ internal suspend fun packageAttachments(
     val attachments = JSONArray()
     for (file in files) {
         when (file) {
+            is PendingFile.Remote -> attachments.put(file.attachment)
             is PendingFile.Photo ->
                 if (!streamImages) images.put(json("data" to file.data, "mimeType" to file.mime))
                 else {

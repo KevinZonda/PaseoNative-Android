@@ -83,6 +83,8 @@ internal fun NavigationMenus(
                         dismiss()
                         m.act { m.refresh() }
                     }
+                if (online)
+                    Line(I.History, "导入历史会话", "浏览当前主机上保存的会话") { setMenu("importHost") }
                 Line(I.Dns, "切换主机") { setMenu("hosts") }
                 Line(I.Tune, "筛选会话") { setMenu("filter") }
                 if (online)
@@ -91,6 +93,19 @@ internal fun NavigationMenus(
                         close()
                     }
             }
+        "importHost", "importWorkspace" -> {
+            val workspace =
+                if (menu == "importWorkspace") m.spaces.find { it.id == target?.id } else null
+            val client = m.daemon
+            if (client == null || (menu == "importWorkspace" && workspace == null))
+                LaunchedEffect(Unit) { dismiss() }
+            else key(client, workspace?.id, workspace?.cwd) {
+                ImportSessions(m, client, workspace, dismiss) { agent ->
+                    dismiss()
+                    open(agent)
+                }
+            }
+        }
         "workspace",
         "renameWorkspace" ->
             if (online && target != null) {
@@ -103,6 +118,7 @@ internal fun NavigationMenus(
                         }
                         val pinned = w.str("pinnedAt").isNotBlank()
                         Line(I.FolderOpen, "文件", w.cwd) { show(Page.Files) }
+                        Line(I.History, "导入历史会话") { setMenu("importWorkspace") }
                         Line(I.Terminal, "终端") { show(Page.Terminal) }
                         Line(I.Difference, "Git 与改动") { show(Page.Git) }
                         Line(I.PlayCircleOutline, "工作区脚本") { show(Page.Scripts) }

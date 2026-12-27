@@ -51,13 +51,15 @@ fun SubagentDock(
     }
     LaunchedEffect(uid, client, id, state.revision) {
         state.bind(uid, id)
-        if (client != null && m.info.obj("features").optBoolean("providerSubagents", true))
+        if (client != null && TrackAccess(m.info).provider)
             state.loadList(client, id)
     }
     LaunchedEffect(state.visible) { if (state.visible) keyboard?.hide() }
     val children = state.all
-    val running = children.count { it.runningChild }
-    val failed = children.count { it.str("status") == "failed" }
+    val server = m.info.str("serverId")
+    val managed = remember(m.agents, server, id) { m.agents.filter { it.managedChild(server, id) } }
+    val running = children.count { it.runningChild } + managed.count { it.busy }
+    val failed = children.count { it.str("status") == "failed" } + managed.count { it.str("status") == "error" }
     var flash by remember(uid, id) { mutableStateOf(false) }
     var lastCount by remember(uid, id) { mutableIntStateOf(0) }
     LaunchedEffect(running, client) {
@@ -65,7 +67,7 @@ fun SubagentDock(
             client != null &&
                 lastCount > 0 &&
                 running == 0 &&
-                children.isNotEmpty() &&
+                children.size + managed.size > 0 && managed.all { it.finishedManaged } &&
                 children.all { it.str("status") == "completed" }
         lastCount = running
         if (flash) {
@@ -88,12 +90,12 @@ fun SubagentDock(
             "running" -> "$running 个运行中"
             "error" -> "$failed 个失败"
             "completed" -> "已完成"
-            else -> "子代理 · ${children.size}"
+            else -> "子代理 · ${children.size + managed.size}"
         }
     val maxWidth = (LocalConfiguration.current.screenWidthDp / 2 - 48).coerceAtLeast(96).dp
     val motion = LocalMotion.current
     AnimatedVisibility(
-        children.isNotEmpty(),
+        children.isNotEmpty() || managed.isNotEmpty(),
         modifier = modifier,
         enter = if (motion) fadeIn() + scaleIn(initialScale = .9f) else EnterTransition.None,
         exit = if (motion) fadeOut() else ExitTransition.None,
@@ -125,11 +127,11 @@ fun SubagentDock(
             )
         }
     }
-    if (state.visible) SubagentPanel(m, parent, state, children)
+    if (state.visible) key(uid, id, client) { SubagentPanel(m, parent, state, children, managed) }
 }
 
 @Composable
-private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, children: List<Json>) {
+private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, children: List<Json>, managed: List<Json>) {
     val client = m.daemon
     val selected = state.selected
     val record = state.find(selected)
@@ -150,16 +152,7 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                 Hint("离线 · 状态可能已变化", Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
             else if (state.failure)
                 Hint("子代理列表同步失败，可点刷新重试", Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-            if (children.isEmpty() && !state.loading) Empty(I.AccountTree, "暂无子代理")
-            LazyColumn(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = (LocalConfiguration.current.screenHeightDp * .68f).dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
-            ) {
-                items(children, key = { it.id }) { child ->
-                    ChildLine(state, child, client != null)
-                }
-            }
+            ChildDirectory(m, parent, children, managed)
         } else
             key(selected) {
                 val child = record ?: json("id" to selected, "title" to selected)
@@ -242,7 +235,7 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
 }
 
 @Composable
-private fun ChildLine(state: Subagents, child: Json, online: Boolean) {
+internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Composable () -> Unit) {
     val nested = state.find(child.str("parentSubagentId"))
     Row(
         Modifier.fillMaxWidth()
@@ -276,6 +269,7 @@ private fun ChildLine(state: Subagents, child: Json, online: Boolean) {
                 )
             ChildProgress(state, child, online)
         }
+        end()
         Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
     }
 }
@@ -346,7 +340,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
         }
     val list = rememberLazyListState()
     LaunchedEffect(client, log, state.detailRevision) {
-        if (client != null) state.loadHistory(client)
+        if (client != null && TrackAccess(m.info).provider) state.loadHistory(client)
     }
     LaunchedEffect(log.needsRefresh, log.loading, client) {
         if (client != null && log.needsRefresh && !log.loading) {
@@ -384,7 +378,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                 item("older") {
                     LinkButton(
                         onClick = { scope.launch { client?.let { state.loadHistory(it, true) } } },
-                        enabled = client != null && !log.loading,
+                        enabled = client != null && TrackAccess(m.info).provider && !log.loading,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(

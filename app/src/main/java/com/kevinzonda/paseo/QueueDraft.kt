@@ -1,0 +1,68 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+
+/** Owned by one conversation. A withdraw may finish after its sheet or chat has gone away. */
+internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) {
+    var editor by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
+    var staged by mutableStateOf<Json?>(null)
+    var withdrawing by mutableStateOf(false)
+    var restored by mutableStateOf(false)
+    var recovered by mutableStateOf<Json?>(null)
+        private set
+
+    fun empty() = editor.text.isEmpty() && files.isEmpty() && staged == null
+
+    fun receive(reply: Json, agent: String, message: String) {
+        check(reply.str("agentId") == agent && reply.str("messageId") == message) { "队列响应不匹配" }
+        check(reply.opt("withdrawn") == true) { "消息已开始发送或已不在队列中，草稿未更改" }
+        val item = reply.obj("item")
+        check(item.id == message && item.opt("text") is String) { "主机未返回可编辑的消息" }
+        recovered = item
+        restore()
+    }
+
+    // Input from another window or keyboard may have arrived during the request.
+    fun restore() {
+        val item = recovered ?: return
+        if (!empty()) return
+        val text = item.getString("text")
+        editor = TextFieldValue(text, TextRange(text.length))
+        files.addAll(item.rows("attachments").map { PendingFile.Remote(it) })
+        staged = item.optJSONObject("providerSwitch")
+        recovered = null
+        restored = true
+    }
+}
+
+internal fun Json.canSwitchTo() =
+    str("provider").isNotBlank() && optBoolean("enabled", true) && str("status") == "ready"
+
+internal fun Json.withSwitchSetting(tab: String, id: String): Json =
+    Json(toString()).apply {
+        when (tab) {
+            "mode" -> put("modeId", id)
+            "thinking" -> put("thinkingOptionId", id)
+            "model" -> {
+                put("model", id)
+                remove("thinkingOptionId")
+            }
+        }
+    }
+
+/** Switches and ordinary sends are distinct RPCs. Only a queue request can set behavior on a switch. */
+internal fun composerRequest(fields: Json, features: Json, behavior: String, staged: Json?): String {
+    if (behavior == "queue") {
+        check(features.opt("agentMessageQueue") == true) { "主机不支持消息排队，请等待当前任务结束" }
+    }
+    if (staged == null || behavior == "queue") fields.put("activeTurnBehavior", behavior)
+    if (staged == null) return "send_agent_message_request"
+    check(features.opt("providerSwitching") == true) { "主机不支持切换提供方，请取消切换或更新主机" }
+    check(staged.str("provider").isNotBlank()) { "请选择提供方" }
+    for (field in listOf("provider", "model", "modeId", "thinkingOptionId", "providerOptions")) {
+        if (staged.has(field)) fields.put(field, staged.get(field))
+    }
+    return "agent.provider.switch.request"
+}

@@ -196,7 +196,13 @@ internal class OfflineStore(
     fun clear(host: String) {
         val dir = root(host)
         dir.listFiles()?.forEach { Files.deleteIfExists(it.toPath()) }
-        Files.deleteIfExists(dir.toPath())
+        try {
+            Files.deleteIfExists(dir.toPath())
+        } catch (e: java.nio.file.DirectoryNotEmptyException) {
+            // On Windows a file can be pending deletion after it left the directory listing.
+            // An empty host folder contains no cache. Never hide a surviving entry.
+            if (dir.list()?.isEmpty() != true) throw e
+        }
     }
 
     private companion object {

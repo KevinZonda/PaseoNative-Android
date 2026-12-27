@@ -1,0 +1,115 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, managed: List<Json>) {
+    val state = m.subagents
+    val client = m.daemon
+    val access = TrackAccess(m.info)
+    val server = m.info.str("serverId")
+    val id = parent.id
+    val scope = rememberCoroutineScope()
+    val done = finishedChildren(managed, children, access)
+    var archive by remember { mutableStateOf<ChildSelection?>(null) }
+    var detach by remember { mutableStateOf<Json?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    fun valid() = client != null && client === m.daemon && m.agentId == id &&
+        m.page == Page.Chat && m.workspaceId == parent.str("workspaceId")
+    fun current() = finishedChildren(
+        m.agents.filter { it.managedChild(server, id) }, state.all, TrackAccess(m.info)
+    )
+    fun execute(block: suspend (Daemon) -> String) {
+        if (client == null || !valid() || busy) return
+        busy = true
+        message = ""
+        scope.launch {
+            try {
+                message = block(client)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = e.message ?: "操作失败"
+            } finally {
+                busy = false
+                if (valid()) state.refresh()
+            }
+        }
+    }
+    if (busy) Spinner(Modifier.padding(18.dp).size(20.dp), strokeWidth = 2.dp)
+    else if (client != null && done.size > 0)
+        LinkButton({ archive = done }, Modifier.padding(horizontal = 10.dp)) {
+            Text("归档已结束的子代理（${done.size}）")
+        }
+    if (message.isNotBlank()) Hint(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    if (children.isEmpty() && managed.isEmpty() && !state.loading) Empty(I.AccountTree, "暂无子代理")
+    LazyColumn(
+        Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .62f).dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
+    ) {
+        items(managed, key = { "managed/${it.id}" }) { child ->
+            val waiting = child.optInt("waitingOn", 0) > 0 || child.obj("backgroundWork").optInt("count", 0) > 0
+            val status = if (client != null && !child.busy && waiting) "等待任务"
+                else navigationStatusLabel(navigationStatus(child, client != null))
+            Line(I.AccountTree, child.title, "$status · ${child.cwd}", end = {
+                if (client != null && !busy) Row {
+                    if (access.detach) Action(I.CallSplit, "分离 ${child.title}") { detach = child }
+                    if (child.id in done.managed)
+                        Action(I.Archive, "归档 ${child.title}") {
+                            archive = ChildSelection(listOf(child.id), emptyList())
+                        }
+                }
+            }) { if (!busy) m.open(child) }
+        }
+        items(children, key = { "provider/${it.id}" }) { child ->
+            ChildLine(state, child, client != null) {
+                if (client != null && !busy && child.id in done.provider)
+                    Action(I.Archive, "归档 ${child.childTitle}") {
+                        archive = ChildSelection(emptyList(), listOf(child.id))
+                    }
+            }
+        }
+    }
+
+    archive?.let { selection ->
+        Confirm("归档 ${selection.size} 个子代理？", "仅归档已结束的子代理，仍在运行或等待任务的会跳过。",
+            { archive = null }, "归档") {
+            execute { c ->
+                archiveChildren(id, server, selection, ::current, { type, args ->
+                    if (!valid()) throw CancellationException()
+                    c.rpc(type, args).also { if (!valid()) throw CancellationException() }
+                }) { child, isManaged ->
+                    if (isManaged) m.removeAgent(child)
+                    else state.accept(json("kind" to "remove", "parentAgentId" to id, "subagentId" to child))
+                }
+            }
+        }
+    }
+    detach?.let { child ->
+        Confirm("分离子代理？", "“${child.title}”将脱离父会话，作为独立会话打开。",
+            { detach = null }, "分离并打开") {
+            execute { c ->
+                val args = json("agentId" to child.id)
+                val fresh = c.rpc("fetch_agent_request", args).obj("agent")
+                check(valid() && TrackAccess(m.info).detach && fresh.id == child.id &&
+                    fresh.managedChild(server, id)) { "父会话已更改，请刷新重试" }
+                val reply = c.rpc("agent.detach.request", json("agentId" to child.id))
+                check(reply.str("agentId") == child.id && reply.optBoolean("accepted")) { "主机未确认分离" }
+                if (valid()) {
+                    m.open(fresh)
+                    m.reloadAgent(child.id)
+                }
+                "已分离"
+            }
+        }
+    }
+}

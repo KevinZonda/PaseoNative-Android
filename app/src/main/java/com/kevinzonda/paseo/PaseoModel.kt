@@ -67,11 +67,18 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             Pair<String, String>,
             androidx.compose.runtime.snapshots.SnapshotStateList<PendingFile>,
         >()
-    internal val attachments
-        get() = filesFor("agent/$agentId")
+    private val queueDrafts = mutableMapOf<Conversation, QueueDraft>()
+
+    internal fun queueDraft(key: Conversation) =
+        queueDrafts.getOrPut(key) {
+            val text = runCatching { storage.load("draft/${key.host}/${key.agent}") }.getOrDefault("")
+            QueueDraft(text, mutableStateListOf())
+        }
 
     internal fun hasPendingFiles(agent: String) =
-        filesByChat[active?.uid.orEmpty() to "agent/$agent"]?.isNotEmpty() == true
+        queueDrafts.any { (key, draft) ->
+            key.host == active?.uid && key.agent == agent && draft.files.isNotEmpty()
+        }
 
     internal fun filesFor(key: String) =
         filesByChat.getOrPut(active?.uid.orEmpty() to key) { mutableStateListOf() }
@@ -267,7 +274,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         purge(uid)
     }
 
-    private fun removeAgent(id: String) {
+    internal fun removeAgent(id: String) {
         notices.resolved(id, "")
         tabs.removeAgent(id)
         discardFiles("agent/$id")
@@ -421,6 +428,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun removeHost(host: Host) {
         notices.removeHost(host.uid)
         filesByChat.keys.removeAll { it.first == host.uid }
+        queueDrafts.keys.removeAll { it.host == host.uid }
         if (host.uid == active?.uid) disconnect()
         forgetNavigationHost(this, host.uid)
         hosts = hosts.filterNot { it.uid == host.uid }
@@ -472,6 +480,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     refresh(c, true)
                     rich.refused = false
                     daemon = c
+                    if (TrackAccess(hello).live) launch { c.tracks.subscribe(c) }
                     saveDirectory()
                     retry = 0
                     status = "已连接"
@@ -606,6 +615,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         when (type) {
             "terminal_stream_exit" -> tabs.exited(p.str("terminalId"))
             "agent.provider_subagents.update" -> subagents.accept(p)
+            "agent.background_work.update", "heartbeat.live.update" -> daemon?.tracks?.accept(type, p)
             "checkout_diff_update" -> explorer.feed?.accept(p)
             "usage.list_reports.update" -> {
                 val report = p.obj("report")
@@ -859,11 +869,13 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         images: JSONArray,
         attachments: JSONArray,
         behavior: String,
+        staged: Json? = null,
         success: () -> Unit,
     ) {
         val id = agentId
         val conversation = openedKey
-        if (sending || id.isBlank() || daemon == null || loading) return
+        val c = daemon ?: return
+        if (sending || id.isBlank() || loading) return
         sending = true
         act {
             try {
@@ -872,12 +884,25 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         "agentId" to id,
                         "messageId" to "msg_" + uuid().replace("-", ""),
                         "text" to text,
-                        "activeTurnBehavior" to behavior,
                         "attachments" to attachments.takeIf { it.length() > 0 },
                         "images" to images.takeIf { it.length() > 0 },
                     )
-                val p = client().rpc("send_agent_message_request", fields, 90000)
-                check(p.optBoolean("accepted", true)) { "主机未接收消息" }
+                val type = composerRequest(fields, info.obj("features"), behavior, staged)
+                val p = try {
+                    c.rpc(type, fields, 90000)
+                } catch (e: Exception) {
+                    // A turn can fail to start after the host has committed the switch.
+                    if (staged != null && daemon === c && e !is CancellationException) reloadAgent(id)
+                    throw e
+                }
+                if (daemon !== c) return@act
+                check(p.str("agentId") == id && p.opt("accepted") == true) { "主机未接收消息" }
+                if (staged != null) {
+                    val updated = p.optJSONObject("agent")
+                    if (p.str("deliveryStatus") != "queued") {
+                        if (updated?.id == id) upsert(updated) else reloadAgent(id)
+                    }
+                }
                 if (conversation != null && openedKey == conversation && attachments.length() > 0) {
                     sentDocuments.accept(fields.str("messageId"), attachments.objects())
                     scheduleSave()
