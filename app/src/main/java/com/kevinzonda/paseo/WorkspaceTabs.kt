@@ -192,9 +192,13 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun newDraft() {
         rememberReturn()
+        val recent = m.agent ?: m.agents
+            .filter { it.str("workspaceId") == m.workspaceId && it.str("archivedAt").isBlank() }
+            .maxByOrNull { it.str("updatedAt") }
         val data =
             json(
-                "provider" to m.agent?.str("provider"),
+                "provider" to recent?.str("provider"),
+                "preferredModel" to recent?.str("model"),
                 "fork" to m.forkContext,
                 "message" to uuid(),
             )

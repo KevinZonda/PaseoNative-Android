@@ -135,6 +135,7 @@ private fun Modifier.panelGestures(
     left: Float,
     right: Float,
     exclusion: PanelExclusion,
+    filesEnabled: Boolean,
 ): Modifier {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -142,7 +143,7 @@ private fun Modifier.panelGestures(
     val start = edge.getLeft(density, LayoutDirection.Ltr)
     val end = edge.getRight(density, LayoutDirection.Ltr)
     val bottom = edge.getBottom(density)
-    return pointerInput(state, left, right, start, end, bottom) {
+    return pointerInput(state, left, right, start, end, bottom, filesEnabled) {
         val slop = max(15.dp.toPx(), viewConfiguration.touchSlop)
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -184,7 +185,8 @@ private fun Modifier.panelGestures(
                             when {
                                 state.isOpen -> state.side
                                 delta.x > 0 -> PanelSide.Sessions
-                                else -> PanelSide.Files
+                                filesEnabled -> PanelSide.Files
+                                else -> break
                             }
                         origin = state.offset
                         width = if (side == PanelSide.Sessions) left else right
@@ -219,6 +221,7 @@ internal fun SidePanel(
     drawerContent: @Composable () -> Unit,
     drawerState: SidePanelState,
     filesContent: @Composable () -> Unit,
+    filesEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -247,8 +250,9 @@ internal fun SidePanel(
         val rightPx = with(density) { right.toPx() }
         val locked = editor.value && files
         val gesture = if (wide || locked) Modifier else
-            Modifier.panelGestures(drawerState, leftPx, rightPx, exclusion)
-        LaunchedEffect(wide) {
+            Modifier.panelGestures(drawerState, leftPx, rightPx, exclusion, filesEnabled)
+        LaunchedEffect(wide, filesEnabled) {
+            if (!filesEnabled && drawerState.target == PanelSide.Files) drawerState.close()
             if (wide && drawerState.target == PanelSide.Sessions) drawerState.close()
         }
         CompositionLocalProvider(LocalPanelExclusion provides exclusion) {

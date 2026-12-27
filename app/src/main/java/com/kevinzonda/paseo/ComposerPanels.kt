@@ -148,11 +148,15 @@ internal fun UsageLine(label: String, value: String, modifier: Modifier = Modifi
     }
 }
 
-internal class ComposerModel(val agent: Json, provider: Json?, val staged: Json? = null) {
+internal class ComposerModel(
+    val agent: Json,
+    provider: Json?,
+    val staged: Json? = null,
+    val models: List<Json> = provider?.rows("models").orEmpty(),
+) {
     private val target = staged ?: agent
     val providerId = target.str("provider")
     val providerLabel = provider?.str("label", providerId) ?: providerId
-    val models = provider?.rows("models").orEmpty()
     val modelId = target.str("model")
     val selected =
         if (staged != null && modelId.isBlank()) models.find { it.optBoolean("isDefault") }
@@ -177,6 +181,45 @@ internal fun ModelPanel(
     close: () -> Unit,
     draft: QueueDraft,
 ) {
+    val active = m.daemon
+    ModelSettings(config, tab, switch, close,
+        allowSwitch = m.info.obj("features").opt("providerSwitching") == true,
+        refresh = { m.loadProviders(config.agent.cwd) },
+    ) { currentTab, id ->
+        close()
+        if (
+            active == null ||
+                active !== m.daemon ||
+                m.agentId != config.agent.id ||
+                m.sending || m.uploading || draft.withdrawing || draft.staged !== config.staged ||
+                m.loading
+        )
+            return@ModelSettings
+        if (config.staged != null) {
+            draft.staged = config.staged.withSwitchSetting(currentTab, id)
+            return@ModelSettings
+        }
+        val args = json("expectedProvider" to config.providerId)
+        when (currentTab) {
+            "mode" -> m.agentAction("set_agent_mode_request", args.put("modeId", id))
+            "thinking" ->
+                m.agentAction("set_agent_thinking_request", args.put("thinkingOptionId", id))
+            else -> m.agentAction("set_agent_model_request", args.put("modelId", id))
+        }
+    }
+}
+
+@Composable
+internal fun ModelSettings(
+    config: ComposerModel,
+    tab: String,
+    switch: (String) -> Unit,
+    close: () -> Unit,
+    allowSwitch: Boolean,
+    refresh: () -> Unit,
+    profile: @Composable () -> Unit = {},
+    apply: (String, String) -> Unit,
+) {
     val modes = config.modes
     val thoughts = config.thinking
     val available =
@@ -198,30 +241,6 @@ internal fun ModelPanel(
             "thinking" -> thoughts
             else -> config.models.filter { it.optBoolean("isSelectable", true) }
         }
-    val active = m.daemon
-    fun apply(id: String) {
-        close()
-        if (
-            active == null ||
-                active !== m.daemon ||
-                m.agentId != config.agent.id ||
-                m.sending || m.uploading || draft.withdrawing || draft.staged !== config.staged ||
-                m.loading ||
-                id == current
-        )
-            return
-        if (config.staged != null) {
-            draft.staged = config.staged.withSwitchSetting(currentTab, id)
-            return
-        }
-        val args = json("expectedProvider" to config.providerId)
-        when (currentTab) {
-            "mode" -> m.agentAction("set_agent_mode_request", args.put("modeId", id))
-            "thinking" ->
-                m.agentAction("set_agent_thinking_request", args.put("thinkingOptionId", id))
-            else -> m.agentAction("set_agent_model_request", args.put("modelId", id))
-        }
-    }
     Sheet(ui("模型与权限"), close) {
         Row(
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
@@ -233,9 +252,10 @@ internal fun ModelPanel(
                 Modifier.weight(1f).padding(start = 8.dp),
                 fontWeight = FontWeight.Medium,
             )
-            if (m.info.obj("features").opt("providerSwitching") == true)
+            if (allowSwitch)
                 LinkButton(onClick = { switch("provider") }) { Text(ui("切换提供方"), color = accent) }
         }
+        profile()
         if (available.size > 1) {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp)
                 .background(palette.outlineVariant.copy(alpha = .55f)))
@@ -264,9 +284,11 @@ internal fun ModelPanel(
             }
         }
         if (values.isEmpty())
-            Line(I.Refresh, ui("重新检测模型"), ui("主机还没有返回可选模型"), end = {}) { m.loadProviders(config.agent.cwd) }
-        key(active, config.agent.id, config.providerId, currentTab) {
-            ModelChoices(values, current, ::apply)
+            Line(I.Refresh, ui("重新检测模型"), ui("主机还没有返回可选模型"), end = {}) { refresh() }
+        key(config.agent.id, config.providerId, currentTab) {
+            ModelChoices(values, current) { id ->
+                if (id == current) close() else apply(currentTab, id)
+            }
         }
     }
 }

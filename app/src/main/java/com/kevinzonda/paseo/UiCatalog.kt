@@ -1750,6 +1750,7 @@ private val english = buildMap {
     put("选择工作树", "Choose worktree")
     put("选择提供方", "Choose provider")
     put("选择模型", "Choose model")
+    put("选择工作区", "Choose workspace")
     put("选择项目", "Choose project")
     put("通知", "Notifications")
     put("邀请二维码", "Invite QR code")

@@ -46,7 +46,8 @@ internal fun Composer(
     val state = remember(route) { m.queueDraft(route) }
     var editor by state::editor
     val draft = editor.text
-    val focus = remember { FocusRequester() }
+    val input = rememberComposerInput(key)
+    val focus = input.focus
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     fun current() = host == m.active?.uid && a.id == m.agentId && route.workspace == m.workspaceId
@@ -83,8 +84,6 @@ internal fun Composer(
         }
     }
     var menu by remember { mutableStateOf("") }
-    var expanded by rememberSaveable(key) { mutableStateOf(false) }
-    var filesOpen by rememberSaveable(key) { mutableStateOf(false) }
     var restored by rememberSaveable(key) { mutableStateOf(false) }
     val files = state.files
     val online = m.daemon != null && !m.loading
@@ -109,21 +108,7 @@ internal fun Composer(
         if (state.restored && current()) {
             state.restored = false
             restored = true
-            filesOpen = files.isNotEmpty()
-            focus.requestFocus()
-            keyboard?.show()
-        }
-    }
-    val collapse = remember(key, expanded, filesOpen) { BackMotion() }
-    collapse.HandleBack(expanded || filesOpen, finish = true) {
-        if (filesOpen) filesOpen = false else expanded = false
-    }
-    var picking by rememberSaveable(key) { mutableStateOf(false) }
-    var restoreIme by rememberSaveable(key) { mutableStateOf(false) }
-    val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(picking, restoreIme) {
-        if (!picking && restoreIme && current()) {
-            restoreIme = false
+            input.filesOpen = files.isNotEmpty()
             focus.requestFocus()
             keyboard?.show()
         }
@@ -197,8 +182,8 @@ internal fun Composer(
                     }
                     files.removeAll(attached)
                     if (current()) {
-                        filesOpen = false
-                        expanded = false
+                        input.filesOpen = false
+                        input.expanded = false
                         if (!receipt.queued && choice != ComposerAction.QUEUE) scroll()
                     }
                 }
@@ -212,6 +197,107 @@ internal fun Composer(
         }
     }
     val close = { menu = "" }
+    ComposerSurface(
+        m, backdrop, modifier, input, editor, { editor = it }, files,
+        config.providerId, config.label, online, waiting,
+        current = { current() && !m.sending && !m.uploading },
+        openModel = { menu = "model" },
+        agentId = a.id, cwd = a.cwd, uploading = m.uploading,
+        reserved = (if (delivery.visible) 38.dp else 0.dp) +
+            (if (state.recovered != null || staged != null) 42.dp else 0.dp),
+        notices = { resize ->
+            Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
+                DeliveryBubble(m, queue, delivery, !waiting && matches && online, ::send)
+            }
+            Box(resize) {
+                if (state.recovered != null || staged != null)
+                    QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
+            }
+        },
+    ) { iconSize ->
+        key(route, providerId) {
+            ComposerSendControls(
+                action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
+                iconSize, ::send,
+                unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
+            ) {
+                ComposerMeter(meter, iconSize) { menu = "usage" }
+            }
+        }
+    }
+    if (!online) {
+        LaunchedEffect(Unit) { close() }
+        return
+    }
+    when (menu) {
+        "usage" -> UsageDetails(m, a, close)
+        "model",
+        "mode",
+        "thinking" -> ModelPanel(m, config, menu, { menu = it }, close, state)
+        "provider" -> SwitchProviderSheet(m, route, state, a, close)
+    }
+}
+
+internal class ComposerInput(
+    val focus: FocusRequester,
+    expanded: MutableState<Boolean>,
+    filesOpen: MutableState<Boolean>,
+) {
+    var expanded by expanded
+    var filesOpen by filesOpen
+}
+
+@Composable
+internal fun rememberComposerInput(key: String): ComposerInput {
+    val expanded = rememberSaveable(key) { mutableStateOf(false) }
+    val filesOpen = rememberSaveable(key) { mutableStateOf(false) }
+    return remember(key) { ComposerInput(FocusRequester(), expanded, filesOpen) }
+}
+
+// Drafts and live chats share the editor and picker. Only a live chat owns a queue and agent commands.
+@Composable
+internal fun ComposerSurface(
+    m: PaseoModel,
+    backdrop: CouiBackdrop,
+    modifier: Modifier,
+    input: ComposerInput,
+    editor: TextFieldValue,
+    change: (TextFieldValue) -> Unit,
+    files: MutableList<PendingFile>,
+    providerId: String,
+    modelLabel: String,
+    online: Boolean,
+    waiting: Boolean,
+    current: () -> Boolean,
+    openModel: () -> Unit,
+    cwd: String,
+    agentId: String = "",
+    editable: Boolean = true,
+    uploading: Boolean = false,
+    reserved: Dp = 0.dp,
+    notices: @Composable (Modifier) -> Unit = {},
+    actions: @Composable RowScope.(Dp) -> Unit,
+) {
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val draft = editor.text
+    val focus = input.focus
+    var expanded by input::expanded
+    var filesOpen by input::filesOpen
+    val collapse = remember(input, expanded, filesOpen) { BackMotion() }
+    collapse.HandleBack(expanded || filesOpen, finish = true) {
+        if (filesOpen) filesOpen = false else expanded = false
+    }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var restoreIme by rememberSaveable { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(picking, restoreIme) {
+        if (!picking && restoreIme && current()) {
+            restoreIme = false
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -223,19 +309,21 @@ internal fun Composer(
         val short = maxHeight < 300.dp
         val compact = maxWidth < 340.dp
         val iconSize = if (compact) 38.dp else 44.dp
-        val attachmentRow = files.isNotEmpty() || m.uploading
+        val attachmentRow = (editable && files.isNotEmpty()) || uploading
         val attachmentHeight =
             when {
                 !attachmentRow -> 0.dp
                 filesOpen && !short -> 105.dp - 63.dp * collapse.progress
                 else -> 42.dp
             }
-        val banner = state.recovered != null || staged != null
         val room =
-            (maxHeight - (if (delivery.visible) 38.dp else 0.dp) - attachmentHeight - (if (banner) 42.dp else 0.dp) -
+            (maxHeight - reserved - attachmentHeight -
                 if (short) 68.dp else 182.dp).coerceAtLeast(32.dp)
         val token =
-            if (online && editor.selection.collapsed) composerToken(draft, editor.selection.start)
+            if (online && editable && editor.selection.collapsed)
+                composerToken(draft, editor.selection.start)?.takeIf {
+                    if (it.command) agentId.isNotBlank() else cwd.isNotBlank()
+                }
             else null
         val suggestionHeight =
             if (token != null) (room - 40.dp).coerceIn(0.dp, if (short) 42.dp else 126.dp) else 0.dp
@@ -267,16 +355,10 @@ internal fun Composer(
                     vertical = if (short) 4.dp else 7.dp,
                 )
         ) {
-            Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
-                DeliveryBubble(m, queue, delivery, !waiting && matches && online, ::send)
-            }
-            Box(resize) {
-                if (banner)
-                    QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
-            }
-            ComposerFiles(
+            notices(resize)
+            if (editable) ComposerFiles(
                 files,
-                m.uploading,
+                uploading,
                 filesOpen,
                 short,
                 waiting,
@@ -288,9 +370,9 @@ internal fun Composer(
             }
             Box(resize) {
                 if (token != null && suggestionHeight >= 33.dp)
-                    ComposerSuggestions(m, a, token, suggestionHeight) { choice ->
+                    ComposerSuggestions(m, agentId, cwd, token, suggestionHeight) { choice ->
                         val (value, caret) = token.replace(editor.text, choice)
-                        editor = TextFieldValue(value, TextRange(caret))
+                        change(TextFieldValue(value, TextRange(caret)))
                     }
             }
             Row(
@@ -300,11 +382,12 @@ internal fun Composer(
             ) {
                 BasicTextField(
                     editor,
-                    { m.notices.input(); editor = it },
+                    { m.notices.input(); change(it) },
                     Modifier.weight(1f)
                         .focusRequester(focus)
                         .padding(start = 9.dp, top = 5.dp, end = 4.dp)
                         .heightIn(min = minInput, max = maxInput),
+                    readOnly = !editable,
                     textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = 23.sp),
                     cursorBrush = SolidColor(accent),
                     maxLines = if (expanded) 20 else 6,
@@ -312,7 +395,11 @@ internal fun Composer(
                         Box {
                             if (draft.isEmpty())
                                 Text(
-                                    if (m.daemon == null) ui("写离线草稿…") else ui("输入消息，@文件，/命令"),
+                                    when {
+                                        m.daemon == null -> ui("写离线草稿…")
+                                        agentId.isEmpty() -> ui("你想完成什么？")
+                                        else -> ui("输入消息，@文件，/命令")
+                                    },
                                     color = muted,
                                     fontSize = 16.sp,
                                     lineHeight = 23.sp,
@@ -360,14 +447,14 @@ internal fun Composer(
                     }
                     Row(
                         Modifier.weight(1f)
-                            .tactile { if (!waiting) menu = "model" }
+                            .tactile { if (!waiting) openModel() }
                             .heightIn(min = iconSize)
                             .padding(horizontal = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ProviderIcon(config.providerId, size = 20.dp, tint = muted)
+                        ProviderIcon(providerId, size = 20.dp, tint = muted)
                         Text(
-                            config.label,
+                            modelLabel,
                             Modifier.weight(1f, fill = false).padding(start = 5.dp),
                             fontWeight = FontWeight.Medium,
                             fontSize = if (compact) 14.sp else 15.sp,
@@ -376,15 +463,7 @@ internal fun Composer(
                         )
                         Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                     }
-                    key(route, providerId) {
-                        ComposerSendControls(
-                            action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
-                            iconSize, ::send,
-                            unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
-                        ) {
-                            ComposerMeter(meter, iconSize) { menu = "usage" }
-                        }
-                    }
+                    actions(iconSize)
                 }
         }
     }
@@ -396,23 +475,12 @@ internal fun Composer(
         ) { selected, captures ->
             val before = files.toList()
             val batch = context.stageAttachments(before, selected, captures)
-            check(current() && files.toList() == before && !m.sending && !m.uploading) {
+            check(current() && files.toList() == before) {
                 ui("会话已更改，请重新选择")
             }
             files.addAll(batch)
             filesOpen = true
         }
-    }
-    if (!online) {
-        LaunchedEffect(Unit) { close() }
-        return
-    }
-    when (menu) {
-        "usage" -> UsageDetails(m, a, close)
-        "model",
-        "mode",
-        "thinking" -> ModelPanel(m, config, menu, { menu = it }, close, state)
-        "provider" -> SwitchProviderSheet(m, route, state, a, close)
     }
 }
 
@@ -539,7 +607,7 @@ private fun ComposerSendControls(
 }
 
 @Composable
-private fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() -> Unit)?, send: () -> Unit) {
+internal fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() -> Unit)?, send: () -> Unit) {
     val enabled = action != ComposerAction.BUSY && action != ComposerAction.EMPTY
     val ms = if (LocalMotion.current) PaseoMotion.Fade else 0
     val bg by
@@ -631,7 +699,8 @@ private data class Suggestion(
 @Composable
 private fun ComposerSuggestions(
     m: PaseoModel,
-    a: Json,
+    agentId: String,
+    cwd: String,
     token: ComposerToken,
     maxHeight: Dp,
     choose: (String) -> Unit,
@@ -639,13 +708,13 @@ private fun ComposerSuggestions(
     val c = m.daemon ?: return
     val (command, query) = token.command to token.query
     val request = if (command) "" else query
-    var rows by remember(c, a.id, command, request) { mutableStateOf(listOf<Suggestion>()) }
-    LaunchedEffect(c, a.id, command, request) {
+    var rows by remember(c, agentId, cwd, command, request) { mutableStateOf(listOf<Suggestion>()) }
+    LaunchedEffect(c, agentId, cwd, command, request) {
         delay(150)
         try {
             rows =
                 if (command)
-                    c.rpc("list_commands_request", json("agentId" to a.id)).rows("commands").map {
+                    c.rpc("list_commands_request", json("agentId" to agentId)).rows("commands").map {
                         val name = "/" + it.str("name").trimStart('/')
                         Suggestion(name, name, it.str("description"))
                     }
@@ -654,7 +723,7 @@ private fun ComposerSuggestions(
                         c.rpc(
                             "directory_suggestions_request",
                             json(
-                                "cwd" to a.cwd,
+                                "cwd" to cwd,
                                 "query" to query,
                                 "limit" to 12,
                                 "includeFiles" to true,
@@ -744,217 +813,5 @@ fun Options(
             close()
             choose(it)
         }
-    }
-}
-
-@Composable
-fun NewChat(m: PaseoModel) {
-    val tab = m.tabs.draft ?: return
-    key(tab.id) { DraftPage(m, tab) }
-}
-
-@Composable
-private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
-    val context = LocalContext.current
-    val files = remember(tab.id) { m.filesFor("draft/${tab.id}") }
-    var picking by rememberSaveable { mutableStateOf(false) }
-    var filesOpen by rememberSaveable { mutableStateOf(true) }
-    val data = remember(tab.draft) { tab.fields() }
-    fun update(key: String, value: Any?) = m.tabs.editDraft(tab.id, data.put(key, value))
-    val workspace = m.space.takeUnless { data.optBoolean("custom") }
-    val placement = DraftPlacement(workspace, data, m.info)
-    val providerRoot = placement.cwd.ifBlank { placement.root }.takeIf { placement.hasProject || workspace != null }
-    val registering = remember(m.daemon) { mutableStateOf(false) }
-    val title = data.optString("title")
-    val prompt = data.optString("prompt")
-    val providerId = data.str("provider")
-    val modelId = data.str("model")
-    val modeId = data.str("mode")
-    val thinkingId = data.str("thinking")
-    var menu by remember { mutableStateOf("") }
-    val busy = m.tabs.submitting
-    val fork = data.optJSONObject("fork")
-    DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
-    val available =
-        m.providers.filter { it.optBoolean("enabled", true) && it.str("status") != "unavailable" }
-    val provider = available.find { it.str("provider") == providerId }
-        ?: available.firstOrNull()?.takeUnless { data.has("profileHost") }
-    val profileIssue = profileUnavailable(data, provider, m.active?.uid)
-    val models = provider?.orderedModels().orEmpty()
-    val choices = provider?.rows("modes").orEmpty()
-    val selectedModel =
-        if (modelId.isBlank()) models.find { it.optBoolean("isDefault") }
-        else findComposerModel(models, modelId)
-    val thinking = selectedModel?.rows("thinkingOptions").orEmpty()
-    DisposableEffect(providerRoot, m.daemon) {
-        val load = m.daemon?.let { m.loadProviders(providerRoot) }
-        onDispose { load?.cancel() }
-    }
-    Screen(m, ui("新建会话"), buttons = { NavigationTabs(m) }) {
-        if (busy) {
-            BusyLine(Modifier.fillMaxWidth())
-            Hint(ui("正在创建会话…"), Modifier.padding(18.dp))
-            return@Screen
-        }
-        Form {
-            WorkspacePlacementForm(m, tab, placement, registering, ::update)
-            Section(ui("智能体"))
-            Panel {
-                DraftProfilePicker(m, tab, data, available, profileIssue)
-                Line(I.AutoAwesome, provider?.str("label", provider.str("provider")) ?: ui("选择提供方")) {
-                    menu = "provider"
-                }
-                Line(I.Memory, ui("模型"), selectedModel?.str("label", selectedModel.id) ?: ui("提供方默认")) {
-                    menu = "model"
-                }
-                if (thinking.isNotEmpty())
-                    Line(
-                        I.Psychology,
-                        ui("思考强度"),
-                        thinking.find { it.id == thinkingId }?.str("label", thinkingId) ?: ui("模型默认"),
-                    ) {
-                        menu = "thinking"
-                    }
-                Line(
-                    I.Shield,
-                    ui("权限模式"),
-                    choices.find { it.id == modeId }?.str("label", modeId) ?: ui("提供方默认"),
-                ) {
-                    menu = "mode"
-                }
-            }
-            if (fork != null)
-                Panel(Modifier.padding(top = 10.dp)) {
-                    Line(
-                        I.ForkRight,
-                        ui("沿用对话历史"),
-                        fork.str("title", m.agent?.title.orEmpty()),
-                        end = { Action(I.Close, ui("移除历史")) { update("fork", null) } },
-                    )
-                }
-            Section(ui("消息"))
-            Field(title, ui("会话标题（可选）")) { update("title", it) }
-            Field(prompt, ui("你想完成什么？"), Modifier.padding(vertical = 12.dp), multi = true) {
-                update("prompt", it)
-            }
-            ComposerFiles(files, false, filesOpen, false, busy, { filesOpen = !filesOpen }) {
-                files.remove(it)
-            }
-            if (files.size < FILE_LIMIT) Line(I.Add, ui("添加附件")) { picking = true }
-            Cta(
-                ui("创建并发送"),
-                !busy &&
-                    m.daemon != null &&
-                    provider != null &&
-                    profileIssue == null &&
-                    prompt.isNotBlank() &&
-                    placement.ready && !registering.value,
-            ) {
-                if (registering.value || m.tabs.submitting || m.tabs.draft?.id != tab.id) return@Cta
-                val c = m.daemon ?: return@Cta
-                m.tabs.submitting = true
-                m.tabs.flush()
-                m.act {
-                    try {
-                        val w = placement.resolve(c, tab.id, title) { m.daemon === c }
-                        check(m.daemon === c) { ui("连接已更改") }
-                        if (placement.mode != Placement.Current) {
-                            m.tabs.moveDraft(tab.id, w.id)
-                            m.refresh(c)
-                        }
-                        val config =
-                            json(
-                                "title" to title.ifBlank { null },
-                                "provider" to provider!!.str("provider"),
-                                "cwd" to w.cwd,
-                                "model" to modelId.ifBlank { null },
-                                "modeId" to
-                                    modeId.takeIf { selected -> choices.any { it.id == selected } },
-                                "thinkingOptionId" to
-                                    thinkingId.takeIf { selected ->
-                                        thinking.any { it.id == selected }
-                                    },
-                            )
-                        config.addProfileToLaunch(data, c.host.uid)
-                        val (images, docs) =
-                            m.prepareComposerFiles(
-                                files.toList(),
-                                context.contentResolver,
-                                m.info.obj("features").optBoolean("uploadedImageAttachments"),
-                                cwd = w.cwd,
-                            ) { name, mime, bytes ->
-                                check(m.daemon === c) { ui("连接已更改") }
-                                c.upload(name, mime, bytes)
-                            }
-                        if (fork != null) docs.put(fork)
-                        val request =
-                            json(
-                                "workspaceId" to w.id,
-                                "idempotencyKey" to tab.id,
-                                "clientMessageId" to data.str("message", tab.id),
-                                "labels" to Json(),
-                                "initialPrompt" to prompt,
-                                "config" to config,
-                                "images" to images.takeIf { it.length() > 0 },
-                                "attachments" to docs.takeIf { it.length() > 0 },
-                            )
-                        check(m.daemon === c) { ui("连接已更改") }
-                        val created =
-                            c.rpc("agent.create.request", request, 120000).getJSONObject("agent")
-                        if (c === m.daemon) {
-                            m.tabs.created(tab.id, created)
-                            if (m.agentId == created.id)
-                                m.sentDocuments.accept(
-                                    request.str("clientMessageId"),
-                                    docs.objects(),
-                                )
-                        }
-                    } finally {
-                        if (m.active?.uid == c.host.uid) m.tabs.submitting = false
-                    }
-                }
-            }
-        }
-    }
-    if (picking)
-        AttachmentPicker(
-            remaining = (FILE_LIMIT - files.size).coerceAtLeast(0),
-            glass = m.glass,
-            dismiss = { picking = false },
-        ) { selected, captures ->
-            val before = files.toList()
-            val batch = context.stageAttachments(before, selected, captures)
-            check(m.tabs.draft?.id == tab.id && files.toList() == before && !m.tabs.submitting) {
-                ui("草稿已切换，请重新选择")
-            }
-            files.addAll(batch)
-            filesOpen = true
-        }
-    val close = { menu = "" }
-    when (menu) {
-        "provider" ->
-            Sheet(ui("提供方"), close) {
-                ChoiceGroup {
-                    available.forEach { p ->
-                        val id = p.str("provider")
-                        ChoiceRow(p.str("label", id), id == provider?.str("provider"), p.str("status")) {
-                            if (id != providerId)
-                                m.tabs.editDraft(tab.id, data.withDraftProfile(null, "").put("provider", id))
-                            close()
-                        }
-                    }
-                }
-                Line(I.Refresh, ui("重新检测"), end = {}) {
-                    m.loadProviders(providerRoot)
-                    close()
-                }
-            }
-        "model" ->
-            Options(ui("模型"), models, selectedModel?.id ?: modelId, close) {
-                update("model", it)
-                update("thinking", "")
-            }
-        "mode" -> Options(ui("权限模式"), choices, modeId, close) { update("mode", it) }
-        "thinking" -> Options(ui("思考强度"), thinking, thinkingId, close) { update("thinking", it) }
     }
 }

@@ -28,12 +28,14 @@ import com.itos.coui.shape.CouiShape
 @Composable
 fun ChatIsland(
     m: PaseoModel,
-    a: Json,
+    a: Json?,
     backdrop: CouiBackdrop,
     progress: Float,
     onDrawer: () -> Unit,
     onTabs: () -> Unit,
     tabCount: Int,
+    draftTitle: String = "",
+    draftProject: String = "",
     actions: @Composable RowScope.() -> Unit,
 ) {
     val motion = LocalMotion.current
@@ -118,7 +120,7 @@ fun ChatIsland(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        a.title, Modifier.weight(1f, fill = false),
+                        a?.title ?: draftTitle.ifBlank { ui("新建会话") }, Modifier.weight(1f, fill = false),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -141,6 +143,8 @@ fun ChatIsland(
                 val host = m.active?.name.orEmpty()
                 val caption =
                     when {
+                        a == null -> listOf(draftProject, if (connected) host else ui("离线"))
+                            .filter(String::isNotBlank).distinct().joinToString(" · ")
                         !connected && cached > 0 -> ui("离线 · 缓存于 ") + cacheTime(cached)
                         !connected -> ui("离线 · 未缓存")
                         m.loading -> ui("正在同步…")

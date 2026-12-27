@@ -28,31 +28,33 @@ internal fun Json.prSummary() = json(
 )
 
 @Composable
-internal fun WorkspacePlacementForm(
+internal fun WorkspacePlacementSheet(
     m: PaseoModel,
     tab: WorkspaceTab,
     p: DraftPlacement,
     registering: MutableState<Boolean>,
+    initial: String,
+    close: () -> Unit,
     update: (String, Any?) -> Unit,
 ) {
     val t = p.target
     val mode = p.mode
     val managed = mode == Placement.Managed
     val client = m.daemon
-    var picker by remember(client, p.projectId, mode) { mutableStateOf("") }
+    var picker by remember(tab.id) { mutableStateOf(initial) }
     var adding by registering
-    val close = { picker = "" }
     fun move(id: String = "", target: Json? = null) {
         m.tabs.moveDraft(tab.id, id, target)
-        close()
+        if (id.isBlank() && target == null) picker = "options" else close()
     }
     fun choose(next: Placement) {
         update("placement", t.put("mode", next.name))
-        close()
+        if (next == Placement.Current || next == Placement.Directory) close()
+        else picker = "options"
     }
     val custom = p.workspace == null && !p.hasProject && !managed
     val canSelect = client != null && p.canManage
-    Panel {
+    if (picker == "options") Sheet(ui("在何处工作"), close) {
         val name = when {
             managed -> ui("无项目")
             mode == Placement.Current && p.workspace != null -> p.workspace.title
@@ -71,57 +73,58 @@ internal fun WorkspacePlacementForm(
         if (p.isPr && mode in p.choices)
             Line(I.Search, if (p.pr.has("number")) "#${p.pr.optInt("number")} ${p.pr.str("title")}"
                 else ui("搜索 PR"), p.pr.str("headRefName")) { picker = "pr" }
-    }
-    when {
-        !p.canManage && mode != Placement.Current -> Hint(ui("需要主机工作区管理权限才能新建工作区"))
-        mode !in p.choices || (custom && !p.canAdd) -> Hint(ui("当前主机不支持此选项，请重新选择工作区"))
-        custom -> {
-            val cwd = tab.fields().optString("cwd")
-            Field(cwd, ui("项目绝对路径"), Modifier.padding(top = 10.dp)) { update("cwd", it) }
-            Request(m, client, cwd, load = { c ->
-                delay(300)
-                c.rpc("directory_suggestions_request", json(
-                    "query" to cwd, "includeDirectories" to true, "includeFiles" to false, "limit" to 5,
-                ))
-            }) { result ->
-                result.values("directories").filter { it != cwd }.forEach { path ->
-                    Line(I.Folder, path) { update("cwd", path) }
-                }
-            }
-            if (adding) BusyLine()
-            else if (cwd.isNotBlank() && canSelect)
-                Line(I.Add, ui("添加项目并选择工作树"), ui("将此目录登记到主机项目列表")) {
-                    if (adding || m.tabs.submitting) return@Line
-                    adding = true
-                    m.act {
-                        try {
-                            val project = checkNotNull(client).rpc("project.add.request",
-                                json("cwd" to cwd.trim())).getJSONObject("project")
-                            val live = m.tabs.draft?.takeIf { it.id == tab.id }?.fields()
-                            if (m.daemon === client && !m.tabs.submitting && live != null &&
-                                live.str("cwd") == cwd && !live.has("placement"))
-                                move(target = project.projectTarget())
-                        } finally {
-                            adding = false
-                        }
+        when {
+            !p.canManage && mode != Placement.Current -> Hint(ui("需要主机工作区管理权限才能新建工作区"))
+            mode !in p.choices || (custom && !p.canAdd) -> Hint(ui("当前主机不支持此选项，请重新选择工作区"))
+            custom -> {
+                val cwd = tab.fields().optString("cwd")
+                Field(cwd, ui("项目绝对路径"), Modifier.padding(top = 10.dp)) { update("cwd", it) }
+                Request(m, client, cwd, load = { c ->
+                    delay(300)
+                    c.rpc("directory_suggestions_request", json(
+                        "query" to cwd, "includeDirectories" to true, "includeFiles" to false, "limit" to 5,
+                    ))
+                }) { result ->
+                    result.values("directories").filter { it != cwd }.forEach { path ->
+                        Line(I.Folder, path) { update("cwd", path) }
                     }
                 }
+                if (adding) BusyLine()
+                else if (cwd.isNotBlank() && canSelect)
+                    Line(I.Add, ui("添加项目并选择工作树"), ui("将此目录登记到主机项目列表")) {
+                        if (adding || m.tabs.submitting) return@Line
+                        adding = true
+                        m.act {
+                            try {
+                                val project = checkNotNull(client).rpc("project.add.request",
+                                    json("cwd" to cwd.trim())).getJSONObject("project")
+                                val live = m.tabs.draft?.takeIf { it.id == tab.id }?.fields()
+                                if (m.daemon === client && !m.tabs.submitting && live != null &&
+                                    live.str("cwd") == cwd && !live.has("placement"))
+                                    move(target = project.projectTarget())
+                            } finally {
+                                adding = false
+                            }
+                        }
+                    }
+            }
+            mode == Placement.Branch || mode == Placement.Checkout -> {
+                val label = if (p.newBranch) ui("基础分支") else ui("已有分支")
+                Line(I.Search, ui("搜索{0}", label)) { picker = "branch" }
+                Field(p.base, label) { update("placement", t.put("base", it)) }
+            }
         }
-        mode == Placement.Branch || mode == Placement.Checkout -> {
-            val label = if (p.newBranch) ui("基础分支") else ui("已有分支")
-            Line(I.Search, ui("搜索{0}", label)) { picker = "branch" }
-            Field(p.base, label) { update("placement", t.put("base", it)) }
-        }
+        if (p.newBranch && mode in p.choices)
+            Field(p.branch, ui("新分支名称"), Modifier.padding(top = 10.dp)) {
+                update("placement", t.put("branch", it))
+            }
+        if (mode in p.choices && (p.newBranch || p.isPr || mode == Placement.Checkout))
+            Hint(ui("将在新工作树中检出，可能执行项目初始化脚本。"), Modifier.padding(top = 10.dp))
+        if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
     }
-    if (p.newBranch && mode in p.choices)
-        Field(p.branch, ui("新分支名称"), Modifier.padding(top = 10.dp)) {
-            update("placement", t.put("branch", it))
-        }
-    if (mode in p.choices && (p.newBranch || p.isPr || mode == Placement.Checkout))
-        Hint(ui("将在新工作树中检出，可能执行项目初始化脚本。"), Modifier.padding(top = 10.dp))
-    if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
     when (picker) {
         "work" -> Sheet(ui("工作区"), close) {
+            if (!m.info.workspaceAccess("write")) Hint(ui("主机未授予工作区写入权限"))
             if (canSelect) {
                 if (Placement.Managed in p.choices)
                     Line(I.Add, ui("无项目"), ui("由主机分配独立目录")) {
@@ -170,7 +173,7 @@ internal fun WorkspacePlacementForm(
         }
         "branch", "pr" -> RefSearch(m, p, close) { field, selection ->
             update("placement", t.put(field, selection))
-            close()
+            picker = "options"
         }
     }
 }
