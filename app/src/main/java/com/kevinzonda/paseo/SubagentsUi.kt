@@ -302,7 +302,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
         if (following && !list.isScrollInProgress && rows.isNotEmpty()) list.requestScrollToItem(0)
     }
     val pin = rememberTranscriptPin(list) { following = !list.canScrollBackward }
-    val tailAnchor = log.cursor == null && rows.lastOrNull()?.hasDisclosure == true
+    val tailAnchor = log.cursor == null && rows.lastOrNull()?.needsTopAnchor == true
     TranscriptBox(modifier.fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize(),

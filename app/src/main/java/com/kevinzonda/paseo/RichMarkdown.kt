@@ -40,19 +40,26 @@ internal fun RichMarkdown(
     messageId: String,
     streaming: Boolean,
     modifier: Modifier = Modifier,
+    beforeStreamReflow: () -> Unit = {},
 ) = key(messageId) {
     val input by rememberUpdatedState(MdInput(text, streaming))
+    val pin by rememberUpdatedState(beforeStreamReflow)
     var page by remember { mutableStateOf<MdPage?>(null, referentialEqualityPolicy()) }
     LaunchedEffect(Unit) {
         var activeParser: RichMarkdownParser? = null
         snapshotFlow { input }.conflate().collect { next ->
+            val wasStreaming = activeParser != null
             val parser = activeParser ?: RichMarkdownParser { ensureActive() }
             // Finished history rows need the immutable projection only. Release the AST and
             // streaming text buffer as soon as the final snapshot arrives.
             activeParser = parser.takeIf { next.streaming }
             val updated = withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
             // Keep up during a burst of deltas, but never flash a discarded draft on retry.
-            if (input.text.startsWith(next.text)) page = updated
+            if (input.text.startsWith(next.text)) {
+                // Include the final render, which may resolve incomplete Markdown.
+                if (wasStreaming && page != null && page != updated) pin()
+                page = updated
+            }
             if (next.streaming) delay(if (next.text.length > 24_000) 90L else 40L)
         }
     }

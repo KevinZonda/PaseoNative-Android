@@ -125,11 +125,7 @@ private fun Conversation(
     val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
     val queue = rememberLiveQueue(m, a.id)
     val menu = remember { mutableStateOf("") }
-    val bottom by remember {
-        derivedStateOf {
-            list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 24
-        }
-    }
+    val bottom by remember(list) { derivedStateOf { !list.canScrollBackward } }
     val distance = with(density) { 40.dp.toPx() }
     val progress by
         remember(distance) {
@@ -148,7 +144,7 @@ private fun Conversation(
             }
         }
     val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
-    val tailAnchor = !m.older && rows.lastOrNull()?.hasDisclosure == true
+    val tailAnchor = !m.older && rows.lastOrNull()?.needsTopAnchor == true
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
     val running = a.busy && approvals.isEmpty() && !compacting

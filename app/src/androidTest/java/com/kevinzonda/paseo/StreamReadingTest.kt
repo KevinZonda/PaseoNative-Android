@@ -1,0 +1,120 @@
+package com.kevinzonda.paseo
+
+import android.app.Application
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class StreamReadingTest {
+    @get:Rule val compose = createComposeRule()
+    private val list = LazyListState()
+    private val positions = mutableListOf<Float>()
+    private var source by mutableStateOf("First\n\nSecond\n\nThird")
+    private var mounted by mutableStateOf(true)
+    private val height get() = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "reply" }?.size ?: 0
+
+    @After fun dispose() {
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+    }
+
+    private fun show(loneReply: Boolean = false) {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        compose.setContent {
+            if (!mounted) return@setContent
+            val pin = rememberTranscriptPin(list) {}
+            val row = streamRows(listOf(Entry("reply", json("type" to "assistant_message",
+                "text" to source), "turn", 1L))).single()
+            LazyColumn(
+                Modifier.size(310.dp, 460.dp), state = list, reverseLayout = true,
+                contentPadding = PaddingValues(top = 18.dp, bottom = 64.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
+            ) {
+                if (!loneReply) item("running") { Spacer(Modifier.height(40.dp)) }
+                item(row.id) { StreamMessage(model, row, running = true, listState = list, pin = pin) }
+                if (loneReply) {
+                    if (row.needsTopAnchor) item { Spacer(Modifier.height(0.dp)) }
+                } else {
+                    item("previous") {
+                        Spacer(Modifier.height(32.dp).onGloballyPositioned { positions.add(it.positionInRoot().y) })
+                    }
+                    item { Spacer(Modifier.height(800.dp)) }
+                }
+            }
+        }
+        // Wait for the three paragraphs to replace the single-line loading placeholder.
+        compose.waitUntil(5000) { height > with(compose.density) { 60.dp.roundToPx() } }
+        compose.waitForIdle()
+    }
+
+    private fun append(text: String, grows: Boolean = true) {
+        val before = compose.runOnIdle { height }
+        compose.runOnIdle { source += text }
+        compose.waitUntil(5000) { if (grows) height > before else height in 1 until before }
+        compose.waitForIdle()
+    }
+
+    private fun readAt(index: Int) {
+        show()
+        compose.runOnIdle { list.requestScrollToItem(index, 12) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(index, list.firstVisibleItemIndex)
+            val top = positions.last()
+            positions.clear()
+            positions.add(top)
+        }
+        // An unfinished link definition takes a line until its destination arrives.
+        append("\n\n[ref]:")
+        append(" https://example.org\n\n", grows = false)
+        append("Next paragraph")
+        compose.runOnIdle {
+            assertEquals("Previous message moved: $positions", 1, positions.distinct().size)
+        }
+    }
+
+    @Test fun slightScrollWithRunningIndicatorVisible() = readAt(0)
+
+    @Test fun readingInsideTheReply() = readAt(1)
+
+    @Test fun readingALongReplyWithNoOlderMessages() {
+        show(loneReply = true)
+        append("\n\nLong paragraph".repeat(32))
+        compose.runOnIdle { list.requestScrollToItem(0, 100) }
+        compose.waitForIdle()
+        fun top() = compose.runOnIdle { height - list.firstVisibleItemScrollOffset }
+        val initial = top()
+        append("\n\n[ref]:")
+        assertEquals(initial, top())
+        append(" https://example.org\n\n", grows = false)
+        assertEquals(initial, top())
+    }
+
+    @Test fun bottomFollowsNewLines() {
+        show()
+        compose.runOnIdle { list.requestScrollToItem(1, 12) }
+        compose.waitForIdle()
+        append("\n\nWhile reading")
+        compose.runOnIdle { list.requestScrollToItem(0) }
+        compose.waitForIdle()
+        val top = compose.runOnIdle { positions.last() }
+        append("\n\nNext paragraph")
+        compose.runOnIdle {
+            assertFalse(list.canScrollBackward)
+            assertTrue(positions.last() < top)
+        }
+    }
+}

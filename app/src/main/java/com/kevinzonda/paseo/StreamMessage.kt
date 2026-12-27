@@ -3,7 +3,6 @@ package com.kevinzonda.paseo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,8 +23,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-// A zero-height neighbor gives even the oldest disclosure an anchor.
-internal val StreamRow.hasDisclosure get() = type == "tool_call" || type == "reasoning"
+// Give a growing reply or disclosure an anchor even when it is the oldest row.
+internal val StreamRow.needsTopAnchor
+    get() = type == "tool_call" || type == "reasoning" || type == "assistant_message"
 
 // Both transcripts use reverseLayout. Anchor the item just above the changing row
 // at its existing bottom edge. The next measure walks backwards through the NEW
@@ -102,27 +102,6 @@ fun Message(m: PaseoModel, row: Entry) {
     else StreamMessage(m, StreamRow(listOf(row)))
 }
 
-// Reverse-layout keeps the bottom edge fixed when a reply grows. While the reader is
-// partway through that reply, compensate for appended lines. Never compete with a drag.
-@Composable
-private fun KeepReadingPosition(list: LazyListState, id: String) {
-    LaunchedEffect(list, id) {
-        var previous = 0
-        snapshotFlow {
-            if (list.isScrollInProgress || list.firstVisibleItemScrollOffset <= 0) 0
-            else list.layoutInfo.visibleItemsInfo.firstOrNull {
-                it.key == id && it.index == list.firstVisibleItemIndex
-            }?.size ?: 0
-        }.collect { height ->
-            val old = previous
-            previous = height
-            if (old > 0 && height > old && !list.isScrollInProgress) {
-                list.scrollBy((height - old).toFloat())
-            }
-        }
-    }
-}
-
 /**
  * Render either a primary conversation or a nested transcript. Never target the parent with child
  * actions. Read-only transcripts still support selection, inspect, and copying.
@@ -152,8 +131,12 @@ internal fun StreamMessage(
                 // projection and scroll anchor until the host actually settles the turn.
                 val streaming = row.footer?.latest == true &&
                     row.footer.status.isBlank() && active
-                if (streaming && listState != null) KeepReadingPosition(listState, row.id)
-                RichMarkdown(m, entry.text, m.font, entry.id, streaming)
+                RichMarkdown(m, entry.text, m.font, entry.id, streaming) {
+                    // A status row may still be first after a short scroll. Pin by reply
+                    // key before remeasurement so both wrapping and unwrapping stay put.
+                    if (listState?.canScrollBackward == true && m.restoreSpot == null && m.jumpTo.isEmpty())
+                        pin(row.id, false)
+                }
             }
             "tool_call" ->
                 StreamToolGroup(
