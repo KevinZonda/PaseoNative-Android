@@ -1,9 +1,11 @@
 package com.kevinzonda.paseo
 
+import android.Manifest
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -25,8 +27,8 @@ class DownloadNoticeTest {
     private val saved = mutableListOf<SavedDownload>()
     private val name = "paseo-download-test-${System.nanoTime()}.txt"
 
-    private fun save(text: String) = runBlocking {
-        app.contentResolver.saveDownload(name) { it.write(text.toByteArray()) }.also { saved.add(it) }
+    private fun save(text: String, fileName: String = name) = runBlocking {
+        app.contentResolver.saveDownload(fileName) { it.write(text.toByteArray()) }.also { saved.add(it) }
     }
 
     @After fun dispose() {
@@ -70,6 +72,34 @@ class DownloadNoticeTest {
         assertEquals("text/plain", intent.type)
         assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
         assertEquals("second", app.contentResolver.openInputStream(second.uri)?.bufferedReader()?.use { it.readText() })
+    }
+
+    @Test fun apkRequestsSystemInstallationOnlyAfterOpen() {
+        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())
+        val info = app.packageManager.getPackageInfo(app.packageName, flags)
+        assertTrue(Manifest.permission.REQUEST_INSTALL_PACKAGES in info.requestedPermissions.orEmpty())
+
+        val file = save("test", "$name.APK")
+        assertEquals("application/vnd.android.package-archive", app.contentResolver.getType(file.uri))
+        val launches = mutableListOf<Intent>()
+        show(file) { launches.add(it) }
+        compose.runOnIdle { assertTrue(launches.isEmpty()) }
+        compose.onNodeWithText(ui("打开")).performClick()
+        compose.runOnIdle {
+            val intent = launches.single()
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(file.uri, intent.data)
+            assertEquals("application/vnd.android.package-archive", intent.type)
+            assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.flags)
+        }
+    }
+
+    @Test fun blockedApkLaunchKeepsTheDownloadAndShowsAFallback() {
+        val file = save("test", "$name.apk")
+        show(file) { throw SecurityException() }
+        compose.onNodeWithText(ui("打开")).performClick()
+        compose.onNodeWithText(ui("无法打开文件，请在下载目录中查看")).assertIsDisplayed()
+        assertNotNull(app.contentResolver.openInputStream(file.uri)?.use { it.read() })
     }
 
     @Test fun dismissAndReplacementNeverOpenAnOldFile() {

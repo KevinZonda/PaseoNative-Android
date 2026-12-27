@@ -83,7 +83,7 @@ class StreamRowsTest {
         assertEquals(3, rows.indexOfFirst { it.containsId("tool:7") })
         assertEquals(entries, rows.flatMap { it.entries })
         assertTrue(rows[1].entries.single().isLaunch)
-        assertEquals("1 条命令，1 次读取，1 次修改", toolSummary(rows.first().entries))
+        assertEquals("运行了 1 条命令，读取了 1 次，修改了 1 次", toolSummary(rows.first().entries))
         assertEquals(listOf(false, false, true, true), rows.map { it.footer != null })
     }
 
@@ -115,7 +115,7 @@ class StreamRowsTest {
         val group = streamRows(t.snapshot()).single()
         assertEquals(4, group.entries.size)
         assertTrue(group.containsId("tool:3"))
-        assertEquals("4 条命令", toolSummary(group.entries))
+        assertEquals("运行了 4 条命令", toolSummary(group.entries))
     }
 
     @Test

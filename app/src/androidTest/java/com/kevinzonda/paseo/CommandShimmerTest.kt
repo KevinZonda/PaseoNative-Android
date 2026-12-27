@@ -90,6 +90,7 @@ class CommandShimmerTest {
         val header = compose.onNode(hasText(ui("执行命令")) and hasClickAction())
         header.performClick()
         compose.onNodeWithContentDescription(ui("失败")).assertIsDisplayed()
+        compose.onNodeWithText(ui("失败")).assertDoesNotExist()
         header.performClick()
         compose.runOnIdle { entries.value = listOf(tool(1, "canceled")) }
         compose.onNodeWithContentDescription(ui("已取消")).assertDoesNotExist()

@@ -60,7 +60,8 @@ class ToolInspectorTest {
         summary().performClick()
         title().assertIsDisplayed()
         assertEquals(y, summary().getUnclippedBoundsInRoot().top)
-        compose.onNodeWithText(ui("失败")).assertIsDisplayed()
+        compose.onNodeWithText(ui("失败")).assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("失败")).assertIsDisplayed()
         compose.onNodeWithText(ui("已取消")).assertIsDisplayed()
         compose.runOnIdle {
             mounted = false

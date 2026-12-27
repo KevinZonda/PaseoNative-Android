@@ -64,6 +64,7 @@ internal fun AttachmentPicker(
         val missing = editedUris.filterNot { it in edits }
         if (missing.isNotEmpty()) {
             selected = ArrayList(selected - missing.toSet())
+            if (preview in missing) preview = null
             editedUris = ArrayList(edits.keys)
             notice = ui("编辑记录已失效，请重新选择图片")
         }
@@ -237,22 +238,30 @@ internal fun AttachmentPicker(
 
     var importJob by remember { mutableStateOf<Job?>(null) }
     fun close() {
+        importJob?.cancel()
         if (preview != null) {
             preview = null
             notice = null
         }
         else {
-            importJob?.cancel()
             closing = true
         }
     }
-    fun confirm() {
-        if (working || closing || selected.isEmpty()) return
+    // The open preview can outlive changes to the draft and its remaining slots.
+    val currentRemaining by rememberUpdatedState(remaining)
+    val currentAttach by rememberUpdatedState(attach)
+    fun confirm(include: String? = null) {
+        if (!active || working || closing || editing != null || preview != include) return
+        if (include == null && selected.isEmpty()) return
+        val prior = selected
+        notice = null
         working = true
         importJob = scope.launch {
             try {
                 require(editedUris.all { it in edits }) { ui("编辑记录已失效，请重新选择图片") }
-                attach(selected, captures, edits.toMap())
+                // A failed addition must never silently confirm just the previous selection.
+                val chosen = if (include == null) prior else addSelections(prior, listOf(include), currentRemaining)
+                currentAttach(chosen, captures, edits.toMap())
                 closing = true
             } catch (e: CancellationException) {
                 throw e
@@ -328,7 +337,7 @@ internal fun AttachmentPicker(
                     glass = glass,
                     notice = notice,
                     working = working,
-                    confirm = ::confirm,
+                    confirm = { confirm() },
                 )
             }
         }
@@ -343,6 +352,8 @@ internal fun AttachmentPicker(
                 selected = selected,
                 notice = notice,
                 back = ::close,
+                working = working || closing,
+                complete = ::confirm,
                 edit = { item ->
                     if (item.uri !in selected && selected.size >= remaining)
                         notice = ui("已达 {0} 个附件上限", FILE_LIMIT)

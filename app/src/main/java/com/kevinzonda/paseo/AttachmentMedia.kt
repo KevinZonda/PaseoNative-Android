@@ -7,12 +7,14 @@ import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import coil3.ImageLoader
@@ -150,6 +152,8 @@ internal fun AttachmentPreview(
     back: () -> Unit,
     onPage: (String) -> Unit,
     toggle: (String) -> Unit,
+    complete: (String) -> Unit,
+    working: Boolean = false,
     edit: ((GalleryItem) -> Unit)? = null,
 ) {
     DarkPreviewBars()
@@ -166,7 +170,8 @@ internal fun AttachmentPreview(
     )
     if (current.uri != anchor && settled(current.uri)) SideEffect { onPage(current.uri) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages[it].uri }) { index ->
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages[it].uri },
+            userScrollEnabled = !working) { index ->
             val item = pages[index]
             val focused = index == pager.settledPage && index == pager.currentPage
             when {
@@ -176,14 +181,33 @@ internal fun AttachmentPreview(
                 }
                 else -> key(item.edited) {
                     ZoomableImage(
-                        toggle = { if (settled(item.uri)) visible = !visible },
+                        toggle = { if (!working && settled(item.uri)) visible = !visible },
                         onDismiss = { if (settled(item.uri)) back() },
                         chromeVisible = visible && !pager.isScrollInProgress,
                         actions = {
-                            if (edit != null && item.mime != "image/gif")
+                            if (!working && edit != null && item.mime != "image/gif")
                                 Action(I.Edit, ui("编辑图片"), tint = Color.White) {
                                     if (settled(item.uri)) edit(item)
                                 }
+                        },
+                        trailing = {
+                            val count = if (item.uri in selected) selected.size else selected.size + 1
+                            val ready = decoded && item.uri == anchor && settled(item.uri)
+                            Box(
+                                Modifier.floatingClick(ready && !working, label = ui("添加附件")) {
+                                    if (settled(item.uri)) complete(item.uri)
+                                }.background(accent, CircleShape)
+                                    .sizeIn(minWidth = 96.dp, minHeight = 48.dp)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (working) Spinner(
+                                    Modifier.size(20.dp).semantics { contentDescription = ui("正在处理附件…") },
+                                    color = palette.onPrimary,
+                                )
+                                else Text(ui("完成 ({0})", count), color = palette.onPrimary,
+                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
                         },
                     ) { modifier, aspect ->
                         GalleryImage(item, modifier) { ratio ->
@@ -201,7 +225,7 @@ internal fun AttachmentPreview(
             visible = visible,
         ) {
             val order = selected.indexOf(current.uri) + 1
-            val ready = settled(current.uri) && current.uri == anchor &&
+            val ready = !working && settled(current.uri) && current.uri == anchor &&
                 (current.video || decoded || order > 0)
             key(current.uri) {
                 AttachmentSelection(current, order, Modifier.size(48.dp), enabled = ready) {

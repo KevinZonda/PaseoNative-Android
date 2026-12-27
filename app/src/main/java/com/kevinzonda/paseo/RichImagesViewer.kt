@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -124,6 +125,7 @@ internal fun ZoomableImage(
     chromeVisible: Boolean = true,
     onMenu: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable (Modifier, (Float) -> Unit) -> Unit,
 ) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -179,6 +181,21 @@ internal fun ZoomableImage(
                 )
                 .padding(bottom = 18.dp),
         ) {
+            ZoomControls(controller, motion, actions, trailing)
+        }
+    }
+}
+
+@Composable
+private fun ZoomControls(
+    controller: ImageGestureState,
+    motion: Boolean,
+    actions: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
+) {
+    Layout(
+        modifier = if (trailing == null) Modifier else Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+        content = {
             Row(
                 Modifier.floatingMotion(motion)
                     .previewPill()
@@ -207,6 +224,24 @@ internal fun ZoomableImage(
                 }
                 actions?.invoke()
             }
+            if (trailing != null) Box { trailing() }
+        },
+    ) { children, bounds ->
+        val free = bounds.copy(minWidth = 0, minHeight = 0)
+        val zoom = children.first().measure(free)
+        val end = children.getOrNull(1)?.measure(free)
+        val width = if (end == null) zoom.width else bounds.maxWidth
+        val gap = 8.dp.roundToPx()
+        val center = (width - zoom.width) / 2
+        // Shift the zoom controls only as far as necessary. Stack on narrow screens.
+        val room = width - zoom.width - (end?.width ?: 0) - gap
+        val stack = end != null && room < 0
+        val endHeight = end?.height ?: 0
+        val height = if (stack) zoom.height + gap + endHeight else maxOf(zoom.height, endHeight)
+        layout(width, height) {
+            zoom.placeRelative(if (end == null || stack) center else minOf(center, room),
+                if (stack) 0 else (height - zoom.height) / 2)
+            end?.placeRelative(width - end.width, if (stack) height - end.height else (height - end.height) / 2)
         }
     }
 }

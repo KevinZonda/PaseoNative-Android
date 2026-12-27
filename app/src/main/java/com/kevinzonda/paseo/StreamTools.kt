@@ -100,11 +100,8 @@ private class FileActivity {
         if (path.isEmpty()) unnamed++ else paths.add(path)
     }
 
-    fun summary(files: String, actions: String): String? {
-        val count = paths.size + unnamed
-        if (count == 0) return null
-        return ui(if (unnamed == 0) files else actions, displayCount(count))
-    }
+    val count get() = paths.size + unnamed
+    val allNamed get() = unnamed == 0
 }
 
 internal fun toolSummary(tools: List<Entry>): String {
@@ -125,12 +122,18 @@ internal fun toolSummary(tools: List<Entry>): String {
             else -> other++
         }
     }
-    return buildList {
-            if (commands > 0) add(ui("{0} 条命令", displayCount(commands)))
-            reads.summary("读取 {0} 个文件", "{0} 次读取")?.let { add(it) }
-            writes.summary("修改 {0} 个文件", "{0} 次修改")?.let { add(it) }
-            if (searches > 0) add(ui("{0} 次检索", displayCount(searches)))
-            if (other > 0) add(ui("{0} 次其他操作", displayCount(other)))
+    return buildList<String> {
+            fun addActivity(count: Int, one: String, many: String) {
+                if (count == 1) add(ui(one))
+                else if (count > 1) add(ui(many, displayCount(count)))
+            }
+            addActivity(commands, "运行了 1 条命令", "运行了 {0} 条命令")
+            if (reads.allNamed) addActivity(reads.count, "读取了 1 个文件", "读取了 {0} 个文件")
+            else addActivity(reads.count, "读取了 1 次", "读取了 {0} 次")
+            if (writes.allNamed) addActivity(writes.count, "修改了 1 个文件", "修改了 {0} 个文件")
+            else addActivity(writes.count, "修改了 1 次", "修改了 {0} 次")
+            addActivity(searches, "执行了 1 次检索", "执行了 {0} 次检索")
+            addActivity(other, "执行了 1 次其他操作", "执行了 {0} 次其他操作")
             if (isEmpty() && reasoning) add(ui("思考过程"))
         }
         .joinToString(ui("，"))
@@ -360,7 +363,6 @@ internal fun ToolEntry(
     val inspecting = inDetails || (expanded && inspector == null)
     val label =
         when {
-            inspecting && status == "failed" -> ui("失败")
             inspecting && status == "canceled" -> ui("已取消")
             kind == ToolKind.Agent && status == "completed" -> ui("已启动")
             status == "running" && !shimmer -> ui("运行中")

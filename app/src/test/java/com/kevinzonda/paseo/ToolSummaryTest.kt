@@ -43,7 +43,7 @@ class ToolSummaryTest {
             tool(4, "edit", "src/Main.kt"),
             tool(5, "write", "src/Main.kt"),
         )
-        assertEquals("读取 2 个文件，修改 1 个文件", toolSummary(rows))
+        assertEquals("读取了 2 个文件，修改了 1 个文件", toolSummary(rows))
     }
 
     @Test
@@ -56,7 +56,7 @@ class ToolSummaryTest {
             tool(5, "edit", ""),
             tool(6, "write"),
         )
-        assertEquals("3 次读取，2 次修改", toolSummary(rows))
+        assertEquals("读取了 3 次，修改了 2 次", toolSummary(rows))
     }
 
     @Test
@@ -67,9 +67,29 @@ class ToolSummaryTest {
             tool(3, "shell"),
             tool(4, "shell", status = "running"),
         )
-        assertEquals("4 条命令", toolSummary(rows))
+        assertEquals("运行了 3 条命令", toolSummary(rows.take(3)))
+        assertEquals("运行了 4 条命令", toolSummary(rows))
         assertEquals("failed", rows.first().toolStatus)
-        assertEquals("1,000 条命令", toolSummary(List(1000) { tool(it, "shell") }))
+        assertEquals("运行了 1,000 条命令", toolSummary(List(1000) { tool(it, "shell") }))
+    }
+
+    @Test
+    fun mixedSummaryKeepsActionOrderAndCountsFilesSeparately() {
+        val rows = listOf(
+            tool(1, "search"),
+            tool(2, "fetch"),
+            tool(3, "edit", "src/Main.kt"),
+            tool(4, "read", "src/Main.kt"),
+            tool(5, "write", "tests/Main.kt"),
+            tool(6, "shell"),
+        )
+        assertEquals("运行了 1 条命令，读取了 1 个文件，修改了 2 个文件，执行了 2 次检索", toolSummary(rows))
+    }
+
+    @Test
+    fun englishCommandSummaryUsesSingularAndPlural() {
+        assertEquals("Ran 1 command", englishText(toolSummary(listOf(tool(1, "shell")))))
+        assertEquals("Ran 3 commands", formatUi(englishText("运行了 {0} 条命令"), 3))
     }
 
     @Test
@@ -83,7 +103,7 @@ class ToolSummaryTest {
             tool(6, "unknown", name = "web_search_history"),
             tool(7, "shell", name = "web_search"),
         )
-        assertEquals("1 条命令，4 次检索，2 次其他操作", toolSummary(rows))
+        assertEquals("运行了 1 条命令，执行了 4 次检索，执行了 2 次其他操作", toolSummary(rows))
     }
 
     @Test
@@ -91,7 +111,7 @@ class ToolSummaryTest {
         val thought = Entry("thought", json("type" to "reasoning"), "turn", 1)
         val message = Entry("reply", json("type" to "assistant_message"), "turn", 2)
         assertEquals("思考过程", toolSummary(listOf(thought)))
-        assertEquals("1 条命令", toolSummary(listOf(thought, message, tool(3, "shell"))))
+        assertEquals("运行了 1 条命令", toolSummary(listOf(thought, message, tool(3, "shell"))))
         assertEquals("", toolSummary(listOf(message)))
         assertEquals("", toolSummary(emptyList()))
     }

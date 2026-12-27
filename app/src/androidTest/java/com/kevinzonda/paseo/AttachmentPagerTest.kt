@@ -40,6 +40,7 @@ class AttachmentPagerTest {
             var pages by mutableStateOf(media)
             var anchor by mutableStateOf(media[1].uri)
             var selected by mutableStateOf(emptyList<String>())
+            val completions = mutableListOf<String>()
             compose.setContent {
                 if (!mounted) return@setContent
                 AttachmentPreview(
@@ -47,8 +48,13 @@ class AttachmentPagerTest {
                     back = { error("Horizontal swipes should not dismiss the preview") },
                     onPage = { anchor = it },
                     toggle = { selected = if (it in selected) selected - it else selected + it },
+                    complete = { completions += it },
                 )
             }
+            fun done(count: Int) = compose.onNodeWithText(ui("完成 ({0})", count))
+                .assertIsDisplayed().assertIsEnabled()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                .assertHeightIsAtLeast(48.dp)
             fun selection(counter: String, file: String, order: Int = 0): SemanticsNodeInteraction {
                 val label = if (order == 0) ui("选择 {0}", file)
                     else ui("第 {0} 项，取消选择 {1}", order, file)
@@ -65,16 +71,21 @@ class AttachmentPagerTest {
                 return node
             }
             val bounds = selection("2 / 3", "1.jpg").fetchSemanticsNode().boundsInRoot
+            done(1).performClick()
             compose.onRoot().performTouchInput { swipeLeft() }
             selection("3 / 3", "2.jpg").performClick()
+            done(1).performClick()
             compose.runOnIdle {
                 assertEquals(listOf(media[2].uri), selected)
                 pages = media.reversed()
             }
             assertEquals(bounds, selection("1 / 3", "2.jpg", 1).fetchSemanticsNode().boundsInRoot)
             compose.onRoot().performTouchInput { swipeLeft() }
-            selection("2 / 3", "1.jpg").performClick()
+            val second = selection("2 / 3", "1.jpg")
+            done(2).performClick()
+            second.performClick()
             selection("2 / 3", "1.jpg", 2)
+            done(2).performClick()
             compose.onRoot().performTouchInput { swipeRight() }
             selection("1 / 3", "2.jpg", 1).performClick()
             compose.onRoot().performTouchInput { swipeLeft() }
@@ -84,6 +95,7 @@ class AttachmentPagerTest {
             compose.runOnIdle {
                 assertEquals(emptyList<String>(), selected)
                 assertEquals(media[2].uri, anchor)
+                assertEquals(listOf(1, 2, 1, 1).map { media[it].uri }, completions)
             }
         } finally {
             loader.shutdown()

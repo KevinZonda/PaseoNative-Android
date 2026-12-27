@@ -35,6 +35,7 @@ internal class FileDownload(val name: String, val job: Job) {
 
 internal data class SavedDownload(val name: String, val uri: Uri, val mime: String) {
     fun open(context: Context): String = try {
+        // For APKs the system installer handles source approval and installation confirmation.
         context.startActivity(Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -129,8 +130,10 @@ internal suspend fun ContentResolver.saveDownload(
         return SavedDownload(name, destination.uri, destination.mime)
     }
     val gallery = destination as? DownloadDestination.Gallery
-    val mime = gallery?.mime ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-        ?: "application/octet-stream"
+    val mime = gallery?.mime ?: when (val extension = name.substringAfterLast('.', "").lowercase()) {
+        "apk" -> "application/vnd.android.package-archive"
+        else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+    }
     val directory = if (gallery != null) Environment.DIRECTORY_PICTURES + "/Paseo" else Environment.DIRECTORY_DOWNLOADS
     val collection = if (gallery != null) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
     val fields = ContentValues().apply {
