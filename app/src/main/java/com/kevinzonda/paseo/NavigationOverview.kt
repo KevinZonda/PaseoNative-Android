@@ -312,6 +312,8 @@ internal fun NavigationDock(
             }
             if (useFloatingControls())
                 Fab(modifier = Modifier.size(PhoneDockSize), backdrop = backdrop,
+                    // The glow extends past the drawer backdrop into the navigation bar inset.
+                    foregroundComposition = true,
                     onClick = action, contentColor = palette.onPrimary) {
                     Icon(icon, label, Modifier.size(26.dp), tint = palette.onPrimary)
                 }
