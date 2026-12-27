@@ -38,6 +38,7 @@ class Daemon(
     private val stopped = AtomicBoolean()
     internal val terminalDirectories = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
     internal val fileEvents = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
+    internal val hostUsage = HostUsage()
     private val scopedUsage = ConcurrentHashMap<String, LinkedHashMap<String, Json>>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Json>>()
     private val updateProgress = ConcurrentHashMap<String, (String) -> Unit>()
@@ -233,20 +234,27 @@ class Daemon(
         val progress = CreationProgress(kind, fields.getString("idempotencyKey"))
         creating.value = progress
         try {
-            return rpc(type, fields.put("subscribe", true), timeout).getJSONObject(kind)
-        } catch (timeoutError: RequestTimeout) {
-            // A dropped acknowledgement must not cause a second create or a duplicate prompt.
-            if (!info.hostAllows("workspace.read") || closed.isCompleted) throw timeoutError
-            val receipt = try {
-                rpc("creation.subscribe.request", json(
-                    "kind" to kind, "idempotencyKey" to progress.key, "subscribe" to false,
-                ), 8000)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                throw timeoutError
+            val result = rpc(type, fields.put("subscribe", true), timeout).getJSONObject(kind)
+            if (stopped.get()) throw IOException(ui("已断开"))
+            return result
+        } catch (failure: Exception) {
+            currentCoroutineContext().ensureActive()
+            // A disconnect completes pending calls before closed is notified.
+            if (!info.hostAllows("workspace.read") ||
+                (!stopped.get() && failure !is RequestTimeout &&
+                    progress.latest.value?.optBoolean("outcomeUnknown") != true)) throw failure
+            if (failure is RequestTimeout && !stopped.get()) {
+                val receipt = try {
+                    rpc("creation.subscribe.request", progress.query(subscribe = false), 8000)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val completed = receipt?.optJSONObject("snapshot")?.let(progress::completed)
+                if (completed != null && !stopped.get()) return completed
             }
-            return progress.completed(receipt.obj("snapshot")) ?: throw timeoutError
+            throw InterruptedCreation(progress, info.str("serverId"), fields.str("workspaceId"), failure)
         } finally {
             creating.compareAndSet(progress, null)
         }
@@ -256,10 +264,12 @@ class Daemon(
         type: String,
         fields: Json = Json(),
         timeout: Long = 30000,
+        collectUsage: Boolean = false,
         onUpdateProgress: ((String) -> Unit)? = null,
     ): Json =
         withContext(Dispatchers.IO) {
-            val scoped = type == "usage.list_reports.request" && fields.str("agentId").isNotBlank()
+            val scoped = type == "usage.list_reports.request" &&
+                (collectUsage || fields.str("agentId").isNotBlank())
             val id = when {
                 scoped -> "agent-usage-" + uuid()
                 type == "plugin.rpc.invoke.request" -> "plugin-rpc-" + uuid()
@@ -282,7 +292,9 @@ class Daemon(
                 if (type == "read_project_config_request" || type == "write_project_config_request")
                     p.ensureProjectConfigResult()
                 // Project removal returns a structured warning or a partial list of removals.
-                if (type != "project.remove.request") p.problem()?.let { throw IOException(it) }
+                // An undo from this or another device cancels the pending archive.
+            val canceledArchive = type == "archive_workspace_request" && p.optBoolean("canceled")
+            if (type != "project.remove.request" && !canceledArchive) p.problem()?.let { throw IOException(it) }
                 if (type == "fs.file.write.request") {
                     val result = p.getJSONObject("result")
                     when (result.str("status")) {

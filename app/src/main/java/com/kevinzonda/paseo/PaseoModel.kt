@@ -38,7 +38,11 @@ val Json.cwd
 val Json.busy
     get() = str("status") in listOf("running", "initializing", "starting")
 
-internal data class AppNotice(val text: String, val file: SavedDownload? = null)
+internal data class AppNotice(
+    val text: String,
+    val file: SavedDownload? = null,
+    val undoArchive: ArchiveUndo? = null,
+)
 
 class PaseoModel(app: Application) : AndroidViewModel(app) {
     val storage = Storage(app)
@@ -678,6 +682,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         if (selected === owner) {
                             if (pendingHistory != null) saveHistory()
                             subscription = null
+                            reports = emptyList()
                             terminalSink = null
                         }
                         if (online) owner.disconnectedAt = connectionClock()

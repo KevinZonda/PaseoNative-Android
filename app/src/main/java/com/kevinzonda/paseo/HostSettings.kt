@@ -105,6 +105,10 @@ internal class HostEdits(
                 .getJSONObject("config")
             check(matchesHostPatch(patch, result, patch)) { ui("主机未确认全部更改，请刷新查看实际设置。") }
             config = result
+            if (patch.has("usage")) {
+                client.hostUsage.invalidate()
+                if (model.daemon === client) model.reports = emptyList()
+            }
         }
     }
 }

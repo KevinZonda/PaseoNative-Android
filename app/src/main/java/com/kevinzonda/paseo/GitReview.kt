@@ -5,7 +5,20 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-internal data class ReviewKey(val owner: WorkspaceKey, val agent: String, val mode: String)
+internal data class ReviewKey(
+    val owner: WorkspaceKey,
+    val agent: String,
+    val mode: String,
+    val baseRef: String? = null,
+)
+
+// Keep local and remote branches with the same name distinct in both the diff and the draft.
+internal fun Json.reviewBaseRef(): String? =
+    (if (has("comparisonBaseRef")) str("comparisonBaseRef") else str("baseRefExact", str("baseRef")))
+        .takeIf { it.isNotBlank() }
+
+internal fun reviewCompare(mode: String, baseRef: String?): Json =
+    json("mode" to mode, "baseRef" to baseRef?.takeIf { mode == "base" && it.isNotBlank() })
 
 internal data class ReviewLine(
     val path: String,
@@ -88,7 +101,7 @@ internal fun ReviewKey.attachment(sent: List<ReviewComment>, contexts: Map<Revie
         "mimeType" to "application/paseo-review",
         "cwd" to owner.cwd,
         "mode" to mode,
-        "baseRef" to Json.NULL,
+        "baseRef" to (baseRef?.takeIf { mode == "base" } ?: Json.NULL),
         "comments" to JSONArray(sent.map { comment ->
             val line = comment.line
             json(
@@ -146,8 +159,8 @@ internal fun verifiedDiscard(
     return json("cwd" to key.owner.cwd, "paths" to JSONArray(paths))
 }
 
-internal suspend fun Daemon.readReviewDiff(cwd: String, mode: String, info: Json): Json {
-    val fields = json("cwd" to cwd, "compare" to json("mode" to mode))
+internal suspend fun Daemon.readReviewDiff(cwd: String, mode: String, info: Json, baseRef: String? = null): Json {
+    val fields = json("cwd" to cwd, "compare" to reviewCompare(mode, baseRef))
     if (info.obj("features").optBoolean("ownedSubscriptions"))
         return rpc("checkout.diff.get.request", fields)
     val id = uuid()

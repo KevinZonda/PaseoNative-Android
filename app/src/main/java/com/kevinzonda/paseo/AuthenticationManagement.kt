@@ -21,7 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private fun Json.accountSummary(): String {
+internal fun Json.accountSummary(): String {
     val status = obj("status")
     return when (status.str("status")) {
         "connected" -> listOf(
@@ -65,12 +65,21 @@ internal fun AuthenticationManagement(m: PaseoModel, close: () -> Unit) {
         if (!editable) Hint(ui("此设备只能查看登录状态。"), Modifier.padding(16.dp))
         Line(I.Refresh, ui("重新读取")) { host.revision++ }
     }
-    if (editable) host.selected?.let { source ->
+    if (editable) SelectedServiceLogin(host)
+}
+
+@Composable
+internal fun SelectedServiceLogin(host: AuthenticationHost, onChanged: () -> Unit = {}) {
+    host.selected?.let { source ->
         val context = LocalContext.current
         val login = remember(source) {
             ServiceLogin(host, source, context.getSharedPreferences("login_receipts", Context.MODE_PRIVATE))
         }
-        ServiceLoginDialog(login) { host.selected = null }
+        val revision = remember(login) { host.revision }
+        ServiceLoginDialog(login) {
+            host.selected = null
+            if (host.current && revision != host.revision) onChanged()
+        }
     }
 }
 

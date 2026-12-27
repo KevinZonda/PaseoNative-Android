@@ -115,7 +115,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     LaunchedEffect(searching, filter, query) {
         if (searching || query.isNotEmpty() || filter != NavigationFilter.All) list.scrollToItem(0)
     }
-    LaunchedEffect(m.daemon) {
+    LaunchedEffect(m.daemon, m.info.hostUsageMode()) {
         if (!online && menu in listOf("workspace", "workspaceLabels", "archiveWorkspace", "renameWorkspace", "archive", "renameAgent")) {
             menu = ""
             target = null
@@ -123,7 +123,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         val client = m.daemon ?: return@LaunchedEffect
         // Optional, streamed capability. Never force a provider refresh from the sidebar.
         try {
-            client.rpc("usage.list_reports.request", timeout = 90000)
+            m.loadHostUsage(client)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

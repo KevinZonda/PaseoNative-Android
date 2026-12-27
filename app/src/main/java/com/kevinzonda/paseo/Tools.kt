@@ -202,61 +202,35 @@ fun Plugins(m: PaseoModel) = PluginGallery(m)
 
 @Composable
 fun Usage(m: PaseoModel) {
-    var refresh by remember { mutableIntStateOf(0) }
-    Screen(m, ui("用量"), buttons = { Action(I.Refresh, ui("刷新")) { refresh++ } }) {
-        Request(
-            m,
-            refresh,
-            load = {
-                m.reports = emptyList()
-                it.rpc("usage.list_reports.request", timeout = 90000)
-            },
-        ) {
-            Form {
-                m.reports.forEach { r ->
-                    val data = r.obj("report")
-                    Section(r.str("sourceLabel", r.id) + " " + r.obj("account").str("label"))
-                    Panel {
+    val client = m.daemon
+    val quotas = client != null && m.info.hostUsageMode() != null
+    var refresh by remember(client) { mutableIntStateOf(0) }
+    Screen(m, ui("用量"), buttons = {
+        if (quotas) Action(I.Refresh, ui("刷新")) { refresh++ }
+    }) {
+        Form {
+            if (client == null) Hint(m.status, Modifier.padding(16.dp))
+            else if (quotas) HostQuota(m, client, refresh)
+            Section(ui("最近一轮 · 各会话"))
+            val agents = m.agents.filter { it.optJSONObject("lastUsage") != null }
+            if (agents.isEmpty()) Empty(I.DataUsage, ui("暂无用量记录"))
+            else
+                Panel {
+                    agents.forEach { a ->
+                        val u = a.obj("lastUsage")
                         Line(
-                            providerVector(r.str("sourceId", r.str("sourceLabel"))) ?: I.DataUsage,
-                            data.str("planLabel", data.str("status")),
-                            r.str("fetchedAt"),
-                        )
-                        data.rows("windows").forEach { w ->
-                            val pct =
-                                w.optDouble("usedPct", 100.0 - w.optDouble("remainingPct", 100.0))
-                            Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-                                Text(w.str("label") + ui(" · 已用 ") + pct.toInt() + "%")
-                                UsageBar(
-                                    progress = { pct.toFloat() / 100f },
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                                )
-                                if (w.has("resetsAt")) Hint(w.str("resetsAt"))
-                            }
+                            I.ChatBubbleOutline,
+                            a.title,
+                            ui(
+                                "输入 {0} · 输出 {1} tokens",
+                                displayCount(u.optLong("inputTokens")),
+                                displayCount(u.optLong("outputTokens")),
+                            ),
+                        ) {
+                            m.open(a)
                         }
                     }
                 }
-                Section(ui("最近一轮 · 各会话"))
-                val agents = m.agents.filter { it.optJSONObject("lastUsage") != null }
-                if (agents.isEmpty()) Empty(I.DataUsage, ui("暂无用量记录"))
-                else
-                    Panel {
-                        agents.forEach { a ->
-                            val u = a.obj("lastUsage")
-                            Line(
-                                I.ChatBubbleOutline,
-                                a.title,
-                                ui(
-                                    "输入 {0} · 输出 {1} tokens",
-                                    displayCount(u.optLong("inputTokens")),
-                                    displayCount(u.optLong("outputTokens")),
-                                ),
-                            ) {
-                                m.open(a)
-                            }
-                        }
-                    }
-            }
         }
     }
 }

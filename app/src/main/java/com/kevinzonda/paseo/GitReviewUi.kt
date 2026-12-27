@@ -15,11 +15,12 @@ import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
 import org.json.JSONArray
 
-private fun PaseoModel.reviewKey(mode: String) =
+private fun PaseoModel.reviewKey(mode: String, baseRef: String?) =
     ReviewKey(
         WorkspaceKey(active?.uid.orEmpty(), workspaceId, space?.cwd ?: agent?.cwd.orEmpty()),
         agentId,
         mode,
+        baseRef,
     )
 
 @Composable
@@ -31,10 +32,12 @@ internal fun ReviewFiles(
     drawerList: LazyListState? = null,
     position: ExplorerPosition? = null,
     readOnly: Boolean = false,
+    baseRef: String? = null,
     refresh: () -> Unit,
 ) {
     val client = m.daemon
-    val scope = m.reviewKey(mode)
+    val scope = m.reviewKey(mode, baseRef)
+    val workspaceBase = m.space?.str("baseBranch")
     if (scope.owner.cwd != cwd || client != null && client.host.uid != scope.owner.host) return
     if (client == null && !readOnly) return
     val draft = remember(scope) { m.explorer.review(scope) }
@@ -179,7 +182,9 @@ internal fun ReviewFiles(
                 ready && sent.isNotEmpty(),
                 Modifier.padding(top = 12.dp),
             ) {
-                if (m.daemon !== client || scope != m.reviewKey(mode) ||
+                if (m.daemon !== client || scope != m.reviewKey(mode, baseRef) ||
+                    scope.owner in m.explorer.gitWrites ||
+                    (mode == "base" && workspaceBase != m.space?.str("baseBranch")) ||
                     !scope.matches(m.agent) || !m.info.reviewWriteAllowed() || draft.comments !== comments
                 ) return@Cta
                 summary = false
@@ -190,7 +195,7 @@ internal fun ReviewFiles(
                     if (m.agent?.busy == true) "queue" else "interrupt",
                 ) { receipt ->
                     draft.remove(sent)
-                    if (m.daemon === client && scope == m.reviewKey(mode))
+                    if (m.daemon === client && scope == m.reviewKey(mode, baseRef))
                         m.error = if (receipt.queued) ui("审阅反馈已加入队列") else ui("主机已接收审阅反馈")
                 }
             }
@@ -206,7 +211,7 @@ internal fun ReviewFiles(
             ui("放弃改动"),
             dangerous = true,
         ) {
-            fun current() = m.daemon === client && scope == m.reviewKey(mode)
+            fun current() = m.daemon === client && scope == m.reviewKey(mode, baseRef)
             if (!current() || scope.owner in m.explorer.gitWrites) return@Confirm
             m.explorer.gitWrites[scope.owner] = true
             m.act {

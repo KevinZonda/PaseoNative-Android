@@ -64,8 +64,11 @@ internal fun composerRequest(fields: Json, features: Json, behavior: String, sta
     if (staged == null) return "send_agent_message_request"
     check(features.opt("providerSwitching") == true) { ui("主机不支持切换提供方，请取消切换或更新主机") }
     check(staged.str("provider").isNotBlank()) { ui("请选择提供方") }
-    for (field in listOf("provider", "model", "modeId", "thinkingOptionId", "providerOptions")) {
+    for (field in listOf("provider", "model", "modeId", "thinkingOptionId")) {
         if (staged.has(field)) fields.put(field, staged.get(field))
     }
+    val edits = if (features.optBoolean("providerOptionControls")) staged.controlChoice(staged) else null
+    val options = edits ?: staged.optJSONObject("providerOptions")
+    fields.put("providerOptions", options?.takeIf { it.length() > 0 })
     return "agent.provider.switch.request"
 }

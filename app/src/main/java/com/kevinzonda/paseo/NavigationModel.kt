@@ -54,7 +54,11 @@ internal fun navigationCounts(hosts: List<HostSession>): List<Pair<NavigationFil
             option to hosts.sumOf { owner ->
                 val spaces = owner.workspacesById
                 val cached = owner.cachedIds
-                owner.agents.count { option.accepts(it, cached, spaces[it.str("workspaceId")]) }
+                val hidden = owner.hiddenWorkspaces
+                owner.agents.count {
+                    val id = it.str("workspaceId")
+                    id !in hidden && option.accepts(it, cached, spaces[id])
+                }
             }
         }
 }
@@ -120,13 +124,17 @@ internal fun navigationProjects(
     cached: Set<String>,
     query: String,
     filter: NavigationFilter,
+    hidden: Set<String> = emptySet(),
 ): List<NavigationProject> {
     val needle = query.trim()
     val workspaces = spaces.associateBy { it.id }
     val bySpace =
         agents
             .asSequence()
-            .filter { filter.accepts(it, cached, workspaces[it.str("workspaceId")]) }
+            .filter {
+                val id = it.str("workspaceId")
+                id !in hidden && filter.accepts(it, cached, workspaces[id])
+            }
             .groupBy { it.str("workspaceId") }
             .toMutableMap()
     val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()
@@ -153,6 +161,7 @@ internal fun navigationProjects(
         names[key] = name
     }
     spaces
+        .filterNot { it.id in hidden }
         .sortedByDescending { it.str("pinnedAt") }
         .forEach { w ->
             add(

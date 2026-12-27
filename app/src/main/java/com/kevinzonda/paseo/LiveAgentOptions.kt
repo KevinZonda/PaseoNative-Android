@@ -89,9 +89,72 @@ internal fun liveOptionRequest(
     return "set_agent_feature_request" to args.put("featureId", key).put("value", value)
 }
 
+internal fun ComposerModel.matchesLiveAgent(current: Json?): Boolean =
+    staged == null && agent.id.isNotBlank() && providerId.isNotBlank() &&
+        current != null && current.id == agent.id && current.str("provider") == providerId &&
+        current.str("archivedAt").isBlank() && current.str("model") == modelId &&
+        current.str("currentModeId") == mode &&
+        current.str("thinkingOptionId") == agent.str("thinkingOptionId")
+
+internal fun ComposerModel.liveSelectionRequest(info: Json, tab: String, value: String): Pair<String, Json> {
+    val (field, choices, legacy) = when (tab) {
+        "model" -> Triple("modelId", models, "set_agent_model_request")
+        "mode" -> Triple("modeId", modes, "set_agent_mode_request")
+        "thinking" -> Triple("thinkingOptionId", thinking, "set_agent_thinking_request")
+        else -> error(ui("会话已更改，请重新选择"))
+    }
+    val choice = choices.firstOrNull { it.id == value && it.optBoolean("isSelectable", true) }
+    check(matchesLiveAgent(agent) && value.isNotBlank() && choice != null) { ui("会话已更改，请重新选择") }
+    val args = json("agentId" to agent.id, "expectedProvider" to providerId)
+    if (!info.canApplyConfig()) {
+        check(info.workspaceAllows("workspace.write")) { ui("主机未授予写入权限") }
+        return legacy to args.put(field, value)
+    }
+    val patch = json(field to value)
+    // An omitted field keeps the old preference. Only clear an explicit effort when the
+    // destination publishes options that exclude it. Missing catalog data is inconclusive.
+    if (tab == "model") {
+        val effort = agent.str("thinkingOptionId")
+        val options = choice.optJSONArray("thinkingOptions")
+        if (effort.isNotBlank() && options != null) {
+            val incompatible = (0 until options.length()).all { index ->
+                val id = options.optJSONObject(index)?.id.orEmpty()
+                id.isNotBlank() && id != effort
+            }
+            if (incompatible) patch.put("thinkingOptionId", Json.NULL)
+        }
+    }
+    return "agent.config.apply.request" to args.put("config", patch)
+}
+
 internal fun Json.checkConfigReply(agent: String) {
-    check(str("agentId") == agent && optBoolean("accepted") && problem() == null) {
+    check(str("agentId") == agent && opt("accepted") == true && problem() == null) {
         problem() ?: ui("主机未应用此配置")
+    }
+}
+
+internal fun PaseoModel.submitLiveConfig(
+    client: Daemon,
+    config: ComposerModel,
+    draft: QueueDraft,
+    request: (Json) -> Pair<String, Json>,
+) {
+    act {
+        if (daemon !== client || sending || uploading || loading || draft.withdrawing || draft.staged != null)
+            return@act
+        check(config.matchesLiveAgent(agent)) { ui("会话已更改，请重新选择") }
+        val id = config.agent.id
+        val (type, args) = request(info)
+        try {
+            val reply = client.rpc(type, args, 90000)
+            reply.checkConfigReply(id)
+            val message = reply.obj("notice").str("message")
+            if (daemon === client && agentId == id && agent?.str("provider") == config.providerId && message.isNotBlank())
+                notice = AppNotice(message)
+        } finally {
+            // A provider can reject a later field after accepting the model. Re-read, never replay.
+            if (daemon === client) reloadAgent(id)
+        }
     }
 }
 
@@ -110,37 +173,15 @@ internal fun LiveAgentOptions(m: PaseoModel, config: ComposerModel, draft: Queue
     var selected by remember(client, id, provider) { mutableStateOf<Json?>(null) }
     Line(I.Tune, ui("会话配置与功能")) { open = true }
     if (!open) return
-    fun current() = m.daemon === client && m.agentId == id && m.agent?.str("provider") == provider &&
+    fun current() = m.daemon === client && config.matchesLiveAgent(m.agent) &&
         !m.sending && !m.uploading && !m.loading && draft.staged == null && !draft.withdrawing
-    fun submit(type: String, args: Json) {
-        if (!current()) return
-        close()
-        m.act {
-            if (!current()) return@act
-            try {
-                val patch = args.optJSONObject("config")
-                if (patch != null) args.put("config", patch.forAgentHost(m.info, controls))
-                val reply = client.rpc(type, args, 90000)
-                reply.checkConfigReply(id)
-                val notice = reply.obj("notice").str("message")
-                if (m.daemon === client && notice.isNotBlank()) m.notice = AppNotice(notice)
-            } finally {
-                // A provider may reject one field after accepting earlier fields in the bundle.
-                if (m.daemon === client) m.reloadAgent(id)
-            }
-        }
-    }
     Sheet(ui("会话配置与功能"), { open = false }) {
         controls.forEach { control ->
             SettingControl(control.field, control.value) { value ->
-                if (current()) {
-                    val (type, fields) = runCatching {
-                        liveOptionRequest(m.info, id, provider, control, value)
-                    }.getOrElse {
-                        m.error = ui("会话已更改，请重新选择")
-                        return@SettingControl
-                    }
-                    submit(type, fields)
+                if (!current()) return@SettingControl
+                close()
+                m.submitLiveConfig(client, config, draft) { latest ->
+                    liveOptionRequest(latest, id, provider, control, value)
                 }
             }
         }
@@ -185,7 +226,14 @@ internal fun LiveAgentOptions(m: PaseoModel, config: ComposerModel, draft: Queue
                 draft.staged = profile.profileLaunch().apply { remove("systemPrompt") }
                 close()
             } else if (patch.length() > 0) {
-                submit("agent.config.apply.request", json("agentId" to id, "expectedProvider" to provider, "config" to patch))
+                close()
+                m.submitLiveConfig(client, config, draft) { latest ->
+                    check(latest.canApplyProfiles()) { ui("主机未授予写入权限") }
+                    "agent.config.apply.request" to json(
+                        "agentId" to id, "expectedProvider" to provider,
+                        "config" to patch.forAgentHost(latest, controls),
+                    )
+                }
             }
         }
     }

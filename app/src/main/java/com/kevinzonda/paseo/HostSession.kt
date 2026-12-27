@@ -14,6 +14,11 @@ internal class HostSession(initial: Host) {
     var info by mutableStateOf(Json())
     var spaces by mutableStateOf(emptyList<Json>())
     var agents by mutableStateOf(emptyList<Json>())
+    // Keep optimistic hides out of the host directory and offline cache.
+    val pendingArchives = mutableStateMapOf<String, ArchiveUndo>()
+    val hiddenWorkspaces by derivedStateOf {
+        pendingArchives.filterValues { it.client === daemon }.keys
+    }
     val workspacesById by derivedStateOf { spaces.associateBy { it.id } }
     val foregroundAgents by derivedStateOf {
         val index = workspacesById

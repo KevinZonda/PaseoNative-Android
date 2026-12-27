@@ -7,6 +7,7 @@ internal class RequestTimeout(type: String) : IOException(ui("请求超时 · {0
 
 /** Each draft owns one operation at a time. Never match on the workspace or title alone. */
 internal class CreationProgress(val kind: String, val key: String) {
+    val latest = MutableStateFlow<Json?>(null)
     private var revision = -1L
     val phase = MutableStateFlow("accepted")
 
@@ -17,6 +18,7 @@ internal class CreationProgress(val kind: String, val key: String) {
         if (next < revision || next < 0) return false
         revision = next
         phase.value = snapshot.str("phase")
+        latest.value = snapshot
         return true
     }
 

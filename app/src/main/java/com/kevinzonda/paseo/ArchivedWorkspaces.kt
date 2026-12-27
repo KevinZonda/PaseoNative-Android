@@ -114,6 +114,39 @@ private suspend fun Daemon.verifyLatestArchive(archived: Json) {
         latest.str("archivedAt") == archived.str("archivedAt")) { ui("归档记录已变化，请重新搜索") }
 }
 
+internal suspend fun PaseoModel.undoVerifiedArchive(
+    client: Daemon,
+    id: String,
+    selected: Json,
+    running: Boolean,
+    stillCurrent: () -> Boolean = { true },
+) {
+    if (client !== daemon) return
+    check(info.canUndoArchive()) { ui("数据或权限已变更，请刷新后重试") }
+    if (running) {
+        val latest = client.rpc("fetch_workspace_request", json("workspaceId" to id)).obj("workspace")
+        val stamp = selected.str("archivingAt")
+        check(stamp.isNotBlank() && latest.id == id && latest.str("archivingAt") == stamp) {
+            ui("归档记录已变化，请重新搜索")
+        }
+    } else {
+        check(info.obj("features").optBoolean("workspaceArchiveList") && selected.str("workspaceId") == id) {
+            ui("归档记录已变化，请重新搜索")
+        }
+        client.verifyLatestArchive(selected)
+    }
+    if (client !== daemon) return
+    check(info.canUndoArchive()) { ui("数据或权限已变更，请刷新后重试") }
+    check(stillCurrent()) { ui("归档记录已变化，请重新搜索") }
+    val response = client.rpc("workspace.archive.undo.request", json("workspaceId" to id), 120000)
+    check(response.str("workspaceId") == id && response.optBoolean("accepted")) { ui("主机未确认恢复") }
+    if (client === daemon) refresh(client)
+}
+
+internal fun archiveUndoDetail(client: Daemon, title: String) =
+    client.host.name + " · " + title + "\n" +
+        ui("将取消正在进行的归档或恢复工作区，以及本次一同归档的会话。可能运行项目脚本，已删除的文件无法找回。")
+
 @Composable
 internal fun UndoArchiveEntry(
     m: PaseoModel, item: Json, running: Boolean,
@@ -131,8 +164,7 @@ internal fun UndoArchiveEntry(
     if (busy) Hint(ui("正在恢复…"))
     else Line(I.Unarchive, ui("撤销归档并恢复关联会话")) { target = item }
     target?.let { selected ->
-        val detail = client.host.name + " · " + selected.title + "\n" +
-            ui("将取消正在进行的归档或恢复工作区，以及本次一同归档的会话。可能运行项目脚本，已删除的文件无法找回。")
+        val detail = archiveUndoDetail(client, selected.title)
         Confirm(ui("撤销工作区归档？"), detail, { target = null }) {
             if (busy || client !== m.daemon || !m.info.canUndoArchive()) return@Confirm
             busy = true
@@ -140,17 +172,7 @@ internal fun UndoArchiveEntry(
             progress(true)
             m.act {
                 try {
-                    if (running) {
-                        val latest = client.rpc("fetch_workspace_request", json("workspaceId" to id)).obj("workspace")
-                        check(latest.id == id && latest.str("archivingAt") == selected.str("archivingAt")) {
-                            ui("归档记录已变化，请重新搜索")
-                        }
-                    } else client.verifyLatestArchive(selected)
-                    if (client !== m.daemon || !m.info.canUndoArchive()) return@act
-                    val response = client.rpc("workspace.archive.undo.request", json("workspaceId" to id), 120000)
-                    check(response.str("workspaceId") == id && response.optBoolean("accepted")) { ui("主机未确认恢复") }
-                    if (client !== m.daemon) return@act
-                    m.refresh(client)
+                    m.undoVerifiedArchive(client, id, selected, running)
                     if (client === m.daemon) {
                         m.error = ui("已撤销工作区归档")
                         done()

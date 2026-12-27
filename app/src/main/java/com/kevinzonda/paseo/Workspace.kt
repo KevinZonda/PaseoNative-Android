@@ -471,6 +471,8 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
             cwd,
             refresh,
             busy,
+            m.space?.str("baseBranch"),
+            m.space?.str("branch"),
             load = { it.rpc("checkout_status_request", json("cwd" to cwd)) },
         ) { status ->
             if (!status.optBoolean("isGit")) {
@@ -497,21 +499,32 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                 return@Request
             }
             val mode = if (tab == 1) "base" else "uncommitted"
+            val baseRef = if (tab == 1) status.reviewBaseRef() else null
+            if (tab == 1) {
+                m.space?.let { work ->
+                    WorkspaceBaseEntry(m, work, busy || refreshing, status) { refresh++ }
+                }
+                if (status.has("comparisonBaseRef") && baseRef == null) {
+                    Empty(I.AccountTree, ui("无法对比，请选择有效的基准分支"))
+                    return@Request
+                }
+            }
             Request(
                 m,
                 cwd,
                 tab,
+                baseRef,
                 refresh,
                 load = { c ->
                     if (tab == 2) c.rpc("checkout.commits.list.request", json("cwd" to cwd))
-                    else c.readReviewDiff(cwd, mode, m.info)
+                    else c.readReviewDiff(cwd, mode, m.info, baseRef)
                 },
             ) { result ->
                 if (tab != 2) {
                     if (result.optBoolean("diffTooLarge"))
                         Empty(I.ErrorOutline, ui("改动过大，主机无法返回完整差异"))
                     else
-                        ReviewFiles(m, cwd, mode, remember(result) { result.rows("files") }) {
+                        ReviewFiles(m, cwd, mode, remember(result) { result.rows("files") }, baseRef = baseRef) {
                             refresh++
                         }
                 } else

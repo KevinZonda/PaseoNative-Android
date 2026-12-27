@@ -59,6 +59,8 @@ internal fun Json.changeProfileProvider(provider: String): Json {
 internal fun Json.withDraftProfile(profile: Json?, host: String): Json {
     val launch = profile?.profileLaunch()
     return withSetting("profileName", profile?.str("name")).apply {
+        remove("controlEdits")
+        remove("controlHost")
         put("profileHost", host.takeIf { profile != null })
         put("provider", launch?.str("provider") ?: str("provider"))
         put("model", launch?.str("model").orEmpty())
@@ -69,13 +71,17 @@ internal fun Json.withDraftProfile(profile: Json?, host: String): Json {
     }
 }
 
-internal fun Json.addProfileToLaunch(draft: Json, host: String) {
-    if (!draft.has("profileHost")) return
-    check(draft.str("profileHost") == host && draft.str("provider") == str("provider")) {
-        ui("配置所属主机或提供方已更改，请重新选择")
+internal fun Json.addProfileToLaunch(draft: Json, host: String, info: Json = Json()) {
+    if (draft.has("profileHost")) {
+        check(draft.str("profileHost") == host && draft.str("provider") == str("provider")) {
+            ui("配置所属主机或提供方已更改，请重新选择")
+        }
+        put("systemPrompt", draft.str("profilePrompt").ifBlank { null })
     }
-    put("providerOptions", draft.optJSONObject("profileOptions"))
-    put("systemPrompt", draft.str("profilePrompt").ifBlank { null })
+    val seed = draft.optJSONObject("profileOptions").takeIf { draft.has("profileHost") }
+    val edits = if (draft.str("controlHost") == host && info.canListProviderOptions())
+        draft.controlChoice(this) else null
+    put("providerOptions", (edits ?: seed)?.takeIf { it.length() > 0 })
 }
 
 internal fun Json.orderedModels(): List<Json> {

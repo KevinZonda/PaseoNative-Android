@@ -15,6 +15,7 @@ internal fun SwitchProviderSheet(
     draft: QueueDraft,
     agent: Json,
     close: () -> Unit,
+    configure: () -> Unit = close,
 ) {
     val c = m.daemon
     val current = agent.str("provider")
@@ -30,16 +31,18 @@ internal fun SwitchProviderSheet(
                 color = if (selected == id) accent else ink,
                 end = {},
             ) {
-                close()
                 if (c == null || c !== m.daemon || route.host != m.active?.uid ||
                     route.workspace != m.workspaceId || route.agent != m.agentId ||
                     m.info.obj("features").opt("providerSwitching") != true ||
+                    !m.info.workspaceAllows("workspace.write") || m.agent?.str("provider") != current ||
                     m.sending || m.uploading || draft.withdrawing || m.loading
-                ) return@Line
+                ) return@Line close()
                 if (selected != id)
                     draft.staged = if (id == current) null else json("provider" to id)
+                if (id == current) close() else configure()
             }
         }
+        ProviderIssues(m, m.agent?.cwd)
         Line(I.Refresh, ui("重新检测")) { m.loadProviders(agent.cwd, force = true) }
     }
 }

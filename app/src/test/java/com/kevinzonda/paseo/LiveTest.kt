@@ -178,7 +178,22 @@ class LiveTest {
                         linked.queueText(created, "Local link test", "msg_" + uuid().replace("-", ""))
                     }
                 }
-                daemon.rpc("archive_agent_request", id)
+                // Reopen the same host and recover the original result without submitting a new prompt.
+                val pending = InterruptedCreation(CreationProgress("agent", key), info.str("serverId"),
+                    w.id, java.io.IOException()).marker(daemon.host.uid, key)
+                daemon.close()
+                val next = Daemon(daemon.host, { _, _ -> })
+                try {
+                    val hello = next.connect()
+                    next.subscribeSession()
+                    val observation = checkNotNull(pending.recoveryProgress(next.host.uid, hello, key, w.id))
+                    val snapshot = checkNotNull(next.observeInterruptedCreation(observation, hello))
+                    assertEquals(created.id, observation.recovered(snapshot, pending)?.id)
+                    assertNull(next.creating.value)
+                    next.rpc("archive_agent_request", id)
+                } finally {
+                    next.close()
+                }
             } finally {
                 daemon.close()
             }

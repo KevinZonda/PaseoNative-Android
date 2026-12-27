@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,7 +30,7 @@ internal fun ProviderList(writer: AgentSettingsWriter, reload: () -> Unit) {
         val id = item.str("provider")
         val label = item.str("label", id)
         val enabled = item.optBoolean("enabled", true)
-        Line(I.AutoAwesome, label, if (enabled) item.str("error", item.str("status")) else ui("已停用"),
+        Line(I.AutoAwesome, label, if (enabled) item.str("error", item.providerStatusLabel()) else ui("已停用"),
             end = {
                 if (writer.writable && writer.features.optBoolean("providerOrder") && ids.indexOf(id) > 0) {
                     Action(I.ArrowUpward, ui("上移 {0}", label)) {
@@ -96,21 +95,12 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     var edits by remember { mutableStateOf(Json()) }
     var secrets by remember { mutableStateOf(Json()) }
     var deleting by remember { mutableStateOf(false) }
-    var diagnostic by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(false) }
     fun edit(key: String, value: Any?) { edits = edits.withSetting(key, value) }
     Line(I.ArrowBack, ui("全部提供方"), click = back)
-    Line(I.AutoAwesome, label, id + " · " + entry.str("status"))
+    Line(I.AutoAwesome, label, id + " · " + entry.providerStatusLabel())
     if (entry.str("error").isNotBlank()) Text(entry.str("error"), Modifier.padding(16.dp), color = palette.error)
-    if (entry.str("signInCommand").isNotBlank()) {
-        Section(ui("主机登录命令"))
-        SelectionContainer { Text(entry.str("signInCommand"), Modifier.padding(horizontal = 16.dp)) }
-    }
-    ProviderMaintenance(writer, id, label)
-    Line(I.Info, ui("诊断信息")) { diagnostic = !diagnostic }
-    if (diagnostic) Request(writer.m, writer.client, id, load = {
-        it.rpc("provider_diagnostic_request", json("provider" to id))
-    }) { result -> SelectionContainer { Text(result.str("diagnostic"), Modifier.padding(16.dp)) } }
+    ProviderActions(writer.m, writer.client, entry, writer)
     if (!writer.writable || !providerKey.matches(id)) return
     val instance = entry.obj("instanceSettings")
     val settings = edits.optJSONObject("instanceSettings") ?: original?.optJSONObject("instanceSettings")

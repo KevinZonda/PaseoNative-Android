@@ -155,7 +155,7 @@ private fun ReportBalance(balance: Json) {
 }
 
 @Composable
-private fun ProviderQuota(entry: Json, provider: String, providerLabel: String) {
+internal fun ProviderQuota(entry: Json, provider: String, providerLabel: String, inset: Boolean = true) {
     val current = entry.obj("report")
     val stale =
         current.str("status") != "available" &&
@@ -172,7 +172,7 @@ private fun ProviderQuota(entry: Json, provider: String, providerLabel: String) 
         else entry.str("successfulAt", report.str("observedAt", entry.str("fetchedAt")))
     Column(
         Modifier.fillMaxWidth()
-            .padding(horizontal = 17.dp)
+            .padding(horizontal = if (inset) 17.dp else 0.dp)
             .background(palette.surfaceVariant.copy(alpha = .68f), RoundedCornerShape(20.dp))
             .padding(15.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp),
@@ -207,11 +207,12 @@ private fun ProviderQuota(entry: Json, provider: String, providerLabel: String) 
 internal fun AgentQuota(m: PaseoModel, a: Json) {
     // The agent-scoped RPC is the source of truth for account membership.
     // Never reuse reports from the host-wide Usage page (even for the same provider).
+    if (a.id.isBlank() || m.info.hostUsageMode(agent = true) == null) return
     val provider = a.str("provider")
     val providerLabel =
         m.providers.find { it.str("provider") == provider }?.str("label", provider) ?: provider
     val client = m.daemon ?: return
-    key(client, a.id, a.str("usageScopeKey"), provider) {
+    key(client, client.hostUsage.revision, a.id, a.str("usageScopeKey"), provider) {
         var reports by remember { mutableStateOf(listOf<Json>()) }
         var counter by remember { mutableIntStateOf(0) }
         var loading by remember { mutableStateOf(true) }
@@ -220,6 +221,11 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
             loading = true
             failure = ""
             try {
+                if (!client.usageEnabled(m.info)) {
+                    reports = emptyList()
+                    failure = ui("主机已关闭用量统计")
+                    return@LaunchedEffect
+                }
                 val response =
                     client.rpc(
                         "usage.list_reports.request",

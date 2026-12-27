@@ -74,6 +74,7 @@ private suspend fun PaseoModel.archiveWorkspace(
     risk: WorkspaceArchiveRisk,
     running: List<Json>,
     original: List<Json>,
+    dismiss: () -> Unit,
 ) {
     // The server rechecks on a normal archive. Recheck locally before sending force too.
     if (risk.force && inspectArchive(c, w, supported) != risk) error(ui("归档风险已变化，请重新检查"))
@@ -84,23 +85,48 @@ private suspend fun PaseoModel.archiveWorkspace(
             workspaceRunningTasks(w.id, agents).map { it.id } == running.map { it.id } &&
             !sending && !uploading && !tabs.submitting
     ) { ui("工作区状态已变化，请重新检查") }
-    val response = c.rpc(
-        "archive_workspace_request",
-        json("workspaceId" to w.id, "force" to risk.force),
-        120000,
-    )
-    if (c !== daemon) return
-    check(response.str("workspaceId") == w.id && response.str("archivedAt").isNotBlank()) {
-        ui("主机未确认归档")
+    val owner = activeSession ?: return
+    check(info.workspaceAllows("workspace.manage", hub = true) &&
+        info.workspaceAllows("workspace.read", hub = true) && w.id !in owner.hiddenWorkspaces) {
+        ui("数据或权限已变更，请刷新后重试")
     }
-    val left = response.optJSONObject("directoryLeftBehind")
-    error = if (left != null) ui("已归档，目录未移除 · ") + left.str("path") + " · " + left.str("reason")
-        else ui("已归档工作区 · ") + w.title
-    refresh(c)
-    // A workspace removal may arrive before or instead of the individual agent removals.
-    if (c === daemon) {
-        val live = agents.mapTo(hashSetOf()) { it.id }
-        original.filterNot { it.id in live }.forEach { discardFiles("agent/" + it.id) }
+    val undo = if (info.supportsQuickUndo()) ArchiveUndo(c, w.id, w.title) else null
+    try {
+        if (undo != null) {
+            owner.pendingArchives[w.id] = undo
+            dismiss()
+            notice = AppNotice(ui("正在归档工作区 · {0}", w.title), undoArchive = undo)
+        }
+        val response = c.rpc(
+            "archive_workspace_request",
+            json("workspaceId" to w.id, "force" to risk.force),
+            120000,
+        )
+        if (c !== daemon) return
+        val time = response.workspaceArchivedAt(w.id)
+        if (time == null) {
+            undo?.valid = false
+            if (undo == null) dismiss()
+            error = ui("已撤销工作区归档")
+            refresh(c)
+            return
+        }
+        undo?.archivedAt = time
+        val left = response.optJSONObject("directoryLeftBehind")
+        val text = if (left != null) ui("已归档，目录未移除 · ") + left.str("path") + " · " + left.str("reason")
+            else ui("已归档工作区 · ") + w.title
+        if (undo == null || undo.valid && !undo.undoing) notice = AppNotice(text, undoArchive = undo)
+        refresh(c)
+        // A workspace removal may arrive before or instead of the individual agent removals.
+        if (c === daemon) {
+            val live = agents.mapTo(hashSetOf()) { it.id }
+            original.filterNot { it.id in live }.forEach { discardFiles("agent/" + it.id) }
+        }
+    } finally {
+        if (undo != null && owner.pendingArchives[w.id] === undo) {
+            if (undo.archivedAt.isBlank()) undo.valid = false
+            owner.pendingArchives.remove(w.id)
+        }
     }
 }
 
@@ -149,7 +175,7 @@ internal fun ArchiveWorkspaceDialog(m: PaseoModel, w: Json, dismiss: () -> Unit)
                             busy = true
                             m.act {
                                 try {
-                                    m.archiveWorkspace(c, w, supported, checked, running, agents)
+                                    m.archiveWorkspace(c, w, supported, checked, running, agents, dismiss)
                                 } catch (e: Exception) {
                                     if (e is CancellationException) throw e
                                     if (m.daemon === c) {

@@ -281,14 +281,28 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
     val context = LocalContext.current
     val manager = LocalAccessibilityManager.current
     val motion = LocalMotion.current
-    LaunchedEffect(message, manager) {
-        if (message.text.isBlank()) return@LaunchedEffect
+    val undo = message.undoArchive
+    var confirming by remember(undo) { mutableStateOf(false) }
+    val stale = undo != null && !undo.available(m)
+    if (confirming && undo != null && !stale) {
+        Confirm(ui("撤销工作区归档？"), archiveUndoDetail(undo.client, undo.title), { confirming = false }) {
+            undo.confirm(m)
+        }
+    }
+    val pending = undo != null && undo.archivedAt.isBlank()
+    LaunchedEffect(message, manager, confirming, stale, pending) {
+        if (stale) {
+            if (m.notice == message) m.error = ""
+            return@LaunchedEffect
+        }
+        if (message.text.isBlank() || confirming || pending) return@LaunchedEffect
+        val duration = if (undo != null) 8000L else 5000L
         delay(
             manager?.calculateRecommendedTimeoutMillis(
-                5000L,
+                duration,
                 containsText = true,
                 containsControls = true,
-            ) ?: 5000L
+            ) ?: duration
         )
         if (m.notice == message) m.error = ""
     }
@@ -326,14 +340,22 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
                 )
                 Button(
                     onClick = {
-                        if (m.notice == value) m.error = value.file?.open(context).orEmpty()
+                        if (m.notice == value) {
+                            if (value.undoArchive != null) confirming = true
+                            else m.error = value.file?.open(context).orEmpty()
+                        }
                     },
                     style = CouiButtonStyle.Transparent,
                     colors = CouiButtonDefaults.transparentColors().copy(content = palette.surface),
                 ) {
-                    com.itos.coui.text.Text(text = if (value.file != null) ui("打开") else ui("关闭"), kind = CouiTextKind.Button)
+                    val label = when {
+                        value.undoArchive != null -> ui("撤销归档")
+                        value.file != null -> ui("打开")
+                        else -> ui("关闭")
+                    }
+                    com.itos.coui.text.Text(text = label, kind = CouiTextKind.Button)
                 }
-                if (value.file != null) {
+                if (value.file != null || value.undoArchive != null) {
                     Action(I.Close, ui("关闭"), tint = palette.surface) {
                         if (m.notice == value) m.error = ""
                     }

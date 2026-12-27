@@ -261,7 +261,7 @@ internal fun Composer(
         "model",
         "mode",
         "thinking" -> ModelPanel(m, config, menu, { menu = it }, close, state)
-        "provider" -> SwitchProviderSheet(m, route, state, a, close)
+        "provider" -> SwitchProviderSheet(m, route, state, a, close) { menu = "model" }
     }
 }
 

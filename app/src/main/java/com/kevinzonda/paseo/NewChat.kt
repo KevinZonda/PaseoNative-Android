@@ -28,6 +28,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val context = LocalContext.current
     val files = remember(tab.id) { m.filesFor("draft/${tab.id}") }
     val data = remember(tab.draft) { tab.fields() }
+    val recovery = data.optJSONObject("creationRecovery")
     // IME callbacks can outlive a settings sheet. Merge into the current tab, never a captured snapshot.
     fun update(key: String, value: Any?) {
         val live = m.tabs.draft?.takeIf { it.id == tab.id && !m.tabs.submitting } ?: return
@@ -43,7 +44,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val modeId = data.str("mode")
     val thinkingId = data.str("thinking")
     var menu by remember { mutableStateOf("") }
-    val busy = m.tabs.submitting
+    val busy = m.tabs.submitting || recovery != null
     val fork = data.optJSONObject("fork")
     DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
@@ -88,7 +89,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         provider == null || profileIssue != null -> settings
         else -> null
     }
-    fun current() = m.page == Page.NewChat && m.tabs.draft?.id == tab.id && !m.tabs.submitting
+    fun current() = m.page == Page.NewChat && m.tabs.draft?.id == tab.id && !m.tabs.submitting && recovery == null
     fun change(value: TextFieldValue) {
         if (!current()) return
         if (value.text != editor.text) update("prompt", value.text)
@@ -129,7 +130,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                 config.thinking.any { it.id == selected }
                             },
                     )
-                launch.addProfileToLaunch(data, c.host.uid)
+                launch.addProfileToLaunch(data, c.host.uid, m.info)
                 val (images, docs) =
                     m.prepareComposerFiles(
                         attached,
@@ -163,6 +164,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             docs.objects(),
                         )
                 }
+            } catch (interrupted: InterruptedCreation) {
+                m.rememberInterruptedCreation(c, tab.id, interrupted)
             } finally {
                 if (m.active?.uid == c.host.uid) m.tabs.submitting = false
             }
@@ -222,7 +225,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         }
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (busy) PendingPrompt(m, prompt)
+                        if (recovery != null) CreationRecoveryPanel(m, tab, recovery, prompt)
+                        else if (busy) PendingPrompt(m, prompt)
                         else if (maxHeight >= 128.dp && !input.expanded) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -260,7 +264,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             if (registering.value) Spinner(Modifier.size(18.dp))
                         }
                     }
-                    ComposerSurface(
+                    if (recovery == null) ComposerSurface(
                         m, backdrop, Modifier.keepPanelStill(), input,
                         if (busy) TextFieldValue() else editor, { change(it) },
                         files, config.providerId,
@@ -297,7 +301,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         "model", "thinking", "mode" -> ModelSettings(
             config, menu, { menu = it }, close, allowSwitch = true,
             refresh = { if (m.composerClient() != null) m.loadProviders(providerRoot, force = true) },
-            profile = { DraftProfilePicker(m, tab, data, available, profileIssue) },
+            profile = {
+                DraftProfilePicker(m, tab, data, available, profileIssue)
+                DraftProviderOptions(m, config, tab, providerRoot ?: placement.cwd)
+                ProviderHelp(m, config.provider, providerRoot)
+            },
         ) { key, id ->
             if (current()) update(key, id)
             close()
@@ -307,15 +315,16 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 ChoiceGroup {
                     available.forEach { p ->
                         val id = p.str("provider")
-                        ChoiceRow(p.str("label", id), id == provider?.str("provider"), p.str("status")) {
+                        ChoiceRow(p.str("label", id), id == provider?.str("provider"), p.providerStatusLabel()) {
                             if (id != providerId && current()) {
                                 val fields = m.tabs.draft?.fields() ?: return@ChoiceRow
                                 m.tabs.editDraft(tab.id, fields.withDraftProfile(null, "").put("provider", id))
-                            }
-                            close()
+                                menu = "model"
+                            } else close()
                         }
                     }
                 }
+                ProviderIssues(m, providerRoot)
                 Line(I.Refresh, ui("重新检测"), end = {}) {
                     if (m.composerClient() != null) m.loadProviders(providerRoot, force = true)
                     close()

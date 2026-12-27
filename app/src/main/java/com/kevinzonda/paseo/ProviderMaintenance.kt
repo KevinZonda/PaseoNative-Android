@@ -35,46 +35,34 @@ internal fun ProviderListActions(writer: AgentSettingsWriter, reload: () -> Unit
             }
         }
     }
-    if (access.usage && writer.config.obj("usage").optBoolean("enabled", true)) {
+    if (writer.m.info.hostUsageMode() != null && writer.config.obj("usage").optBoolean("enabled", true)) {
         Line(I.DataUsage, ui("提供方用量")) { usage = !usage }
-        if (usage) Request(writer.m, writer.client, load = {
-            it.rpc("provider.usage.list.request", timeout = 90000)
-        }) { payload ->
-            val providers = payload.rows("providers")
-            if (providers.isEmpty()) Hint(ui("暂无用量记录"), Modifier.padding(16.dp))
-            for (item in providers) {
-                val status = when (item.str("status")) {
-                    "available" -> item.str("planLabel")
-                    "unavailable" -> ui("暂无用量记录")
-                    else -> item.str("error", ui("加载失败"))
-                }
-                Section(item.str("displayName", item.str("providerId")))
-                val summary = listOf(status, item.str("sourceLabel"), item.str("fetchedAt", payload.str("fetchedAt")))
-                    .filter { it.isNotBlank() }.joinToString(" · ")
-                Hint(summary, Modifier.padding(horizontal = 16.dp))
-                (item.rows("windows") + item.rows("balances") + item.rows("details")).forEach { row ->
-                    Line(I.BarChart, row.str("label"), row.str("value", row.providerAmounts()),
-                        color = if (row.str("tone") == "danger") palette.error else ink)
-                }
-            }
-        }
+        if (usage) HostQuota(writer.m, writer.client)
     }
 }
 
 @Composable
-internal fun ProviderMaintenance(writer: AgentSettingsWriter, provider: String, label: String) {
-    val access = ProviderAccess(writer.m.info)
+internal fun ProviderMaintenance(m: PaseoModel, client: Daemon, entry: Json, writer: AgentSettingsWriter?) {
+    val provider = entry.str("provider")
+    val access = ProviderAccess(m.info)
     if (!access.inspect) return
     var open by remember(provider) { mutableStateOf(false) }
     Line(I.Build, ui("安装与更新")) { open = !open }
-    if (open) key(writer.client, provider) {
-        ProviderInstallation(writer, provider, label, access)
+    if (open) key(client, provider) {
+        ProviderInstallation(m, client, entry, writer, access)
     }
 }
 
 @Composable
-private fun ProviderInstallation(writer: AgentSettingsWriter, provider: String, label: String, access: ProviderAccess) {
-    val client = writer.client
+private fun ProviderInstallation(
+    m: PaseoModel,
+    client: Daemon,
+    entry: Json,
+    writer: AgentSettingsWriter?,
+    access: ProviderAccess,
+) {
+    val provider = entry.str("provider")
+    val label = entry.str("label", provider)
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     var checks by remember { mutableIntStateOf(0) }
@@ -106,10 +94,9 @@ private fun ProviderInstallation(writer: AgentSettingsWriter, provider: String, 
         }
     }
     val busy = sending || update?.running == true
-    val settings = writer.entries.firstOrNull { it.str("provider") == provider }?.obj("instanceSettings")
-    val missing = settings?.requiredProviderSecret()
+    val missing = entry.obj("instanceSettings").requiredProviderSecret()
     if (missing != null) Line(I.Lock, missing.str("label", missing.str("key")) + ui(" · 未设置"))
-    else Request(writer.m, client, provider, revision, load = {
+    else Request(m, client, provider, revision, load = {
         it.rpc("provider.installation.inspect.request", fields().put("refresh", revision > 0))
     }) { payload ->
         val installation = payload.obj("installation")
@@ -129,14 +116,14 @@ private fun ProviderInstallation(writer: AgentSettingsWriter, provider: String, 
             val uri = runCatching { URI(url) }.getOrNull() ?: continue
             if (uri.scheme !in listOf("https", "http") || uri.host == null || uri.userInfo != null) continue
             Line(I.OpenInNew, if (key == "installUrl") ui("安装说明") else ui("更新说明"), uri.host) {
-                runCatching { uriHandler.openUri(url) }.onFailure { writer.m.report(it) }
+                runCatching { uriHandler.openUri(url) }.onFailure { m.report(it) }
             }
         }
         if (!busy) {
             Line(I.Refresh, ui("重新检查安装")) { refresh() }
             if (installed) Line(I.CloudDownload, ui("检查更新")) { checks++ }
         }
-        if (installed && !busy) Request(writer.m, client, provider, revision, checks, load = {
+        if (installed && !busy) Request(m, client, provider, revision, checks, load = {
             it.rpc("provider.installation.check_updates.request", fields().put("refresh", checks > 0 || revision > 0))
         }) { result ->
             val check = result.obj("updateCheck")
@@ -154,8 +141,8 @@ private fun ProviderInstallation(writer: AgentSettingsWriter, provider: String, 
             if (confirm) Confirm(ui("更新「{0}」？", label),
                 ui("将在主机「{0}」运行提供方的更新程序。关闭此页面后更新仍会继续。", client.host.name),
                 { confirm = false }, ui("更新")) {
-                if (writer.m.daemon !== client || !ProviderAccess(writer.m.info).manage ||
-                    writer.busy || sending || update?.running == true) return@Confirm
+                if (m.daemon !== client || !ProviderAccess(m.info).manage ||
+                    writer?.busy == true || sending || update?.running == true) return@Confirm
                 sending = true
                 error = ""
                 scope.launch {
