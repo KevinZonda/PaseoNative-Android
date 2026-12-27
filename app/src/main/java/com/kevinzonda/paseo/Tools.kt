@@ -143,13 +143,33 @@ internal fun RestoreAgentDialog(m: PaseoModel, a: Json, dismiss: () -> Unit) {
 
 @Composable
 fun Scripts(m: PaseoModel) {
+    key(m.active?.uid, m.workspaceId, m.space?.str("projectRootPath")) {
+        WorkspaceScripts(m)
+    }
+}
+
+@Composable
+private fun WorkspaceScripts(m: PaseoModel) {
     var refresh by remember { mutableIntStateOf(0) }
-    var script by remember { mutableStateOf<Json?>(null) }
+    var script by remember(m.daemon) { mutableStateOf<Json?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    val root = m.space?.str("projectRootPath").orEmpty()
+    if (editing) {
+        ProjectScriptsEditor(m, root, { editing = false }) { refresh++ }
+        return
+    }
     val id = m.workspaceId
     Screen(m, "工作区脚本", buttons = { Action(I.Refresh, "刷新") { refresh++ } }) {
+        if (!m.info.workspaceAccess("read")) {
+            Hint("主机未授予读取权限")
+            return@Screen
+        }
+        if (root.isNotBlank() && !m.space?.str("projectId").isNullOrBlank())
+            Line(I.Settings, "项目脚本配置", root) { editing = true }
         Request(
             m,
             id,
+            m.daemon,
             refresh,
             load = { it.rpc("workspace.script.list.request", json("workspaceId" to id)) },
         ) { data ->
@@ -162,7 +182,8 @@ fun Scripts(m: PaseoModel) {
                         s.str("scriptName"),
                         s.str("lifecycle"),
                     ) {
-                        script = s
+                        if (m.info.workspaceAccess("write")) script = s
+                        else m.error = "主机未授予工作区写入权限"
                     }
                 }
             }
@@ -170,9 +191,11 @@ fun Scripts(m: PaseoModel) {
     }
     script?.let { s ->
         val running = s.str("lifecycle") == "running"
+        val client = m.daemon ?: return@let
         Confirm(if (running) "停止脚本？" else "在主机运行脚本？", s.str("scriptName"), { script = null }) {
             m.act {
-                m.client()
+                if (m.daemon !== client || m.workspaceId != id) return@act
+                client
                     .rpc(
                         "workspace.script." + if (running) "stop.request" else "start.request",
                         json("workspaceId" to id, "scriptName" to s.str("scriptName")),

@@ -60,7 +60,15 @@ internal class ExplorerHistory {
 
     fun forget(host: String) {
         positions.keys.removeAll { it.host == host }
+        reviews.keys.removeAll { it.owner.host == host }
     }
+
+    private val reviews = mutableMapOf<ReviewKey, ReviewDraft>()
+
+    fun review(key: ReviewKey) = reviews.getOrPut(key) { ReviewDraft() }
+
+    // A Git operation can outlive the surface that started it.
+    val gitWrites = mutableStateMapOf<WorkspaceKey, Boolean>()
 
     var feed: ExplorerChanges? = null
 }

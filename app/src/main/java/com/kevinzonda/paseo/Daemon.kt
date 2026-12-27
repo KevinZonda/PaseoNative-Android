@@ -194,6 +194,8 @@ class Daemon(
                 val p =
                     withTimeoutOrNull(timeout) { reply.await() }
                         ?: throw IOException("请求超时 · $type")
+                if (type == "read_project_config_request" || type == "write_project_config_request")
+                    p.ensureProjectConfigResult()
                 p.problem()?.let { throw IOException(it) }
                 if (type == "fs.file.write.request") {
                     val result = p.getJSONObject("result")

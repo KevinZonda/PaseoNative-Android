@@ -598,7 +598,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val data = remember(tab.draft) { tab.fields() }
     fun update(key: String, value: Any?) = m.tabs.editDraft(tab.id, data.put(key, value))
     val workspace = m.space.takeUnless { data.optBoolean("custom") }
-    val cwd = data.optString("cwd")
+    val placement = DraftPlacement(workspace, data, m.info)
+    val providerRoot = placement.cwd.ifBlank { placement.root }.takeIf { placement.hasProject || workspace != null }
+    val registering = remember(m.daemon) { mutableStateOf(false) }
     val title = data.optString("title")
     val prompt = data.optString("prompt")
     val providerId = data.str("provider")
@@ -607,9 +609,6 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val thinkingId = data.str("thinking")
     var menu by remember { mutableStateOf("") }
     val busy = m.tabs.submitting
-    val worktree = data.optBoolean("worktree")
-    val branch = data.optString("branch")
-    val base = data.optString("base")
     val fork = data.optJSONObject("fork")
     DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
@@ -621,8 +620,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         if (modelId.isBlank()) models.find { it.optBoolean("isDefault") }
         else findComposerModel(models, modelId)
     val thinking = selectedModel?.rows("thinkingOptions").orEmpty()
-    LaunchedEffect(workspace?.id, m.daemon) {
-        if (m.daemon != null) m.loadProviders(workspace?.cwd)
+    DisposableEffect(providerRoot, m.daemon) {
+        val load = m.daemon?.let { m.loadProviders(providerRoot) }
+        onDispose { load?.cancel() }
     }
     Screen(m, "新建会话", buttons = { NavigationTabs(m) }) {
         if (busy) {
@@ -631,47 +631,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             return@Screen
         }
         Form {
-            Panel {
-                Line(I.FolderOpen, workspace?.title ?: "使用主机上的目录", workspace?.cwd.orEmpty()) {
-                    menu = "work"
-                }
-                if (workspace != null && workspace.str("projectId").isNotBlank())
-                    Line(
-                        I.ForkRight,
-                        "独立工作树",
-                        end = { Toggle("独立工作树", worktree, { update("worktree", it) }) },
-                    )
-            }
-            if (workspace == null) {
-                Field(cwd, "项目绝对路径", Modifier.padding(top = 10.dp)) { update("cwd", it) }
-                Request(
-                    m,
-                    cwd,
-                    load = { c ->
-                        delay(300)
-                        c.rpc(
-                            "directory_suggestions_request",
-                            json(
-                                "query" to cwd,
-                                "includeDirectories" to true,
-                                "includeFiles" to false,
-                                "limit" to 5,
-                            ),
-                        )
-                    },
-                ) { result ->
-                    result
-                        .values("directories")
-                        .filter { it != cwd }
-                        .forEach { path ->
-                            Line(I.Folder, path) { update("cwd", path) }
-                        }
-                }
-            }
-            if (worktree) {
-                Field(branch, "新分支名称", Modifier.padding(top = 10.dp)) { update("branch", it) }
-                Field(base, "基础分支，例如 main", Modifier.padding(top = 10.dp)) { update("base", it) }
-            }
+            WorkspacePlacementForm(m, tab, placement, registering, ::update)
             Section("智能体")
             Panel {
                 Line(I.AutoAwesome, provider?.str("label", provider.str("provider")) ?: "选择提供方") {
@@ -720,50 +680,25 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     m.daemon != null &&
                     provider != null &&
                     prompt.isNotBlank() &&
-                    (workspace != null || cwd.isNotBlank()) &&
-                    (!worktree || (base.isNotBlank() && branch.isNotBlank())),
+                    placement.ready && !registering.value,
             ) {
-                if (m.tabs.submitting || m.tabs.draft?.id != tab.id) return@Cta
+                if (registering.value || m.tabs.submitting || m.tabs.draft?.id != tab.id) return@Cta
+                val c = m.daemon ?: return@Cta
                 m.tabs.submitting = true
                 m.tabs.flush()
                 m.act {
                     try {
-                        val c = m.client()
-                        var w = workspace
-                        if (w == null || worktree) {
-                            val source =
-                                if (w == null) {
-                                    val project =
-                                        c.rpc("project.add.request", json("cwd" to cwd.trim()))
-                                            .obj("project")
-                                    json(
-                                        "kind" to "directory",
-                                        "path" to cwd.trim(),
-                                        "projectId" to project.getString("projectId"),
-                                    )
-                                } else
-                                    json(
-                                        "kind" to "worktree",
-                                        "projectId" to w.str("projectId"),
-                                        "action" to "branch-off",
-                                        "baseBranch" to base.trim(),
-                                        "branchName" to branch.trim(),
-                                    )
-                            w =
-                                c.rpc(
-                                        "workspace.create.request",
-                                        json("source" to source, "title" to title.ifBlank { null }),
-                                        180000,
-                                    )
-                                    .getJSONObject("workspace")
+                        val w = placement.resolve(c, tab.id, title) { m.daemon === c }
+                        check(m.daemon === c) { "连接已更改" }
+                        if (placement.mode != Placement.Current) {
                             m.tabs.moveDraft(tab.id, w.id)
-                            m.refresh()
+                            m.refresh(c)
                         }
                         val config =
                             json(
                                 "title" to title.ifBlank { null },
                                 "provider" to provider!!.str("provider"),
-                                "cwd" to w.cwd.ifBlank { cwd.trim() },
+                                "cwd" to w.cwd,
                                 "model" to modelId.ifBlank { null },
                                 "modeId" to
                                     modeId.takeIf { selected -> choices.any { it.id == selected } },
@@ -793,6 +728,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                 "images" to images.takeIf { it.length() > 0 },
                                 "attachments" to docs.takeIf { it.length() > 0 },
                             )
+                        check(m.daemon === c) { "连接已更改" }
                         val created =
                             c.rpc("agent.create.request", request, 120000).getJSONObject("agent")
                         if (c === m.daemon) {
@@ -804,7 +740,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                 )
                         }
                     } finally {
-                        m.tabs.submitting = false
+                        if (m.active?.uid == c.host.uid) m.tabs.submitting = false
                     }
                 }
             }
@@ -826,19 +762,6 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         }
     val close = { menu = "" }
     when (menu) {
-        "work" ->
-            Sheet("工作区", close) {
-                Line(I.Add, "使用其他目录") {
-                    m.tabs.moveDraft(tab.id, "")
-                    close()
-                }
-                m.spaces.forEach { w ->
-                    Line(I.FolderOpen, w.title, w.cwd) {
-                        m.tabs.moveDraft(tab.id, w.id)
-                        close()
-                    }
-                }
-            }
         "provider" ->
             Sheet("提供方", close) {
                 available.forEach { p ->
@@ -851,7 +774,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     }
                 }
                 Line(I.Refresh, "重新检测") {
-                    m.loadProviders(workspace?.cwd)
+                    m.loadProviders(providerRoot)
                     close()
                 }
             }

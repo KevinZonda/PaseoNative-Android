@@ -134,7 +134,7 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
                             key(client) {
                                 ExplorerFiles(m, client, cwd, position, close) { preview = it }
                             }
-                        else -> ExplorerDiff(m, changes, position) { revision++ }
+                        else -> ExplorerDiff(m, cwd, changes, position) { revision++ }
                     }
                 }
         }
@@ -144,6 +144,7 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
 @Composable
 private fun ExplorerDiff(
     m: PaseoModel,
+    cwd: String,
     changes: ExplorerChanges,
     state: ExplorerPosition,
     refresh: () -> Unit,
@@ -169,7 +170,6 @@ private fun ExplorerDiff(
         changes.error != null -> Empty(I.ErrorOutline, "无法读取改动", changes.error.orEmpty())
         changes.git == false -> Empty(I.FolderOpen, "当前目录不是 Git 仓库")
         files == null -> BusyLine()
-        files.isEmpty() -> Empty(I.DoneAll, "没有本地改动")
         else -> {
             val list = savedScroll(state.changesScroll) { state.changesScroll = it }
             Row(
@@ -184,14 +184,7 @@ private fun ExplorerDiff(
                     fontSize = 13.sp,
                 )
             }
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = list,
-                contentPadding = PaddingValues(12.dp, 6.dp, 12.dp, 24.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                items(files, key = { it.str("path") }) { file -> DiffFile(file, files.size == 1) }
-            }
+            ReviewFiles(m, cwd, "uncommitted", files, drawerList = list, refresh = refresh)
         }
     }
 }

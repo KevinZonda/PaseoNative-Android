@@ -207,10 +207,9 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         )
     }
 
-    fun moveDraft(id: String, workspace: String) {
+    fun moveDraft(id: String, workspace: String, placement: Json? = null) {
         val old = draft?.takeIf { it.id == id } ?: return
-        val fields =
-            old.fields().put("worktree", false).put("cwd", "").put("custom", workspace.isBlank())
+        val fields = old.fields().resetPlacement(workspace, placement)
         val target = workspace.ifBlank { m.workspaceId }
         update(book.replace(m.workspaceId, old, target, old.copy(draft = fields.toString())))
         m.workspaceId = target

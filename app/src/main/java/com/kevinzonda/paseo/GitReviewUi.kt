@@ -1,0 +1,242 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Comment
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import org.json.JSONArray
+
+private fun PaseoModel.reviewKey(mode: String) =
+    ReviewKey(
+        WorkspaceKey(active?.uid.orEmpty(), workspaceId, space?.cwd ?: agent?.cwd.orEmpty()),
+        agentId,
+        mode,
+    )
+
+@Composable
+internal fun ReviewFiles(
+    m: PaseoModel,
+    cwd: String,
+    mode: String,
+    files: List<Json>,
+    drawerList: LazyListState? = null,
+    refresh: () -> Unit,
+) {
+    val client = m.daemon ?: return
+    val scope = m.reviewKey(mode)
+    if (scope.owner.cwd != cwd || client.host.uid != scope.owner.host) return
+    val draft = remember(scope) { m.explorer.review(scope) }
+    val comments = draft.comments
+    val canReview = scope.matches(m.agent) && m.info.reviewWriteAllowed()
+    val locked = scope.owner in m.explorer.gitWrites
+    var editor by remember(scope) { mutableStateOf<ReviewLine?>(null) }
+    var summary by remember(scope) { mutableStateOf(false) }
+    var discard by remember(scope, client) { mutableStateOf<Json?>(null) }
+    var open by remember(scope) {
+        mutableStateOf(
+            if (drawerList == null || files.size == 1) setOfNotNull(files.firstOrNull()?.str("path"))
+            else emptySet()
+        )
+    }
+    val expanded = remember(files, open) {
+        files.filter { it.str("path") in open }.associateWith { reviewHunks(it).flatten() }
+    }
+    if (locked && drawerList != null) BusyLine(Modifier.fillMaxWidth())
+    if (comments.isNotEmpty())
+        LinkButton(onClick = { summary = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(I.RateReview, null, Modifier.size(18.dp), accent)
+            Text("  查看并发送 · ${comments.size} 条评论")
+        }
+    else if (files.isNotEmpty())
+        Hint(
+            when {
+                !m.info.reviewWriteAllowed() -> "当前连接仅可查看改动"
+                !canReview -> "从当前工作区的 Agent 打开改动即可评论"
+                else -> "点按代码行添加评论，可跨文件汇总发送"
+            },
+            Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+        )
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = drawerList ?: rememberLazyListState(),
+        contentPadding = PaddingValues(12.dp, 6.dp, 12.dp, 24.dp),
+    ) {
+        if (files.isEmpty()) item { Empty(I.DoneAll, "没有改动") }
+        files.forEach { file ->
+            val path = file.str("path")
+            val lines = expanded[file]
+            item("file:$path") {
+                Panel(Modifier.padding(top = 7.dp)) {
+                    Line(
+                        if (lines != null) I.ExpandMore else I.ChevronRight,
+                        path,
+                        file.str("oldPath").let { if (it.isEmpty()) "" else "原路径 · $it" },
+                        end = {
+                            Tag("+${file.optInt("additions")}  −${file.optInt("deletions")}", green)
+                            if (!locked && discardPaths(m.info, mode, file) != null)
+                                Action(Icons.AutoMirrored.Outlined.Undo, "放弃 $path 的改动", tint = palette.error) {
+                                    discard = file
+                                }
+                        },
+                    ) { open = if (path in open) open - path else open + path }
+                    if (lines != null && lines.isEmpty())
+                        Hint(
+                            when (file.str("status")) {
+                                "binary" -> "二进制文件"
+                                "too_large" -> "文件过大，无法显示文本差异"
+                                else -> "无文本差异"
+                            },
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                }
+            }
+            if (lines != null) {
+                itemsIndexed(lines, key = { index, _ -> "row:$index:$path" }) { _, line ->
+                    ReviewRow(line, comments[line], canReview) { editor = line }
+                }
+            }
+        }
+    }
+    val line = editor
+    if (line != null) {
+        val existing = comments[line]
+        var body by remember(line) { mutableStateOf(existing?.body.orEmpty()) }
+        Sheet(if (existing == null) "添加评论" else "编辑评论", { editor = null }) {
+            Hint(line.location)
+            Text(
+                line.content, Modifier.padding(vertical = 10.dp),
+                fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+            )
+            Field(body, "写下审阅意见", multi = true) { body = it }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (existing != null)
+                    LinkButton(onClick = {
+                        draft.remove(listOf(existing))
+                        if (draft.comments.isEmpty()) summary = false
+                        editor = null
+                    }) { Text("删除评论", color = palette.error) }
+                LinkButton(onClick = {
+                    draft.save(line, body)
+                    editor = null
+                }, enabled = body.isNotBlank()) { Text("保存评论") }
+            }
+        }
+    } else if (summary && comments.isNotEmpty()) {
+        val contexts = remember(files, comments) { reviewContexts(files, comments) }
+        val sent = comments.values.filter { it.line in contexts }
+        val agent = m.agent
+        val ready = canReview && !locked && !m.sending && !m.uploading && !m.loading
+        Sheet("审阅反馈", { summary = false }) {
+            Hint("发送给 · ${agent?.title.orEmpty()}")
+            comments.values.forEach { comment ->
+                Line(
+                    Icons.AutoMirrored.Outlined.Comment,
+                    comment.line.location,
+                    comment.body,
+                    end = {
+                        if (comment.line !in contexts) Tag("已失效", palette.error)
+                        Action(I.Edit, "编辑评论") { editor = comment.line }
+                    },
+                )
+            }
+            if (sent.size != comments.size) Hint("已变化或消失的行不会发送，相关评论将保留。")
+            Cta(
+                if (agent?.busy == true) "加入队列 · ${sent.size} 条" else "发送反馈 · ${sent.size} 条",
+                ready && sent.isNotEmpty(),
+                Modifier.padding(top = 12.dp),
+            ) {
+                if (m.daemon !== client || scope != m.reviewKey(mode) ||
+                    !scope.matches(m.agent) || !m.info.reviewWriteAllowed() || draft.comments !== comments
+                ) return@Cta
+                summary = false
+                m.send(
+                    "请处理附件中的 ${sent.size} 条代码审阅意见。",
+                    JSONArray(),
+                    JSONArray().put(scope.attachment(sent, contexts)),
+                    if (m.agent?.busy == true) "queue" else "interrupt",
+                ) {
+                    draft.remove(sent)
+                    if (m.daemon === client && scope == m.reviewKey(mode)) m.error = "审阅反馈已发送"
+                }
+            }
+        }
+    }
+    discard?.let { file ->
+        val paths = discardPaths(m.info, mode, file) ?: return@let
+        Confirm(
+            "放弃此文件的改动？",
+            paths.joinToString("\n", prefix = "$cwd\n") +
+                "\n\n将移除暂存和未暂存的改动，新增文件会被删除。此操作无法撤销。",
+            { discard = null },
+            "放弃改动",
+        ) {
+            fun current() = m.daemon === client && scope == m.reviewKey(mode)
+            if (!current() || scope.owner in m.explorer.gitWrites) return@Confirm
+            m.explorer.gitWrites[scope.owner] = true
+            m.act {
+                try {
+                    val fresh = client.readReviewDiff(cwd, mode, m.info)
+                    if (!current()) return@act
+                    val fields = verifiedDiscard(m.info, scope, file, fresh)
+                    val result = client.rpc("checkout.discard_changes.request", fields, 180000)
+                    check(result.optBoolean("success")) { "主机未能放弃改动" }
+                    if (current()) m.error = "已放弃所选文件的改动"
+                } finally {
+                    m.explorer.gitWrites.remove(scope.owner)
+                    if (current()) refresh()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewRow(line: ReviewLine, comment: ReviewComment?, enabled: Boolean, edit: () -> Unit) {
+    val (marker, tint) = when (line.type) {
+        "add" -> "+" to green
+        "remove" -> "−" to palette.error
+        "context" -> " " to ink
+        else -> "" to muted
+    }
+    val number = line.number
+    val bg = if (line.type == "context") palette.surface else tint.copy(alpha = .08f)
+    Column(
+        Modifier.fillMaxWidth().background(bg)
+            .clickable(enabled && number != null, onClickLabel = "评论此行", onClick = edit)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (number != null)
+                Text(
+                    number.toString().padStart(3) + " $marker ",
+                    color = tint,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                )
+            SelectionContainer(Modifier.weight(1f)) {
+                Text(
+                    line.content,
+                    Modifier.keepPanelStill().horizontalScroll(rememberScrollState()),
+                    color = tint,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                )
+            }
+        }
+        if (comment != null)
+            Text(
+                "评论 · ${comment.body}", Modifier.padding(vertical = 5.dp),
+                color = accent, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+    }
+}

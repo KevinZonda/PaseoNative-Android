@@ -346,12 +346,19 @@ fun sizeLabel(bytes: Long) =
 @Composable
 fun GitScreen(m: PaseoModel) {
     val cwd = m.space?.cwd ?: m.agent?.cwd ?: return
+    key(m.daemon, m.workspaceId, cwd) { GitDetails(m, cwd) }
+}
+
+@Composable
+private fun GitDetails(m: PaseoModel, cwd: String) {
     var refresh by remember { mutableIntStateOf(0) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var action by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, cwd)
+    val busy = owner in m.explorer.gitWrites
     fun run(op: String, message: String = "") {
-        busy = true
+        if (owner in m.explorer.gitWrites) return
+        m.explorer.gitWrites[owner] = true
         m.act {
             try {
                 val fields = json("cwd" to cwd)
@@ -360,7 +367,7 @@ fun GitScreen(m: PaseoModel) {
                 m.error = "Git 操作完成"
                 refresh++
             } finally {
-                busy = false
+                m.explorer.gitWrites.remove(owner)
             }
         }
     }
@@ -369,6 +376,7 @@ fun GitScreen(m: PaseoModel) {
             m,
             cwd,
             refresh,
+            busy,
             load = { it.rpc("checkout_status_request", json("cwd" to cwd)) },
         ) { status ->
             if (!status.optBoolean("isGit")) {
@@ -403,6 +411,7 @@ fun GitScreen(m: PaseoModel) {
                 PullRequest(m, cwd, refresh) { refresh++ }
                 return@Request
             }
+            val mode = if (tab == 1) "base" else "uncommitted"
             Request(
                 m,
                 cwd,
@@ -410,36 +419,21 @@ fun GitScreen(m: PaseoModel) {
                 refresh,
                 load = { c ->
                     if (tab == 2) c.rpc("checkout.commits.list.request", json("cwd" to cwd))
-                    else {
-                        val result =
-                            c.rpc(
-                                "subscribe_checkout_diff_request",
-                                json(
-                                    "cwd" to cwd,
-                                    "compare" to
-                                        json("mode" to if (tab == 1) "base" else "uncommitted"),
-                                ),
-                            )
-                        result
-                            .optString("subscriptionId")
-                            .takeIf { it.isNotBlank() }
-                            ?.let { sub ->
-                                m.act {
-                                    c.rpc(
-                                        "subscription.release.request",
-                                        json("subscriptionId" to sub),
-                                    )
-                                }
-                            }
-                        result
-                    }
+                    else c.readReviewDiff(cwd, mode, m.info)
                 },
             ) { result ->
-                LazyColumn(
-                    Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (tab == 2) {
+                if (tab != 2) {
+                    if (result.optBoolean("diffTooLarge"))
+                        Empty(I.ErrorOutline, "改动过大，主机无法返回完整差异")
+                    else
+                        ReviewFiles(m, cwd, mode, remember(result) { result.rows("files") }) {
+                            refresh++
+                        }
+                } else
+                    LazyColumn(
+                        Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         val commits = result.rows("commits")
                         if (commits.isEmpty()) item { Empty(I.History, "没有提交记录") }
                         items(commits) { commit ->
@@ -462,14 +456,7 @@ fun GitScreen(m: PaseoModel) {
                                     }
                             }
                         }
-                    } else {
-                        val files = result.rows("files")
-                        if (files.isEmpty()) item { Empty(I.DoneAll, "没有改动") }
-                        files.forEachIndexed { i, f ->
-                            item(f.str("path")) { DiffFile(f, i == 0) }
-                        }
                     }
-                }
             }
         }
     }
@@ -554,76 +541,4 @@ private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () ->
                 }
             }
         }
-}
-
-@Composable
-fun DiffFile(f: Json, initial: Boolean) {
-    var open by remember(f.str("path")) { mutableStateOf(initial) }
-    Panel {
-        Line(
-            if (open) I.ExpandMore else I.ChevronRight,
-            f.str("path"),
-            end = { Tag("+${f.optInt("additions")}  −${f.optInt("deletions")}", green) },
-        ) {
-            open = !open
-        }
-        if (open) {
-            val hunks = f.rows("hunks")
-            if (hunks.isEmpty())
-                Hint(
-                    when (f.str("status")) {
-                        "binary" -> "二进制文件"
-                        "too_large" -> "文件过大，无法显示文本差异"
-                        else -> "无文本差异"
-                    },
-                    Modifier.padding(14.dp),
-                )
-            val fg = ink
-            val plus = green
-            val minus = palette.error
-            val head = muted
-            val lines =
-                remember(f, fg) {
-                    buildAnnotatedString {
-                        var count = 0
-                        for (hunk in hunks) for (line in hunk.rows("lines")) {
-                            if (++count > 1600) {
-                                append("… 仅显示前 1600 行")
-                                return@buildAnnotatedString
-                            }
-                            val (prefix, tint) =
-                                when (line.str("type")) {
-                                    "add" -> "+ " to plus
-                                    "del",
-                                    "remove",
-                                    "delete" -> "− " to minus
-                                    "header" -> "" to head
-                                    else -> "  " to fg
-                                }
-                            withStyle(
-                                SpanStyle(
-                                    color = tint,
-                                    background =
-                                        if (tint == fg) Color.Transparent
-                                        else tint.copy(alpha = .08f),
-                                )
-                            ) {
-                                append(prefix + line.str("content").take(4000) + "\n")
-                            }
-                        }
-                    }
-                }
-            SelectionContainer {
-                Text(
-                    lines,
-                    Modifier.padding(12.dp)
-                        .keepPanelStill()
-                        .horizontalScroll(rememberScrollState()),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp,
-                )
-            }
-        }
-    }
 }
