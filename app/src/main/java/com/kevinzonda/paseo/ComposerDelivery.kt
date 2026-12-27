@@ -156,7 +156,9 @@ internal fun DeliveryBubble(m: PaseoModel, queue: LiveQueue, delivery: ComposerD
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        if (failed && canRetry) LinkButton(onClick = { confirm = true }) { Text(ui("重试")) }
+        if (failed && canRetry) LinkButton(onClick = {
+            if (m.composerClient(sendingMessage = true) != null) confirm = true
+        }) { Text(ui("重试")) }
     }
     if (confirm && failed && canRetry) Confirm(
         ui("重试发送？"),

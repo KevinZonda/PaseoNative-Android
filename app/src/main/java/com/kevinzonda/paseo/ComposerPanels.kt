@@ -91,7 +91,7 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                 )
             } else Hint(ui("模型尚未报告上下文窗口用量"))
         }
-        AgentQuota(m, a)
+        if (m.composerReady) AgentQuota(m, a)
         Column(
             Modifier.padding(horizontal = 19.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -184,7 +184,7 @@ internal fun ModelPanel(
     val active = m.daemon
     ModelSettings(config, tab, switch, close,
         allowSwitch = m.info.obj("features").opt("providerSwitching") == true,
-        refresh = { m.loadProviders(config.agent.cwd) },
+        refresh = { if (m.composerClient() != null) m.loadProviders(config.agent.cwd) },
     ) { currentTab, id ->
         close()
         if (

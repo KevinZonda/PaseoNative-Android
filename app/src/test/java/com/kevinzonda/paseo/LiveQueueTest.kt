@@ -31,6 +31,19 @@ class LiveQueueTest {
         "event" to json("upserts" to JSONArray(), "removals" to JSONArray()),
     )
 
+    @Test fun disconnectedQueueRetainsContentWithoutReusingSubscriptions() {
+        val live = LiveQueue(null, "agent")
+        live.install(snapshot())
+        val disconnected = LiveQueue(null, "agent", live)
+        assertTrue(live.items.isNotEmpty())
+        assertEquals(live.items, disconnected.items)
+        assertEquals(live.held, disconnected.held)
+        assertFalse(disconnected.loading)
+        disconnected.install(json("snapshot" to json("items" to JSONArray())))
+        assertTrue(disconnected.items.isEmpty())
+        assertTrue(live.items.isNotEmpty())
+    }
+
     @Test fun queueOrderIsIndependentOfMutationOrderAndRemovalsPreserveHeldState() {
         val queue = LiveQueue(null, "agent")
         queue.install(snapshot())

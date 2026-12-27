@@ -137,31 +137,32 @@ fun ChatIsland(
                         )
                     Icon(I.ExpandMore, null, Modifier.padding(start = 3.dp).size(16.dp), tint = muted)
                 }
-                val cached = m.messageTime
-                val connected = m.daemon != null
-                val project = m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty()
-                val host = m.active?.name.orEmpty()
-                val caption =
-                    when {
-                        a == null -> listOf(draftProject, if (connected) host else ui("离线"))
-                            .filter(String::isNotBlank).distinct().joinToString(" · ")
-                        !connected && cached > 0 -> ui("离线 · 缓存于 ") + cacheTime(cached)
-                        !connected -> ui("离线 · 未缓存")
-                        m.loading -> ui("正在同步…")
-                        else ->
-                            listOf(project, host)
-                                .filter(String::isNotBlank)
-                                .distinct()
-                                .joinToString(" · ")
+                val project = if (a == null) draftProject
+                    else m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty()
+                val owner = m.activeSession
+                val host = owner?.host?.name.orEmpty()
+                val showStatus = !LocalWorkspaceLayout.current.split && owner != null
+                var details by remember(owner) { mutableStateOf(false) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 22.dp)
+                        .then(if (showStatus) Modifier.tactile { details = true }
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = ui("连接状态")
+                            } else Modifier),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showStatus && owner != null) {
+                        ConnectionIcon(owner)
+                        Spacer(Modifier.width(4.dp))
                     }
-                Text(
-                    caption,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (connected) muted else palette.error,
-                )
+                    Text(
+                        listOf(project, host).filter(String::isNotBlank).distinct().joinToString(" · "),
+                        fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = muted,
+                    )
+                }
+                if (details && showStatus) ConnectionSheet(m) { details = false }
             }
             Row(
                 Modifier.background(if (LocalWorkspaceLayout.current.split) Color.Transparent else fill, CircleShape),

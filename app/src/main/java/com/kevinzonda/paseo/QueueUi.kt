@@ -56,15 +56,15 @@ internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, 
 
 @Composable
 internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -> Unit) {
-    val client = m.daemon ?: return
-    val route = Conversation(client.host.uid, m.workspaceId, id)
+    val client = m.daemon
+    val route = Conversation(m.active?.uid ?: return, m.workspaceId, id)
     val draft = remember(route) { m.queueDraft(route) }
     fun current() = m.daemon === client && m.agentId == id && m.workspaceId == route.workspace
     var busy by remember(client, route) { mutableStateOf(false) }
     var selected by remember(client, route) { mutableStateOf<Pair<String, String>?>(null) }
     var problem by remember(client, route) { mutableStateOf("") }
     Sheet(ui("消息队列"), close) {
-        if (queue.client == null) {
+        if (client != null && queue.client == null) {
             Hint(ui("当前主机不支持消息队列"), Modifier.padding(18.dp))
             return@Sheet
         }
@@ -81,7 +81,7 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
         }
         queue.items.forEach { msg ->
             key(msg.id) {
-                val available = !busy && !draft.withdrawing && queue.error.isBlank() && msg.str("state") == "queued"
+                val available = client != null && !queue.loading && !busy && !draft.withdrawing && queue.error.isBlank() && msg.str("state") == "queued"
                 SelectionContainer {
                     Text(
                         msg.str("text", ui("附件")),
@@ -106,7 +106,7 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
                 }
             }
         }
-        if (queue.error.isBlank()) Line(I.Refresh, ui("刷新队列")) { problem = ""; queue.refresh() }
+        if (client != null && queue.error.isBlank()) Line(I.Refresh, ui("刷新队列")) { problem = ""; queue.refresh() }
     }
     selected?.let { (message, op) ->
         val push = op == "promote"
@@ -116,7 +116,7 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
             if (edit) ui("撤回后可在输入框修改并重新发送。") else if (push) ui("会中断当前任务。") else ui("这条消息将从队列中移除。"),
             { selected = null },
         ) {
-            if (busy || draft.withdrawing || !current()) return@Confirm
+            if (client == null || queue.loading || busy || draft.withdrawing || !current()) return@Confirm
             if (queue.error.isNotBlank() || queue.items.none { it.id == message && it.str("state") == "queued" }) {
                 problem = ui("消息已开始发送或已不在队列中，草稿未更改")
                 return@Confirm

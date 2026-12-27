@@ -56,18 +56,21 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val modelId = if (!data.has("model") && providerId == provider?.str("provider"))
         findComposerModel(models, preferred)?.id.orEmpty() else data.str("model")
     val choices = provider?.rows("modes").orEmpty()
-    DisposableEffect(providerRoot, m.daemon) {
-        val load = m.daemon?.let { m.loadProviders(providerRoot) }
+    val connected = m.composerReady
+    DisposableEffect(providerRoot, m.daemon, connected) {
+        val load = if (connected) m.loadProviders(providerRoot) else null
         onDispose { load?.cancel() }
     }
     val input = rememberComposerInput(tab.id)
     var editor by remember { mutableStateOf(TextFieldValue(prompt, TextRange(prompt.length))) }
-    val connected = m.daemon != null
     val close = { menu = "" }
+    fun remoteMenu(next: String) {
+        if (m.composerClient() != null) menu = next
+    }
     val project = placement.projectLabel()
     val canBrowse = placement.mode == Placement.Current && workspace != null
     val config = ComposerModel(data, provider, json(
-        "provider" to provider?.str("provider", providerId).orEmpty(),
+        "provider" to (provider?.str("provider", providerId) ?: providerId),
         "model" to modelId,
         "modeId" to modeId,
         "thinkingOptionId" to thinkingId,
@@ -93,11 +96,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     }
     fun send() {
         if (!current() || registering.value || prompt.isBlank()) return
+        val c = m.composerClient(sendingMessage = true) ?: return
         if (destination != null) {
             menu = destination
             return
         }
-        val c = m.daemon ?: return
         val selected = provider ?: return
         if (m.tabs.draft != tab || editor.text != prompt) return
         val attached = files.toList()
@@ -229,8 +232,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         }
                     }
                     if (!busy && !input.expanded && !short) {
-                        if (profileIssue != null)
-                            Text(profileIssue, Modifier.tactile { menu = "model" }.padding(horizontal = 18.dp),
+                        if (profileIssue != null && (connected || provider != null))
+                            Text(profileIssue, Modifier.tactile { remoteMenu("model") }.padding(horizontal = 18.dp),
                                 color = palette.error, fontSize = 13.sp, maxLines = 2)
                         if (fork != null)
                             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,10 +251,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             val branch = placement.branchLabel()
                             DraftChip(I.FolderOpen, project.ifBlank { ui("选择工作区") },
                                 Modifier.widthIn(max = width * if (branch != null) .53f else .88f),
-                                highlight = project.isBlank()) { menu = workMenu }
+                                highlight = project.isBlank()) { remoteMenu(workMenu) }
                             if (branch != null)
                                 DraftChip(I.ForkRight, branch, Modifier.weight(1f, false),
-                                    highlight = !placement.ready) { menu = branchMenu }
+                                    highlight = !placement.ready) { remoteMenu(branchMenu) }
                             if (registering.value) Spinner(Modifier.size(18.dp))
                         }
                     }
@@ -259,8 +262,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         m, backdrop, Modifier.keepPanelStill(), input,
                         if (busy) TextFieldValue() else editor, { change(it) },
                         files, config.providerId,
-                        config.label.ifBlank { ui("选择提供方") }, connected, busy,
-                        current = { current() }, openModel = { menu = settings },
+                        if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
+                        else config.label.ifBlank { ui("选择提供方") }, connected, busy,
+                        current = { current() }, openModel = { remoteMenu(settings) },
                         cwd = placement.cwd, editable = !busy,
                     ) { size ->
                         val action = when {
@@ -274,19 +278,23 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             }
         }
     }
+    if (!connected && menu.isNotEmpty() && menu != "more" && menu != "title") {
+        LaunchedEffect(menu) { close() }
+        return
+    }
     when (menu) {
         "work", "options", "placement" -> WorkspacePlacementSheet(
             m, tab, placement, registering, if (menu == "placement") "mode" else menu, close, ::update,
         )
         "more" -> Sheet(ui("更多操作"), close) {
             Line(I.Edit, ui("会话标题（可选）"), title) { menu = "title" }
-            Line(I.FolderOpen, ui("工作区"), placement.cwd.ifBlank { project }) { menu = "options" }
-            Line(I.Tune, ui("模型与权限"), config.label) { menu = settings }
+            Line(I.FolderOpen, ui("工作区"), placement.cwd.ifBlank { project }) { remoteMenu("options") }
+            Line(I.Tune, ui("模型与权限"), config.label) { remoteMenu(settings) }
         }
         "title" -> Prompt(ui("会话标题（可选）"), title, close = close) { update("title", it) }
         "model", "thinking", "mode" -> ModelSettings(
             config, menu, { menu = it }, close, allowSwitch = true,
-            refresh = { m.loadProviders(providerRoot) },
+            refresh = { if (m.composerClient() != null) m.loadProviders(providerRoot) },
             profile = { DraftProfilePicker(m, tab, data, available, profileIssue) },
         ) { key, id ->
             if (current()) update(key, id)
@@ -307,7 +315,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     }
                 }
                 Line(I.Refresh, ui("重新检测"), end = {}) {
-                    m.loadProviders(providerRoot)
+                    if (m.composerClient() != null) m.loadProviders(providerRoot)
                     close()
                 }
             }

@@ -35,7 +35,7 @@ class NavigationTest {
 
     @Test
     fun groupsProjectsAndUnknownAgentsWithoutDroppingEmptyWorkspaces() {
-        val groups = navigationProjects(work, agents, true, emptySet(), "", NavigationFilter.All)
+        val groups = navigationProjects(work, agents, emptySet(), "", NavigationFilter.All)
         assertEquals(listOf("安卓工具", "empty", "其他会话"), groups.map { it.name })
         assertEquals(listOf("worktree", "main"), groups.first().workspaces.map { it.workspace.id })
         assertEquals(2, groups.first().count)
@@ -46,7 +46,7 @@ class NavigationTest {
     @Test
     fun searchMatchesProjectsProvidersBranchesAndTitles() {
         fun count(q: String) =
-            navigationProjects(work, agents, true, emptySet(), q, NavigationFilter.All).sumOf {
+            navigationProjects(work, agents, emptySet(), q, NavigationFilter.All).sumOf {
                 it.count
             }
         assertEquals(2, count("安卓"))
@@ -58,30 +58,25 @@ class NavigationTest {
     }
 
     @Test
-    fun offlineDoesNotAnnounceStaleRunningOrApprovals() {
-        val ask =
-            agent("asking", "main", "running")
-                .put("pendingPermissions", JSONArray().put(json("id" to "approve")))
-        assertEquals("approval", navigationStatus(ask, true))
-        assertEquals("offline", navigationStatus(ask, false))
-        assertFalse(NavigationFilter.Active.accepts(ask, true, emptySet()))
-        assertFalse(NavigationFilter.Approval.accepts(ask, false, emptySet()))
-        assertTrue(NavigationFilter.Approval.accepts(ask, true, emptySet()))
-        assertTrue(
-            navigationProjects(work, agents, false, emptySet(), "", NavigationFilter.Active)
-                .isEmpty()
-        )
+    fun disconnectKeepsLastKnownStatusAndFiltersEvenWithoutMessageHistory() {
+        val ask = agent("asking", "main", "running")
+            .put("pendingPermissions", JSONArray().put(json("id" to "approve")))
+        assertEquals("approval", navigationStatus(ask))
+        assertFalse(NavigationFilter.Active.accepts(ask, emptySet()))
+        assertTrue(NavigationFilter.Approval.accepts(ask, emptySet()))
+        val active = navigationProjects(work, agents, emptySet(), "", NavigationFilter.Active)
+        assertEquals("2", active.single().workspaces.single().agents.single().id)
         val cached =
-            navigationProjects(work, agents, false, setOf("1"), "", NavigationFilter.Cached)
+            navigationProjects(work, agents, setOf("1"), "", NavigationFilter.Cached)
         assertEquals("1", cached.single().workspaces.single().agents.single().id)
     }
 
     @Test
     fun distinguishErrorsUnreadAndClosed() {
         val a = agent("x", "main").put("requiresAttention", true)
-        assertEquals("unread", navigationStatus(a, true))
-        assertEquals("error", navigationStatus(a.put("attentionReason", "error"), true))
-        assertEquals("completed", navigationStatus(agent("x", "main", "closed"), true))
+        assertEquals("unread", navigationStatus(a))
+        assertEquals("error", navigationStatus(a.put("attentionReason", "error")))
+        assertEquals("completed", navigationStatus(agent("x", "main", "closed")))
     }
 
     @Test

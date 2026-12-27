@@ -49,6 +49,7 @@ internal object I {
     val Close by glyph("x", "M18 6 6 18 M0 0m6 6 12 12")
     val CloseFullscreen by glyph("minimize-2", "M4 14 10 14 10 20 M20 10 14 10 14 4 M14 10L21 3 M3 21L10 14")
     val Cloud by glyph("cloud", "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z")
+    val CloudCheck by glyph("cloud-check", "M17.5 20H9a7.5 7.5 0 1 1 7.05-10.05H17.5a5 5 0 0 1 0 10.05Z M8.5 13l2.2 2.2 4-4")
     val CloudDownload by glyph("cloud-download", "M12 13v8l-4-4 M0 0m12 21 4-4 M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284")
     val CloudOff by glyph("cloud-off", "m2 2 20 20 M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193 M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07")
     val Code by glyph("code-xml", "m18 16 4-4-4-4 M0 0m6 8-4 4 4 4 M0 0m14.5 4-5 16")

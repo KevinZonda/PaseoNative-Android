@@ -69,9 +69,9 @@ internal fun PaneRule(modifier: Modifier = Modifier) {
 internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
     val online = m.daemon != null
     val agents = m.agents
-    val groups = remember(agents, online) {
+    val groups = remember(agents) {
         agents.groupBy { a ->
-            when (navigationStatus(a, online)) {
+            when (navigationStatus(a)) {
                 "approval" -> 0
                 "running" -> 1
                 "error", "unread" -> 2
@@ -88,7 +88,7 @@ internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(ui("会话概览"), fontWeight = FontWeight.SemiBold, fontSize = 25.sp)
-                        Hint(m.active?.name.orEmpty() + " · " + m.status)
+                        Hint(m.active?.name.orEmpty())
                     }
                     Action(I.Search, ui("搜索与命令")) { m.navigate(Page.CommandCenter) }
                     Action(I.Settings, ui("设置")) { m.navigate(Page.Settings) }
@@ -100,18 +100,18 @@ internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
                 }
                 items(rows, key = { it.id }) { a ->
                     val space = m.spaces.firstOrNull { it.id == a.str("workspaceId") }
-                    val status = navigationStatus(a, online)
-                    val detail = listOfNotNull(space?.title, navigationStatusLabel(status, a.id in m.cachedIds))
+                    val status = navigationStatus(a)
+                    val detail = listOfNotNull(space?.title, navigationStatusLabel(status))
                     Line(
                         if (index == 0) I.RateReview else I.ChatBubbleOutline,
                         a.title, detail.joinToString(" · "),
-                        end = { StatusDot(status, size = 15.dp) },
+                        end = { StatusDot(status, size = 15.dp, animate = online) },
                     ) { m.open(a) }
                 }
             }
             if (agents.isEmpty()) item {
                 Empty(I.ChatBubbleOutline, ui("还没有会话"))
-                if (online) Cta(ui("新建会话")) { m.navigate(Page.NewChat) }
+                Cta(ui("新建会话")) { m.navigate(Page.NewChat) }
             }
         }
     }

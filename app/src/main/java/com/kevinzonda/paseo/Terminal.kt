@@ -16,8 +16,8 @@ import kotlinx.coroutines.*
 
 private const val ORIGIN = "https://appassets.androidplatform.net/"
 
-private class TerminalBridge(val sendData: (String) -> Unit, val onSize: (Int, Int) -> Unit) {
-    @JavascriptInterface fun send(data: String) = sendData(data)
+private class TerminalBridge(val sendData: (String, String) -> Unit, val onSize: (Int, Int) -> Unit) {
+    @JavascriptInterface fun send(epoch: String, data: String) = sendData(epoch, data)
 
     @JavascriptInterface fun resize(cols: Int, rows: Int) = onSize(cols, rows)
 }
@@ -27,10 +27,11 @@ fun TerminalScreen(m: PaseoModel) {
     val workspace = m.space ?: return
     val tabs = m.tabs
     val current = tabs.terminalId
+    val host = m.active?.uid ?: return
     val c = m.daemon
     var refresh by remember { mutableIntStateOf(0) }
-    var kill by remember(current) { mutableStateOf(false) }
-    var rename by remember(current) { mutableStateOf(false) }
+    var kill by remember(c, workspace.id, current) { mutableStateOf(false) }
+    var rename by remember(c, workspace.id, current) { mutableStateOf(false) }
     var chooser by remember(c, workspace.id, current) { mutableStateOf(false) }
     var profiles by remember(c, workspace.id, current) { mutableStateOf(false) }
     var terminals by
@@ -49,12 +50,13 @@ fun TerminalScreen(m: PaseoModel) {
                 result.rows("terminals").filter {
                     it.str("workspaceId", workspace.id) == workspace.id
                 }
-            if (c === m.daemon) {
+            if (c === m.daemon && m.workspaceId == workspace.id && tabs.terminalId == current) {
                 terminals = list
                 tabs.snapshot(workspace.id, list)
             }
         } catch (e: Exception) {
-            if (e !is CancellationException) problem = e.message ?: ui("无法获取终端列表")
+            ensureActive()
+            problem = e.message.orEmpty().ifBlank { ui("无法获取终端列表") }
         }
     }
     val selected = terminals?.find { it.id == current }
@@ -78,6 +80,14 @@ fun TerminalScreen(m: PaseoModel) {
         },
     ) {
         when {
+            // The renderer belongs to a terminal, not to its current socket. Keep its output
+            // through reconnect and list validation, but only subscribe after checking membership.
+            current.isNotEmpty() && !ended && (terminals == null || selected != null) ->
+                key(host, workspace.id, current) {
+                    TerminalView(m, c.takeIf { selected != null }, host, workspace.id, current, problem) {
+                        refresh++
+                    }
+                }
             c == null -> Empty(I.CloudOff, ui("终端已断开"), ui("恢复连接后将重新连接原来的终端。"))
             problem.isNotBlank() -> Line(I.Refresh, ui("重新加载"), problem) { refresh++ }
             terminals == null -> BusyLine(Modifier.fillMaxWidth())
@@ -89,17 +99,13 @@ fun TerminalScreen(m: PaseoModel) {
                     }
                 }
             }
-            ended || selected == null -> {
+            else -> {
                 Empty(I.Terminal, ui("终端已结束或不可用"))
                 Line(I.Refresh, ui("重新检查")) { refresh++ }
                 Line(I.Close, ui("关闭标签")) {
                     tabs.close(setOf(WorkspaceTab(TabKind.Terminal, current).key))
                 }
             }
-            else ->
-                key(c, current) {
-                    TerminalView(m, c, current) { refresh++ }
-                }
         }
     }
     if (profiles && c != null)
@@ -154,18 +160,29 @@ fun TerminalScreen(m: PaseoModel) {
 /** The renderer can only read the five bundled assets and talk to its own terminal. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit: () -> Unit) {
+private fun ColumnScope.TerminalView(
+    m: PaseoModel,
+    c: Daemon?,
+    host: String,
+    workspace: String,
+    id: String,
+    problem: String,
+    retry: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var web by remember { mutableStateOf<WebView?>(null) }
     var size by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var attached by remember { mutableStateOf(false) }
+    val epoch = remember(c) { uuid() }
+    var attached by remember(c) { mutableStateOf(false) }
     val command = m.tabs.command(id)
     var commandMode by remember { mutableStateOf(true) }
-    var control by remember { mutableStateOf(TerminalControl.Off) }
-    var failure by remember { mutableStateOf("") }
+    var control by remember(c) { mutableStateOf(TerminalControl.Off) }
+    var failure by remember(c, problem) { mutableStateOf(problem) }
+    fun current() =
+        m.page == Page.Terminal && m.active?.uid == host && m.workspaceId == workspace &&
+            id == m.tabs.terminalId && !m.tabs.ended(id)
     fun input(message: Json): Boolean {
-        if (m.page != Page.Terminal || c !== m.daemon || id != m.tabs.terminalId || m.tabs.ended(id))
-            return false
+        if (c == null || c !== m.daemon || !current()) return false
         return try {
             c.send("terminal_input", json("terminalId" to id, "message" to message))
             true
@@ -180,7 +197,18 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
         if (sent) control = control.afterKey()
         return sent
     }
-    LaunchedEffect(size, attached) {
+    // WebView.factory runs only once. Resolve the current sender on the main thread and
+    // reject callbacks already posted by a previous socket, even for the same terminal.
+    val receiveKey by rememberUpdatedState<(String, String) -> Unit> { source, text ->
+        if (source == epoch) send(text)
+    }
+    LaunchedEffect(web, size != null, epoch, attached) {
+        if (size != null) web?.evaluateJavascript(
+            "window.setInputEpoch('${if (attached) epoch else ""}')", null,
+        )
+    }
+    LaunchedEffect(c, size, attached) {
+        if (c == null) return@LaunchedEffect
         val (cols, rows) = size ?: return@LaunchedEffect
 
         input(
@@ -192,20 +220,19 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             )
         )
     }
-    LaunchedEffect(web, size != null) {
+    LaunchedEffect(c, web, size != null) {
         val view = web ?: return@LaunchedEffect
-        if (size == null) return@LaunchedEffect
+        if (c == null || size == null || m.daemon !== c || !current()) return@LaunchedEffect
         var slot = -1
         val early = mutableListOf<Triple<Int, ByteArray, Boolean>>()
         fun display(bytes: ByteArray, restore: Boolean) {
-
             view.evaluateJavascript("window.frame('${bytes.b64()}',$restore)", null)
         }
-        val sink: (Int, ByteArray, Boolean) -> Unit = { index, bytes, restore ->
+        val sink: (Int, ByteArray, Boolean) -> Unit = sink@{ index, bytes, restore ->
+            if (!isActive || m.daemon !== c || !current()) return@sink
             if (index == slot) display(bytes, restore)
             else if (slot < 0 && early.size < 64) early.add(Triple(index, bytes, restore))
         }
-        if (m.daemon !== c || m.tabs.terminalId != id) return@LaunchedEffect
         m.terminalSink = sink
         var subscription = ""
         try {
@@ -222,13 +249,15 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
                         .also { subscription = it.str("subscriptionId") }
                 }
             ensureActive()
+            if (m.terminalSink !== sink || m.daemon !== c || !current()) return@LaunchedEffect
             slot = result.getInt("slot")
             early.filter { it.first == slot }.forEach { display(it.second, it.third) }
             early.clear()
             attached = true
             awaitCancellation()
         } catch (e: Exception) {
-            if (e !is CancellationException) failure = e.message.orEmpty().ifBlank { ui("无法连接终端") }
+            ensureActive()
+            failure = e.message.orEmpty().ifBlank { ui("无法连接终端") }
         } finally {
             if (m.terminalSink === sink) m.terminalSink = null
             c.release(subscription)
@@ -277,7 +306,7 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
                     }
                 addJavascriptInterface(
                     TerminalBridge(
-                        { s -> scope.launch { send(s) } },
+                        { source, text -> scope.launch { receiveKey(source, text) } },
                         { x, y ->
                             scope.launch { size = x.coerceIn(2, 600) to y.coerceIn(1, 500) }
                         },
@@ -315,32 +344,15 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             it.destroy()
         },
     )
-    if (!attached) {
-        if (failure.isNotEmpty())
-            Line(
-                I.CloudOff, ui("终端已断开"), failure, color = palette.error,
-                end = { Action(I.Refresh, ui("重新连接终端"), click = exit) },
-                click = exit,
-            )
-        else Row(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Hint(ui("正在连接"))
-        }
-        return
-    }
     if (commandMode)
         Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Field(command, ui("命令"), Modifier.weight(1f)) {
-                if (m.daemon === c && m.tabs.terminalId == id) m.tabs.command(id, it)
+                if (current()) m.tabs.command(id, it)
             }
-            val canSend = command.isNotEmpty()
+            val canSend = attached && command.isNotEmpty()
             Box(
                 Modifier.size(44.dp).semantics {
                     role = Role.Button
@@ -356,6 +368,30 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
                 )
             }
         }
+    if (!attached) {
+        when {
+            m.daemon == null ->
+                Line(
+                    I.CloudOff, ui("终端已断开"), ui("恢复连接后将重新连接原来的终端。"),
+                    end = { Action(I.Refresh, ui("重新连接终端")) { if (current()) m.retry() } },
+                )
+            failure.isNotEmpty() ->
+                Line(
+                    I.CloudOff, ui("终端已断开"), failure, color = palette.error,
+                    end = { Action(I.Refresh, ui("重新连接终端"), click = retry) },
+                    click = retry,
+                )
+            else -> Row(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Hint(ui("正在连接"))
+            }
+        }
+        return
+    }
     TerminalToolbar(
         commandMode = commandMode,
         toggleCommand = { commandMode = !commandMode },

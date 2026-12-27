@@ -31,9 +31,20 @@ internal fun WorkspaceDrawer(
     val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
     val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, cwd)
     val client = m.daemon
+    if (m.rich.refused || owner.host.isBlank() || m.hosts.none { it.uid == owner.host } ||
+        client != null && client.host.uid != owner.host || !m.info.workspaceAllows("workspace.read")
+    ) {
+        LaunchedEffect(owner) {
+            m.explorer.clearSnapshots(owner.host)
+            summary.value = null
+        }
+        Empty(I.CloudOff, ui("请先连接并授权当前主机"))
+        return
+    }
     Box(Modifier.fillMaxSize().background(palette.background)) {
         key(owner) {
             val position = remember { m.explorer.position(owner) }
+            val snapshot = remember { m.explorer.snapshot(owner) }
             var preview by rememberSaveable { mutableStateOf<String?>(null) }
             FileNavigation(preview, { preview = null }, { file ->
                 Box(Modifier.fillMaxSize().keepPanelStill()) {
@@ -44,7 +55,7 @@ internal fun WorkspaceDrawer(
                     Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 ) {
                     var revision by remember { mutableIntStateOf(0) }
-                    var changes by remember(client, revision) { mutableStateOf(ExplorerChanges()) }
+                    val changes = snapshot.changes
                     LaunchedEffect(changes, changes.files, changes.error, summary) {
                         summary.value = if (changes.error == null) changeSummary(changes.files) else null
                     }
@@ -52,8 +63,8 @@ internal fun WorkspaceDrawer(
                     LaunchedEffect(client, revision, lifecycle) {
                         if (client == null || cwd.isBlank()) return@LaunchedEffect
                         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            val feed = ExplorerChanges()
-                            changes = feed
+                            val feed = ExplorerChanges(snapshot.changes)
+                            snapshot.changes = feed
                             m.explorer.feed = feed
                             try {
                                 feed.watch(client, cwd)
@@ -91,21 +102,12 @@ internal fun WorkspaceDrawer(
                             .background(palette.outlineVariant.copy(alpha = .45f))
                     )
                     when {
-                        client == null -> {
-                            Empty(I.CloudOff, ui("主机离线"), ui("连接后可以浏览文件和改动。"))
-                            LinkButton(
-                                onClick = { m.retry() },
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                            ) {
-                                Text(ui("重新连接"))
-                            }
-                        }
                         cwd.isBlank() -> Empty(I.FolderOff, ui("此会话没有工作目录"))
                         position.tab == ExplorerTab.Files ->
-                            key(client) {
-                                ExplorerFiles(m, client, cwd, position, close) { preview = it }
-                            }
-                        else -> ExplorerDiff(m, cwd, changes, position) { revision++ }
+                            ExplorerFiles(m, client, cwd, snapshot, position, close) { preview = it }
+                        else -> ExplorerDiff(m, cwd, changes, position, client == null || !changes.fresh) {
+                            if (client == null) m.retry() else revision++
+                        }
                     }
                 }
             }
@@ -119,6 +121,7 @@ private fun ExplorerDiff(
     cwd: String,
     changes: ExplorerChanges,
     state: ExplorerPosition,
+    readOnly: Boolean,
     refresh: () -> Unit,
 ) {
     Row(
@@ -134,11 +137,13 @@ private fun ExplorerDiff(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (changes.git == true) LinkButton(onClick = { m.navigate(Page.Git) }) { Text(ui("Git 详情")) }
-        Action(I.Refresh, ui("刷新改动"), tint = muted, click = refresh)
+        if (changes.git == true)
+            LinkButton(onClick = { m.navigate(Page.Git) }, enabled = !readOnly) { Text(ui("Git 详情")) }
+        Action(I.Refresh, if (m.daemon == null) ui("重新连接") else ui("刷新改动"), tint = muted, click = refresh)
     }
     val files = changes.files
     when {
+        m.daemon == null && files == null && changes.git != false -> Empty(I.CloudOff, ui("离线 · 未缓存"))
         changes.error != null -> Empty(I.ErrorOutline, ui("无法读取改动"), changes.error.orEmpty())
         changes.git == false -> Empty(I.FolderOpen, ui("当前目录不是 Git 仓库"))
         files == null -> BusyLine()
@@ -156,7 +161,8 @@ private fun ExplorerDiff(
                     fontSize = 13.sp,
                 )
             }
-            ReviewFiles(m, cwd, "uncommitted", files, drawerList = list, position = state, refresh = refresh)
+            ReviewFiles(m, cwd, "uncommitted", files, drawerList = list, position = state,
+                readOnly = readOnly, refresh = refresh)
         }
     }
 }
@@ -175,26 +181,39 @@ private fun savedScroll(position: PanelPosition, save: (PanelPosition) -> Unit):
 @Composable
 private fun ExplorerFiles(
     m: PaseoModel,
-    client: Daemon,
+    client: Daemon?,
     cwd: String,
+    snapshot: ExplorerSnapshot,
     state: ExplorerPosition,
     close: () -> Unit,
     preview: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     var revision by remember { mutableIntStateOf(0) }
-    val tree = remember(revision) { WorkspaceTree(client, cwd) }
+    val tree = remember(client, revision) { WorkspaceTree(client, cwd, snapshot) }
     var query by rememberSaveable { mutableStateOf("") }
-    var creating by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf<ExplorerEntry?>(null) }
-    var oversized by remember { mutableStateOf<String?>(null) }
+    var creating by remember(client) { mutableStateOf("") }
+    var target by remember(client) { mutableStateOf<ExplorerEntry?>(null) }
+    var oversized by remember(client) { mutableStateOf<String?>(null) }
     oversized?.let { DownloadInstead(m, cwd, it) { oversized = null } }
     fun open(entry: ExplorerEntry) {
-        if (exceedsPreview(entry.size)) oversized = entry.path else preview(entry.path)
+        if (client == null) {
+            val raw = "./" + entry.path.replace("%", "%25").replace("#", "%23")
+            val link = resolveRichTarget(raw, cwd)
+            if (link.path == entry.path && !link.outside && !link.external) openRichLink(m, link)
+            else m.error = ui("主机已离线")
+        } else if (exceedsPreview(entry.size)) oversized = entry.path else preview(entry.path)
+    }
+    fun more(entry: ExplorerEntry) {
+        if (client == null) m.error = ui("主机已离线") else target = entry
+    }
+    fun refresh() {
+        if (client == null) m.retry() else revision++
     }
     var reveal by remember { mutableStateOf("") }
     val rows by remember(tree) { derivedStateOf { tree.visibleRows(state) } }
     LaunchedEffect(tree, state.expanded, state.hidden) {
+        if (client == null) return@LaunchedEffect
         tree.load(state.expanded, state.hidden)
         if (
             !tree.canCreateAt(state.selected) ||
@@ -210,8 +229,16 @@ private fun ExplorerFiles(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ExplorerSortMenu(state, Modifier.weight(1f))
-        Action(I.NoteAdd, ui("新建文件"), tint = muted) { creating = "file" }
-        Action(I.CreateNewFolder, ui("新建文件夹"), tint = muted) { creating = "directory" }
+        if (m.info.workspaceAllows("workspace.write")) {
+            Action(I.NoteAdd, ui("新建文件"), tint = muted) {
+                if (client == null) m.error = ui("连接就绪后请重试")
+                else if (tree.canCreateAt(state.selected)) creating = "file"
+            }
+            Action(I.CreateNewFolder, ui("新建文件夹"), tint = muted) {
+                if (client == null) m.error = ui("连接就绪后请重试")
+                else if (tree.canCreateAt(state.selected)) creating = "directory"
+            }
+        }
         Action(
             if (state.hidden) I.Visibility else I.VisibilityOff,
             if (state.hidden) ui("隐藏点文件") else ui("显示隐藏文件"),
@@ -219,7 +246,7 @@ private fun ExplorerFiles(
         ) {
             state.hidden = !state.hidden
         }
-        Action(I.Refresh, ui("刷新文件"), tint = muted) { revision++ }
+        Action(I.Refresh, if (client == null) ui("重新连接") else ui("刷新文件"), tint = muted, click = ::refresh)
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).keepPanelStill()) {
         SearchField(query, ui("搜索工作区文件"), Modifier.fillMaxWidth()) { query = it }
@@ -255,7 +282,7 @@ private fun ExplorerFiles(
         }
     }
     if (query.isNotBlank()) {
-        SearchFiles(client, cwd, query.trim(), revision, state.hidden, { target = it }) {
+        SearchFiles(client, cwd, tree, query.trim(), revision, state.hidden, ::more) {
             if (it.directory) {
                 state.reveal(it.path)
                 reveal = it.path
@@ -263,7 +290,8 @@ private fun ExplorerFiles(
                 focus.clearFocus()
             } else open(it)
         }
-    } else if (!tree.ready) BusyLine()
+    } else if (!tree.ready && client == null) Empty(I.CloudOff, ui("离线 · 未缓存"))
+    else if (!tree.ready) BusyLine()
     else {
         val list = savedScroll(state.treeScroll) { state.treeScroll = it }
         LaunchedEffect(reveal, rows) {
@@ -290,13 +318,13 @@ private fun ExplorerFiles(
                             entry.path in state.expanded,
                             state.selected == entry.path,
                             false,
-                            { target = entry },
+                            { more(entry) },
                         ) {
                             if (entry.directory) state.toggle(entry.path) else open(entry)
                         }
                     }
                     is TreeRow.Status -> Box(Modifier.navigationRow(this)) {
-                        if (row.retry) Line(I.Refresh, ui("重试"), row.message) { revision++ }
+                        if (row.retry) Line(I.Refresh, ui("重试"), row.message) { refresh() }
                         else
                             Hint(
                                 row.message,
@@ -325,8 +353,9 @@ private fun ExplorerFiles(
 
 @Composable
 private fun SearchFiles(
-    client: Daemon,
+    client: Daemon?,
     cwd: String,
+    tree: WorkspaceTree,
     query: String,
     revision: Int,
     hidden: Boolean,
@@ -334,8 +363,9 @@ private fun SearchFiles(
     open: (ExplorerEntry) -> Unit,
 ) {
     var result by remember(query, revision) { mutableStateOf<List<ExplorerEntry>?>(null) }
-    var error by remember(query, revision) { mutableStateOf<String?>(null) }
-    LaunchedEffect(query, revision) {
+    var error by remember(query, revision, client) { mutableStateOf<String?>(null) }
+    LaunchedEffect(query, revision, client) {
+        if (client == null) return@LaunchedEffect
         delay(180)
         try {
             result = client.findWorkspaceFiles(cwd, query)
@@ -345,7 +375,8 @@ private fun SearchFiles(
             error = e.message ?: ui("搜索失败")
         }
     }
-    val matches = result?.filter { hidden || !it.hidden }
+    val source = result ?: if (client == null) tree.cachedMatches(query) else null
+    val matches = source?.filter { hidden || !it.hidden }
     when {
         error != null -> Empty(I.ErrorOutline, ui("搜索失败"), error.orEmpty())
         matches == null -> BusyLine()

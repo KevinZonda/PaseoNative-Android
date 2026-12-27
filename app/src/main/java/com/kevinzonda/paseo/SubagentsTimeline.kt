@@ -57,6 +57,7 @@ internal class SubagentLog {
         } else {
             val fresh = staging ?: Timeline()
             if (!fresh.replace(page)) return false
+            retainEarlierRows(fresh, page)
             window = fresh
             staging = null
             ready = true
@@ -64,6 +65,23 @@ internal class SubagentLog {
         cursor = window.cursor
         generation++
         return true
+    }
+
+    // Reconnecting requests a short tail even when the reader has paged back.
+    // Retain only a contiguous prefix from the same, unchanged history.
+    private fun retainEarlierRows(fresh: Timeline, page: Json) {
+        if (!ready || fresh.cursor == null || page.optBoolean("reset") ||
+            page.optBoolean("gap") || page.optBoolean("staleCursor")
+        ) return
+        val previous = window.history() ?: return
+        val latest = fresh.history() ?: return
+        if (previous.epoch != latest.epoch || latest.head < previous.head) return
+        val anchor = latest.entries.firstOrNull() ?: return
+        val overlap = previous.entries.indexOfFirst { it.seq == anchor.seq && it.id == anchor.id }
+        if (overlap <= 0) return
+        val updated = latest.entries.mapTo(hashSetOf()) { it.id }
+        val prefix = previous.entries.take(overlap).filterNot { it.id in updated }
+        fresh.restore(latest.copy(older = previous.older, entries = prefix + latest.entries))
     }
 
     fun live(payload: Json) {

@@ -4,6 +4,14 @@ package com.kevinzonda.paseo
 internal fun englishText(source: String): String = english[source] ?: source
 
 private val english = buildMap {
+    put("消息未发送，连接就绪后请手动发送", "Message not sent. Send it manually once connected.")
+    put("连接就绪后请重试", "Try again once connected.")
+    put("连接状态", "Connection status")
+    put("上次同步", "Last sync")
+    put("连接方式", "Connection type")
+    put("请检查主机授权或重新配对。", "Check host access or pair again.")
+    put("正在自动重连。当前显示上次同步的内容，草稿不会自动发送。", "Reconnecting automatically. Showing the last synced content. Drafts will not be sent automatically.")
+    put("立即重连", "Reconnect now")
     put("请求启动任务跟踪", "Task tracking requested")
     put("任务在跟踪启动前结束", "Task ended before tracking started")
     put("任务跟踪已进入前台", "Task tracking promoted to foreground")

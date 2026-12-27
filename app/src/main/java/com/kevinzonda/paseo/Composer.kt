@@ -31,6 +31,17 @@ import com.itos.coui.motion.couiPressMotion
 import com.itos.coui.motion.rememberCouiPressMotion
 import kotlinx.coroutines.*
 
+internal val PaseoModel.composerReady get() = daemon != null && !loading
+
+// Check the live session at the gesture, including confirmation and retry callbacks.
+// Never enqueue a send to run when the connection comes back.
+internal fun PaseoModel.composerClient(sendingMessage: Boolean = false): Daemon? {
+    val client = daemon
+    if (client != null && !loading) return client
+    error = if (sendingMessage) ui("消息未发送，连接就绪后请手动发送") else ui("连接就绪后请重试")
+    return null
+}
+
 @Composable
 internal fun Composer(
     m: PaseoModel,
@@ -86,7 +97,7 @@ internal fun Composer(
     var menu by remember { mutableStateOf("") }
     var restored by rememberSaveable(key) { mutableStateOf(false) }
     val files = state.files
-    val online = m.daemon != null && !m.loading
+    val online = m.composerReady
     val waiting = m.sending || m.uploading || state.withdrawing
     val staged = state.staged
     val providerId = staged?.str("provider") ?: a.str("provider")
@@ -113,15 +124,22 @@ internal fun Composer(
             keyboard?.show()
         }
     }
-    val delivery = remember(route, m.daemon) { ComposerDelivery() }
+    val delivery = remember(route) { ComposerDelivery() }
+    var sentOn by remember(route) { mutableStateOf<Daemon?>(null) }
     val attempt = delivery.attempt
     val matches = attempt != null && attempt.matches(draft, files, staged)
-    LaunchedEffect(attempt, matches, delivery.failed) {
+    LaunchedEffect(attempt, matches, delivery.failed, waiting, m.daemon) {
+        if (delivery.attempt !== attempt) return@LaunchedEffect
+        // A disconnected request can return without a receipt. Keep its id for manual retry.
+        if (attempt != null && !waiting && sentOn != null && sentOn !== m.daemon &&
+            delivery.receipt == null
+        ) delivery.failed = true
         if (delivery.failed && !matches) delivery.reset()
+        if (attempt == null || delivery.failed || delivery.receipt != null) sentOn = null
     }
     fun send(choice: ComposerAction) {
-        if (!current() || m.loading || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
-        val c = m.daemon ?: return
+        if (!current() || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
+        val c = m.composerClient(choice != ComposerAction.STOP) ?: return
         if (choice == ComposerAction.STOP) {
             if (m.agent?.busy == true && editor.text.isBlank() && files.isEmpty())
                 m.agentAction("cancel_agent_request")
@@ -136,6 +154,7 @@ internal fun Composer(
         Diagnostics.record(LogStep.Prepare, choice, files.size)
         val snapshot = editor.text
         val attached = files.toList()
+        sentOn = c
         val outgoing = delivery.begin(choice, snapshot, attached, staged,
             if (choice == ComposerAction.STEER) m.entries.lastOrNull()?.turn.orEmpty() else "")
         val uploadImages =
@@ -149,13 +168,14 @@ internal fun Composer(
                         name,
                         mime,
                         bytes ->
-                        check(current() && m.daemon === c) { ui("会话已更改") }
+                        check(current() && !m.loading && m.daemon === c) { ui("会话已更改") }
                         c.upload(name, mime, bytes)
                     }.also { outgoing.prepared = it }
-                if (!current() || m.loading || m.daemon !== c || state.staged !== staged) {
-                    delivery.reset()
+                if (!current() || state.staged !== staged) {
+                    if (delivery.attempt === outgoing) delivery.reset()
                     return@act
                 }
+                check(!m.loading && m.daemon === c) { ui("消息未发送，连接就绪后请手动发送") }
                 check(m.agent?.str("provider") == a.str("provider")) { ui("提供方已更改，请重新确认") }
                 // A new turn may have started on another device during attachment upload.
                 check(choice != ComposerAction.SEND || m.agent?.busy != true) {
@@ -201,13 +221,13 @@ internal fun Composer(
         m, backdrop, modifier, input, editor, { editor = it }, files,
         config.providerId, config.label, online, waiting,
         current = { current() && !m.sending && !m.uploading },
-        openModel = { menu = "model" },
+        openModel = { if (m.composerClient() != null) menu = "model" },
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
         reserved = (if (delivery.visible) 38.dp else 0.dp) +
             (if (state.recovered != null || staged != null) 42.dp else 0.dp),
         notices = { resize ->
             Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
-                DeliveryBubble(m, queue, delivery, !waiting && matches && online, ::send)
+                DeliveryBubble(m, queue, delivery, !waiting && matches, ::send)
             }
             Box(resize) {
                 if (state.recovered != null || staged != null)
@@ -219,14 +239,15 @@ internal fun Composer(
             ComposerSendControls(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
                 iconSize, ::send,
+                ready = { choice -> m.composerClient(choice != ComposerAction.STOP) != null },
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
                 ComposerMeter(meter, iconSize) { menu = "usage" }
             }
         }
     }
-    if (!online) {
-        LaunchedEffect(Unit) { close() }
+    if (!online && menu != "usage") {
+        if (menu.isNotEmpty()) LaunchedEffect(menu) { close() }
         return
     }
     when (menu) {
@@ -396,7 +417,6 @@ internal fun ComposerSurface(
                             if (draft.isEmpty())
                                 Text(
                                     when {
-                                        m.daemon == null -> ui("写离线草稿…")
                                         agentId.isEmpty() -> ui("你想完成什么？")
                                         else -> ui("输入消息，@文件，/命令")
                                     },
@@ -420,51 +440,34 @@ internal fun ComposerSurface(
                         expanded = !expanded
                     }
             }
-            if (!online) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Action(I.Add, ui("添加附件"), Modifier.size(iconSize)) {
+                    if (!waiting && files.size < FILE_LIMIT) {
+                        restoreIme = imeVisible
+                        keyboard?.hide()
+                        picking = true
+                    } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
+                }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 8.dp),
+                    Modifier.weight(1f)
+                        .tactile { if (!waiting) openModel() }
+                        .heightIn(min = iconSize)
+                        .padding(horizontal = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        if (m.daemon == null) I.CloudOff else I.Sync,
-                        null,
-                        Modifier.size(17.dp),
-                        tint = muted,
+                    ProviderIcon(providerId, size = 20.dp, tint = muted)
+                    Text(
+                        modelLabel,
+                        Modifier.weight(1f, fill = false).padding(start = 5.dp),
+                        fontWeight = FontWeight.Medium,
+                        fontSize = if (compact) 14.sp else 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Hint(
-                        if (m.daemon == null) ui("草稿仅存本机，联网后需手动发送") else ui("正在同步会话…"),
-                        Modifier.padding(start = 7.dp),
-                    )
+                    Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                 }
-            } else
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Action(I.Add, ui("添加附件"), Modifier.size(iconSize)) {
-                        if (!waiting && files.size < FILE_LIMIT) {
-                            restoreIme = imeVisible
-                            keyboard?.hide()
-                            picking = true
-                        } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
-                    }
-                    Row(
-                        Modifier.weight(1f)
-                            .tactile { if (!waiting) openModel() }
-                            .heightIn(min = iconSize)
-                            .padding(horizontal = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ProviderIcon(providerId, size = 20.dp, tint = muted)
-                        Text(
-                            modelLabel,
-                            Modifier.weight(1f, fill = false).padding(start = 5.dp),
-                            fontWeight = FontWeight.Medium,
-                            fontSize = if (compact) 14.sp else 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
-                    }
-                    actions(iconSize)
-                }
+                actions(iconSize)
+            }
         }
     }
     if (picking) {
@@ -492,6 +495,7 @@ private fun ComposerSendControls(
     supportsSteer: Boolean,
     size: Dp,
     send: (ComposerAction) -> Unit,
+    ready: (ComposerAction) -> Boolean,
     unsupported: () -> Unit,
     meter: @Composable () -> Unit,
 ) {
@@ -501,8 +505,9 @@ private fun ComposerSendControls(
     var confirmedSteer by remember { mutableStateOf(false) }
     var confirmSteer by remember(action, canChoose) { mutableStateOf(false) }
     var confirmInterrupt by remember(action, canChoose) { mutableStateOf(false) }
-    val choose: () -> Unit = { anchor.open { expanded = true } }
+    val choose: () -> Unit = { if (ready(action)) anchor.open { expanded = true } }
     fun submit(choice: ComposerAction) {
+        if (!ready(choice)) return
         if (choice == ComposerAction.STEER && !confirmedSteer) {
             if (supportsSteer) confirmSteer = true else choose()
             return
@@ -711,6 +716,7 @@ private fun ComposerSuggestions(
     var rows by remember(c, agentId, cwd, command, request) { mutableStateOf(listOf<Suggestion>()) }
     LaunchedEffect(c, agentId, cwd, command, request) {
         delay(150)
+        if (m.daemon !== c || m.loading) return@LaunchedEffect
         try {
             rows =
                 if (command)

@@ -18,10 +18,10 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     val id = parent.id
     val scope = rememberCoroutineScope()
     val done = finishedChildren(managed, children, access)
-    var archive by remember { mutableStateOf<ChildSelection?>(null) }
-    var detach by remember { mutableStateOf<Json?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
+    var archive by remember(client) { mutableStateOf<ChildSelection?>(null) }
+    var detach by remember(client) { mutableStateOf<Json?>(null) }
+    var busy by remember(client) { mutableStateOf(false) }
+    var message by remember(client) { mutableStateOf("") }
     fun valid() = client != null && client === m.daemon && m.agentId == id &&
         m.page == Page.Chat && m.workspaceId == parent.str("workspaceId")
     fun current() = finishedChildren(
@@ -57,8 +57,8 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     ) {
         items(managed, key = { "managed/${it.id}" }) { child ->
             val waiting = child.optInt("waitingOn", 0) > 0 || child.obj("backgroundWork").optInt("count", 0) > 0
-            val status = if (client != null && !child.busy && waiting) ui("等待任务")
-                else navigationStatusLabel(navigationStatus(child, client != null))
+            val status = if (!child.busy && waiting) ui("等待任务")
+                else navigationStatusLabel(navigationStatus(child))
             Line(I.AccountTree, child.title, "$status · ${child.cwd}", end = {
                 if (client != null && !busy) Row {
                     if (access.detach) Action(I.CallSplit, ui("分离 {0}", child.title)) { detach = child }

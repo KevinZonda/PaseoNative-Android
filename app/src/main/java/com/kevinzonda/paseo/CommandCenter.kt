@@ -91,7 +91,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 val space = result.workspace
                 val agent = result.agent
                 val detail = listOf(
-                    result.host.name, if (result.offline) ui("已缓存") else "",
+                    result.host.name,
                     space.str("projectDisplayName"), if (agent != null) space.title else "",
                     space.str("branch"), space.cwd,
                 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")

@@ -51,6 +51,13 @@ internal class ExplorerPosition {
     }
 }
 
+// Separate the short-lived in-memory snapshots from long-lived panel preferences.
+// Never retain a socket, file bytes, or a subscription owner across connections.
+internal class ExplorerSnapshot {
+    val folders = mutableStateMapOf<String, FolderResult>()
+    var changes by mutableStateOf(ExplorerChanges())
+}
+
 internal class ExplorerHistory {
     private val positions =
         object : LinkedHashMap<WorkspaceKey, ExplorerPosition>(16, .75f, true) {
@@ -61,7 +68,20 @@ internal class ExplorerHistory {
 
     fun position(key: WorkspaceKey) = positions.getOrPut(key) { ExplorerPosition() }
 
+    private val snapshots = LinkedHashMap<WorkspaceKey, ExplorerSnapshot>(4, .75f, true)
+
+    fun snapshot(key: WorkspaceKey): ExplorerSnapshot {
+        val value = snapshots.getOrPut(key) { ExplorerSnapshot() }
+        if (snapshots.size > 3) snapshots.remove(snapshots.keys.first())
+        return value
+    }
+
+    fun clearSnapshots(host: String) {
+        snapshots.keys.removeAll { it.host == host }
+    }
+
     fun forget(host: String) {
+        clearSnapshots(host)
         positions.keys.removeAll { it.host == host }
         reviews.keys.removeAll { it.owner.host == host }
     }
@@ -152,23 +172,34 @@ internal data class FolderResult(
     val error: String? = null,
 )
 
-internal class WorkspaceTree(private val client: Daemon, private val cwd: String) {
+internal class WorkspaceTree(
+    private val client: Daemon?,
+    private val cwd: String,
+    private val snapshot: ExplorerSnapshot = ExplorerSnapshot(),
+) {
     private val permits = Semaphore(4)
-    private val folders = mutableStateMapOf<String, FolderResult>()
-    var ready by mutableStateOf(false)
-        private set
+    private val folders = snapshot.folders
+    // A new connection or manual refresh walks the current host, never cached children.
+    private val refreshed = mutableSetOf<String>()
+    val ready get() = root != null
 
     val root
         get() = folders["."]
 
-    fun canCreateAt(path: String) = folders[path]?.error == null && path in folders
+    fun canCreateAt(path: String) = path in refreshed && folders[path]?.error == null
+
+    fun cachedMatches(query: String): List<ExplorerEntry> =
+        folders.values.asSequence().flatMap { it.entries.asSequence() }
+            .filter { it.path.contains(query, ignoreCase = true) }
+            .take(100).toList()
 
     suspend fun load(expanded: Set<String>, hidden: Boolean) {
+        val client = client ?: return
         // Visit only expanded children still present on the host. A stale path from a
         // deleted folder or another workspace cannot initiate an arbitrary read.
         suspend fun visit(path: String) {
             val result =
-                folders[path]
+                folders[path]?.takeIf { path in refreshed }
                     ?: permits.withPermit {
                         val folder =
                             try {
@@ -188,9 +219,21 @@ internal class WorkspaceTree(private val client: Daemon, private val cwd: String
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
+                                if (client.closed.isCompleted) throw CancellationException("Disconnected")
                                 FolderResult(error = e.message ?: ui("无法读取目录"))
                             }
+                        currentCoroutineContext().ensureActive()
+                        if (client.closed.isCompleted) throw CancellationException("Disconnected")
+                        // Drop removed or inaccessible subtrees, including cached search results.
+                        val retained = folder.entries.filter { it.directory }.mapTo(mutableSetOf()) { it.path }
+                        for (old in folders[path]?.entries.orEmpty()) {
+                            if (old.directory && old.path !in retained) {
+                                folders.keys.filter { it == old.path || it.startsWith(old.path + "/") }
+                                    .forEach { folders.remove(it) }
+                            }
+                        }
                         folders[path] = folder
+                        refreshed.add(path)
                         folder
                     }
             coroutineScope {
@@ -200,14 +243,13 @@ internal class WorkspaceTree(private val client: Daemon, private val cwd: String
             }
         }
         visit(".")
-        ready = true
     }
 
     fun visibleRows(position: ExplorerPosition): List<TreeRow> = buildList {
         fun appendFolder(parent: String, level: Int) {
             val folder = folders[parent]
             if (folder == null) {
-                add(TreeRow.Status(parent, level, ui("正在加载…")))
+                add(TreeRow.Status(parent, level, if (client == null) ui("离线 · 未缓存") else ui("正在加载…")))
                 return
             }
             if (folder.error != null) {
@@ -254,14 +296,17 @@ internal suspend fun Daemon.findWorkspaceFiles(cwd: String, query: String): List
  * A modern daemon assigns a fresh subscription ID. An update may be delivered before the RPC
  * coroutine resumes, so keep the latest early snapshot by ID.
  */
-internal class ExplorerChanges {
-    var branch by mutableStateOf("")
+internal class ExplorerChanges(previous: ExplorerChanges? = null) {
+    var branch: String by mutableStateOf(previous?.branch.orEmpty())
         private set
 
-    var git by mutableStateOf<Boolean?>(null)
+    var git: Boolean? by mutableStateOf(previous?.git)
         private set
 
-    var files by mutableStateOf<List<Json>?>(null)
+    var files: List<Json>? by mutableStateOf(previous?.files)
+        private set
+
+    var fresh by mutableStateOf(false)
         private set
 
     var error by mutableStateOf<String?>(null)
@@ -286,6 +331,7 @@ internal class ExplorerChanges {
                     else -> null
                 }
         files = if (error == null) payload.rows("files").distinctBy { it.str("path") } else null
+        fresh = error == null
     }
 
     fun start(initial: Json) {
@@ -300,7 +346,11 @@ internal class ExplorerChanges {
             val status = client.rpc("checkout_status_request", json("cwd" to cwd))
             check(status.has("isGit")) { ui("当前主机不支持 Git 状态") }
             git = status.getBoolean("isGit")
-            if (git != true) return
+            if (git != true) {
+                files = null
+                branch = ""
+                return
+            }
             branch = status.str("currentBranch", "Detached HEAD")
             // Capture the daemon-assigned ID even if the drawer closes while the
             // request is in flight. Never release on a replacement connection.
@@ -316,8 +366,13 @@ internal class ExplorerChanges {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: ui("无法读取改动")
+            if (!client.closed.isCompleted) {
+                files = null
+                error = e.message ?: ui("无法读取改动")
+            }
         } finally {
+            fresh = false
+            early.clear()
             if (id.isNotEmpty())
                 runCatching {
                     client.send(

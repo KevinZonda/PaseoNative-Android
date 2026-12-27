@@ -46,8 +46,8 @@ fun Chat(m: PaseoModel) {
         }
     }
     // Keep only totals after closing the drawer. A new edit, workspace snapshot or
-    // connection invalidates them without fetching another copy of the diff.
-    val summary = remember(m.daemon, m.space, m.workspaceId, a.id, change, a.busy) {
+    // host invalidates them without fetching another copy of the diff.
+    val summary = remember(m.active?.uid, m.space, m.workspaceId, a.id, change, a.busy) {
         mutableStateOf(workspaceLineSummary(m.space))
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { summary.value = null }
@@ -92,8 +92,9 @@ private fun Conversation(
 ) {
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
-    val approvals = if (connected) a.rows("pendingPermissions") else emptyList()
+    val approvals = a.rows("pendingPermissions").filter { it.id.isNotBlank() }.distinctBy { it.id }
     val review = m.notices.reviewFor(a)
+    val inlineApprovals = approvals.filterNot { it.id == review }
     if (review.isNotEmpty()) {
         val req = approvals.firstOrNull { it.id == review }
         if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
@@ -154,7 +155,8 @@ private fun Conversation(
     val topPadding = top + 82.dp - (if (tailAnchor) spacing else 0.dp)
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
-    val running = connected && a.busy && approvals.isEmpty() && !compacting
+    val running = a.busy && approvals.isEmpty() && !compacting
+    val leadingItems = inlineApprovals.size + if (running) 1 else 0
     var streamTarget by remember { mutableStateOf("") }
     var following by rememberSaveable {
         mutableStateOf(
@@ -181,7 +183,7 @@ private fun Conversation(
         arrival?.animateTo(1f, tween(PaseoMotion.Move))
         arrival = null
     }
-    LaunchedEffect(pendingSpot, rows.size, approvals.size, running) {
+    LaunchedEffect(pendingSpot, rows.size, leadingItems) {
         val spot = pendingSpot ?: return@LaunchedEffect
         if (rows.isEmpty()) return@LaunchedEffect
         val index = rows.indexOfFirst { it.containsId(spot.row) }
@@ -189,8 +191,8 @@ private fun Conversation(
             following = false
             // A freshly composed list may still have the empty placeholder's item count.
             // Wait for the hydrated rows before restoring the stable anchor and offset.
-            snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size }
-            list.scrollToItem(index + approvals.size + if (running) 1 else 0, spot.offset)
+            snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size + leadingItems }
+            list.scrollToItem(index + leadingItems, spot.offset)
             following = false
         }
         if (m.restoreSpot == spot) m.restoreSpot = null
@@ -220,7 +222,7 @@ private fun Conversation(
                 }
             }
     }
-    LaunchedEffect(rows.firstOrNull()?.id, running, approvals.size) {
+    LaunchedEffect(rows.firstOrNull()?.id, running, leadingItems) {
         if (following && m.restoreSpot == null && !list.isScrollInProgress && rows.isNotEmpty())
             list.requestScrollToItem(0)
     }
@@ -229,10 +231,9 @@ private fun Conversation(
         if (target != "") {
             streamTarget = target
             val index = rows.indexOfFirst { it.containsId(target) }
-            val extra = approvals.size + if (running) 1 else 0
             if (index >= 0) {
                 following = false
-                list.scrollToItem(index + extra)
+                list.scrollToItem(index + leadingItems)
             }
             m.jumpTo = ""
         }
@@ -255,16 +256,13 @@ private fun Conversation(
                         PaddingValues(18.dp, topPadding, 18.dp, dockDp + chipDp + 12.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Top),
                 ) {
-                    approvals.filterNot { it.id == review }.forEach { req ->
+                    inlineApprovals.forEach { req ->
                         item("permission:" + req.id) { Approval(m, req) }
                     }
                     if (running)
                         item("running") {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spinner(
-                                    Modifier.size(15.dp),
-                                    strokeWidth = 2.dp,
-                                )
+                                StatusDot("running", size = 15.dp, animate = connected)
                                 Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
                         }
@@ -283,7 +281,7 @@ private fun Conversation(
                                 listState = list,
                                 pin = pin,
                             )
-                            if (connected && changesRow != null && it.containsId(changesRow)) {
+                            if (!m.rich.refused && changesRow != null && it.containsId(changesRow)) {
                                 WorkspaceChangesChip(summary.value, ::reviewChanges)
                             }
                         }
@@ -297,21 +295,19 @@ private fun Conversation(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    if (!connected) ui("更早的消息需联网加载")
-                                    else if (m.paging) ui("正在加载…") else ui("加载更早的消息")
+                                    if (connected && m.paging) ui("正在加载…") else ui("加载更早的消息")
                                 )
                             }
                         }
                 }
-                if (m.loading && rows.isEmpty())
+                if (connected && m.loading && rows.isEmpty() && !running && approvals.isEmpty())
                     Spinner(Modifier.align(Alignment.Center))
                 if (!m.loading && rows.isEmpty() && !running && approvals.isEmpty())
                     Box(Modifier.align(Alignment.Center)) {
                         if (!connected)
                             Empty(
-                                I.CloudOff,
+                                I.ChatBubbleOutline,
                                 if (m.messageTime == 0L) ui("尚未缓存此会话") else ui("暂无消息"),
-                                ui("恢复连接后自动同步，草稿会保存在本机。"),
                             )
                         else Empty(I.ChatBubbleOutline, ui("开始对话"))
                     }
@@ -413,13 +409,18 @@ private fun Conversation(
 @Composable
 private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue: LiveQueue) {
     val close = { menu.value = "" }
-    if (m.daemon == null && menu.value != "info") {
+    if (m.daemon == null && menu.value != "info" && menu.value != "queue") {
         if (menu.value.isNotBlank())
-            Sheet(ui("离线浏览"), close) {
+            Sheet(ui("会话操作"), close) {
                 Line(I.Search, ui("查找消息")) {
                     close()
                     m.navigate(Page.Search)
                 }
+                Line(I.AccountTree, ui("子代理")) {
+                    close()
+                    m.subagents.showList()
+                }
+                Line(I.Queue, ui("消息队列")) { menu.value = "queue" }
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
                 Line(I.Settings, ui("设置")) {
                     close()
@@ -596,7 +597,7 @@ fun Approval(m: PaseoModel, req: Json) {
         actions.forEach { action ->
             val allow = action.str("behavior") == "allow"
             val enabled =
-                !pending &&
+                m.daemon != null && !pending &&
                     (!allow ||
                         questions.all {
                             !answers[it.str("header", it.str("question", it.id))]?.text.isNullOrBlank()

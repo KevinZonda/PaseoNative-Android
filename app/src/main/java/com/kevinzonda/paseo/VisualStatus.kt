@@ -32,7 +32,7 @@ private fun phase(animate: Boolean, duration: Int): State<Float> {
 
 /** Distinct silhouettes also convey state without relying on colour. */
 @Composable
-fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp) {
+fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, animate: Boolean = true) {
     val running = status == "running"
     val approval = status == "approval"
     val name =
@@ -55,7 +55,7 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp) {
             "offline" -> muted
             else -> muted.copy(alpha = 0.35f)
         }
-    val p = phase(running || approval, if (running) 1550 else 2100)
+    val p = phase(animate && (running || approval), if (running) 1550 else 2100)
     Canvas(modifier.size(size).semantics { stateDescription = name }) {
         val d = this.size.minDimension
         val r = d * .5f

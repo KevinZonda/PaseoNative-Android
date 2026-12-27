@@ -175,6 +175,52 @@ class SubagentsTest {
     }
 
     @Test
+    fun offlineReopenKeepsOnlyTheSameChildFromTheSameParent() {
+        upsert(child())
+        state.showChild("worker")
+        assertTrue(state.history.install(page(1, 5), false))
+        state.setOnline(false)
+        state.showList()
+        state.dismiss()
+        state.showChild("worker")
+        assertEquals(5, state.history.rows.size)
+        state.bind("another", "parent")
+        state.showChild("worker")
+        assertTrue(state.history.rows.isEmpty())
+        assertTrue(state.history.install(page(1, 2), false))
+        state.showChild("other")
+        assertTrue(state.history.rows.isEmpty())
+    }
+
+    @Test
+    fun offlineTimersFreezeAcrossDirectoryChangesUntilReconnected() {
+        val start = Instant.parse("2026-11-25T00:00:00Z").toEpochMilli()
+        state.setOnline(false, start + 4000)
+        state.setOnline(false, start + 9000)
+        assertEquals("4 秒", state.elapsed(child(), start + 20000))
+        assertEquals("1 分 16 秒", state.elapsed(child(status = "completed", second = 16), start + 20000))
+        state.setOnline(true)
+        assertEquals("20 秒", state.elapsed(child(), start + 20000))
+    }
+
+    @Test
+    fun reconnectKeepsPagedRowsOnlyWhenTheNewTailOverlaps() {
+        val log = SubagentLog()
+        assertTrue(log.install(page(4, 6), false))
+        assertTrue(log.install(page(2, 3), true))
+        log.begin(false)
+        log.live(frame(8))
+        assertTrue(log.install(page(5, 7), false))
+        log.finish()
+        assertEquals((2L..8L).toList(), log.rows.map { it.seq })
+        assertEquals(2, log.cursor?.getInt("seq"))
+        assertTrue(log.install(page(7, 9).put("epoch", "new"), false))
+        assertEquals((7L..9L).toList(), log.rows.map { it.seq })
+        assertTrue(log.install(page(12, 14).put("epoch", "new"), false))
+        assertEquals((12L..14L).toList(), log.rows.map { it.seq })
+    }
+
+    @Test
     fun sequenceGapsAndEpochChangesNeedANewTail() {
         val log = SubagentLog()
         assertTrue(log.install(page(3, 4), false))

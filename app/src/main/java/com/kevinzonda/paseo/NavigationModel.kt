@@ -12,20 +12,19 @@ internal enum class NavigationFilter(private val source: String) {
 
     val label get() = ui(source)
 
-    fun accepts(a: Json, online: Boolean, cached: Set<String>): Boolean =
+    fun accepts(a: Json, cached: Set<String>): Boolean =
         when (this) {
             All -> true
             Cached -> a.id in cached
-            Active -> online && a.busy && navigationStatus(a, true) != "approval"
-            Approval -> navigationStatus(a, online) == "approval"
-            Attention -> online && a.optBoolean("requiresAttention")
+            Active -> navigationStatus(a) == "running"
+            Approval -> navigationStatus(a) == "approval"
+            Attention -> a.optBoolean("requiresAttention")
         }
 }
 
-internal fun navigationStatus(a: Json, online: Boolean): String {
+internal fun navigationStatus(a: Json): String {
     val attention = a.optBoolean("requiresAttention")
     return when {
-        !online -> "offline"
         a.optJSONArray("pendingPermissions")?.length()?.let { it > 0 } == true ||
             (attention && a.str("attentionReason") == "permission") -> "approval"
         a.busy -> "running"
@@ -36,9 +35,8 @@ internal fun navigationStatus(a: Json, online: Boolean): String {
     }
 }
 
-internal fun navigationStatusLabel(status: String, cached: Boolean = false) =
+internal fun navigationStatusLabel(status: String) =
     when (status) {
-        "offline" -> if (cached) ui("已缓存") else ui("未缓存")
         "approval" -> ui("等待批准")
         "running" -> ui("正在运行")
         "error" -> ui("出错")
@@ -65,7 +63,6 @@ internal data class NavigationProject(
 internal fun navigationProjects(
     spaces: List<Json>,
     agents: List<Json>,
-    online: Boolean,
     cached: Set<String>,
     query: String,
     filter: NavigationFilter,
@@ -74,7 +71,7 @@ internal fun navigationProjects(
     val bySpace =
         agents
             .asSequence()
-            .filter { filter.accepts(it, online, cached) }
+            .filter { filter.accepts(it, cached) }
             .groupBy { it.str("workspaceId") }
             .toMutableMap()
     val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()

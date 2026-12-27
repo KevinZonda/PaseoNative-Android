@@ -28,10 +28,12 @@ internal class LiveQueueEvents {
     }
 }
 
-internal class LiveQueue(val client: Daemon?, val id: String) {
-    var items by mutableStateOf<List<Json>>(emptyList())
+// Keep only the last acknowledged contents across transports. Subscription IDs,
+// sequence numbers and pending mutations always belong to one socket.
+internal class LiveQueue(val client: Daemon?, val id: String, previous: LiveQueue? = null) {
+    var items: List<Json> by mutableStateOf(previous?.items.orEmpty())
         private set
-    var held by mutableStateOf(false)
+    var held: Boolean by mutableStateOf(previous?.held ?: false)
         private set
     var loading by mutableStateOf(client != null)
         private set
@@ -127,6 +129,7 @@ internal class LiveQueue(val client: Daemon?, val id: String) {
                         subscribe = false
                         continue
                     }
+                    if (owner.closed.isCompleted) return
                     Diagnostics.record(LogStep.QueueError, failure = e)
                     error = e.message ?: ui("队列操作失败")
                     loading = false
@@ -148,7 +151,10 @@ internal fun rememberLiveQueue(m: PaseoModel, id: String): LiveQueue {
     val supported = info.obj("features").optBoolean("agentMessageQueue") &&
         (!info.has("permissions") || "workspace.read" in info.values("permissions"))
     val client = m.daemon.takeIf { supported && id.isNotBlank() }
-    val queue = remember(client, id) { LiveQueue(client, id) }
+    val route = Conversation(m.active?.uid.orEmpty(), m.workspaceId, id)
+    val previous = remember(route, supported, m.rich.refused) { object { var queue: LiveQueue? = null } }
+    val queue = remember(client, previous) { LiveQueue(client, id, previous.queue) }
+    SideEffect { previous.queue = queue }
     LaunchedEffect(queue) {
         if (client != null) m.queueEvents.watch(queue)
     }

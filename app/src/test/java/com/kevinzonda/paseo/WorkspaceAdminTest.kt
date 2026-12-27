@@ -32,7 +32,7 @@ class WorkspaceAdminTest {
         val name = workspaceLabelName("   新\t  模块  ")
         assertEquals("新 模块", name)
         val w = json("id" to "a", "labels" to JSONArray().put(name))
-        val projects = navigationProjects(listOf(w), emptyList(), true, emptySet(), "模块", NavigationFilter.All)
+        val projects = navigationProjects(listOf(w), emptyList(), emptySet(), "模块", NavigationFilter.All)
         assertEquals("a", projects.single().first.id)
     }
 

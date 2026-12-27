@@ -6,6 +6,9 @@ import kotlinx.coroutines.Job
 /** A saved pairing owns its socket, directory stream and retry job even while another host is open. */
 internal class HostSession(initial: Host) {
     var host by mutableStateOf(initial)
+    // The entire outage shares one clock, across route changes and backoff.
+    var disconnectedAt by mutableLongStateOf(connectionClock())
+    var wasOnline by mutableStateOf(false)
     var status by mutableStateOf("正在连接")
     var daemon by mutableStateOf<Daemon?>(null)
     var info by mutableStateOf(Json())

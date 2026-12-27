@@ -51,8 +51,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     val foldScope = rememberCoroutineScope()
     val foldMotion = LocalMotion.current
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
-    var menu by remember(m.daemon) { mutableStateOf("") }
-    var target by remember(m.daemon) { mutableStateOf<Json?>(null) }
+    var menu by remember(host.uid) { mutableStateOf("") }
+    var target by remember(host.uid) { mutableStateOf<Json?>(null) }
     val current =
         m.agentId.ifBlank {
             m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
@@ -65,7 +65,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     }.value
     val projects = grouped.firstOrNull { it.owner.host.uid == host.uid }?.projects.orEmpty()
     val others = grouped.filterNot { it.owner.host.uid == host.uid }
-    val anyOnline = grouped.any { it.owner.daemon != null }
     val filtered = filter != NavigationFilter.All || query.isNotBlank()
     val total = grouped.sumOf { group -> group.projects.sumOf { it.count } }
     fun hideSearch() {
@@ -116,17 +115,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     LaunchedEffect(searching, filter, query) {
         if (searching || query.isNotEmpty() || filter != NavigationFilter.All) list.scrollToItem(0)
     }
-    LaunchedEffect(m.daemon, anyOnline) {
-        if (!online) {
-            if (!anyOnline && filter !in listOf(NavigationFilter.All, NavigationFilter.Cached))
-                filter = NavigationFilter.All
-            if (menu in listOf("workspace", "renameWorkspace", "archive", "renameAgent")) {
-                menu = ""
-                target = null
-            }
+    LaunchedEffect(m.daemon) {
+        if (!online && menu in listOf("workspace", "workspaceLabels", "archiveWorkspace", "renameWorkspace", "archive", "renameAgent")) {
+            menu = ""
+            target = null
         }
         val client = m.daemon ?: return@LaunchedEffect
-        if (m.reports.isNotEmpty()) return@LaunchedEffect
         // Optional, streamed capability. Never force a provider refresh from the sidebar.
         try {
             client.rpc("usage.list_reports.request", timeout = 90000)
@@ -181,30 +175,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 state = list,
                 contentPadding = PaddingValues(bottom = if (split || searching) 12.dp else PhoneDockSize + 32.dp),
             ) {
-                if (!online)
-                    item("offline") {
-                        Line(
-                            I.CloudOff,
-                            if (m.directoryTime != 0L) ui("离线浏览") else m.status,
-                            if (m.directoryTime != 0L)
-                                ui("上次同步 ") +
-                                    cacheTime(m.directoryTime) +
-                                    ui(" · 已缓存 ") +
-                                    m.cachedIds.size +
-                                    ui(" 个会话")
-                            else ui("检查主机地址、配对信息或网络"),
-                            end = {
-                                Action(I.Refresh, ui("重新连接"), tint = accent) {
-                                    guard {
-                                        end()
-                                        m.retry()
-                                    }
-                                }
-                            },
-                        ) {
-                            menu = "hosts"
-                        }
-                    }
                 if (m.cacheError)
                     item("cacheWarning") {
                         Hint(ui("本机离线缓存不可用，请检查设备存储。"), Modifier.padding(12.dp))
@@ -214,12 +184,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 if (!searching && !split)
                     item("phone-summary") {
                         Column {
-                            if (online) NavigationUsage(m, compact = true, close = ::end)
+                            NavigationUsage(m, compact = true, close = ::end)
                             if (filter == NavigationFilter.All)
                                 WorkspaceSummary(m, { menu = "filter" }) { filter = it }
                         }
                     }
-                else if (online && tabletWarning && !searching)
+                else if (tabletWarning && !searching)
                     item("usage") { NavigationUsage(m, drawer, ::end) }
                 if (m.tabs.size("") > 0 && projects.none { it.first.id.isEmpty() })
                     item("new-project-tabs") {
@@ -244,7 +214,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         if (query.isNotBlank() || filter != NavigationFilter.All)
                             Empty(I.SearchOff, ui("没有符合条件的会话"), ui("试试其他关键词或筛选条件。"))
                         else if (online) Empty(I.FolderOpen, ui("还没有工作区"), ui("新建会话时可输入主机上的项目路径。"))
-                        else if (m.directoryTime != 0L) Empty(I.CloudOff, ui("没有可浏览的会话"))
+                        else if (m.directoryTime != 0L) Empty(I.FolderOpen, ui("还没有工作区"))
+                        else Line(I.Dns, host.name, m.status) { menu = "connection" }
                     }
                 projects.forEach { project ->
                     val canFold = query.isBlank() && filter == NavigationFilter.All
@@ -305,10 +276,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     }
                                 }
                             }
-                            if (single && project.first.id.isNotEmpty() && online) {
+                            if (single && project.first.id.isNotEmpty()) {
                                 Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(48.dp), muted) {
                                     target = project.first
-                                    menu = "workspace"
+                                    menu = if (online) "workspace" else "connection"
                                 }
                                 Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted) {
                                     enterWorkspace(project.first, Page.NewChat)
@@ -350,7 +321,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                                     m.tabs.resume(w.id)
                                                 }
                                             }
-                                        if (online && project.workspaces.size > 1) {
+                                        if (project.workspaces.size > 1) {
                                             Action(
                                                 I.MoreHoriz,
                                                 ui("工作区操作"),
@@ -358,7 +329,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                                 muted,
                                             ) {
                                                 target = w
-                                                menu = "workspace"
+                                                menu = if (online) "workspace" else "connection"
                                             }
                                             Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted) {
                                                 enterWorkspace(w, Page.NewChat)
@@ -381,7 +352,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     a,
                                     a.id == current,
                                     online,
-                                    a.id in m.cachedIds,
                                     closing = closing,
                                     open = { open(a) },
                                     more = {
@@ -390,7 +360,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     },
                                 )
                             }
-                            if (section.agents.isEmpty() && online && w.id.isNotBlank())
+                            if (section.agents.isEmpty() && w.id.isNotBlank())
                                 item("empty/" + w.id) {
                                     Row(
                                         Modifier.navigationRow(this, closing).fillMaxWidth()
@@ -430,12 +400,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     settings = { guard { showPage(Page.Settings) } },
                     more = { menu = "more" },
                     create = { showPage(Page.NewChat) },
-                    retry = {
-                        guard {
-                            end()
-                            m.retry()
-                        }
-                    },
                 )
             }
         }
@@ -465,13 +429,12 @@ internal fun LazyItemScope.NavigationSession(
     a: Json,
     selected: Boolean,
     online: Boolean,
-    cached: Boolean,
     open: () -> Unit,
     more: (() -> Unit)? = null,
     closing: AnimationState<Float, AnimationVector1D>? = null,
 ) {
-    val status = navigationStatus(a, online)
-    val label = navigationStatusLabel(status, cached)
+    val status = navigationStatus(a)
+    val label = navigationStatusLabel(status)
     val split = LocalWorkspaceLayout.current.split
     Row(
         Modifier.navigationRow(this, closing).fillMaxWidth()
@@ -486,18 +449,18 @@ internal fun LazyItemScope.NavigationSession(
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(status, size = 14.dp)
+        StatusDot(status, size = 14.dp, animate = online)
         Text(
             a.title,
             Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
             fontSize = if (split) 14.sp else 16.sp,
             fontWeight =
                 if (selected || status == "unread") FontWeight.Medium else FontWeight.Normal,
-            color = if (!online && !cached) muted else ink,
+            color = ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (!online || status == "error" || status == "approval")
+        if (status == "error" || status == "approval")
             Text(
                 label,
                 fontSize = 11.sp,

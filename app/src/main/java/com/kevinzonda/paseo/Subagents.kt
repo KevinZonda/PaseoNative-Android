@@ -8,17 +8,19 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * Provider-owned sessions have a separate descriptor stream and per-child projected timeline. This
- * controller only retains the currently selected parent's directory and one open transcript. Events
+ * controller only retains the currently selected parent's directory and the last transcript. Events
  * are delivered by the model's connection-owned session.events subscription.
  */
 class Subagents {
     private var parent = ""
     private var host = ""
+    private var pausedAt by mutableStateOf<Long?>(null)
     private var directory by mutableStateOf(emptyMap<String, Json>())
     private var launchRows by mutableStateOf(emptyMap<String, Json>())
     private val recentAction = mutableStateMapOf<String, String>()
     private var changesDuringFetch: MutableMap<String, Json?>? = null
     private var timeline by mutableStateOf(SubagentLog())
+    private var timelineId = ""
     private val requested = mutableSetOf<String>()
     private val removedIds = mutableSetOf<String>()
     private val removedCalls = mutableSetOf<String>()
@@ -57,6 +59,13 @@ class Subagents {
 
     internal fun find(id: String): Json? = directory[id] ?: launchRows[id]
 
+    // Freeze once for the whole directory, including rows scrolled into view later.
+    internal fun setOnline(online: Boolean, now: Long = System.currentTimeMillis()) {
+        pausedAt = if (online) null else pausedAt ?: now
+    }
+
+    internal fun elapsed(child: Json, now: Long) = childElapsed(child, pausedAt ?: now)
+
     internal fun bind(hostId: String, parentId: String) {
         if (parent == parentId && host == hostId) return
         clear()
@@ -65,6 +74,7 @@ class Subagents {
     }
 
     fun clear() {
+        pausedAt = null
         parent = ""
         host = ""
         directory = emptyMap()
@@ -76,6 +86,8 @@ class Subagents {
         changesDuringFetch = null
         loading = false
         failure = false
+        timelineId = ""
+        timeline = SubagentLog()
         dismiss()
     }
 
@@ -118,13 +130,15 @@ class Subagents {
     fun showList() {
         selected = ""
         visible = true
-        timeline = SubagentLog()
         refresh()
     }
 
     fun showChild(id: String) {
         if (id.isBlank()) return
-        timeline = SubagentLog()
+        if (id != timelineId) {
+            timelineId = id
+            timeline = SubagentLog()
+        }
         selected = id
         visible = true
     }
@@ -132,7 +146,6 @@ class Subagents {
     internal fun dismiss() {
         selected = ""
         visible = false
-        timeline = SubagentLog()
     }
 
     internal fun openParent() {
@@ -251,6 +264,10 @@ class Subagents {
             it.id != id && (call.isBlank() || call != it.str("toolCallId"))
         }
         recentAction.remove(id)
+        if (timelineId == id) {
+            timelineId = ""
+            timeline = SubagentLog()
+        }
         if (selected == id) showList()
     }
 
@@ -297,7 +314,7 @@ class Subagents {
                     20000,
                 )
             coroutineContext.ensureActive()
-            if (target !== timeline) return
+            if (target !== timeline || selected != id) return
             require(response.str("subagentId") == id && response.str("parentAgentId") == root)
             response.optJSONObject("descriptor")?.let { update(it, true) }
             if (!target.install(response, older)) {

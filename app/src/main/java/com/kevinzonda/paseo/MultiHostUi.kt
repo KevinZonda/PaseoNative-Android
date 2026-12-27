@@ -10,8 +10,8 @@ import kotlinx.coroutines.CancellationException
 
 internal fun HostSession.summary(): String {
     if (daemon == null) return ui(status)
-    val running = agents.count { navigationStatus(it, true) == "running" }
-    val waiting = agents.count { navigationStatus(it, true) == "approval" }
+    val running = agents.count { navigationStatus(it) == "running" }
+    val waiting = agents.count { navigationStatus(it) == "approval" }
     return listOfNotNull(
         ui(status),
         if (running > 0) ui("{0} 个运行中", running) else null,
@@ -29,7 +29,7 @@ internal data class HostProjects(val owner: HostSession, val projects: List<Navi
 
 internal fun HostSession.projects(query: String, filter: NavigationFilter) =
     navigationProjects(
-        spaces, agents, daemon != null, cachedIds,
+        spaces, agents, cachedIds,
         if (query.isNotBlank() && host.name.contains(query.trim(), true)) "" else query,
         filter,
     )
@@ -80,7 +80,7 @@ internal fun LazyListScope.otherHosts(
             }
             items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
                 NavigationSession(
-                    agent, false, owner.daemon != null, agent.id in owner.cachedIds,
+                    agent, false, owner.daemon != null,
                     open = {
                         guard {
                             close()

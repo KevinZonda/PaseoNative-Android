@@ -76,9 +76,11 @@ class CommandShimmerTest {
             motion.value = true
             connected.value = false
         }
-        compose.onNodeWithText(ui("断线前运行中")).assertIsDisplayed()
+        compose.onNodeWithText(running).assertIsDisplayed()
+        compose.onNodeWithText(command).assert(hasStateDescription(ui("已收起")))
+        compose.runOnIdle { connected.value = true }
+        compose.onNodeWithText(command).assert(hasStateDescription(running + " · " + ui("已收起")))
         compose.runOnIdle {
-            connected.value = true
             entries.value = listOf(tool(1, "completed"))
         }
         compose.onNodeWithContentDescription(ui("完成")).assertIsDisplayed()

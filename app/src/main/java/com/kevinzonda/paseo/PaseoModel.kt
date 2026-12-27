@@ -56,6 +56,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal val connections get() = pool.values.sortedWith(
         compareByDescending<HostSession> { it === selected }.thenBy { it.host.name }.thenBy { it.host.uid }
     )
+    internal val activeSession get() = selected
     val active get() = selected?.host
     val daemon get() = selected?.daemon
     val status get() = ui(selected?.status ?: "未连接")
@@ -325,7 +326,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun navigate(to: Page) {
         if (
             daemon == null &&
-                to !in listOf(Page.Home, Page.Chat, Page.Search, Page.CommandCenter, Page.Settings, Page.Diagnostics, Page.Hosts)
+                to !in listOf(Page.Home, Page.Chat, Page.NewChat, Page.Search, Page.CommandCenter, Page.Settings, Page.Diagnostics, Page.Hosts)
         ) {
             error = ui("请先连接主机")
             return
@@ -609,6 +610,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     owner.info = hello
                     c.subscribeSession()
                     refresh(c, true)
+                    owner.wasOnline = true
                     owner.daemon = c
                     online = true
                     Diagnostics.record(LogStep.Connected)
@@ -657,6 +659,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                             subscription = null
                             terminalSink = null
                         }
+                        if (online) owner.disconnectedAt = connectionClock()
                         owner.daemon = null
                         owner.wire = null
                         owner.refreshing = false

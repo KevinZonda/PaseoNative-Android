@@ -23,12 +23,10 @@ import kotlinx.coroutines.*
 
 internal fun PaseoModel.filterCounts(): List<Pair<NavigationFilter, Int>> {
     val hosts = connections
-    val online = hosts.any { it.daemon != null }
     return NavigationFilter.entries
-        .filter { online || it == NavigationFilter.All || it == NavigationFilter.Cached }
         .map { option ->
             option to hosts.sumOf { owner ->
-                owner.agents.count { option.accepts(it, owner.daemon != null, owner.cachedIds) }
+                owner.agents.count { option.accepts(it, owner.cachedIds) }
             }
         }
 }
@@ -98,6 +96,7 @@ internal fun NavigationMenus(
                         }
                     }
             }
+        "connection" -> ConnectionSheet(m, dismiss)
         "hosts" ->
             Sheet(ui("切换主机"), dismiss) {
                 m.hosts.forEach { h ->
@@ -108,14 +107,15 @@ internal fun NavigationMenus(
                         m.hostStatus(h),
                         color = if (current) accent else ink,
                     ) {
-                        dismiss()
-                        if (!current || !online)
-                            guard {
-                                close()
-                                m.connect(h)
-                            }
+                        if (current) setMenu("connection")
+                        else guard {
+                            dismiss()
+                            close()
+                            m.connect(h)
+                        }
                     }
                 }
+                Line(I.Cloud, ui("连接状态")) { setMenu("connection") }
                 Line(I.Settings, ui("管理或添加主机")) {
                     dismiss()
                     go(Page.Hosts)
@@ -229,8 +229,8 @@ internal fun NavigationMenus(
                 when (menu) {
                     "agent" ->
                         Sheet(a.title, dismiss) {
-                            val status = navigationStatus(a, online)
-                            val label = navigationStatusLabel(status, a.id in m.cachedIds)
+                            val status = navigationStatus(a)
+                            val label = navigationStatusLabel(status)
                             Row(
                                 Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -244,7 +244,7 @@ internal fun NavigationMenus(
                                     fontSize = 14.sp,
                                     color = muted,
                                 )
-                                StatusDot(status)
+                                StatusDot(status, animate = online)
                                 Hint(" " + label)
                             }
                             Line(

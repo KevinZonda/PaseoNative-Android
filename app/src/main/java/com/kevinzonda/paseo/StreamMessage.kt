@@ -141,14 +141,15 @@ internal fun StreamMessage(
     val entry = row.entries.first()
     val item = entry.item
     val connected = m.daemon != null
-    val mutable = connected && !readOnly
     val active = running ?: (!readOnly && m.agent?.busy == true)
     val footer = row.settledFooter(active)
     Column(Modifier.fillMaxWidth()) {
         when (row.type) {
-            "user_message" -> UserBubble(m, entry, mutable)
+            "user_message" -> UserBubble(m, entry, !readOnly)
             "assistant_message" -> key(m.active?.uid, m.agentId, entry.id) {
-                val streaming = connected && row.footer?.latest == true &&
+                // An interrupted stream still contains unfinished Markdown. Keep the same
+                // projection and scroll anchor until the host actually settles the turn.
+                val streaming = row.footer?.latest == true &&
                     row.footer.status.isBlank() && active
                 if (streaming && listState != null) KeepReadingPosition(listState, row.id)
                 RichMarkdown(m, entry.text, m.font, entry.id, streaming)
@@ -218,10 +219,9 @@ internal fun StreamMessage(
                         lineHeight = 21.sp,
                     )
                 }
-            "compaction" -> CompactionMarker(
-                row,
-                active = connected && row.pendingCompaction && active,
-            )
+            "compaction" -> CompositionLocalProvider(LocalMotion provides (connected && LocalMotion.current)) {
+                CompactionMarker(row, active = row.pendingCompaction && active)
+            }
             "provider_switch" -> Hint(ui("已切换至 ") + item.str("toModel", item.str("toProvider")))
             "plugin" ->
                 Hint(
@@ -234,7 +234,7 @@ internal fun StreamMessage(
                 )
             else -> Hint(entry.text.ifBlank { ui("有一条暂不支持的消息") })
         }
-        if (footer != null) ReplyActions(m, footer, mutable, readOnly)
+        if (footer != null) ReplyActions(m, footer, readOnly)
     }
 }
 
@@ -290,14 +290,17 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                     m.agent?.busy != true &&
                     m.agent?.obj("capabilities")?.optBoolean("supportsRewindConversation") == true
             ) {
-                SmallAction(I.Restore, ui("回退到这条消息")) { rewind = true }
+                SmallAction(I.Restore, ui("回退到这条消息")) {
+                    if (m.daemon == null) m.error = ui("连接就绪后请重试") else rewind = true
+                }
             }
             entry.userCopyText()?.let { CopyText(it, ui("复制消息")) }
         }
     }
     if (rewind && mutable)
         Confirm(ui("回退对话？"), ui("将移除此位置之后的对话，工作区文件保留。"), { rewind = false }, ui("回退")) {
-            if (m.agent?.busy != true)
+            if (m.daemon == null) m.error = ui("连接就绪后请重试")
+            else if (m.agent?.busy != true)
                 m.agentAction(
                     "agent.rewind.request",
                     json("messageId" to item.str("messageId"), "mode" to "conversation"),
@@ -367,12 +370,11 @@ internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, S
 private fun ReplyActions(
     m: PaseoModel,
     footer: StreamFooter,
-    mutable: Boolean,
     readOnly: Boolean,
 ) {
     val agent = m.agent
     val featureFlags = m.info.obj("features")
-    val fork = footer.takeIf { mutable }?.forkArgs(featureFlags)
+    val fork = footer.takeUnless { readOnly }?.forkArgs(featureFlags)
     // A prepend may reveal an earlier part of this same turn. Never leave the previous
     // clipboard payload clickable while rechecking the new Markdown on a worker.
     val response = key(footer.responses) {
@@ -403,7 +405,8 @@ private fun ReplyActions(
         if (response != null) CopyText(response, ui("复制本轮回复"))
         if (fork != null && agent != null)
             SmallAction(I.ForkRight, ui("从此处派生会话")) {
-                if (!busy) {
+                if (m.daemon == null) m.error = ui("连接就绪后请重试")
+                else if (!busy) {
                     busy = true
                     val uid = m.active?.uid
                     m.act {

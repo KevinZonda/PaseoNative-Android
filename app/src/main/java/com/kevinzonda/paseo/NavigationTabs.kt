@@ -130,12 +130,12 @@ fun NavigationTabs(
                             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                                 ProviderIcon(agent?.str("provider").orEmpty())
                                 StatusDot(
-                                    if (agent != null) navigationStatus(agent, online)
+                                    if (agent != null) navigationStatus(agent)
                                     else "offline",
                                     Modifier.align(Alignment.BottomEnd)
                                         .offset(3.dp, 3.dp)
                                         .background(palette.surface, CircleShape),
-                                    11.dp,
+                                    11.dp, animate = online,
                                 )
                             }
                         TabKind.Terminal ->
@@ -164,7 +164,7 @@ fun NavigationTabs(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TabAction(I.EditNote, ui("新建会话"), online) {
+            TabAction(I.EditNote, ui("新建会话"), true) {
                 dismiss()
                 m.navigate(Page.NewChat)
             }
@@ -177,7 +177,6 @@ fun NavigationTabs(
                 m.tabs.createTerminal()
             }
         }
-        if (!online) Hint(ui("离线浏览 · 连接后可新建会话或终端"), Modifier.padding(horizontal = 18.dp))
     }
     if (workspaceActions) {
         Sheet(ui("工作区操作"), { workspaceActions = false }) {

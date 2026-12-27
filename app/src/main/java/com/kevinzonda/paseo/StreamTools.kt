@@ -139,8 +139,7 @@ private fun Modifier.commandShimmer(text: String, detail: String): Modifier {
 private fun ToolStatus(status: String, connected: Boolean) {
     when (status) {
         "running" ->
-            if (!connected) Icon(I.CloudOff, ui("断线前运行中"), Modifier.size(15.dp), tint = muted)
-            else if (LocalMotion.current)
+            if (connected && LocalMotion.current)
                 Spinner(
                     Modifier.size(14.dp).semantics { contentDescription = ui("运行中") },
                     strokeWidth = 1.8.dp,
@@ -247,7 +246,7 @@ internal fun StreamToolGroup(
         if (canceled > 0) add(ui("{0} 项取消", displayCount(canceled)))
         if (active != null) {
             val kind = toolKind(active)
-            add((if (connected) ui("正在") else ui("断线前正在")) + kind.label + " " + toolSubject(active, kind))
+            add(ui("正在") + kind.label + " " + toolSubject(active, kind))
         }
     }
         .joinToString(" · ")
@@ -323,7 +322,6 @@ private fun ToolEntry(
         when {
             status == "failed" -> ui("失败")
             status == "canceled" -> ui("已取消")
-            status == "running" && !connected -> ui("断线前运行中")
             kind == ToolKind.Agent && status == "completed" -> ui("已启动")
             status == "running" && !shimmer -> ui("运行中")
             else -> ""

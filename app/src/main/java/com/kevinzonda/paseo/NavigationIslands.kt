@@ -116,7 +116,7 @@ internal fun PhoneNavigationHeader(
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text("Paseo", fontWeight = FontWeight.SemiBold, fontSize = 20.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (m.connections.size > 1 || m.daemon == null)
+            if (m.connections.size > 1)
                 Text(host.name, color = muted, fontSize = 12.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
         }
@@ -126,7 +126,15 @@ internal fun PhoneNavigationHeader(
         )
         NavigationIsland(backdrop, m.glass) {
             IslandAction(I.FilterList, ui("筛选会话"), filterTint, filters)
-            IslandAction(I.Dns, ui("切换主机"), click = hosts)
+            val owner = m.activeSession
+            if (owner != null) Box(
+                Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    .tactile(hosts).semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = ui("切换主机")
+                    },
+                contentAlignment = Alignment.Center,
+            ) { ConnectionIcon(owner, 24.dp, server = true) }
         }
     }
 }

@@ -30,14 +30,16 @@ internal fun ReviewFiles(
     files: List<Json>,
     drawerList: LazyListState? = null,
     position: ExplorerPosition? = null,
+    readOnly: Boolean = false,
     refresh: () -> Unit,
 ) {
-    val client = m.daemon ?: return
+    val client = m.daemon
     val scope = m.reviewKey(mode)
-    if (scope.owner.cwd != cwd || client.host.uid != scope.owner.host) return
+    if (scope.owner.cwd != cwd || client != null && client.host.uid != scope.owner.host) return
+    if (client == null && !readOnly) return
     val draft = remember(scope) { m.explorer.review(scope) }
     val comments = draft.comments
-    val canReview = scope.matches(m.agent) && m.info.reviewWriteAllowed()
+    val canReview = !readOnly && scope.matches(m.agent) && m.info.reviewWriteAllowed()
     val locked = scope.owner in m.explorer.gitWrites
     var editor by remember(scope) { mutableStateOf<ReviewLine?>(null) }
     var summary by remember(scope) { mutableStateOf(false) }
@@ -52,12 +54,12 @@ internal fun ReviewFiles(
         }
     }
     if (locked && drawerList != null) BusyLine(Modifier.fillMaxWidth())
-    if (comments.isNotEmpty())
+    if (!readOnly && comments.isNotEmpty())
         LinkButton(onClick = { summary = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(I.RateReview, null, Modifier.size(18.dp), accent)
             Text(ui("  查看并发送 · {0} 条评论", displayCount(comments.size)))
         }
-    else if (files.isNotEmpty())
+    else if (!readOnly && files.isNotEmpty())
         Hint(
             when {
                 !m.info.reviewWriteAllowed() -> ui("当前连接仅可查看改动")
@@ -92,7 +94,7 @@ internal fun ReviewFiles(
                                 Modifier.padding(horizontal = 6.dp), color = green, fontSize = 13.sp,
                             )
                             Text("−${displayCount(file.optLong("deletions"))}", color = palette.error, fontSize = 13.sp)
-                            if (!locked && discardPaths(m.info, mode, file) != null)
+                            if (!readOnly && !locked && discardPaths(m.info, mode, file) != null)
                                 Action(I.Undo, ui("放弃 {0} 的改动", path), tint = palette.error) {
                                     discard = file
                                 }
@@ -119,6 +121,7 @@ internal fun ReviewFiles(
             }
         }
     }
+    if (readOnly || client == null) return
     val line = editor
     if (line != null) {
         val existing = comments[line]

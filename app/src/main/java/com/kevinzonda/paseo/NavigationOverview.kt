@@ -216,12 +216,9 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
                 Text(ui("会话"), fontWeight = FontWeight.SemiBold,
                     fontSize = 22.sp, lineHeight = 30.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(if (m.daemon != null) green else muted, CircleShape))
-                    val status = if (m.connections.size > 1)
-                        ui("{0}/{1} 在线", m.connections.count { it.daemon != null }, m.connections.size)
-                    else m.status
+                    m.activeSession?.let { ConnectionIcon(it) }
                     Text(
-                        host.name + " · " + status,
+                        host.name,
                         Modifier.weight(1f, false).padding(horizontal = 6.dp),
                         fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -283,12 +280,11 @@ internal val PhoneDockSize = 52.dp
 internal fun NavigationDock(
     m: PaseoModel, backdrop: CouiBackdrop,
     search: () -> Unit, settings: () -> Unit, more: () -> Unit,
-    create: () -> Unit, retry: () -> Unit,
+    create: () -> Unit,
 ) {
-    val online = m.daemon != null
-    val label = if (online) ui("新建会话") else ui("重新连接")
-    val action = if (online) create else retry
-    val icon = if (online) I.Add else I.Refresh
+    val label = ui("新建会话")
+    val action = create
+    val icon = I.Add
     val split = LocalWorkspaceLayout.current.split
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (split) 12.dp else 8.dp),
