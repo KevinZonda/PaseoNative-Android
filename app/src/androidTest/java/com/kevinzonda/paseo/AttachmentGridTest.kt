@@ -30,13 +30,14 @@ class AttachmentGridTest {
         loader.shutdown()
     }
 
-    private fun show(motion: Boolean) {
+    private fun show(motion: Boolean, recent: List<GalleryItem> = emptyList()) {
         compose.setContent {
             if (mounted) CompositionLocalProvider(LocalMotion provides motion) {
                 AttachmentGrid(
-                    list = rememberLazyListState(), items = emptyList(), access = GalleryAccess.None,
+                    list = rememberLazyListState(), items = recent,
+                    access = if (recent.isEmpty()) GalleryAccess.None else GalleryAccess.Full,
                     loading = false, failed = false, retry = {}, loader = loader, selected = selected,
-                    liveCamera = false, expanded = false, changeSize = {}, modifier = Modifier,
+                    expanded = false, changeSize = {}, modifier = Modifier,
                     backdrop = rememberCouiBackdrop(), close = {}, preview = {}, authorize = {},
                     toggle = { selected = if (it in selected) selected - it else selected + it },
                     system = { actions += "gallery" }, files = { actions += "files" },
@@ -47,8 +48,23 @@ class AttachmentGridTest {
         }
     }
 
+    @Test fun recentItemsStartAtTopLeftAndWrapAfterThree() {
+        val recent = (1..5).map { GalleryItem("demo:$it", "photo-$it", "image/png", 1L) }
+        show(motion = false, recent = recent)
+        compose.onNodeWithContentDescription(ui("拍照")).assertDoesNotExist()
+        fun box(n: Int) = compose.onNodeWithContentDescription(ui("选择 {0}", "photo-$n"))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val first = box(1)
+        assertEquals(first.top, box(2).top, 1f)
+        assertEquals(first.top, box(3).top, 1f)
+        assertEquals(first.left, box(4).left, 1f)
+        assertEquals(box(2).left, box(5).left, 1f)
+        org.junit.Assert.assertTrue(box(4).top > first.bottom)
+    }
+
     @Test fun shortcutsAreActionsAndDragsDoNotLaunchPickers() {
         show(motion = true)
+        compose.onNodeWithText(ui("允许访问")).assertIsDisplayed()
         val gallery = compose.onNodeWithText(ui("相册"))
         gallery.performTouchInput {
             down(center)

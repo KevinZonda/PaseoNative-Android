@@ -31,7 +31,6 @@ internal fun AttachmentGrid(
     retry: () -> Unit,
     loader: ImageLoader,
     selected: List<String>,
-    liveCamera: Boolean,
     expanded: Boolean,
     changeSize: () -> Unit,
     modifier: Modifier,
@@ -58,14 +57,6 @@ internal fun AttachmentGrid(
             GalleryAccess.Videos -> ui("本机最近添加 · 仅视频")
             GalleryAccess.Full -> ui("本机最近添加")
         }
-    val visible by
-        remember(list) {
-            derivedStateOf {
-                list.layoutInfo.visibleItemsInfo.any {
-                    it.key == "camera" && it.offset + it.size > 0
-                }
-            }
-        }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val gap = 2.dp
     val motion = LocalMotion.current
@@ -88,8 +79,7 @@ internal fun AttachmentGrid(
         val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
         Column(Modifier.fillMaxSize().couiBackdrop(backdrop)) {
             Box(Modifier.fillMaxWidth().then(modifier)) {
-                // Keep the gallery's two detents and camera lifecycle. Only its header
-                // samples the host window, never the thumbnails or their own controls.
+                // Only the header samples the host window, never thumbnails or controls.
                 Box(Modifier.matchParentSize().glassOrSolid(window, 0.dp, glass))
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, top = 18.dp, end = 16.dp, bottom = 8.dp),
@@ -136,102 +126,62 @@ internal fun AttachmentGrid(
                 verticalArrangement = Arrangement.spacedBy(gap),
                 contentPadding = PaddingValues(bottom = bottomInset + footer),
             ) {
-                item(key = "camera") {
-                    BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val side = ((maxWidth - 2 * gap) / 3).coerceAtLeast(1.dp)
-                        val height =
-                            if (items.isEmpty()) maxOf(190.dp, side * 1.5f) else side * 2 + gap
-                        Row(
-                            Modifier.fillMaxWidth().height(height),
-                            horizontalArrangement = Arrangement.spacedBy(gap),
+                if (items.isEmpty())
+                    item(key = "empty") {
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = 190.dp)
+                                .clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp))
+                                .background(palette.surfaceVariant.copy(alpha = .43f))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            CameraTile(
-                                Modifier.width(side)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(topStart = 17.dp)),
-                                liveCamera && visible,
-                                shoot,
-                            )
-                            if (items.isEmpty()) {
-                                Column(
-                                    Modifier.weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(topEnd = 17.dp))
-                                        .background(palette.surfaceVariant.copy(alpha = .43f))
-                                        .padding(horizontal = 12.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    if (loading) Spinner()
-                                    else {
-                                        Text(
-                                            when {
-                                                failed -> ui("无法加载最近项目")
-                                                granted -> ui("没有可见的照片或视频")
-                                                else -> ui("在这里浏览照片和视频")
-                                            },
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        if (!granted)
-                                            Text(
-                                                ui("也可直接使用系统相册"),
-                                                Modifier.padding(top = 5.dp),
-                                                color = muted,
-                                                fontSize = 13.sp,
-                                            )
-                                        val (label, action) =
-                                            when {
-                                                failed -> ui("重试") to retry
-                                                granted -> ui("系统相册") to system
-                                                else -> ui("允许访问") to authorize
-                                            }
-                                        Box(
-                                            Modifier.padding(top = 15.dp)
-                                                .background(accent.copy(alpha = .14f), CircleShape)
-                                                .tactile(action)
-                                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                        ) {
-                                            Text(label, color = accent, fontSize = 14.sp)
-                                        }
+                            if (loading) Spinner()
+                            else {
+                                Text(
+                                    when {
+                                        failed -> ui("无法加载最近项目")
+                                        granted -> ui("没有可见的照片或视频")
+                                        else -> ui("在这里浏览照片和视频")
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (!granted)
+                                    Text(
+                                        ui("也可直接使用系统相册"),
+                                        Modifier.padding(top = 5.dp),
+                                        color = muted,
+                                        fontSize = 13.sp,
+                                    )
+                                val (label, action) =
+                                    when {
+                                        failed -> ui("重试") to retry
+                                        granted -> ui("系统相册") to system
+                                        else -> ui("允许访问") to authorize
                                     }
-                                }
-                            } else
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(gap),
+                                Box(
+                                    Modifier.padding(top = 15.dp)
+                                        .background(accent.copy(alpha = .14f), CircleShape)
+                                        .tactile(action)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
-                                    repeat(2) { row ->
-                                        Row(
-                                            Modifier.fillMaxWidth().height(side),
-                                            horizontalArrangement = Arrangement.spacedBy(gap),
-                                        ) {
-                                            cell(row * 2, Modifier.weight(1f).fillMaxHeight())
-                                            cell(
-                                                row * 2 + 1,
-                                                Modifier.weight(1f)
-                                                    .fillMaxHeight()
-                                                    .then(
-                                                        if (row == 0)
-                                                            Modifier.clip(
-                                                                RoundedCornerShape(topEnd = 17.dp)
-                                                            )
-                                                        else Modifier
-                                                    ),
-                                            )
-                                        }
-                                    }
+                                    Text(label, color = accent, fontSize = 14.sp)
                                 }
+                            }
                         }
                     }
-                }
-                items((items.size - 4).coerceAtLeast(0).let { (it + 2) / 3 }) { row ->
+                items((items.size + 2) / 3) { row ->
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().then(
+                            if (row == 0) Modifier.clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp))
+                            else Modifier
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(gap),
                     ) {
                         repeat(3) { col ->
-                            cell(4 + row * 3 + col, Modifier.weight(1f).aspectRatio(1f))
+                            cell(row * 3 + col, Modifier.weight(1f).aspectRatio(1f))
                         }
                     }
                 }

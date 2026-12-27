@@ -4,10 +4,6 @@ import android.content.Context
 import android.graphics.ImageDecoder
 import android.util.Size
 import android.media.MediaMetadataRetriever
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
@@ -19,9 +15,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -33,62 +27,6 @@ internal fun localGalleryLoader(context: Context) =
         .diskCachePolicy(CachePolicy.DISABLED)
         .networkCachePolicy(CachePolicy.DISABLED)
         .build()
-
-// Only the visible first tile binds a camera. Never unbind another owner's use cases.
-@Composable
-internal fun CameraTile(modifier: Modifier, visible: Boolean, open: () -> Unit) {
-    val context = LocalContext.current
-    val owner = LocalLifecycleOwner.current
-    Box(modifier.background(Color(0xff222326)).clickable(onClick = open)) {
-        if (visible) {
-            val surface =
-                remember(context) {
-                    PreviewView(context).apply {
-                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    }
-                }
-            AndroidView({ surface }, Modifier.fillMaxSize())
-            DisposableEffect(owner, surface) {
-                var disposed = false
-                var provider: ProcessCameraProvider? = null
-                val preview = Preview.Builder().build()
-                val future = ProcessCameraProvider.getInstance(context)
-                future.addListener(
-                    {
-                        if (!disposed)
-                            runCatching {
-                                val service = future.get()
-                                provider = service
-                                val camera =
-                                    if (service.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
-                                        CameraSelector.DEFAULT_BACK_CAMERA
-                                    else CameraSelector.DEFAULT_FRONT_CAMERA
-                                preview.setSurfaceProvider(surface.surfaceProvider)
-                                service.bindToLifecycle(owner, camera, preview)
-                            }
-                    },
-                    context.mainExecutor,
-                )
-                onDispose {
-                    disposed = true
-                    provider?.unbind(preview)
-                    preview.setSurfaceProvider(null)
-                }
-            }
-        }
-        Box(
-            Modifier.align(Alignment.TopEnd)
-                .padding(9.dp)
-                .size(34.dp)
-                .background(Color.Black.copy(alpha = .32f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(I.PhotoCamera, ui("拍照"), Modifier.size(22.dp), Color.White)
-        }
-        if (!visible)
-            Text(ui("拍照"), Modifier.align(Alignment.Center), color = Color.White, fontSize = 15.sp)
-    }
-}
 
 // Some document providers support opening the video but have no thumbnail endpoint.
 // Limit concurrent native frame decoders when scrolling a directory of these files.

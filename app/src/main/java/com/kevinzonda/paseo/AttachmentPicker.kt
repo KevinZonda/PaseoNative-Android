@@ -65,7 +65,6 @@ internal fun AttachmentPicker(
                 selected = context.hasAttachmentPermission(READ_MEDIA_VISUAL_USER_SELECTED),
             )
         }
-    val cameraAllowed = remember(generation) { context.hasAttachmentPermission(CAMERA) }
     // Drop the previous generation synchronously, before rendering any cached preview.
     val galleryResult by key(generation, active) {
         produceState<Result<List<GalleryItem>>?>(null) {
@@ -266,8 +265,6 @@ internal fun AttachmentPicker(
                     retry = { generation++ },
                     loader = loader,
                     selected = selected,
-                    liveCamera =
-                        active && cameraAllowed && anchor == null && pending == null && !closing,
                     expanded = expanded,
                     changeSize = changeSize,
                     modifier = handle,
@@ -292,7 +289,10 @@ internal fun AttachmentPicker(
                         }
                     },
                     shoot = {
-                        launchPicker { if (cameraAllowed) shoot() else cameraPermission.launch(CAMERA) }
+                        launchPicker {
+                            if (context.hasAttachmentPermission(CAMERA)) shoot()
+                            else cameraPermission.launch(CAMERA)
+                        }
                     },
                     files = {
                         launchPicker { slots ->
