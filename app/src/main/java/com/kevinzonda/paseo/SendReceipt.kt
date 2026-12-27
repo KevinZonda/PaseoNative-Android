@@ -9,6 +9,19 @@ internal data class SendReceipt(val queued: Boolean, val disposition: String) {
         disposition == "turn_started" -> ui("已开始新一轮")
         else -> ui("主机已接收")
     }
+
+    // Keep the transport result intact for diagnostics. Only an explicit queue or steering
+    // request needs a confirmation of where it landed, unless the host actually queued it.
+    fun showsNotice(choice: ComposerAction) =
+        queued || choice == ComposerAction.STEER || choice == ComposerAction.QUEUE
+
+    fun notice(choice: ComposerAction, observedDisposition: String = ""): String? =
+        when {
+            !showsNotice(choice) -> null
+            !queued && choice == ComposerAction.STEER && disposition.isBlank() && observedDisposition.isNotBlank() ->
+                copy(disposition = observedDisposition).label
+            else -> label
+        }
 }
 
 internal fun sendReceipt(reply: Json, agent: String, key: String): SendReceipt {

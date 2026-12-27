@@ -13,6 +13,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 
+internal const val SENDING_DELAY_MS = 600L
+private const val STEER_EVIDENCE_MS = 600L
+private const val RECEIPT_DURATION_MS = 2600L
+
 // Only identical retries reuse the id and uploaded handles. A timeout does not
 // guarantee that the host failed to accept the previous request.
 internal class Outgoing(
@@ -21,11 +25,19 @@ internal class Outgoing(
     private val attachments: List<PendingFile>,
     private val switch: Json?,
     val turn: String,
+    val id: String = "msg_" + uuid().replace("-", ""),
 ) {
-    val id = "msg_" + uuid().replace("-", "")
     var prepared: Pair<JSONArray, JSONArray>? = null
     fun matches(draft: String, files: List<PendingFile>, staged: Json?) =
         draft == text && files == attachments && switch === staged
+
+    // The logical message is the same but any old timer or confirmation belongs to the
+    // previous submission. Give each try its own identity, even if Compose skips a frame.
+    fun retry() = Outgoing(choice, text, attachments, switch, turn, id).also { it.prepared = prepared }
+
+    fun needsEvidence(result: SendReceipt) =
+        choice == ComposerAction.STEER && turn.isNotBlank() &&
+            !result.queued && result.disposition.isBlank()
 }
 
 internal class ComposerDelivery {
@@ -33,54 +45,90 @@ internal class ComposerDelivery {
         private set
     var receipt by mutableStateOf<SendReceipt?>(null)
     var failed by mutableStateOf(false)
-    var visible by mutableStateOf(false)
+    private var pendingShown by mutableStateOf(false)
+    private var evidenceReady by mutableStateOf(false)
+
+    // Composer uses this same property to reserve space. A silent acknowledgement
+    // must remove a slow-send indicator synchronously, before the next layout.
+    val visible: Boolean
+        get() {
+            val current = attempt ?: return false
+            if (failed) return true
+            val result = receipt ?: return pendingShown
+            return result.showsNotice(current.choice) &&
+                (!current.needsEvidence(result) || evidenceReady)
+        }
 
     fun begin(choice: ComposerAction, text: String, files: List<PendingFile>, staged: Json?, turn: String): Outgoing {
-        val send = attempt?.takeIf { failed && it.choice == choice && it.matches(text, files, staged) }
+        val send = attempt?.takeIf { failed && it.choice == choice && it.matches(text, files, staged) }?.retry()
             ?: Outgoing(choice, text, files, staged, turn)
         reset()
         attempt = send
         return send
     }
 
+    fun showPending(expected: Outgoing) {
+        if (attempt === expected && receipt == null && !failed) pendingShown = true
+    }
+
+    fun expire(expected: Outgoing) {
+        if (attempt === expected && receipt != null && !failed) reset()
+    }
+
+    suspend fun awaitFeedback(expected: Outgoing, result: SendReceipt?, observedDisposition: String = "") {
+        if (attempt !== expected || receipt != result || failed) return
+        when {
+            result == null -> {
+                delay(SENDING_DELAY_MS)
+                showPending(expected)
+            }
+            !result.showsNotice(expected.choice) -> expire(expected)
+            expected.needsEvidence(result) -> {
+                if (observedDisposition.isBlank()) delay(STEER_EVIDENCE_MS)
+                if (attempt === expected && receipt == result && !failed) evidenceReady = true
+            }
+        }
+    }
+
     fun reset() {
         attempt = null
         failed = false
-        visible = false
+        pendingShown = false
+        evidenceReady = false
         receipt = null
     }
 }
+
+internal fun LiveQueue.receiptPosition(id: String): Int =
+    if (error.isNotEmpty()) 0
+    else items.indexOfFirst { it.id == id && it.str("state") == "queued" } + 1
 
 @Composable
 internal fun DeliveryBubble(m: PaseoModel, queue: LiveQueue, delivery: ComposerDelivery, canRetry: Boolean, send: (ComposerAction) -> Unit) {
     val attempt = delivery.attempt ?: return
     val receipt = delivery.receipt
     val failed = delivery.failed
-    val observed = if (attempt.turn.isNotBlank() && receipt?.queued == false && receipt.disposition.isEmpty())
-        receipt.copy(disposition = m.entries.observedDisposition(attempt.id, attempt.turn))
-    else receipt
+    val observed = if (!failed && receipt != null && attempt.needsEvidence(receipt))
+        m.entries.observedDisposition(attempt.id, attempt.turn)
+    else ""
     var confirm by remember(attempt) { mutableStateOf(false) }
-    LaunchedEffect(attempt, receipt, failed) {
-        if (!failed && receipt == null) delay(180)
-        delivery.visible = true
-        if (receipt != null) {
-            delay(2600)
-            if (delivery.attempt === attempt) delivery.reset()
-        }
+    LaunchedEffect(attempt, receipt, failed, observed) {
+        if (!failed) delivery.awaitFeedback(attempt, receipt, observed)
     }
     if (!delivery.visible) return
-    LaunchedEffect(attempt, receipt) {
-        if (receipt != null) Diagnostics.record(LogStep.ReceiptVisible)
-    }
     val pending = !failed && receipt == null
-    val position = if (receipt?.queued == true && queue.error.isEmpty())
-        queue.items.indexOfFirst { it.id == attempt.id && it.str("state") == "queued" } + 1
-    else 0
+    val position = if (!failed && receipt?.queued == true) queue.receiptPosition(attempt.id) else 0
     val label = when {
-        position > 0 -> ui("已排队 · 第 {0} 条", displayCount(position))
         failed -> ui("发送未确认")
-        observed != null -> observed.label
+        position > 0 -> ui("已排队 · 第 {0} 条", displayCount(position))
+        receipt != null -> receipt.notice(attempt.choice, observed) ?: return
         else -> ui("正在发送")
+    }
+    if (!failed && receipt != null) LaunchedEffect(attempt, receipt) {
+        if (delivery.attempt !== attempt || delivery.receipt != receipt || delivery.failed) return@LaunchedEffect
+        Diagnostics.record(LogStep.ReceiptVisible)
+        delay(RECEIPT_DURATION_MS)
+        delivery.expire(attempt)
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 5.dp),
@@ -118,6 +166,6 @@ internal fun DeliveryBubble(m: PaseoModel, queue: LiveQueue, delivery: ComposerD
         { confirm = false }, ui("重试"),
     ) {
         confirm = false
-        send(attempt.choice)
+        if (delivery.attempt === attempt && delivery.failed) send(attempt.choice)
     }
 }
