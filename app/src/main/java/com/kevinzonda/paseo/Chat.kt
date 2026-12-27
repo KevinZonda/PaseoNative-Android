@@ -120,9 +120,9 @@ private fun Conversation(
     val density = LocalDensity.current
     val motion = LocalMotion.current
     var chipHeight by remember { mutableIntStateOf(0) }
-    val chipDp =
-        if (chipHeight == 0) 0.dp
-        else with(density) { chipHeight.toDp() }.coerceAtLeast(38.dp) + 10.dp
+    // Use the actual animated height, including the first and last few pixels.
+    val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
+    val queue = rememberLiveQueue(m, a.id)
     val dockDp = with(density) { dockHeight.toDp() }.coerceAtLeast(142.dp)
     val top = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val menu = remember { mutableStateOf("") }
@@ -330,9 +330,17 @@ private fun Conversation(
                     Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
                 }
             }
+            // Leave the middle of the dock free for horizontally scrolling task chips.
+            val arrowBias by animateFloatAsState(
+                if (chipHeight > 0) 1f else 0f,
+                tween(if (motion) 160 else 0),
+                label = "Scroll button position",
+            )
             AnimatedVisibility(
                 !bottom,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = dockDp + 12.dp),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
+                    .wrapContentWidth(BiasAlignment.Horizontal(arrowBias)),
                 enter =
                     if (motion)
                         fadeIn() + scaleIn(initialScale = .76f) + slideInVertically { it / 3 }
@@ -354,13 +362,18 @@ private fun Conversation(
             Row(
                 Modifier.align(Alignment.BottomStart)
                     .padding(start = 16.dp, end = 80.dp, bottom = dockDp + 12.dp)
-                    .onSizeChanged { chipHeight = it.height }
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .onSizeChanged { chipHeight = it.height },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SubagentDock(m, a, backdrop)
-                AgentTaskTracks(m, a, backdrop, menu)
+                QueueDock(m, queue, backdrop) { menu.value = "queue" }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SubagentDock(m, a, backdrop)
+                    AgentTaskTracks(m, a, backdrop, menu)
+                }
             }
             Composer(
                 m,
@@ -373,11 +386,11 @@ private fun Conversation(
             }
         }
     }
-    ChatMenus(m, a, menu)
+    ChatMenus(m, a, menu, queue)
 }
 
 @Composable
-fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
+private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue: LiveQueue) {
     val close = { menu.value = "" }
     if (m.daemon == null && menu.value != "info") {
         if (menu.value.isNotBlank())
@@ -440,7 +453,7 @@ fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
                 Line(I.Archive, ui("归档会话"), color = palette.error) { menu.value = "archive" }
             }
-        "queue" -> QueueSheet(m, a.id, close)
+        "queue" -> QueueSheet(m, a.id, queue, close)
         "rename" ->
             Prompt(ui("重命名"), a.title, close = close) {
                 m.agentAction("update_agent_request", json("name" to it))
@@ -474,111 +487,6 @@ fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>) {
                         m.agentAction("refresh_agent_request")
                     }
             }
-    }
-}
-
-@Composable
-private fun QueueSheet(m: PaseoModel, id: String, close: () -> Unit) {
-    val client = m.daemon ?: return
-    val route = Conversation(client.host.uid, m.workspaceId, id)
-    val draft = remember(route) { m.queueDraft(route) }
-    fun current() = m.daemon === client && m.agentId == id && m.workspaceId == route.workspace
-    var refresh by remember { mutableIntStateOf(0) }
-    var busy by remember(client, route) { mutableStateOf(false) }
-    var selected by remember(client, route) { mutableStateOf<Pair<String, String>?>(null) }
-    var problem by remember(client, route) { mutableStateOf("") }
-    val locked = busy || draft.withdrawing
-    Sheet(ui("消息队列"), close) {
-        if (m.info.obj("features").opt("agentMessageQueue") != true) {
-            Hint(ui("当前主机不支持消息队列"), Modifier.padding(18.dp))
-            return@Sheet
-        }
-        if (problem.isNotBlank()) Text(problem, Modifier.padding(18.dp), color = palette.error)
-        Request(
-            m,
-            client,
-            route,
-            refresh,
-            load = { it.rpc("agent.queue.sync.request", json("args" to json("agentId" to id))) },
-        ) { p ->
-            val items = p.obj("snapshot").rows("items").map { it.obj("value") }
-            if (items.isEmpty()) Empty(I.DoneAll, ui("没有排队中的消息"))
-            items.forEach { msg ->
-                val available = !locked && msg.str("state") == "queued"
-                SelectionContainer {
-                    Text(
-                        msg.str("text", ui("附件")),
-                        Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                    )
-                }
-                val details = listOfNotNull(
-                    msg.rows("attachments").size.takeIf { it > 0 }?.let { ui("{0} 个附件", it) },
-                    msg.optJSONObject("providerSwitch")?.let { ui("切换至 ") + it.str("provider") },
-                    if (msg.str("state") == "dispatching") ui("正在发送") else null,
-                )
-                if (details.isNotEmpty()) Hint(details.joinToString(" · "), Modifier.padding(horizontal = 20.dp))
-                Row(Modifier.padding(horizontal = 12.dp)) {
-                    LinkButton(enabled = available, onClick = { selected = msg.id to "promote" }) {
-                        Text(ui("立即发送"))
-                    }
-                    LinkButton(enabled = available && !m.loading && !m.sending && !m.uploading,
-                        onClick = { selected = msg.id to "edit" }) { Text(ui("编辑")) }
-                    LinkButton(enabled = available, onClick = { selected = msg.id to "withdraw" }) {
-                        Text(ui("撤回"), color = palette.error)
-                    }
-                }
-            }
-        }
-        Line(I.Refresh, ui("刷新队列")) { problem = ""; refresh++ }
-    }
-    selected?.let { (message, op) ->
-        val push = op == "promote"
-        val edit = op == "edit"
-        Confirm(
-            if (edit) ui("取回编辑？") else if (push) ui("立即发送？") else ui("撤回消息？"),
-            if (edit) ui("撤回后可在输入框修改并重新发送。") else if (push) ui("会中断当前任务。") else ui("这条消息将从队列中移除。"),
-            { selected = null },
-        ) {
-            if (busy || draft.withdrawing || !current()) return@Confirm
-            if (edit) {
-                if (m.loading || m.sending || m.uploading || !draft.empty() || draft.recovered != null) {
-                    problem = ui("请先处理当前草稿、附件或暂选的提供方。尚未请求撤回。")
-                    return@Confirm
-                }
-                draft.withdrawing = true
-            }
-            problem = ""
-            busy = true
-            m.act {
-                try {
-                    val p =
-                        client
-                            .rpc(
-                                if (push) "agent.queue.promote.request" else "agent.queue.withdraw.request",
-                                json(
-                                    "agentId" to id,
-                                    "messageId" to message,
-                                    "activeTurnBehavior" to if (push) "interrupt" else null,
-                                ),
-                            )
-                    if (m.daemon !== client) return@act
-                    if (edit) {
-                        draft.receive(p, id, message)
-                        if (current()) close()
-                    } else check(p.optBoolean(if (push) "promoted" else "withdrawn")) { ui("消息已不在队列中") }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    if (current()) {
-                        problem = e.message?.take(260) ?: ui("队列操作失败")
-                        m.report(e)
-                    }
-                } finally {
-                    if (edit) draft.withdrawing = false
-                    busy = false
-                    refresh++
-                }
-            }
-        }
     }
 }
 

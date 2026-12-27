@@ -3,6 +3,7 @@ package com.kevinzonda.paseo
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -22,6 +23,12 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.menu.Menu
+import com.itos.coui.menu.couiMenuAnchor
+import com.itos.coui.menu.rememberCouiMenuAnchor
+import com.itos.coui.motion.couiPressMotion
+import com.itos.coui.motion.rememberCouiPressMotion
 import kotlinx.coroutines.*
 
 @Composable
@@ -77,7 +84,7 @@ fun Composer(
     var menu by remember { mutableStateOf("") }
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
     var filesOpen by rememberSaveable(key) { mutableStateOf(false) }
-    var queue by rememberSaveable(key) { mutableStateOf(true) }
+    var restored by rememberSaveable(key) { mutableStateOf(false) }
     val files = state.files
     val online = m.daemon != null && !m.loading
     val waiting = m.sending || m.uploading || state.withdrawing
@@ -86,7 +93,13 @@ fun Composer(
     val provider = m.providers.find { it.str("provider") == providerId }
     val config = remember(a, provider, staged) { ComposerModel(a, provider, staged) }
     val meter = remember(a) { composerUsage(a.obj("lastUsage")) }
-    val action = composerAction(waiting, a.busy, draft.isNotBlank() || files.isNotEmpty(), queue || staged != null)
+    val hasInput = draft.isNotBlank() || files.isNotEmpty()
+    val supportsQueue = m.info.obj("features").opt("agentMessageQueue") == true
+    val action = composerAction(
+        waiting, a.busy, hasInput, m.sendBehavior,
+        switchProvider = staged != null, restored = restored || state.restored,
+    )
+    LaunchedEffect(key, hasInput) { if (!hasInput) restored = false }
     LaunchedEffect(staged, a.str("provider"), waiting) {
         if (!waiting && staged != null && providerId == a.str("provider") && state.staged === staged)
             state.staged = null
@@ -94,7 +107,7 @@ fun Composer(
     LaunchedEffect(state.restored) {
         if (state.restored && current()) {
             state.restored = false
-            queue = true
+            restored = true
             filesOpen = files.isNotEmpty()
             focus.requestFocus()
             keyboard?.show()
@@ -114,20 +127,30 @@ fun Composer(
             keyboard?.show()
         }
     }
-    fun send() {
+    val delivery = remember(route, m.daemon) { ComposerDelivery() }
+    val attempt = delivery.attempt
+    val matches = attempt != null && attempt.matches(draft, files, staged)
+    LaunchedEffect(attempt, matches, delivery.failed) {
+        if (delivery.failed && !matches) delivery.reset()
+    }
+    fun send(choice: ComposerAction) {
         if (!current() || m.loading || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
         val c = m.daemon ?: return
-        if (action == ComposerAction.STOP) {
-            m.agentAction("cancel_agent_request")
+        if (choice == ComposerAction.STOP) {
+            if (m.agent?.busy == true && editor.text.isBlank() && files.isEmpty())
+                m.agentAction("cancel_agent_request")
             return
         }
-        if (action == ComposerAction.EMPTY || action == ComposerAction.BUSY) return
+        if (choice.behavior == null && choice != ComposerAction.SEND) return
+        if (editor.text.isBlank() && files.isEmpty()) return
         if (staged != null && provider?.canSwitchTo() != true) {
             m.error = ui("目标提供方暂不可用，请重新检测或取消切换")
             return
         }
         val snapshot = editor.text
         val attached = files.toList()
+        val outgoing = delivery.begin(choice, snapshot, attached, staged,
+            if (choice == ComposerAction.STEER) m.entries.lastOrNull()?.turn.orEmpty() else "")
         val uploadImages =
             m.info.obj("features").optBoolean("uploadedImageAttachments") &&
                 attached.any { it is PendingFile.Photo }
@@ -135,22 +158,33 @@ fun Composer(
             if (attached.isNotEmpty()) m.uploading = true
             try {
                 val (images, docs) =
-                    prepareComposerFiles(attached, context.contentResolver, uploadImages) {
+                    outgoing.prepared ?: prepareComposerFiles(attached, context.contentResolver, uploadImages) {
                         name,
                         mime,
                         bytes ->
                         check(current() && m.daemon === c) { ui("会话已更改") }
                         c.upload(name, mime, bytes)
-                    }
-                if (!current() || m.loading || m.daemon !== c || state.staged !== staged) return@act
+                    }.also { outgoing.prepared = it }
+                if (!current() || m.loading || m.daemon !== c || state.staged !== staged) {
+                    delivery.reset()
+                    return@act
+                }
                 check(m.agent?.str("provider") == a.str("provider")) { ui("提供方已更改，请重新确认") }
+                // A new turn may have started on another device during attachment upload.
+                check(choice != ComposerAction.SEND || m.agent?.busy != true) {
+                    ui("任务已开始，请重新选择发送方式")
+                }
                 m.send(
                     snapshot,
                     images,
                     docs,
-                    if (action == ComposerAction.QUEUE) "queue" else "interrupt",
+                    choice.behavior ?: "interrupt",
                     staged,
-                ) {
+                    messageKey = outgoing.id,
+                    failed = { delivery.failed = true },
+                ) { receipt ->
+                    delivery.receipt = receipt
+                    restored = false
                     if (state.staged === staged) state.staged = null
                     if (editor.text == snapshot) {
                         editor = TextFieldValue()
@@ -163,9 +197,12 @@ fun Composer(
                     if (current()) {
                         filesOpen = false
                         expanded = false
-                        scroll()
+                        if (!receipt.queued && choice != ComposerAction.QUEUE) scroll()
                     }
                 }
+            } catch (e: Exception) {
+                delivery.failed = true
+                throw e
             } finally {
                 if (current()) m.uploading = false
             }
@@ -192,7 +229,7 @@ fun Composer(
             }
         val banner = state.recovered != null || staged != null
         val room =
-            (maxHeight - attachmentHeight - (if (banner) 42.dp else 0.dp) -
+            (maxHeight - (if (delivery.visible) 38.dp else 0.dp) - attachmentHeight - (if (banner) 42.dp else 0.dp) -
                 if (short) 68.dp else 182.dp).coerceAtLeast(32.dp)
         val token =
             if (online && editor.selection.collapsed) composerToken(draft, editor.selection.start)
@@ -221,6 +258,7 @@ fun Composer(
                     vertical = if (short) 4.dp else 7.dp,
                 )
         ) {
+            DeliveryBubble(m, delivery, !waiting && matches && online, ::send)
             if (banner)
                 QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
             ComposerFiles(
@@ -323,19 +361,15 @@ fun Composer(
                         )
                         Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                     }
-                    if (staged == null && (action == ComposerAction.QUEUE || action == ComposerAction.INTERRUPT)) {
-                        Action(
-                            if (queue) I.ScheduleSend else I.Bolt,
-                            if (queue) ui("正在排队，点按改为中断并发送") else ui("中断并发送，点按改为排队"),
-                            Modifier.size(iconSize),
-                            if (queue) accent else palette.error,
+                    key(route, providerId) {
+                        ComposerSendControls(
+                            action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
+                            iconSize, ::send,
+                            unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
                         ) {
-                            queue = !queue
-                            m.error = if (queue) ui("消息将加入队列") else ui("发送时会中断当前任务")
+                            ComposerMeter(meter, iconSize) { menu = "usage" }
                         }
                     }
-                    ComposerMeter(meter, iconSize) { menu = "usage" }
-                    ComposerSendButton(action, iconSize, ::send)
                 }
         }
     }
@@ -368,7 +402,129 @@ fun Composer(
 }
 
 @Composable
-private fun ComposerSendButton(action: ComposerAction, size: Dp, send: () -> Unit) {
+private fun ComposerSendControls(
+    action: ComposerAction,
+    switchProvider: Boolean,
+    supportsQueue: Boolean,
+    supportsSteer: Boolean,
+    size: Dp,
+    send: (ComposerAction) -> Unit,
+    unsupported: () -> Unit,
+    meter: @Composable () -> Unit,
+) {
+    val canChoose = !switchProvider && action.behavior != null
+    val anchor = rememberCouiMenuAnchor(horizontalMargin = 12.dp)
+    var expanded by remember(action, canChoose) { mutableStateOf(false) }
+    var confirmedSteer by remember { mutableStateOf(false) }
+    var confirmSteer by remember(action, canChoose) { mutableStateOf(false) }
+    var confirmInterrupt by remember(action, canChoose) { mutableStateOf(false) }
+    val choose: () -> Unit = { anchor.open { expanded = true } }
+    fun submit(choice: ComposerAction) {
+        if (choice == ComposerAction.STEER && !confirmedSteer) {
+            if (supportsSteer) confirmSteer = true else choose()
+            return
+        }
+        when (choice.interaction(supportsQueue, switchProvider)) {
+            SendInteraction.Send -> send(choice)
+            SendInteraction.Choose -> choose()
+            SendInteraction.ConfirmInterrupt -> confirmInterrupt = true
+            SendInteraction.Unsupported -> unsupported()
+            SendInteraction.None -> Unit
+        }
+    }
+    Row(Modifier.couiMenuAnchor(anchor), verticalAlignment = Alignment.CenterVertically) {
+        if (canChoose) {
+            val tint = if (action == ComposerAction.INTERRUPT) palette.error else accent
+            Row(
+                Modifier.height(size).widthIn(min = size, max = 88.dp)
+                    .tactile(choose).semantics {
+                        contentDescription = ui("选择方式并发送")
+                        stateDescription = action.label
+                        role = Role.Button
+                    },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when (action) {
+                        ComposerAction.STEER -> ui("追加")
+                        ComposerAction.INTERRUPT -> ui("中断")
+                        else -> ui("排队")
+                    },
+                    Modifier.weight(1f, fill = false),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(I.ExpandMore, null, Modifier.size(14.dp), tint)
+            }
+        }
+        meter()
+        ComposerSendButton(action, size, choose.takeIf { canChoose }) { submit(action) }
+        if (canChoose) {
+            Menu(
+                modifier = Modifier.width(256.dp),
+                expanded = expanded,
+                anchor = anchor,
+                headerText = ui("选择方式并发送") + "\n" + ui("不支持追加时可能中断本轮"),
+                items = listOf(
+                    CouiMenuItem(
+                        ComposerAction.QUEUE,
+                        if (supportsQueue) ComposerAction.QUEUE.label else ui("主机不支持排队"),
+                        I.PlaylistAdd,
+                        selected = action == ComposerAction.QUEUE && supportsQueue,
+                        enabled = supportsQueue,
+                    ),
+                    CouiMenuItem(
+                        ComposerAction.STEER,
+                        if (supportsSteer) ComposerAction.STEER.label else ui("主机不支持追加"),
+                        I.ScheduleSend,
+                        selected = action == ComposerAction.STEER && supportsSteer,
+                        enabled = supportsSteer,
+                    ),
+                    CouiMenuItem(
+                        ComposerAction.INTERRUPT, ComposerAction.INTERRUPT.label, I.Bolt,
+                        selected = action == ComposerAction.INTERRUPT,
+                        dividerBefore = true, iconTint = palette.error,
+                    ),
+                ),
+                showSelectionCheckmark = true,
+                onDismissRequest = { expanded = false },
+                onItemClick = {
+                    if (expanded) {
+                        expanded = false
+                        submit(it.value)
+                    }
+                },
+            )
+        }
+    }
+    if (confirmSteer) {
+        Confirm(
+            ui("追加到当前任务？"),
+            ui("尝试补充当前任务。提供方不支持时，主机可能改为中断本轮。"),
+            { confirmSteer = false },
+            ui("尝试追加"),
+        ) {
+            confirmSteer = false
+            confirmedSteer = true
+            send(ComposerAction.STEER)
+        }
+    }
+    if (confirmInterrupt) {
+        Confirm(
+            ui("中断并发送？"),
+            ui("当前任务将停止，再开始处理这条消息。"),
+            { confirmInterrupt = false },
+            ComposerAction.INTERRUPT.label,
+        ) { send(ComposerAction.INTERRUPT) }
+    }
+}
+
+@Composable
+private fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() -> Unit)?, send: () -> Unit) {
     val enabled = action != ComposerAction.BUSY && action != ComposerAction.EMPTY
     val ms = if (LocalMotion.current) 165 else 0
     val bg by
@@ -382,7 +538,26 @@ private fun ComposerSendButton(action: ComposerAction, size: Dp, send: () -> Uni
             tween(ms),
             label = "action color",
         )
-    val touch = if (enabled) Modifier.tactile(send) else Modifier
+    val touch = when {
+        !enabled -> Modifier
+        choose == null -> Modifier.tactile(send)
+        else -> {
+            val source = remember { MutableInteractionSource() }
+            val held by source.collectIsPressedAsState()
+            val motion = LocalMotion.current
+            val press = rememberCouiPressMotion()
+            Modifier.couiPressMotion(press, enabled = motion, cancelOnConsumedMove = true)
+                .combinedClickable(
+                    interactionSource = source, indication = null, onClick = send,
+                    onLongClick = choose, onLongClickLabel = ui("选择方式并发送"),
+                )
+                .graphicsLayer {
+                    scaleX = if (motion) press.scale.value else 1f
+                    scaleY = scaleX
+                    alpha = if (held) .84f else 1f
+                }
+        }
+    }
     Box(
         Modifier.size(size)
             .then(touch)
@@ -413,6 +588,8 @@ private fun ComposerSendButton(action: ComposerAction, size: Dp, send: () -> Uni
                     when (state) {
                         ComposerAction.STOP -> I.Stop
                         ComposerAction.QUEUE -> I.PlaylistAdd
+                        ComposerAction.STEER -> I.ScheduleSend
+                        ComposerAction.INTERRUPT -> I.Bolt
                         else -> I.ArrowUpward
                     },
                     null,

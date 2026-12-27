@@ -119,6 +119,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var glass by mutableIntStateOf(prefs.getInt("glass", 1))
     var font by mutableFloatStateOf(prefs.getFloat("font", 16f))
+    internal val queueEvents = LiveQueueEvents()
+    internal var sendBehavior by mutableStateOf(
+        prefs.getString("sendBehavior", null)?.takeIf { it in sendModes } ?: "queue"
+    )
     var motion by mutableStateOf(prefs.getBoolean("motion", true))
     var notify by mutableStateOf(prefs.getBoolean("notify", false))
     var terminalSink: ((Int, ByteArray, Boolean) -> Unit)? = null
@@ -779,6 +783,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val id = p.str("agentId")
         val uid = owner.host.uid
         when (type) {
+            "agent.queue.update" -> owner.daemon?.let { queueEvents.accept(it, p) }
             "agent.background_work.update", "heartbeat.live.update" -> owner.daemon?.tracks?.accept(type, p)
             "status" -> if (p.str("status") == "server_info" &&
                 p.str("serverId").isNotBlank() && p.str("serverId") == owner.info.str("serverId")
@@ -1050,13 +1055,15 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(
+    internal fun send(
         text: String,
         images: JSONArray,
         attachments: JSONArray,
         behavior: String,
         staged: Json? = null,
-        success: () -> Unit,
+        messageKey: String = "msg_" + uuid().replace("-", ""),
+        failed: () -> Unit = {},
+        success: (SendReceipt) -> Unit,
     ) {
         val id = agentId
         val conversation = openedKey
@@ -1068,7 +1075,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 val fields =
                     json(
                         "agentId" to id,
-                        "messageId" to "msg_" + uuid().replace("-", ""),
+                        "messageId" to messageKey,
                         "text" to text,
                         "attachments" to attachments.takeIf { it.length() > 0 },
                         "images" to images.takeIf { it.length() > 0 },
@@ -1082,7 +1089,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 }
                 if (daemon !== c) return@act
-                check(p.str("agentId") == id && p.opt("accepted") == true) { ui("主机未接收消息") }
+                val receipt = sendReceipt(p, id, messageKey)
+                if (receipt.queued || behavior == "queue") queueEvents.refresh(c, id)
                 if (staged != null) {
                     val updated = p.optJSONObject("agent")
                     if (p.str("deliveryStatus") != "queued") {
@@ -1093,7 +1101,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     sentDocuments.accept(fields.str("messageId"), attachments.objects())
                     scheduleSave()
                 }
-                success()
+                success(receipt)
+            } catch (e: Exception) {
+                if (e !is CancellationException) failed()
+                throw e
             } finally {
                 sending = false
             }

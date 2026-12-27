@@ -282,6 +282,22 @@ fun Settings(m: PaseoModel) {
             Panel { Line(I.Dns, ui("主机"), m.active?.name ?: ui("未连接")) { m.navigate(Page.Hosts) } }
             DeviceAccessEntry(m)
             m.active?.let { host -> key(host.uid) { HostSettings(m, host) } }
+            Section(ui("消息发送"))
+            Panel {
+                SelectRow(ui("任务运行时的默认操作"), listOf(ui("排队"), ui("追加"), ui("中断")),
+                    sendModes.indexOf(m.sendBehavior)) { index ->
+                    m.sendBehavior = sendModes[index]
+                    m.prefs.edit().putString("sendBehavior", m.sendBehavior).apply()
+                }
+                Hint(
+                    when (m.sendBehavior) {
+                        "steer" -> ui("尝试补充当前任务。提供方不支持时，主机可能改为中断本轮。")
+                        "interrupt" -> ui("确认后结束当前任务，开始处理新消息。")
+                        else -> ui("等当前任务结束后发送。长按发送按钮可临时选择其他方式。")
+                    },
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
             Section(ui("外观"))
             Panel {
                 AppLanguageRow()

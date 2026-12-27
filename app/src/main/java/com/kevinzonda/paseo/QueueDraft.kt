@@ -54,6 +54,9 @@ internal fun Json.withSwitchSetting(tab: String, id: String): Json =
 
 /** Switches and ordinary sends are distinct RPCs. Only a queue request can set behavior on a switch. */
 internal fun composerRequest(fields: Json, features: Json, behavior: String, staged: Json?): String {
+    if (behavior == "steer") {
+        check(staged == null && features.opt("agentActiveTurnBehaviors") == true) { ui("主机不支持追加") }
+    }
     if (behavior == "queue") {
         check(features.opt("agentMessageQueue") == true) { ui("主机不支持消息排队，请等待当前任务结束") }
     }

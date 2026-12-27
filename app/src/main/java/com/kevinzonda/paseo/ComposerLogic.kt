@@ -26,10 +26,11 @@ internal fun composerUsage(lastUsage: Json): ComposerUsage? {
     return ComposerUsage(used, max)
 }
 
-internal enum class ComposerAction(private val source: String) {
+internal enum class ComposerAction(private val source: String, val behavior: String? = null) {
     BUSY("正在处理"),
-    QUEUE("加入队列"),
-    INTERRUPT("中断并发送"),
+    QUEUE("加入队列", "queue"),
+    STEER("追加到当前任务", "steer"),
+    INTERRUPT("中断并发送", "interrupt"),
     SEND("发送"),
     STOP("停止"),
     EMPTY("发送");
@@ -37,14 +38,36 @@ internal enum class ComposerAction(private val source: String) {
     val label get() = ui(source)
 }
 
-internal fun composerAction(waiting: Boolean, running: Boolean, input: Boolean, queue: Boolean) =
+internal fun composerAction(
+    waiting: Boolean,
+    running: Boolean,
+    input: Boolean,
+    behavior: String,
+    switchProvider: Boolean = false,
+    restored: Boolean = false,
+) =
     when {
         waiting -> ComposerAction.BUSY
         running && !input -> ComposerAction.STOP
         !input -> ComposerAction.EMPTY
         !running -> ComposerAction.SEND
-        queue -> ComposerAction.QUEUE
-        else -> ComposerAction.INTERRUPT
+        switchProvider || restored -> ComposerAction.QUEUE
+        behavior == "steer" -> ComposerAction.STEER
+        behavior == "interrupt" -> ComposerAction.INTERRUPT
+        else -> ComposerAction.QUEUE
+    }
+
+internal enum class SendInteraction { Send, Choose, ConfirmInterrupt, Unsupported, None }
+
+// A queue-only host mismatch must never turn into a steer or an interrupt automatically.
+internal fun ComposerAction.interaction(supportsQueue: Boolean, switchProvider: Boolean) =
+    when {
+        this == ComposerAction.EMPTY || this == ComposerAction.BUSY -> SendInteraction.None
+        switchProvider && behavior != null && this != ComposerAction.QUEUE -> SendInteraction.None
+        this == ComposerAction.QUEUE && !supportsQueue ->
+            if (switchProvider) SendInteraction.Unsupported else SendInteraction.Choose
+        this == ComposerAction.INTERRUPT -> SendInteraction.ConfirmInterrupt
+        else -> SendInteraction.Send
     }
 
 internal data class ComposerToken(

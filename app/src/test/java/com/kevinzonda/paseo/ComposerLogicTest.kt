@@ -35,12 +35,43 @@ class ComposerLogicTest {
 
     @Test
     fun actionStates() {
-        assertEquals(ComposerAction.EMPTY, composerAction(false, false, false, true))
-        assertEquals(ComposerAction.SEND, composerAction(false, false, true, true))
-        assertEquals(ComposerAction.STOP, composerAction(false, true, false, true))
-        assertEquals(ComposerAction.QUEUE, composerAction(false, true, true, true))
-        assertEquals(ComposerAction.INTERRUPT, composerAction(false, true, true, false))
-        assertEquals(ComposerAction.BUSY, composerAction(true, true, true, false))
+        for (mode in listOf("queue", "steer", "interrupt")) {
+            assertEquals(ComposerAction.EMPTY, composerAction(false, false, false, mode))
+            assertEquals(ComposerAction.SEND, composerAction(false, false, true, mode))
+            assertEquals(ComposerAction.STOP, composerAction(false, true, false, mode))
+            assertEquals(ComposerAction.BUSY, composerAction(true, true, true, mode))
+            assertEquals(mode, composerAction(false, true, true, mode).behavior)
+        }
+        assertEquals(ComposerAction.QUEUE, composerAction(false, true, true, "unknown"))
+    }
+
+    @Test
+    fun runningSwitchOrRecoveredDraftNeverDefaultsToInterrupt() {
+        for (mode in listOf("steer", "interrupt")) {
+            assertEquals(ComposerAction.QUEUE, composerAction(false, true, true, mode, switchProvider = true))
+            assertEquals(ComposerAction.QUEUE, composerAction(false, true, true, mode, restored = true))
+        }
+    }
+
+    @Test
+    fun queueUnavailableRequiresChoiceAndInterruptAlwaysRequiresConfirmation() {
+        assertEquals(SendInteraction.Choose, ComposerAction.QUEUE.interaction(false, false))
+        assertEquals(SendInteraction.Unsupported, ComposerAction.QUEUE.interaction(false, true))
+        for (canQueue in listOf(false, true)) {
+            assertEquals(SendInteraction.Send, ComposerAction.STEER.interaction(canQueue, false))
+            assertEquals(SendInteraction.ConfirmInterrupt, ComposerAction.INTERRUPT.interaction(canQueue, false))
+            assertEquals(SendInteraction.None, ComposerAction.STEER.interaction(canQueue, true))
+            assertEquals(SendInteraction.None, ComposerAction.INTERRUPT.interaction(canQueue, true))
+        }
+    }
+
+    @Test
+    fun steeringReachesTheOrdinaryMessageRpcWithoutChangingDefault() {
+        val fields = json()
+        val action = ComposerAction.STEER
+        assertEquals("send_agent_message_request", composerRequest(fields, json("agentActiveTurnBehaviors" to true), action.behavior!!, null))
+        assertEquals("steer", fields.str("activeTurnBehavior"))
+        assertEquals(ComposerAction.QUEUE, composerAction(false, true, true, "queue"))
     }
 
     @Test

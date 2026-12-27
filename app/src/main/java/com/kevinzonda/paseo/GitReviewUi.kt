@@ -169,9 +169,10 @@ internal fun ReviewFiles(
                     JSONArray(),
                     JSONArray().put(scope.attachment(sent, contexts)),
                     if (m.agent?.busy == true) "queue" else "interrupt",
-                ) {
+                ) { receipt ->
                     draft.remove(sent)
-                    if (m.daemon === client && scope == m.reviewKey(mode)) m.error = ui("审阅反馈已发送")
+                    if (m.daemon === client && scope == m.reviewKey(mode))
+                        m.error = if (receipt.queued) ui("审阅反馈已加入队列") else ui("主机已接收审阅反馈")
                 }
             }
         }

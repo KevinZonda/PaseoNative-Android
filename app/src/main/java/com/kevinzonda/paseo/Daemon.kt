@@ -71,6 +71,7 @@ class Daemon(
                 "selective_agent_timeline" to true,
                 "owned_subscriptions" to true,
                 "explicit_event_subscriptions" to true,
+                "agent_active_turn_behaviors" to true,
                 "provider_subagents" to true,
                 "provider_subagent_archive" to true,
                 "projected_subagent_timeline" to true,
