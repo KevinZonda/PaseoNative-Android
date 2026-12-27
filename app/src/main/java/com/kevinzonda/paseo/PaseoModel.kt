@@ -134,6 +134,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal var sendBehavior by mutableStateOf(
         prefs.getString("sendBehavior", null)?.takeIf { it in sendModes } ?: "queue"
     )
+    var showVoiceInput by mutableStateOf(prefs.getBoolean("showVoiceInput", true))
     var motion by mutableStateOf(prefs.getBoolean("motion", true))
     private val chatDisplayState = mutableStateOf(prefs.readChatDisplay())
     val chatDisplay by chatDisplayState

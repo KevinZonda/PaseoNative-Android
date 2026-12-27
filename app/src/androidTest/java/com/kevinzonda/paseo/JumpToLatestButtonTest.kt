@@ -112,7 +112,7 @@ class JumpToLatestButtonTest {
                     online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
                     viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
                     jump = if (visible) jump else null,
-                ) { size, _ -> Spacer(Modifier.size(size).testTag("send")) }
+                ) { size, _, _ -> Spacer(Modifier.size(size).testTag("send")) }
             }
         }
         val editor = compose.onNode(hasSetTextAction())

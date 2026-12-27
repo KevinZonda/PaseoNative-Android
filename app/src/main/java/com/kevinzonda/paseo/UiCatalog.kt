@@ -556,6 +556,8 @@ private val english = buildMap {
     put("未录到声音，请重试", "No audio recorded. Try again.")
     put("未识别到语音，请重试", "No speech detected. Try again.")
     put("请在系统设置中允许使用麦克风", "Allow microphone access in system settings.")
+    put("显示语音输入按钮", "Show voice input button")
+    put("在输入框中显示听写和语音对话入口。", "Show dictation and voice chat in the message composer.")
     put("语音输入", "Dictate")
     put("草稿已更改，未插入转写结果", "Draft changed. The transcript was not inserted.")
     put("正在转写…", "Transcribing…")

@@ -241,7 +241,7 @@ internal fun Composer(
                     QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
             }
         },
-    ) { iconSize, narrow ->
+    ) { iconSize, narrow, voiceInput ->
         key(route, providerId) {
             ComposerSendControls(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
@@ -252,6 +252,7 @@ internal fun Composer(
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
                 if (!narrow) ComposerMeter(meter, iconSize) { menu = "usage" }
+                voiceInput()
             }
         }
     }
@@ -308,7 +309,7 @@ internal fun ComposerSurface(
     uploading: Boolean = false,
     reserved: Dp = 0.dp,
     notices: @Composable (Modifier) -> Unit = {},
-    actions: @Composable RowScope.(Dp, Boolean) -> Unit,
+    actions: @Composable RowScope.(Dp, Boolean, @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -519,14 +520,15 @@ internal fun ComposerSurface(
                     )
                     Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                 }
-                val client = m.daemon
-                if (client != null && online && editable && !waiting &&
-                    LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))) {
-                    key(input, client, agentId) {
-                        DictationButton(m, client, iconSize, editor, current, change, agentId)
+                actions(iconSize, narrow) {
+                    val client = m.daemon
+                    if (m.showVoiceInput && client != null && online && editable && !waiting &&
+                        LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))) {
+                        key(input, client, agentId) {
+                            DictationButton(m, client, iconSize, editor, current, change, agentId)
+                        }
                     }
                 }
-                actions(iconSize, narrow)
             })
         }
     }
@@ -596,7 +598,7 @@ private fun ComposerSendControls(
     singleRow: Boolean,
     ready: (ComposerAction) -> Boolean,
     unsupported: () -> Unit,
-    meter: @Composable () -> Unit,
+    beforeSend: @Composable () -> Unit,
 ) {
     val canChoose = !switchProvider && action.behavior != null
     val anchor = rememberCouiMenuAnchor(horizontalMargin = 12.dp)
@@ -648,7 +650,7 @@ private fun ComposerSendControls(
                 Icon(I.ExpandMore, null, Modifier.size(14.dp), tint)
             }
         }
-        meter()
+        beforeSend()
         ComposerSendButton(action, size, choose.takeIf { canChoose }, singleRow) { submit(action) }
         if (canChoose) {
             Menu(

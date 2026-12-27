@@ -372,6 +372,7 @@ fun Settings(m: PaseoModel) {
                     },
                     Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
+                VoiceInputSetting(m)
             }
             Section(ui("外观"))
             Panel {
@@ -498,6 +499,17 @@ fun Settings(m: PaseoModel) {
             }
         }
     }
+}
+
+@Composable
+internal fun VoiceInputSetting(m: PaseoModel) {
+    val label = ui("显示语音输入按钮")
+    Line(I.GraphicEq, label, subtitle = ui("在输入框中显示听写和语音对话入口。"), end = {
+        Toggle(label, m.showVoiceInput) {
+            m.showVoiceInput = it
+            m.prefs.edit().putBoolean("showVoiceInput", it).apply()
+        }
+    })
 }
 
 @Composable

@@ -293,11 +293,12 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     else config.label.ifBlank { ui("选择提供方") }, connected, busy,
                     current = { current() }, openModel = { remoteMenu(settings) },
                     cwd = placement.cwd, editable = !busy, viewport = viewport,
-                ) { size, _ ->
+                ) { size, _, voiceInput ->
                     val action = composerAction(
                         waiting = busy || registering.value, running = false,
                         input = hasComposerInput(prompt, files), behavior = m.sendBehavior,
                     )
+                    voiceInput()
                     ComposerSendButton(action, size, null, singleRow) { send() }
                 }
             }
