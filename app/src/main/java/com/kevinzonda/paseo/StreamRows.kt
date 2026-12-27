@@ -202,19 +202,30 @@ internal fun streamDuration(ms: Long): String {
     }
 }
 
+internal data class TurnSummary(
+    val key: String,
+    val expanded: Boolean,
+    val tools: List<Entry>,
+    val partial: Boolean,
+)
+
 internal data class StreamRow(
     val entries: List<Entry>,
     val footer: StreamFooter? = null,
     val pendingCompaction: Boolean = false,
     val answeredAsync: Boolean = false,
+    val turnSummary: TurnSummary? = null,
+    val nested: Boolean = false,
 ) {
     val id
-        get() = entries.first().id
+        get() = turnSummary?.let { "turn-summary:${it.key}" } ?: entries.first().id
 
     val type
-        get() = entries.first().type
+        get() = if (turnSummary != null) "turn_summary" else entries.first().type
 
-    fun containsId(id: String) = entries.any { it.id == id }
+    // A folded row owns its hidden anchors only until the real rows are mounted.
+    fun containsId(id: String) =
+        this.id == id || (turnSummary?.expanded != true && entries.any { it.id == id })
 }
 
 internal val Entry.toolStatus: String
@@ -235,7 +246,108 @@ private val Entry.groupable: Boolean
  * Chronological input and output. Rows retain canonical IDs for restore, live updates and search.
  * Group only contiguous tools inside one visual turn. Keep assistant text and agent launches apart.
  */
-internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
+internal fun streamRows(
+    entries: List<Entry>,
+    display: ChatDisplay = ChatDisplay.Grouped,
+    running: Boolean = false,
+    expandedTurns: Set<String> = emptySet(),
+    hasOlder: Boolean = false,
+    unfoldedCallIds: Set<String> = emptySet(),
+): List<StreamRow> {
+    val rows = timelineRows(entries, groupTools = display != ChatDisplay.Full)
+    if (display != ChatDisplay.Turns) return rows
+    return buildList {
+        var start = 0
+        while (start < rows.size) {
+            var end = start + 1
+            while (end < rows.size &&
+                !beginsTurn(rows[end - 1].entries.last(), rows[end].entries.first())
+            ) end++
+            val turn = rows.subList(start, end)
+            val footer = turn.last().settledFooter(running)
+            if (footer == null || footer.hasRunning || footer.status == "turn_failed" ||
+                footer.status == "turn_canceled" || footer.entry.type != "assistant_message" ||
+                footer.entry.text.isBlank() || turn.any { it.pendingCompaction }
+            ) {
+                addAll(turn)
+            } else {
+                appendTurn(turn, footer, expandedTurns, start == 0 && hasOlder, unfoldedCallIds)
+            }
+            start = end
+        }
+    }
+}
+
+// Whitelist process rows. New event types, errors, provider changes, compacting markers,
+// questions, launches and agent lifecycle events retain their own place in the transcript.
+private val StreamRow.foldable: Boolean
+    get() = when (type) {
+        "assistant_message", "reasoning", "todo" -> true
+        else -> entries.first().groupable
+    }
+
+private fun MutableList<StreamRow>.appendTurn(
+    turn: List<StreamRow>,
+    footer: StreamFooter,
+    expandedTurns: Set<String>,
+    hasOlder: Boolean,
+    unfoldedCallIds: Set<String>,
+) {
+    // The last reply can span adjacent rows. Keep all of it, plus anything emitted after it.
+    val last = turn.indexOfLast { it.id == footer.entry.id }
+    val messageId = footer.entry.item.str("messageId")
+    var reply = last
+    while (reply > 0 && messageId.isNotBlank() && turn[reply - 1].type == "assistant_message" &&
+        turn[reply - 1].entries.first().item.str("messageId") == messageId
+    ) reply--
+    if (reply <= 0) {
+        addAll(turn)
+        return
+    }
+
+    val before = turn.subList(0, reply)
+    val hidden = before.flatMap { if (it.foldable) it.entries else emptyList() }
+    val tools = hidden.filter { it.type == "tool_call" }
+    // A final row ID survives prepends, unlike the first loaded row. It also distinguishes
+    // multiple steered prompts that share a single runtime turn ID.
+    val key = footer.entry.id
+    val expanded = key in expandedTurns
+    // Keep a live disclosure mounted on completion. Opening a nested tool in an already
+    // expanded turn must not cause those individual calls to regroup.
+    if ((tools.isEmpty() && hidden.none { it.type == "assistant_message" }) ||
+        (!expanded && hidden.any { it.id in unfoldedCallIds })
+    ) {
+        addAll(turn)
+        return
+    }
+    val partial = hasOlder && !turn.first().entries.first().trigger
+    val summary = TurnSummary(key, expanded, tools, partial)
+    var inserted = false
+    for (row in before) {
+        if (!row.foldable) {
+            add(row)
+            continue
+        }
+        if (!inserted) {
+            add(StreamRow(hidden, turnSummary = summary))
+            inserted = true
+        }
+        if (expanded) {
+            for (entry in row.entries) add(StreamRow(listOf(entry), nested = true))
+        }
+    }
+    // The copy action follows the visible assistant text, without changing usage or fork anchors.
+    for (i in reply..turn.lastIndex) {
+        val row = turn[i]
+        if (expanded || row.footer == null) add(row)
+        else {
+            val responses = footer.responses.takeLast(last - reply + 1)
+            add(row.copy(footer = footer.copy(responses = responses)))
+        }
+    }
+}
+
+private fun timelineRows(entries: List<Entry>, groupTools: Boolean): List<StreamRow> = buildList {
     // Keep the raw events in history. A prepend or reconnect can supply either half later.
     // Codex async repeats the resolved detail verbatim in a steering message.
     // Only mark a pair as answered when the response follows the corresponding call.
@@ -278,7 +390,8 @@ internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
         var i = start
         while (i < end) {
             var limit = i + 1
-            if (entries[i].groupable) while (limit < end && entries[limit].groupable) limit++
+            if (groupTools && entries[i].groupable)
+                while (limit < end && entries[limit].groupable) limit++
             val group =
                 if (limit == i + 1) listOf(entries[i]) else entries.subList(i, limit).toList()
             val row = StreamRow(group, footer.takeIf { limit == end })

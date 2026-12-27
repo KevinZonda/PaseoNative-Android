@@ -213,6 +213,7 @@ internal fun PaseoSheet(
     scrollable: Boolean = false,
     back: CouiSheetButton? = null,
     trailing: CouiSheetButton? = null,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val visible = remember { mutableStateOf(true) }
@@ -226,7 +227,7 @@ internal fun PaseoSheet(
     val backMotion = remember { BackMotion() }
     val nested = back?.enabled == true
     BottomSheet(
-        modifier = Modifier.graphicsLayer {
+        modifier = modifier.graphicsLayer {
             translationY = if (nested) 0f else size.height * .32f * backMotion.progress
         },
         backdrop = backdrop,

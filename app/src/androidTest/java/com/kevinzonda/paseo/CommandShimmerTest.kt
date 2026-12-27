@@ -83,11 +83,21 @@ class CommandShimmerTest {
         compose.runOnIdle {
             entries.value = listOf(tool(1, "completed"))
         }
-        compose.onNodeWithContentDescription(ui("完成")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("完成")).assertDoesNotExist()
         compose.runOnIdle { entries.value = listOf(tool(1, "failed")) }
+        compose.onNodeWithContentDescription(ui("失败")).assertDoesNotExist()
+        compose.onNodeWithText(ui("失败")).assertDoesNotExist()
+        val header = compose.onNode(hasText(ui("执行命令")) and hasClickAction())
+        header.performClick()
         compose.onNodeWithContentDescription(ui("失败")).assertIsDisplayed()
+        header.performClick()
         compose.runOnIdle { entries.value = listOf(tool(1, "canceled")) }
+        compose.onNodeWithContentDescription(ui("已取消")).assertDoesNotExist()
+        compose.onNodeWithText(ui("已取消")).assertDoesNotExist()
+        header.performClick()
         compose.onNodeWithContentDescription(ui("已取消")).assertIsDisplayed()
+        header.performClick()
+        compose.onNodeWithContentDescription(ui("已取消")).assertDoesNotExist()
     }
 
     @Test fun mixedGroupShimmersWhileAnyCommandRuns() {

@@ -402,6 +402,7 @@ fun Settings(m: PaseoModel) {
                         )
                     },
                 )
+                ChatDisplayRow(m)
                 StreamFadeRow(m)
                 Line(
                     I.Image,
@@ -497,6 +498,19 @@ fun Settings(m: PaseoModel) {
             }
         }
     }
+}
+
+@Composable
+internal fun ChatDisplayRow(m: PaseoModel) {
+    OptionPicker(
+        ui("聊天显示"),
+        m.chatDisplay.id,
+        listOf(
+            PickerOption(ChatDisplay.Full.id, ui("完整"), ui("逐条显示工具调用。")),
+            PickerOption(ChatDisplay.Grouped.id, ui("折叠工具调用"), ui("将连续的工具调用合并成一行。")),
+            PickerOption(ChatDisplay.Turns.id, ui("折叠轮次"), ui("折叠每轮的工作过程，保留最终回复。")),
+        ),
+    ) { id -> m.setChatDisplay(ChatDisplay.entries.first { it.id == id }) }
 }
 
 @Composable

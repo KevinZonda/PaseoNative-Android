@@ -1,0 +1,179 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
+import com.itos.coui.sheet.CouiSheetDefaults
+import kotlin.math.abs
+
+internal val LocalToolInspector = compositionLocalOf<ToolInspector?> { null }
+
+// Keep only ids. A live update can replace the entire Entry or turn a single call into a group.
+@Stable
+internal class ToolInspector(private val inline: Boolean) {
+    var visibleCallId by mutableStateOf<String?>(null)
+        private set
+    var focusId by mutableStateOf<String?>(null)
+        private set
+
+    fun open(entries: List<Entry>) {
+        if (inline) return
+        focusId = null
+        visibleCallId = entries.firstOrNull()?.id
+    }
+
+    fun reveal(rows: List<StreamRow>, target: String) {
+        if (inline) return
+        val row = rows.firstOrNull { it.type == "tool_call" && it.containsId(target) } ?: return
+        val entry = row.entries.first { it.id == target }
+        if (entry.isQuestionCall && entry.toolStatus == "completed" &&
+            entry.item.obj("detail").str("text").isNotBlank()) return
+        focusId = target
+        visibleCallId = target
+    }
+
+    fun dismiss() {
+        visibleCallId = null
+        focusId = null
+    }
+}
+
+@Composable
+internal fun rememberToolInspector(owner: String? = null): ToolInspector {
+    val inline = LocalWorkspaceLayout.current.split
+    return remember(owner, inline) { ToolInspector(inline) }
+}
+
+// A sheet must outlive its lazy row, e.g. when a new reply pushes it off screen.
+@Composable
+internal fun ToolInspectorHost(
+    rows: List<StreamRow>,
+    connected: Boolean,
+    onSubagent: ((Entry) -> Unit)?,
+    inspector: ToolInspector = rememberToolInspector(),
+    content: @Composable () -> Unit,
+) {
+    val local = if (LocalWorkspaceLayout.current.split) null else inspector
+    CompositionLocalProvider(LocalToolInspector provides local, content = content)
+    val id = local?.visibleCallId ?: return
+    val row = rows.firstOrNull { it.type == "tool_call" && it.containsId(id) }
+    if (row == null) {
+        LaunchedEffect(id) { if (inspector.visibleCallId == id) inspector.dismiss() }
+        return
+    }
+    key(inspector, id) {
+        ToolInspectorSheet(row.entries, connected, onSubagent, inspector.focusId, inspector::dismiss)
+    }
+}
+
+private val toolbarHeight =
+    CouiSheetDefaults.handleHeight + CouiSheetDefaults.toolbarTopSpacing + CouiSheetDefaults.toolbarHeight
+
+// COUI owns dismissal, nested scrolling and predictive back. Intercept only a vertical swipe
+// on the handle / toolbar that moves between the two heights. Never claim a list gesture.
+private fun Modifier.toolSheetDrag(full: Boolean, resize: () -> Unit) = pointerInput(full) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.y > toolbarHeight.toPx()) return@awaitEachGesture
+        var claimed = false
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+            if (change.id != down.id || change.isConsumed) break
+            val delta = change.position - down.position
+            val travel = if (full) delta.y else -delta.y
+            if (!claimed) {
+                if (delta.getDistance() < viewConfiguration.touchSlop) {
+                    if (!change.pressed) break
+                    continue
+                }
+                if (travel < abs(delta.x)) break
+                claimed = true
+            }
+            change.consume()
+            if (!change.pressed) {
+                if (travel >= 26.dp.toPx()) resize()
+                break
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolInspectorSheet(
+    entries: List<Entry>,
+    connected: Boolean,
+    onSubagent: ((Entry) -> Unit)?,
+    focusId: String?,
+    close: () -> Unit,
+) {
+    var full by rememberSaveable { mutableStateOf(false) }
+    val resize = { full = !full }
+    PaseoSheet(
+        close = close,
+        title = ui("工具详情"),
+        modifier = Modifier.toolSheetDrag(full, resize),
+        trailing = if (full) sheetAction(I.CloseFullscreen, ui("退出全屏"), resize)
+            else sheetAction(I.OpenInFull, ui("全屏阅读"), resize),
+    ) {
+        val density = LocalDensity.current
+        val window = LocalWindowInfo.current.containerSize
+        val height = with(density) {
+            val nav = WindowInsets.navigationBars.getBottom(this).toDp()
+            val frame = toolbarHeight + 36.dp + nav // PaseoSheet's body insets
+            (window.height.toDp() * (if (full) .95f else .60f) - frame).coerceAtLeast(160.dp)
+        }
+        val initiallyExpanded = rememberSaveable { focusId ?: entries.singleOrNull()?.id.orEmpty() }
+        val initial = if (focusId == null) entries.lastIndex
+            else entries.indexOfFirst { it.id == focusId }.coerceAtLeast(0)
+        val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+        var following by rememberSaveable { mutableStateOf(focusId == null) }
+        LaunchedEffect(list) {
+            var moving = false
+            snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+                if (scrolling) moving = true
+                else if (moving) {
+                    following = !list.canScrollForward
+                    moving = false
+                }
+            }
+        }
+        LaunchedEffect(entries.last().id) {
+            if (following && !list.isScrollInProgress) list.requestScrollToItem(entries.lastIndex)
+        }
+        TranscriptBox(Modifier.fillMaxWidth().height(height)) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = list,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                items(entries, key = { it.id }) { entry ->
+                    ToolEntry(
+                        entry, connected, entry.id == initiallyExpanded, onSubagent,
+                        pin = {}, // this list is chronological and anchors itself
+                        inDetails = true,
+                        onToggle = { following = false },
+                    )
+                }
+            }
+            JumpToLatestButton(
+                onClick = if (!list.canScrollForward) null else ({
+                    following = true
+                    list.requestScrollToItem(entries.lastIndex)
+                }),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+            )
+        }
+    }
+}

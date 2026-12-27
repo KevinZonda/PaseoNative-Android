@@ -280,9 +280,15 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
     val motion = LocalMotion.current
     val scope = rememberCoroutineScope()
     val child = state.find(state.selected)
+    val turns = rememberTurnExpansion(state.selected)
+    val inspector = rememberToolInspector(state.selected)
     val rows =
-        remember(log.rows, child?.str("status"), child?.str("updatedAt")) {
-            streamRows(settledChildRows(log.rows, child)).asReversed()
+        remember(log.rows, child?.str("status"), child?.str("updatedAt"), log.cursor,
+            m.chatDisplay, turns.keys, inspector.visibleCallId) {
+            streamRows(
+                settledChildRows(log.rows, child), m.chatDisplay, child?.runningChild == true,
+                turns.keys, log.cursor != null, setOfNotNull(inspector.visibleCallId),
+            ).asReversed()
         }
     val list = rememberLazyListState()
     LaunchedEffect(client, log, state.detailRevision) {
@@ -303,8 +309,9 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
         if (following && !list.isScrollInProgress && rows.isNotEmpty()) list.requestScrollToItem(0)
     }
     val pin = rememberTranscriptPin(list) { following = !list.canScrollBackward }
+    val toggleTurn = rememberTurnToggle(list, turns, rows) { following = !list.canScrollBackward }
     val tailAnchor = log.cursor == null && rows.lastOrNull()?.needsTopAnchor == true
-    TranscriptBox(modifier.fillMaxWidth()) {
+    ToolTranscriptBox(modifier.fillMaxWidth(), rows, client != null, inspector, state::openLaunch) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
@@ -321,6 +328,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                     running = child?.runningChild == true,
                     listState = list,
                     pin = pin,
+                    toggleTurn = toggleTurn,
                 )
             }
             if (tailAnchor) item { Spacer(Modifier.height(0.dp)) }

@@ -150,8 +150,12 @@ private fun Conversation(
             }
         }
     val pendingQuestions = drafts.filterValues { it != null }.keys
-    val rows = remember(m.entries, pendingQuestions) {
-        streamRows(m.entries).asReversed().let { all ->
+    val turns = rememberTurnExpansion(a.id)
+    val inspector = rememberToolInspector(a.id)
+    val rows = remember(m.entries, pendingQuestions, m.chatDisplay, a.busy, turns.keys, m.older, inspector.visibleCallId) {
+        streamRows(
+            m.entries, m.chatDisplay, a.busy, turns.keys, m.older, setOfNotNull(inspector.visibleCallId),
+        ).asReversed().let { all ->
             if (pendingQuestions.isEmpty()) all else all.filterNot { row ->
                 val entry = row.entries.first()
                 entry.isQuestionCall && ("permission-${entry.callId}" in pendingQuestions ||
@@ -191,12 +195,13 @@ private fun Conversation(
         arrival?.animateTo(1f, tween(PaseoMotion.Move))
         arrival = null
     }
-    LaunchedEffect(pendingSpot, rows.size, leadingItems) {
+    LaunchedEffect(pendingSpot, rows.size, leadingItems, turns.keys) {
         val spot = pendingSpot ?: return@LaunchedEffect
         if (rows.isEmpty()) return@LaunchedEffect
         val index = rows.indexOfFirst { it.containsId(spot.row) }
         if (index >= 0 && m.jumpTo.isEmpty()) {
             following = false
+            if (turns.reveal(rows[index], spot.row)) return@LaunchedEffect
             // A freshly composed list may still have the empty placeholder's item count.
             // Wait for the hydrated rows before restoring the stable anchor and offset.
             snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size + leadingItems }
@@ -210,10 +215,14 @@ private fun Conversation(
         val id = list.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == list.firstVisibleItemIndex }?.key as? String
         if (atEnd) m.savePosition(a.id, null)
-        else if (id != null && m.entries.any { it.id == id })
+        else if (id != null && (id.startsWith("turn-summary:") || m.entries.any { it.id == id }))
             m.savePosition(a.id, ReadingSpot(id, list.firstVisibleItemScrollOffset))
     }
     val pin = rememberTranscriptPin(list) {
+        following = bottom
+        saveReadingPosition(bottom)
+    }
+    val toggleTurn = rememberTurnToggle(list, turns, rows, leadingItems) {
         following = bottom
         saveReadingPosition(bottom)
     }
@@ -234,20 +243,23 @@ private fun Conversation(
         if (following && m.restoreSpot == null && !list.isScrollInProgress && rows.isNotEmpty())
             list.requestScrollToItem(0)
     }
-    LaunchedEffect(m.jumpTo) {
+    LaunchedEffect(m.jumpTo, turns.keys) {
         val target = m.jumpTo
         if (target != "") {
             streamTarget = target
             val index = rows.indexOfFirst { it.containsId(target) }
             if (index >= 0) {
                 following = false
+                if (turns.reveal(rows[index], target)) return@LaunchedEffect
                 list.scrollToItem(index + leadingItems)
+                inspector.reveal(rows, target)
             }
             m.jumpTo = ""
         }
     }
-    TranscriptBox(
+    ToolTranscriptBox(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
+        rows, connected, inspector, m.subagents::openLaunch,
         contentAlignment = Alignment.TopCenter,
     ) {
         BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
@@ -285,6 +297,7 @@ private fun Conversation(
                                 Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
                         }
+                                toggleTurn = toggleTurn,
                     items(rows, key = { it.id }, contentType = { it.type }) {
                         val enter = if (it.id == tail) arrival else null
                         Column(if (enter == null) Modifier else Modifier.graphicsLayer {

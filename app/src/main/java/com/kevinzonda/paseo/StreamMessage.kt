@@ -117,13 +117,26 @@ internal fun StreamMessage(
     listState: LazyListState? = null,
     pin: (String, Boolean) -> Unit = { _, _ -> },
     compact: Boolean = false,
+    toggleTurn: (StreamRow) -> Unit = {},
 ) {
+    val summary = row.turnSummary
+    if (summary != null) {
+        val label = toolSummary(summary.tools).ifBlank { ui("本轮过程") }
+        StreamDisclosure(
+            if (summary.expanded) I.ExpandLess else I.Layers,
+            if (summary.partial) label + " · " + ui("部分记录") else label,
+            summary.expanded,
+            { toggleTurn(row) },
+            showChevron = false,
+        )
+        return
+    }
     val entry = row.entries.first()
     val item = entry.item
     val connected = m.daemon != null
     val active = running ?: (!readOnly && m.agent?.busy == true)
     val footer = row.settledFooter(active)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(start = if (row.nested) 12.dp else 0.dp)) {
         when (row.type) {
             "user_message" -> UserBubble(m, entry, !readOnly, compact)
             "assistant_message" -> key(m.active?.uid, m.agentId, entry.id) {
@@ -425,7 +438,7 @@ private fun ReplyActions(
             Text(
                 label,
                 Modifier.weight(1f).padding(start = 4.dp),
-                color = muted,
+                color = if (footer.status == "turn_failed") palette.error else muted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

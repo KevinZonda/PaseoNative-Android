@@ -135,6 +135,14 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         prefs.getString("sendBehavior", null)?.takeIf { it in sendModes } ?: "queue"
     )
     var motion by mutableStateOf(prefs.getBoolean("motion", true))
+    private val chatDisplayState = mutableStateOf(prefs.readChatDisplay())
+    val chatDisplay by chatDisplayState
+
+    fun setChatDisplay(mode: ChatDisplay) {
+        chatDisplayState.value = mode
+        prefs.saveChatDisplay(mode)
+    }
+
     var streamFadeMs by mutableIntStateOf(
         prefs.getInt("streamFadeMs", DefaultStreamFadeMs).takeIf { it in streamFadeOptions } ?: DefaultStreamFadeMs
     )

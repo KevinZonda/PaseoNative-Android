@@ -49,6 +49,8 @@ private fun ToolKind.icon(): ImageVector =
         ToolKind.Other -> I.Build
     }
 
+private val directSearch = Regex("""(?:^|[_.:/])(?:web_search|llm_context)$""", RegexOption.IGNORE_CASE)
+
 internal fun toolKind(row: Entry): ToolKind =
     if (row.isLaunch) ToolKind.Agent
     else
@@ -61,8 +63,12 @@ internal fun toolKind(row: Entry): ToolKind =
             "fetch" -> ToolKind.Fetch
             "worktree_setup" -> ToolKind.Setup
             "plan" -> ToolKind.Plan
-            else -> ToolKind.Other
+            else ->
+                if (directSearch.containsMatchIn(row.item.str("name").trim())) ToolKind.Search
+                else ToolKind.Other
         }
+
+private fun Json.toolFilePath() = str("filePath", str("path")).replace('\\', '/')
 
 private fun toolSubject(row: Entry, kind: ToolKind): String {
     val d = row.item.obj("detail")
@@ -70,9 +76,8 @@ private fun toolSubject(row: Entry, kind: ToolKind): String {
             ToolKind.Command -> d.str("command")
             ToolKind.Read,
             ToolKind.Write,
-            ToolKind.Edit ->
-                d.str("filePath", d.str("path")).replace('\\', '/').substringAfterLast('/')
-            ToolKind.Search -> d.str("query")
+            ToolKind.Edit -> d.toolFilePath().substringAfterLast('/')
+            ToolKind.Search -> d.str("query", d.str("label", d.str("text", row.item.str("name"))))
             ToolKind.Fetch -> d.str("url")
             ToolKind.Setup -> d.str("branchName")
             ToolKind.Agent -> d.str("description", d.str("subAgentType", d.str("childSessionId")))
@@ -85,21 +90,48 @@ private fun toolSubject(row: Entry, kind: ToolKind): String {
         .orEmpty()
 }
 
+/** Keep reads separate from writes. Missing paths represent independent operations. */
+private class FileActivity {
+    private val paths = hashSetOf<String>()
+    private var unnamed = 0
+
+    fun record(row: Entry) {
+        val path = row.item.obj("detail").toolFilePath()
+        if (path.isEmpty()) unnamed++ else paths.add(path)
+    }
+
+    fun summary(files: String, actions: String): String? {
+        val count = paths.size + unnamed
+        if (count == 0) return null
+        return ui(if (unnamed == 0) files else actions, displayCount(count))
+    }
+}
+
 internal fun toolSummary(tools: List<Entry>): String {
-    if (tools.isEmpty()) return ""
-    val count = tools.groupingBy(::toolKind).eachCount()
+    val reads = FileActivity()
+    val writes = FileActivity()
+    var commands = 0
+    var searches = 0
+    var other = 0
+    var reasoning = false
+    for (row in tools) {
+        if (row.type == "reasoning") reasoning = true
+        if (row.type != "tool_call") continue
+        when (toolKind(row)) {
+            ToolKind.Command -> commands++
+            ToolKind.Read -> reads.record(row)
+            ToolKind.Write, ToolKind.Edit -> writes.record(row)
+            ToolKind.Search, ToolKind.Fetch -> searches++
+            else -> other++
+        }
+    }
     return buildList {
-            fun n(kind: ToolKind) = count[kind] ?: 0
-            val commands = n(ToolKind.Command)
-            val reads = n(ToolKind.Read)
-            val writes = n(ToolKind.Write) + n(ToolKind.Edit)
-            val searches = n(ToolKind.Search) + n(ToolKind.Fetch)
-            val other = tools.size - commands - reads - writes - searches
             if (commands > 0) add(ui("{0} 条命令", displayCount(commands)))
-            if (reads > 0) add(ui("{0} 次读取", displayCount(reads)))
-            if (writes > 0) add(ui("{0} 次修改", displayCount(writes)))
+            reads.summary("读取 {0} 个文件", "{0} 次读取")?.let { add(it) }
+            writes.summary("修改 {0} 个文件", "{0} 次修改")?.let { add(it) }
             if (searches > 0) add(ui("{0} 次检索", displayCount(searches)))
             if (other > 0) add(ui("{0} 次其他操作", displayCount(other)))
+            if (isEmpty() && reasoning) add(ui("思考过程"))
         }
         .joinToString(" · ")
 }
@@ -163,14 +195,9 @@ internal fun StreamDisclosure(
     detail: String = "",
     leaf: Boolean = false,
     shimmer: Boolean = false,
+    showChevron: Boolean = true,
     end: @Composable () -> Unit = {},
 ) {
-    val angle by
-        animateFloatAsState(
-            if (expanded && !leaf) 90f else 0f,
-            tween(if (LocalMotion.current) 170 else 0),
-            label = ui("工具详情"),
-        )
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 42.dp)
@@ -178,7 +205,7 @@ internal fun StreamDisclosure(
                 if (!leaf) {
                     val disclosure = if (expanded) ui("已展开") else ui("已收起")
                     stateDescription = if (shimmer) ui("运行中") + " · " + disclosure else disclosure
-                }
+                } else if (shimmer) stateDescription = ui("运行中")
             }
             .clickable(onClick = click)
             .padding(vertical = 5.dp),
@@ -207,7 +234,14 @@ internal fun StreamDisclosure(
                 )
         }
         end()
-        Icon(I.ChevronRight, null, Modifier.size(17.dp).rotate(angle), tint = muted)
+        if (showChevron) {
+            val angle by animateFloatAsState(
+                if (expanded && !leaf) 90f else 0f,
+                tween(if (LocalMotion.current) 170 else 0),
+                label = ui("工具详情"),
+            )
+            Icon(I.ChevronRight, null, Modifier.size(17.dp).rotate(angle), tint = muted)
+        }
     }
 }
 
@@ -219,8 +253,10 @@ internal fun StreamToolGroup(
     onSubagent: ((Entry) -> Unit)?,
     pin: (settled: Boolean) -> Unit,
 ) {
+    val inspector = LocalToolInspector.current
     if (entries.size == 1) {
-        ToolEntry(entries.first(), connected, entries.first().id == highlight, onSubagent, pin)
+        val entry = entries.first()
+        ToolEntry(entry, connected, entry.id == highlight, onSubagent, pin, inspector = inspector)
         return
     }
     val group = entries.first().id
@@ -230,8 +266,8 @@ internal fun StreamToolGroup(
     // A search hit inside a collapsed group opens the right child, even when it was beyond
     // the display limit. Only the matching row appears first for precise search positioning.
     var focus by rememberSaveable(group) { mutableStateOf("") }
-    LaunchedEffect(highlight) {
-        if (highlight.isNotEmpty() && entries.any { it.id == highlight }) {
+    LaunchedEffect(highlight, inspector) {
+        if (inspector == null && highlight.isNotEmpty() && entries.any { it.id == highlight }) {
             expanded = true
             focus = highlight
         }
@@ -239,38 +275,34 @@ internal fun StreamToolGroup(
     val active = entries.lastOrNull { it.toolStatus == "running" }
     val shimmer = active != null && connected && motion &&
         entries.any { it.toolStatus == "running" && toolKind(it) == ToolKind.Command }
-    val failures = entries.count { it.toolStatus == "failed" }
-    val canceled = entries.count { it.toolStatus == "canceled" }
-    val detail = buildList {
-        if (failures > 0) add(ui("{0} 项失败", displayCount(failures)))
-        if (canceled > 0) add(ui("{0} 项取消", displayCount(canceled)))
-        if (active != null) {
-            val kind = toolKind(active)
-            add(ui("正在") + kind.label + " " + toolSubject(active, kind))
-        }
+    val detail = if (active == null) "" else {
+        val kind = toolKind(active)
+        (ui("正在") + kind.label + " " + toolSubject(active, kind)).trimEnd()
     }
-        .joinToString(" · ")
     Column {
         StreamDisclosure(
             I.Build,
             remember(entries) { toolSummary(entries) },
-            expanded,
+            expanded && inspector == null,
             {
-                if (!expanded) focus = ""
-                expanded = !expanded
+                if (inspector != null) inspector.open(entries)
+                else {
+                    if (!expanded) focus = ""
+                    expanded = !expanded
+                }
             },
             detail = detail,
-            tint = if (failures > 0) palette.error else muted,
             shimmer = shimmer,
+            showChevron = false,
+            leaf = inspector != null,
         ) {
             if (active != null && !shimmer) ToolStatus("running", connected)
-            else if (failures > 0) ToolStatus("failed", connected)
         }
-        TranscriptDetails(expanded, pin) {
+        if (inspector == null) TranscriptDetails(expanded, pin) {
             Column(Modifier.padding(start = 11.dp)) {
                 val hit = entries.firstOrNull { it.id == focus }
                 if (hit != null) {
-                    key(hit.id) { ToolEntry(hit, connected, true, onSubagent, pin) }
+                    key(hit.id) { ToolEntry(hit, connected, true, onSubagent, pin, inDetails = true) }
                     LinkButton(
                         onClick = {
                             pin(true)
@@ -281,7 +313,7 @@ internal fun StreamToolGroup(
                     }
                 } else {
                     entries.take(visible).forEach { e ->
-                        key(e.id) { ToolEntry(e, connected, false, onSubagent, pin) }
+                        key(e.id) { ToolEntry(e, connected, false, onSubagent, pin, inDetails = true) }
                     }
                     if (entries.size > visible)
                         LinkButton(
@@ -299,15 +331,22 @@ internal fun StreamToolGroup(
 }
 
 @Composable
-private fun ToolEntry(
+internal fun ToolEntry(
     row: Entry,
     connected: Boolean,
     highlighted: Boolean,
     onSubagent: ((Entry) -> Unit)?,
     pin: (settled: Boolean) -> Unit,
+    inspector: ToolInspector? = null,
+    inDetails: Boolean = false,
+    onToggle: () -> Unit = {},
 ) {
-    var expanded by rememberSaveable(row.id) { mutableStateOf(highlighted) }
-    LaunchedEffect(highlighted) { if (highlighted) expanded = true }
+    var expanded by rememberSaveable(row.id) { mutableStateOf(highlighted && inspector == null) }
+    LaunchedEffect(highlighted, inspector) {
+        // The sheet already opened at the requested id. Don't undo a manual collapse
+        // when a lazy child is disposed and composed again.
+        if (highlighted && inspector == null && !inDetails) expanded = true
+    }
     val kind = toolKind(row)
     val subject = toolSubject(row, kind)
     val status = row.toolStatus
@@ -318,10 +357,11 @@ private fun ToolEntry(
             connected &&
             status != "failed" &&
             status != "canceled"
+    val inspecting = inDetails || (expanded && inspector == null)
     val label =
         when {
-            status == "failed" -> ui("失败")
-            status == "canceled" -> ui("已取消")
+            inspecting && status == "failed" -> ui("失败")
+            inspecting && status == "canceled" -> ui("已取消")
             kind == ToolKind.Agent && status == "completed" -> ui("已启动")
             status == "running" && !shimmer -> ui("运行中")
             else -> ""
@@ -331,25 +371,25 @@ private fun ToolEntry(
             kind.icon(),
             if (kind == ToolKind.Command) kind.label
             else listOf(kind.label, subject).filter { it.isNotEmpty() }.joinToString("  "),
-            expanded,
+            expanded && inspector == null,
             {
                 if (launch) onSubagent(row)
-                else expanded = !expanded
+                else if (inspector != null) inspector.open(listOf(row))
+                else {
+                    onToggle()
+                    expanded = !expanded
+                }
             },
-            tint =
-                when {
-                    status == "failed" -> palette.error
-                    launch -> accent
-                    else -> muted
-                },
+            tint = if (launch) accent else muted,
             detail = if (kind == ToolKind.Command) subject else "",
-            leaf = launch,
+            leaf = launch || inspector != null,
             shimmer = shimmer,
+            showChevron = inDetails || launch,
         ) {
             if (label.isNotEmpty()) Text(label, color = muted, fontSize = 12.sp)
-            if (!shimmer) ToolStatus(status, connected)
+            if (inspecting || (!shimmer && status == "running")) ToolStatus(status, connected)
         }
-        TranscriptDetails(expanded && !launch, pin) {
+        if (inspector == null) TranscriptDetails(expanded && !launch, pin) {
             val chunks = remember(row.item) { toolDetails(row.item) }
             Column(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -512,6 +552,13 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
             section(ui("输出"), describe(d.opt("output")), reader = true)
         }
     }
-    if (item.str("status") == "failed")
-        section(ui("失败原因"), describe(item.opt("error")).ifBlank { ui("主机未提供错误说明") }, error = true)
+    if (item.str("status") == "failed") {
+        val reason = describe(item.opt("error"))
+        val output = if (d.str("type") == "shell") d.str("output") else ""
+        // Shell providers often supply stderr only in output, with no separate error.
+        if (reason.isNotBlank() && reason.trim() != output.trim())
+            section(ui("失败原因"), reason, error = true)
+        else if (reason.isBlank() && output.isBlank())
+            section(ui("失败原因"), ui("主机未提供错误说明"), error = true)
+    }
 }
