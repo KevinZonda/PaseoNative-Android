@@ -378,6 +378,7 @@ fun Settings(m: PaseoModel) {
                         )
                     },
                 )
+                StreamFadeRow(m)
                 Line(
                     I.Image,
                     ui("自动预览图片"),
@@ -472,6 +473,20 @@ fun Settings(m: PaseoModel) {
             }
         }
     }
+}
+
+@Composable
+internal fun StreamFadeRow(m: PaseoModel) {
+    SelectRow(
+        ui("流式文字淡入"),
+        streamFadeOptions.map { if (it == 0) ui("关") else "$it ms" },
+        streamFadeOptions.indexOf(m.streamFadeMs),
+    ) { index ->
+        m.streamFadeMs = streamFadeOptions[index]
+        m.prefs.edit().putInt("streamFadeMs", m.streamFadeMs).apply()
+    }
+    if (m.streamFadeMs > 0 && !LocalMotion.current)
+        Hint(ui("应用或系统动效已关闭，文字将直接显示。"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
 @Composable

@@ -131,6 +131,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         prefs.getString("sendBehavior", null)?.takeIf { it in sendModes } ?: "queue"
     )
     var motion by mutableStateOf(prefs.getBoolean("motion", true))
+    var streamFadeMs by mutableIntStateOf(
+        prefs.getInt("streamFadeMs", DefaultStreamFadeMs).takeIf { it in streamFadeOptions } ?: DefaultStreamFadeMs
+    )
     var autoPreviewImages by mutableStateOf(prefs.getBoolean("autoPreviewImages", false))
     var notify by mutableStateOf(prefs.getBoolean("notify", false))
     var terminalSink: ((Int, ByteArray, Boolean) -> Unit)? = null

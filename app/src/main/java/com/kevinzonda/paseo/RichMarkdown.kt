@@ -40,6 +40,7 @@ internal fun RichMarkdown(
     messageId: String,
     streaming: Boolean,
     modifier: Modifier = Modifier,
+    fadeMs: Int = 0,
     beforeStreamReflow: () -> Unit = {},
 ) = key(messageId) {
     val input by rememberUpdatedState(MdInput(text, streaming))
@@ -87,10 +88,14 @@ internal fun RichMarkdown(
             }
         )
     } else {
+        // First parse, reconnect and returning to the bottom all start with a visible baseline.
+        val baseline = remember(fadeMs) { blocks.size }
         TranscriptSelection(modifier) {
             WithMarkdownGallery(m, blocks, messageId) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    blocks.forEachIndexed { index, block -> key(index) { MarkdownBlock(m, block, size) } }
+                    blocks.forEachIndexed { index, block ->
+                        key(index) { MarkdownBlock(m, block, size, fadeMs, index >= baseline) }
+                    }
                 }
             }
         }
@@ -104,7 +109,7 @@ private fun QuoteCopy(body: String) {
 }
 
 @Composable
-private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float) {
+private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float, fadeMs: Int, newBlock: Boolean) {
     when (block) {
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .23f)))
         is MdBlock.Table -> RichTable(m, block.source, size)
@@ -136,7 +141,7 @@ private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float) {
                     if (body != null && !simpleQuote) {
                         Box(Modifier.align(Alignment.End)) { QuoteCopy(body) }
                     }
-                    block.children.forEach { MarkdownBlock(m, it, size) }
+                    block.children.forEach { MarkdownBlock(m, it, size, fadeMs, newBlock) }
                 }
                 if (body != null && simpleQuote) QuoteCopy(body)
             }
@@ -153,7 +158,8 @@ private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 pieces.forEach { piece ->
                     when (piece) {
-                        is MdPiece.Line -> MarkdownLine(m, piece, font, block.heading > 0)
+                        is MdPiece.Line -> MarkdownLine(m, piece, font, block.heading > 0,
+                            fadeMs = fadeMs, newBlock = newBlock)
                         is MdPiece.Formula -> RichSpecial(piece.tex, "math", font, false)
                         is MdPiece.Preview -> key(piece.target) {
                             if (piece.target.kind == RichKind.IMAGE) RichImage(m, piece.target, piece.label)
@@ -225,6 +231,8 @@ private fun MarkdownLine(
     size: Float,
     title: Boolean,
     alignment: TextAlign = TextAlign.Start,
+    fadeMs: Int = 0,
+    newBlock: Boolean = false,
 ) {
     val foreground = ink
     val linkColor = accent
@@ -269,9 +277,12 @@ private fun MarkdownLine(
             }
         }
     }
+    val fade = rememberStreamFade(value.text, fadeMs, newBlock)
     BasicText(
         text = value,
-        modifier = Modifier.fillMaxWidth().then(if (title) Modifier.semantics { heading() } else Modifier),
+        modifier = Modifier.fillMaxWidth().then(if (title) Modifier.semantics { heading() } else Modifier)
+            .then(fade?.modifier ?: Modifier),
+        onTextLayout = fade?.onLayout,
         inlineContent = inline,
         style = TextStyle(
             color = foreground,

@@ -131,7 +131,10 @@ internal fun StreamMessage(
                 // projection and scroll anchor until the host actually settles the turn.
                 val streaming = row.footer?.latest == true &&
                     row.footer.status.isBlank() && active
-                RichMarkdown(m, entry.text, m.font, entry.id, streaming) {
+                val fade = streaming && connected && LocalMotion.current && LocalPageActive.current &&
+                    listState != null && !listState.canScrollBackward && !listState.isScrollInProgress &&
+                    !m.loading && m.restoreSpot == null && m.jumpTo.isEmpty()
+                RichMarkdown(m, entry.text, m.font, entry.id, streaming, fadeMs = if (fade) m.streamFadeMs else 0) {
                     // A status row may still be first after a short scroll. Pin by reply
                     // key before remeasurement so both wrapping and unwrapping stay put.
                     if (listState?.canScrollBackward == true && m.restoreSpot == null && m.jumpTo.isEmpty())

@@ -1055,6 +1055,8 @@ private val english = buildMap {
     put("持有主机密码的人仍可重新登录。", "Anyone with the host password can sign back in.")
     put("指定优先模型", "Set preferred model")
     put("按压与切换动效", "Touch and transition effects")
+    put("流式文字淡入", "Streaming text fade-in")
+    put("应用或系统动效已关闭，文字将直接显示。", "App or system animations are off. Text will appear immediately.")
     put("自动预览图片", "Automatically preview images")
     put("自动加载消息中的工作区外图片和网络图片。网络图片可能消耗流量并暴露 IP 地址。",
         "Load images from outside the workspace and the web. Web images may use data and reveal your IP address.")
