@@ -1,0 +1,128 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import com.itos.coui.backdrop.CouiBackdrop
+import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.effect.couiGlassPanel
+import com.itos.coui.floatingtoolbar.CouiFloatingToolbarDefaults
+import com.itos.coui.shape.CouiShape
+
+// The kit's full-width FloatingToolbar owns bottom insets and centers its menu.
+// Share its material and dimensions while anchoring to either edge inside the drawer.
+@Composable
+internal fun NavigationIsland(
+    backdrop: CouiBackdrop, level: Int, content: @Composable RowScope.() -> Unit,
+) {
+    val height = CouiFloatingToolbarDefaults.height
+    val style = CouiFloatingToolbarDefaults.style(dark = LocalDark.current)
+    // The default toolbar projects over a full bottom inset area. Keep the shadow
+    // local to these edge-aligned controls, especially under a light status bar.
+    val density = LocalDensity.current.density
+    val shadow = style.shadow.copy(
+        elevation = 12f * density,
+        lightY = -200f * density,
+        lightZ = 1100f * density,
+        lightRadius = 620f * density,
+    )
+    val canBlur = level > 0 && LocalView.current.isHardwareAccelerated && !LocalInspectionMode.current
+    val renderer = remember(canBlur) {
+        if (canBlur) runCatching { CouiFloatingRenderer.standalone() }.getOrNull() else null
+    }
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.matchParentSize().padding(vertical = (48.dp - height) / 2)
+                .then(
+                    if (renderer == null)
+                        Modifier.shadow(3.dp, style.shape, clip = false)
+                            .background(palette.surface, style.shape)
+                            .border(.75.dp, palette.outlineVariant, style.shape)
+                    else
+                        Modifier.couiGlassPanel(
+                            backdrop = backdrop, renderer = renderer, dark = style.dark,
+                            shape = CouiShape(height / 2, 2f),
+                            material = style.material, shadow = shadow,
+                            contourGlowEnabled = level >= 2,
+                        ).background(palette.surface.copy(if (level >= 2) .24f else .5f), style.shape)
+                            .border(.65.dp, Brush.verticalGradient(listOf(
+                                Color.White.copy(if (style.dark) .18f else .94f),
+                                palette.outline.copy(.08f),
+                                Color.White.copy(if (style.dark) .11f else .56f),
+                            )), style.shape)
+                )
+        )
+        // 48dp center pitch, 4dp at each end. Keep hit boxes outside the visual clip.
+        Row(Modifier.padding(horizontal = 4.dp), content = content)
+    }
+}
+
+@Composable
+internal fun IslandAction(
+    icon: ImageVector, label: String, tint: Color = ink, click: () -> Unit,
+) {
+    Box(Modifier.size(48.dp).tactile(click).semantics { role = Role.Button },
+        contentAlignment = Alignment.Center) {
+        Icon(icon, label, Modifier.size(24.dp), tint)
+    }
+}
+
+@Composable
+internal fun PhoneNavigationHeader(
+    m: PaseoModel, host: Host, backdrop: CouiBackdrop, filter: NavigationFilter,
+    filters: () -> Unit, hosts: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Image(androidx.compose.ui.res.painterResource(R.drawable.logo), null, Modifier.size(28.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text("Paseo", fontWeight = FontWeight.SemiBold, fontSize = 20.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (m.connections.size > 1 || m.daemon == null)
+                Text(host.name, color = muted, fontSize = 12.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+        }
+        NavigationIsland(backdrop, m.glass) {
+            IslandAction(I.FilterList, ui("筛选会话"),
+                if (filter == NavigationFilter.All) ink else accent, filters)
+            IslandAction(I.Dns, ui("切换主机"), click = hosts)
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceSummary(
+    m: PaseoModel, filters: () -> Unit, change: (NavigationFilter) -> Unit,
+) {
+    val counts by remember(m) { derivedStateOf { m.filterCounts().toMap() } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).tactile(filters),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(ui("工作区"), Modifier.weight(1f, false), fontSize = 15.sp, color = muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(I.ExpandMore, ui("筛选会话"), Modifier.size(18.dp), muted)
+        }
+        for (option in listOf(NavigationFilter.Active, NavigationFilter.Approval)) {
+            val count = counts[option] ?: 0
+            if (count > 0) {
+                val label = if (option == NavigationFilter.Active) ui("运行中") else ui("待批准")
+                Box(Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).tactile { change(option) }
+                    .padding(start = 10.dp), contentAlignment = Alignment.Center) {
+                    Text("$label $count", fontSize = 13.sp, color =
+                        if (option == NavigationFilter.Approval) accent else muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

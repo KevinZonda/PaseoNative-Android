@@ -63,7 +63,7 @@ internal fun NavigationLogo(project: NavigationProject, c: Daemon?) {
             /* A non-image or unsupported format falls back to its monogram. */
         }
     }
-    val modifier = Modifier.size(23.dp).clip(RoundedCornerShape(6.dp))
+    val modifier = Modifier.size(if (LocalWorkspaceLayout.current.split) 23.dp else 20.dp).clip(RoundedCornerShape(6.dp))
     val bitmap = image
     when {
         bitmap != null -> Image(bitmap, null, modifier)
@@ -92,9 +92,9 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
     val accounts = remember(m.reports) { navigationQuotas(m.reports) }
     var expanded by remember { mutableStateOf(false) }
     if (accounts.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 42.dp).clickable { expanded = !expanded },
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -192,7 +192,6 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
 
 @Composable
 internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more: () -> Unit) {
-    val split = LocalWorkspaceLayout.current.split
     Row(
         Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,11 +205,11 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
             Image(
                 painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
                 contentDescription = "Paseo",
-                modifier = Modifier.size(if (split) 34.dp else 39.dp),
+                modifier = Modifier.size(34.dp),
             )
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(ui("会话"), fontWeight = FontWeight.SemiBold,
-                    fontSize = if (split) 22.sp else 25.sp, lineHeight = 30.sp)
+                    fontSize = 22.sp, lineHeight = 30.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).background(if (m.daemon != null) green else muted, CircleShape))
                     val status = if (m.connections.size > 1)
@@ -226,7 +225,7 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
             }
         }
         Action(I.MoreHoriz, ui("更多操作"),
-            Modifier.size(48.dp).background(if (split) Color.Transparent else palette.surface, CircleShape),
+            Modifier.size(48.dp),
             click = more)
     }
 }
@@ -276,7 +275,8 @@ internal fun SessionFilters(
 @Composable
 internal fun NavigationDock(
     m: PaseoModel, backdrop: CouiBackdrop,
-    search: () -> Unit, create: () -> Unit, retry: () -> Unit,
+    search: () -> Unit, settings: () -> Unit, more: () -> Unit,
+    create: () -> Unit, retry: () -> Unit,
 ) {
     val online = m.daemon != null
     val label = if (online) ui("新建会话") else ui("重新连接")
@@ -284,8 +284,8 @@ internal fun NavigationDock(
     val icon = if (online) I.Add else I.Refresh
     val split = LocalWorkspaceLayout.current.split
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (split) 12.dp else 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (split) {
@@ -298,22 +298,17 @@ internal fun NavigationDock(
                 Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = palette.onPrimary)
             }
         } else {
-            Row(
-                Modifier.weight(1f).height(56.dp).glass(backdrop, 28.dp, m.glass)
-                    .tactile(search).padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(I.Search, null, Modifier.size(21.dp), muted)
-                Text(ui("搜索会话或命令"), color = muted, fontSize = 15.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NavigationIsland(backdrop, m.glass) {
+                IslandAction(I.Search, ui("搜索与命令"), click = search)
+                IslandAction(I.Settings, ui("设置"), click = settings)
+                IslandAction(I.MoreHoriz, ui("更多操作"), click = more)
             }
             if (useFloatingControls())
-                Fab(modifier = Modifier.size(56.dp), backdrop = backdrop,
+                Fab(modifier = Modifier.size(48.dp), backdrop = backdrop,
                     onClick = action, contentColor = palette.onPrimary) {
                     Icon(icon, label, Modifier.size(26.dp), tint = palette.onPrimary)
                 }
-            else Action(icon, label, Modifier.size(56.dp).background(accent, CircleShape),
+            else Action(icon, label, Modifier.size(48.dp).background(accent, CircleShape),
                 tint = palette.onPrimary, click = action)
         }
     }

@@ -39,7 +39,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     var searching by rememberSaveable { mutableStateOf(false) }
     var filter by LocalSessionFilter.current
     val split = LocalWorkspaceLayout.current.split
-    val warning = remember(m.reports) {
+    val tabletWarning = split && remember(m.reports) {
         navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
     }
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
@@ -109,7 +109,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
         val client = m.daemon ?: return@LaunchedEffect
-        if (drawer || m.reports.isNotEmpty()) return@LaunchedEffect
+        if (m.reports.isNotEmpty()) return@LaunchedEffect
         // Optional, streamed capability. Never force a provider refresh from the sidebar.
         try {
             client.rpc("usage.list_reports.request", timeout = 90000)
@@ -125,9 +125,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .couiBackdrop(backdrop)
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
-                .padding(bottom = if (searching && !split) 0.dp else if (split) 74.dp else 80.dp)
+                .padding(bottom = if (split) 74.dp else 0.dp)
         ) {
-            if (!searching || split) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
+            if (split) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
+            else if (!searching) ControlSurface(Modifier) { header ->
+                PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
+            }
             if (searching || split) {
                 SearchField(
                     query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
@@ -136,8 +139,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 ) { query = it }
                 Spacer(Modifier.height(6.dp))
             }
-            SessionFilters(m, filter) { filter = it }
-            if (filter == NavigationFilter.Cached || filter == NavigationFilter.Attention)
+            if (split || searching) SessionFilters(m, filter) { filter = it }
+            if (filter == NavigationFilter.Cached || filter == NavigationFilter.Attention ||
+                (!split && !searching && filter != NavigationFilter.All))
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Hint(filter.label + " · " + total, Modifier.weight(1f))
                     Action(I.Close, ui("取消筛选")) { filter = NavigationFilter.All }
@@ -145,7 +149,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = list,
-                contentPadding = PaddingValues(bottom = 12.dp),
+                contentPadding = PaddingValues(bottom = if (split || searching) 12.dp else 80.dp),
             ) {
                 if (!online)
                     item("offline") {
@@ -175,7 +179,18 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     item("cacheWarning") {
                         Hint(ui("本机离线缓存不可用，请检查设备存储。"), Modifier.padding(12.dp))
                     }
-                if (online && warning && !searching) item("usage") { NavigationUsage(m, drawer, ::end) }
+                // Keep the label and async usage in one lazy item. A separate zero-height
+                // item lets LazyColumn anchor the label above a late-arriving quota row.
+                if (!searching && !split)
+                    item("phone-summary") {
+                        Column {
+                            if (online) NavigationUsage(m, compact = true, close = ::end)
+                            if (filter == NavigationFilter.All)
+                                WorkspaceSummary(m, { menu = "filter" }) { filter = it }
+                        }
+                    }
+                else if (online && tabletWarning && !searching)
+                    item("usage") { NavigationUsage(m, drawer, ::end) }
                 if (m.tabs.size("") > 0 && projects.none { it.first.id.isEmpty() })
                     item("new-project-tabs") {
                         Line(
@@ -208,8 +223,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         val single = project.workspaces.size == 1
                         Row(
                             Modifier.fillMaxWidth()
-                                .padding(top = 6.dp, start = 8.dp)
-                                .heightIn(min = 45.dp),
+                                .padding(start = 6.dp)
+                                .heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val angle by
@@ -254,11 +269,11 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 }
                             }
                             if (single && project.first.id.isNotEmpty() && online) {
-                                Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(40.dp), muted) {
+                                Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(48.dp), muted) {
                                     target = project.first
                                     menu = "workspace"
                                 }
-                                Action(I.Add, ui("在此新建会话"), Modifier.size(43.dp), muted) {
+                                Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted) {
                                     enterWorkspace(project.first, Page.NewChat)
                                 }
                             }
@@ -301,13 +316,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                             Action(
                                                 I.MoreHoriz,
                                                 ui("工作区操作"),
-                                                Modifier.size(40.dp),
+                                                Modifier.size(48.dp),
                                                 muted,
                                             ) {
                                                 target = w
                                                 menu = "workspace"
                                             }
-                                            Action(I.Add, ui("在此新建会话"), Modifier.size(43.dp), muted) {
+                                            Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted) {
                                                 enterWorkspace(w, Page.NewChat)
                                             }
                                         }
@@ -323,14 +338,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         w.values("labels").forEach { Tag(it) }
                                     }
                                 }
-                            itemsIndexed(section.agents, key = { _, a -> "agent/" + a.id }) { index, a ->
+                            items(section.agents, key = { "agent/" + it.id }) { a ->
                                 Row(if (LocalMotion.current) Modifier.animateItem() else Modifier) {
                                     NavigationSession(
                                         a,
                                         a.id == current,
                                         online,
                                         a.id in m.cachedIds,
-                                        first = index == 0, last = index == section.agents.lastIndex,
                                         open = { open(a) },
                                         more = {
                                             target = a
@@ -357,18 +371,22 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
         if (!searching || split)
-            Column(Modifier.align(Alignment.BottomCenter)) {
-                Box(
-                    Modifier.fillMaxWidth().height(18.dp).background(
-                        Brush.verticalGradient(listOf(palette.background.copy(0f), palette.background))
+            Box(Modifier.align(Alignment.BottomCenter), contentAlignment = Alignment.BottomCenter) {
+                if (!split) Box(Modifier.fillMaxWidth().height(88.dp).background(
+                    Brush.verticalGradient(
+                        0f to palette.background.copy(0f),
+                        .38f to palette.background.copy(.72f),
+                        .9f to palette.background,
                     )
-                )
+                ))
                 NavigationDock(
                     m,
                     backdrop,
-                    { guard { showPage(Page.CommandCenter) } },
-                    { showPage(Page.NewChat) },
-                    {
+                    search = { guard { showPage(Page.CommandCenter) } },
+                    settings = { guard { showPage(Page.Settings) } },
+                    more = { menu = "more" },
+                    create = { showPage(Page.NewChat) },
+                    retry = {
                         guard {
                             end()
                             m.retry()
@@ -405,25 +423,21 @@ internal fun NavigationSession(
     cached: Boolean,
     open: () -> Unit,
     more: (() -> Unit)? = null,
-    first: Boolean = true,
-    last: Boolean = true,
 ) {
     val status = navigationStatus(a, online)
     val label = navigationStatusLabel(status, cached)
     val split = LocalWorkspaceLayout.current.split
-    val top = if (first) 19.dp else 0.dp
-    val bottom = if (last) 19.dp else 0.dp
     Row(
         Modifier.fillMaxWidth()
-            .clip(if (split) com.itos.coui.shape.CouiShape(14.dp) else RoundedCornerShape(top, top, bottom, bottom))
-            .background(if (selected) accent.copy(.12f) else if (split) Color.Transparent else palette.surface)
+            .clip(com.itos.coui.shape.CouiShape(10.dp))
+            .background(if (selected) ink.copy(.075f) else Color.Transparent)
             .clickable(onClick = open)
             .semantics {
                 stateDescription = label
                 this.selected = selected
             }
             .padding(start = 14.dp)
-            .heightIn(min = if (split) 50.dp else 56.dp),
+            .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(status, size = 14.dp)
@@ -433,7 +447,7 @@ internal fun NavigationSession(
             fontSize = if (split) 14.sp else 16.sp,
             fontWeight =
                 if (selected || status == "unread") FontWeight.Medium else FontWeight.Normal,
-            color = if (!online && !cached) muted else if (selected) accent else ink,
+            color = if (!online && !cached) muted else ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -449,7 +463,7 @@ internal fun NavigationSession(
                         else -> muted
                     },
             )
-        if (more != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(42.dp), muted, more)
+        if (more != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(48.dp), muted, more)
         else Spacer(Modifier.width(14.dp))
     }
 }
