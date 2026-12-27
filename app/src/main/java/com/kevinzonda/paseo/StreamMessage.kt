@@ -219,6 +219,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                     .padding(15.dp, 11.dp)
             ) {
                 RichUploadedImages(m, item.rows("images"))
+                UploadedDocuments(m, entry)
                 if (entry.text.isNotEmpty())
                     SelectionContainer {
                         Text(

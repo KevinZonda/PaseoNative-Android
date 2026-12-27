@@ -1,9 +1,6 @@
 package com.kevinzonda.paseo
 
-import android.content.ContentResolver
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.OpenableColumns
+import android.graphics.ImageDecoder
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -26,84 +23,32 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.*
-import org.json.JSONArray
-
-internal typealias PendingFile = Pair<String, Json>
-
-internal const val FILE_LIMIT = 6
-private const val MIB = 1024 * 1024
-
-internal suspend fun loadComposerFile(
-    resolver: ContentResolver,
-    uri: Uri,
-    client: Daemon,
-    inlineBytes: Int,
-): PendingFile =
-    withContext(Dispatchers.IO) {
-        val name =
-            resolver
-                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                ?.substringAfterLast('/')
-                ?.substringAfterLast('\\')
-                ?.takeIf { it.isNotBlank() } ?: "attachment"
-        val mime = resolver.getType(uri) ?: "application/octet-stream"
-        val image = mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")
-        val limit = if (image) 3 * MIB else 16 * MIB
-        val bytes =
-            resolver.openInputStream(uri)?.use { it.readNBytes(limit + 1) } ?: error("无法打开文件")
-        require(bytes.isNotEmpty()) { "文件为空，无法上传" }
-        require(bytes.size <= limit) { "单个附件上限为 " + limit / MIB + " MiB" }
-        if (image) {
-            require(inlineBytes + 4 * ((bytes.size + 2) / 3) <= 10 * MIB) { "图片总量过大，请减少附件" }
-            name to json("data" to bytes.b64(), "mimeType" to mime)
-        } else name to client.upload(name, mime, bytes)
-    }
-
-// File documents already live on the selected host. Keep image previews local
-// until send. Supported daemons accept streamed images as uploaded_file entries.
-internal suspend fun prepareComposerFiles(
-    files: List<PendingFile>,
-    client: Daemon,
-    streamImages: Boolean,
-): Pair<JSONArray, JSONArray> {
-    val images = JSONArray()
-    val attachments = JSONArray()
-    for ((name, body) in files) {
-        if (!body.has("data")) attachments.put(body)
-        else if (!streamImages) images.put(body)
-        else {
-            val data = withContext(Dispatchers.Default) { body.getString("data").bytes64() }
-            val image = client.upload(name, body.getString("mimeType"), data)
-            attachments.put(image.put("role", "image"))
-        }
-    }
-    return images to attachments
-}
 
 @Composable
 private fun FilePreview(file: PendingFile, modifier: Modifier, large: Boolean = false) {
-    val body = file.second
     val bitmap by
-        produceState<ImageBitmap?>(null, body, large) {
+        produceState<ImageBitmap?>(null, file, large) {
             value = null
-            if (!body.has("data")) return@produceState
+            if (file !is PendingFile.Photo) return@produceState
             value =
                 withContext(Dispatchers.Default) {
                     runCatching {
-                        val bytes = body.getString("data").bytes64()
-                        val options =
-                            BitmapFactory.Options().apply {
-                                inJustDecodeBounds = true
-                                inSampleSize = 1
+                        val bytes = file.data.bytes64()
+                        val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                                val longest = maxOf(info.size.width, info.size.height)
+                                val limit = if (large) 1600 else 200
+                                if (longest > limit)
+                                    decoder.setTargetSize(
+                                        (info.size.width * limit.toLong() / longest)
+                                            .toInt()
+                                            .coerceAtLeast(1),
+                                        (info.size.height * limit.toLong() / longest)
+                                            .toInt()
+                                            .coerceAtLeast(1),
+                                    )
                             }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                        val longest = maxOf(options.outWidth, options.outHeight)
-                        val limit = if (large) 1600 else 200
-                        while (longest / options.inSampleSize > limit) options.inSampleSize *= 2
-                        options.inJustDecodeBounds = false
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                            ?.asImageBitmap()
+                            .asImageBitmap()
                     }
                         .getOrNull()
                 }
@@ -118,14 +63,14 @@ private fun FilePreview(file: PendingFile, modifier: Modifier, large: Boolean = 
         if (image != null)
             Image(
                 image,
-                file.first,
+                file.name,
                 Modifier.fillMaxSize(),
                 contentScale = if (large) ContentScale.Fit else ContentScale.Crop,
             )
         else
             Icon(
-                if (body.has("data")) I.Image else I.Description,
-                file.first,
+                if (file is PendingFile.Photo) I.Image else I.Description,
+                file.name,
                 Modifier.size(if (large) 42.dp else 18.dp),
                 tint = muted,
             )
@@ -144,7 +89,7 @@ internal fun ComposerFiles(
 ) {
     if (files.isEmpty() && !loading) return
     var selected by remember { mutableStateOf<PendingFile?>(null) }
-    val images = files.count { it.second.has("data") }
+    val images = files.count { it is PendingFile.Photo }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Row(
             Modifier.clip(RoundedCornerShape(14.dp))
@@ -193,13 +138,13 @@ internal fun ComposerFiles(
                         ) {
                             FilePreview(file, Modifier.size(46.dp))
                             Text(
-                                file.first,
+                                file.name,
                                 Modifier.padding(start = 12.dp),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (!locked) Action(I.Close, "移除 " + file.first) { remove(file) }
+                        if (!locked) Action(I.Close, "移除 " + file.name) { remove(file) }
                     }
                 }
             }
@@ -221,9 +166,9 @@ internal fun ComposerFiles(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             FilePreview(file, Modifier.size(44.dp))
-                            if (!file.second.has("data"))
+                            if (file !is PendingFile.Photo)
                                 Text(
-                                    file.first,
+                                    file.name,
                                     Modifier.widthIn(max = 110.dp).padding(start = 8.dp),
                                     fontSize = 13.sp,
                                     maxLines = 2,
@@ -231,7 +176,7 @@ internal fun ComposerFiles(
                                 )
                         }
                         if (!locked)
-                            Action(I.Close, "移除 " + file.first, Modifier.size(40.dp), muted) {
+                            Action(I.Close, "移除 " + file.name, Modifier.size(40.dp), muted) {
                                 remove(file)
                             }
                     }
@@ -243,20 +188,22 @@ internal fun ComposerFiles(
         ?.takeIf { it in files }
         ?.let { file ->
             Dialog(onDismissRequest = { selected = null }) {
-                Box(Modifier.clip(com.itos.coui.shape.CouiShape(24.dp)).background(palette.surface)) {
+                Box(
+                    Modifier.clip(com.itos.coui.shape.CouiShape(24.dp)).background(palette.surface)
+                ) {
                     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
-                        if (file.second.has("data"))
+                        if (file is PendingFile.Photo)
                             FilePreview(
                                 file,
                                 Modifier.fillMaxWidth().heightIn(max = 410.dp).aspectRatio(1f),
                                 large = true,
                             )
                         Text(
-                            file.first,
+                            file.name,
                             Modifier.padding(top = 10.dp),
                             fontWeight = FontWeight.Medium,
                         )
-                        Hint(file.second.str("mimeType"))
+                        Hint(file.mime)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             if (!locked)
                                 LinkButton(

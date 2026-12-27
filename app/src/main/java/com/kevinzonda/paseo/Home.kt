@@ -161,6 +161,18 @@ fun Hosts(m: PaseoModel) {
         rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
             if (ok) scan(photoUri(), photo) else photo.delete()
         }
+    fun takeCodePhoto() {
+        runCatching {
+            photo.parentFile?.mkdirs()
+            camera.launch(photoUri())
+        }
+            .onFailure { m.error = "无法启动相机，请从相册选择二维码" }
+    }
+    // Declaring CAMERA for the inline preview also gates ACTION_IMAGE_CAPTURE.
+    val cameraAccess =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) takeCodePhoto() else m.error = "请允许使用相机，或从相册选择二维码"
+        }
     Screen(m, "主机") {
         Form {
             if (m.hosts.isNotEmpty()) {
@@ -205,11 +217,13 @@ fun Hosts(m: PaseoModel) {
                     Row {
                         LinkButton(
                             onClick = {
-                                runCatching {
-                                    photo.parentFile?.mkdirs()
-                                    camera.launch(photoUri())
-                                }
-                                    .onFailure { m.error = "无法启动相机，请从相册选择二维码" }
+                                if (
+                                    context.hasAttachmentPermission(
+                                        android.Manifest.permission.CAMERA
+                                    )
+                                )
+                                    takeCodePhoto()
+                                else cameraAccess.launch(android.Manifest.permission.CAMERA)
                             }
                         ) {
                             Icon(I.PhotoCamera, null)

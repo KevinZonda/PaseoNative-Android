@@ -11,8 +11,8 @@ android {
         applicationId = "com.kevinzonda.paseo"
         minSdk = 34
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->
@@ -41,6 +41,9 @@ android {
     packaging.resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF","META-INF/INDEX.LIST")
 }
 dependencies {
+    implementation("androidx.camera:camera-camera2:1.6.0")
+    implementation("androidx.camera:camera-lifecycle:1.6.0")
+    implementation("androidx.camera:camera-view:1.6.0")
     implementation("io.github.itoseo:coui:17.0.2")
     implementation("androidx.activity:activity-compose:1.12.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")

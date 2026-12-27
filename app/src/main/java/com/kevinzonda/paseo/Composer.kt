@@ -97,27 +97,16 @@ fun Composer(
     val meter = remember(a) { composerUsage(a.obj("lastUsage")) }
     val action = composerAction(waiting, a.busy, draft.isNotBlank() || files.isNotEmpty(), queue)
     BackHandler(expanded || filesOpen) { if (filesOpen) filesOpen = false else expanded = false }
-    val picker =
-        rememberLauncherForActivityResult(GetMultipleContents()) { uris ->
-            if (uris.isNotEmpty() && online && current() && !waiting)
-                m.act {
-                    val c = m.client()
-                    m.uploading = true
-                    try {
-                        val remaining = (FILE_LIMIT - files.size).coerceAtLeast(0)
-                        if (uris.size > remaining) m.error = "最多可添加 $FILE_LIMIT 个附件"
-                        for (uri in uris.take(remaining)) {
-                            if (!current() || c !== m.daemon) break
-                            val used = files.sumOf { it.second.str("data").length }
-                            val file = loadComposerFile(context.contentResolver, uri, c, used)
-                            if (!current() || c !== m.daemon) break
-                            files.add(file)
-                        }
-                    } finally {
-                        if (current()) m.uploading = false
-                    }
-                }
+    var picking by rememberSaveable(key) { mutableStateOf(false) }
+    var restoreIme by rememberSaveable(key) { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(picking, restoreIme) {
+        if (!picking && restoreIme && current()) {
+            restoreIme = false
+            focus.requestFocus()
+            keyboard?.show()
         }
+    }
     val speech =
         rememberLauncherForActivityResult(StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK && current()) {
@@ -151,11 +140,18 @@ fun Composer(
         val attached = files.toList()
         val uploadImages =
             m.info.obj("features").optBoolean("uploadedImageAttachments") &&
-                attached.any { it.second.has("data") }
+                attached.any { it is PendingFile.Photo }
         m.act {
-            if (uploadImages) m.uploading = true
+            if (attached.isNotEmpty()) m.uploading = true
             try {
-                val (images, docs) = prepareComposerFiles(attached, c, uploadImages)
+                val (images, docs) =
+                    prepareComposerFiles(attached, context.contentResolver, uploadImages) {
+                        name,
+                        mime,
+                        bytes ->
+                        check(current() && m.daemon === c) { "会话已更改" }
+                        c.upload(name, mime, bytes)
+                    }
                 if (!current() || m.loading || m.daemon !== c) return@act
                 m.send(
                     snapshot,
@@ -300,7 +296,13 @@ fun Composer(
                 }
             } else
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Action(I.Add, "添加附件或命令", Modifier.size(iconSize)) { menu = "add" }
+                    Action(I.Add, "添加附件", Modifier.size(iconSize)) {
+                        if (!waiting && files.size < FILE_LIMIT) {
+                            restoreIme = imeVisible
+                            keyboard?.hide()
+                            picking = true
+                        } else m.error = if (waiting) "正在处理上一条消息" else "最多可添加 $FILE_LIMIT 个附件"
+                    }
                     Row(
                         Modifier.weight(1f)
                             .tactile { menu = "model" }
@@ -336,52 +338,26 @@ fun Composer(
                 }
         }
     }
+    if (picking) {
+        AttachmentPicker(
+            remaining = (FILE_LIMIT - files.size).coerceAtLeast(0),
+            glass = m.glass,
+            dismiss = { picking = false },
+        ) { selected, captures ->
+            val before = files.toList()
+            val batch = context.stageAttachments(before, selected, captures)
+            check(current() && files.toList() == before && !m.sending && !m.uploading) {
+                "会话已更改，请重新选择"
+            }
+            files.addAll(batch)
+            filesOpen = true
+        }
+    }
     if (!online) {
         LaunchedEffect(Unit) { close() }
         return
     }
     when (menu) {
-        "add" ->
-            Sheet("添加", close) {
-                fun pick(kind: String) {
-                    close()
-                    if (files.size >= FILE_LIMIT) {
-                        m.error = "最多可添加 $FILE_LIMIT 个附件"
-                        return
-                    }
-                    if (!waiting)
-                        runCatching { picker.launch(kind) }.onFailure { m.error = "无法打开文件选择器" }
-                }
-                Line(I.PhotoLibrary, "图片", "支持 JPEG、PNG、WebP 和 GIF") { pick("image/*") }
-                Line(I.AttachFile, "文件", "选取后上传至当前主机") { pick("*/*") }
-                Line(I.AlternateEmail, "引用文件", "搜索当前工作目录") {
-                    close()
-                    insert(
-                        if (
-                            editor.selection.min > 0 &&
-                                !editor.text[editor.selection.min - 1].isWhitespace()
-                        )
-                            " @"
-                        else "@"
-                    )
-                    focus.requestFocus()
-                    keyboard?.show()
-                }
-                Line(I.Code, "斜杠命令") {
-                    close()
-                    m.navigate(Page.Commands)
-                }
-                if (config.modes.isNotEmpty())
-                    Line(
-                        I.Shield,
-                        "权限模式",
-                        config.modes.find { it.id == config.mode }?.str("label").orEmpty(),
-                    ) {
-                        menu = "mode"
-                    }
-                if (config.thinking.isNotEmpty())
-                    Line(I.Psychology, "思考强度", config.effort) { menu = "thinking" }
-            }
         "usage" -> UsageDetails(m, a, close)
         "model",
         "mode",
@@ -617,7 +593,11 @@ fun NewChat(m: PaseoModel) {
                     menu = "work"
                 }
                 if (workspace != null && workspace?.str("projectId")?.isNotBlank() == true)
-                    Line(I.ForkRight, "独立工作树", end = { Toggle("独立工作树", worktree, { worktree = it }) })
+                    Line(
+                        I.ForkRight,
+                        "独立工作树",
+                        end = { Toggle("独立工作树", worktree, { worktree = it }) },
+                    )
             }
             if (workspace == null) {
                 Field(cwd, "项目绝对路径", Modifier.padding(top = 10.dp)) { cwd = it }

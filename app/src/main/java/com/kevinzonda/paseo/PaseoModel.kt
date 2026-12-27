@@ -74,7 +74,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         agents.find { it.id == id }?.let { open(it) }
     }
 
-    val attachments = mutableStateListOf<Pair<String, Json>>()
+    internal val attachments = mutableStateListOf<PendingFile>()
+    internal val sentDocuments = SentDocuments()
     var uploading by mutableStateOf(false)
     var chatPosition = 0 to 0
     var jumpTo by mutableStateOf("")
@@ -195,7 +196,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         pendingHistory?.cancel()
         pendingHistory = null
         val key = openedKey ?: return
-        val history = timeline.history() ?: return
+        val history = sentDocuments.cached(timeline.history() ?: return)
         if (agent?.id != key.agent || workspaceId != key.workspace) return
         messageTime = history.savedAt
         val list = agents
@@ -314,6 +315,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         chatPosition = 0 to 0
         jumpTo = ""
         attachments.clear()
+        sentDocuments.clear()
         uploading = false
         insertText = ""
         agentId = ""
@@ -732,6 +734,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         val pair = read.onFailure { cacheError = true }.getOrNull()
                         saved = pair?.first
                         if (saved != null) {
+                            sentDocuments.restore(saved)
                             entries = saved.entries
                             messageTime = saved.savedAt
                             older = saved.older != null
@@ -820,6 +823,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         success: () -> Unit,
     ) {
         val id = agentId
+        val conversation = openedKey
         if (sending || id.isBlank() || daemon == null || loading) return
         sending = true
         act {
@@ -835,6 +839,10 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     )
                 val p = client().rpc("send_agent_message_request", fields, 90000)
                 check(p.optBoolean("accepted", true)) { "主机未接收消息" }
+                if (conversation != null && openedKey == conversation && attachments.length() > 0) {
+                    sentDocuments.accept(fields.str("messageId"), attachments.objects())
+                    scheduleSave()
+                }
                 success()
             } finally {
                 sending = false

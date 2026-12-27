@@ -1,0 +1,429 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import coil3.ImageLoader
+import com.itos.coui.backdrop.*
+import java.util.Locale
+
+@Composable
+internal fun AttachmentGrid(
+    list: LazyListState,
+    items: List<GalleryItem>,
+    loading: Boolean,
+    granted: Boolean,
+    full: Boolean,
+    loader: ImageLoader,
+    selected: List<String>,
+    liveCamera: Boolean,
+    expanded: Boolean,
+    changeSize: () -> Unit,
+    modifier: Modifier,
+    backdrop: CouiBackdrop,
+    close: () -> Unit,
+    preview: (String) -> Unit,
+    toggle: (String) -> Unit,
+    authorize: () -> Unit,
+    system: () -> Unit,
+    shoot: () -> Unit,
+    files: () -> Unit,
+    selectedInfo: List<GalleryItem>,
+    glass: Int,
+    notice: String?,
+    working: Boolean,
+    confirm: () -> Unit,
+) {
+    val visible by
+        remember(list) {
+            derivedStateOf {
+                list.layoutInfo.visibleItemsInfo.any {
+                    it.key == "camera" && it.offset + it.size > 0
+                }
+            }
+        }
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val gap = 2.dp
+    val footer = if (selected.isEmpty()) 94.dp else 160.dp
+    @Composable
+    fun cell(position: Int, modifier: Modifier) {
+        val item = items.getOrNull(position)
+        if (item == null) Spacer(modifier)
+        else
+            key(item.uri) {
+                GalleryCell(item, loader, modifier, selected.indexOf(item.uri) + 1, preview, toggle)
+            }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().couiBackdrop(backdrop).background(palette.surface)) {
+            Box(Modifier.fillMaxWidth().then(modifier)) {
+                Box(
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth(.5f)
+                        .height(40.dp)
+                        .tactile(changeSize)
+                        .semantics { contentDescription = if (expanded) "收起相册" else "展开相册" }
+                ) {
+                    Spacer(
+                        Modifier.align(Alignment.TopCenter)
+                            .padding(top = 9.dp)
+                            .width(39.dp)
+                            .height(4.dp)
+                            .background(muted.copy(alpha = .34f), CircleShape)
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, top = 9.dp, end = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.tactile(system).height(45.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (granted) "最近项目" else "系统相册",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Icon(I.ExpandMore, null, Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (granted && !full) LinkButton(authorize) { Text("管理访问", fontSize = 14.sp) }
+                    Action(I.Close, "关闭附件", tint = muted, click = close)
+                }
+            }
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f).padding(horizontal = gap),
+                state = list,
+                verticalArrangement = Arrangement.spacedBy(gap),
+                contentPadding = PaddingValues(bottom = bottomInset + footer),
+            ) {
+                item(key = "camera") {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val side = ((maxWidth - 2 * gap) / 3).coerceAtLeast(1.dp)
+                        val height =
+                            if (items.isEmpty()) maxOf(190.dp, side * 1.5f) else side * 2 + gap
+                        Row(
+                            Modifier.fillMaxWidth().height(height),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
+                        ) {
+                            CameraTile(
+                                Modifier.width(side)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(topStart = 17.dp)),
+                                liveCamera && visible,
+                                shoot,
+                            )
+                            if (items.isEmpty()) {
+                                Column(
+                                    Modifier.weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(topEnd = 17.dp))
+                                        .background(palette.surfaceVariant.copy(alpha = .43f))
+                                        .padding(horizontal = 12.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    if (loading) Spinner()
+                                    else {
+                                        Text(
+                                            if (granted) "没有可见的照片或视频" else "在这里浏览照片和视频",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                        if (!granted)
+                                            Text(
+                                                "也可直接使用系统相册",
+                                                Modifier.padding(top = 5.dp),
+                                                color = muted,
+                                                fontSize = 13.sp,
+                                            )
+                                        Box(
+                                            Modifier.padding(top = 15.dp)
+                                                .background(accent.copy(alpha = .14f), CircleShape)
+                                                .tactile(if (granted) system else authorize)
+                                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        ) {
+                                            Text(
+                                                if (granted) "系统相册" else "允许访问",
+                                                color = accent,
+                                                fontSize = 14.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(gap),
+                                ) {
+                                    repeat(2) { row ->
+                                        Row(
+                                            Modifier.fillMaxWidth().height(side),
+                                            horizontalArrangement = Arrangement.spacedBy(gap),
+                                        ) {
+                                            cell(row * 2, Modifier.weight(1f).fillMaxHeight())
+                                            cell(
+                                                row * 2 + 1,
+                                                Modifier.weight(1f)
+                                                    .fillMaxHeight()
+                                                    .then(
+                                                        if (row == 0)
+                                                            Modifier.clip(
+                                                                RoundedCornerShape(topEnd = 17.dp)
+                                                            )
+                                                        else Modifier
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                }
+                items((items.size - 4).coerceAtLeast(0).let { (it + 2) / 3 }) { row ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        repeat(3) { col ->
+                            cell(4 + row * 3 + col, Modifier.weight(1f).aspectRatio(1f))
+                        }
+                    }
+                }
+                if (items.isNotEmpty())
+                    item(key = "more") {
+                        Box(
+                            Modifier.fillMaxWidth().height(54.dp).tactile(system),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("从系统相册选择更多", color = accent, fontSize = 14.sp)
+                        }
+                    }
+            }
+        }
+
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 12.dp, end = 12.dp, bottom = 11.dp)
+                .widthIn(max = 520.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            val message =
+                notice
+                    ?: if (selectedInfo.any { it.uri in selected && it.video }) "视频将作为文件添加"
+                    else null
+            if (message != null)
+                Text(
+                    message,
+                    Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xdd151519))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            if (selected.isNotEmpty())
+                Row(
+                    Modifier.fillMaxWidth().glass(backdrop, 28.dp, glass).padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LazyRow(
+                        Modifier.weight(1f).height(46.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        items(selectedInfo.filter { it.uri in selected }, key = { it.uri }) { item
+                            ->
+                            Row(
+                                Modifier.height(46.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(palette.surfaceVariant),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (item.visual) {
+                                    AttachmentArtwork(
+                                        item,
+                                        loader,
+                                        Modifier.size(46.dp).clickable(onClickLabel = "预览") {
+                                            preview(item.uri)
+                                        },
+                                    )
+                                } else {
+                                    Icon(
+                                        I.Description,
+                                        null,
+                                        Modifier.padding(start = 6.dp).size(18.dp),
+                                        tint = muted,
+                                    )
+                                    Text(
+                                        item.name,
+                                        Modifier.widthIn(max = 92.dp).padding(start = 5.dp),
+                                        fontSize = 13.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Action(I.Close, "移除 ${item.name}", Modifier.size(36.dp), muted) {
+                                    toggle(item.uri)
+                                }
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier.padding(start = 7.dp)
+                            .background(accent, CircleShape)
+                            .tactile(confirm)
+                            .height(46.dp)
+                            .widthIn(min = 96.dp)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (working) Spinner(Modifier.size(20.dp), color = palette.onPrimary)
+                        else
+                            Text(
+                                "添加 (${selected.size})",
+                                color = palette.onPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                    }
+                }
+            Row(
+                Modifier.fillMaxWidth().glass(backdrop, 34.dp, glass).padding(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AttachmentShortcut("相册", I.PhotoLibrary, true, system)
+                AttachmentShortcut("文件", I.Description, false, files)
+                AttachmentShortcut("相机", I.PhotoCamera, false, shoot)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.AttachmentShortcut(
+    title: String,
+    icon: ImageVector,
+    active: Boolean,
+    open: () -> Unit,
+) {
+    val tint = if (active) accent else ink
+    Column(
+        Modifier.weight(1f)
+            .height(57.dp)
+            .clip(CircleShape)
+            .background(if (active) accent.copy(alpha = .16f) else Color.Transparent)
+            .tactile(open)
+            .semantics {
+                role = Role.Button
+                selected = active
+            },
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(23.dp), tint)
+        Text(
+            title,
+            Modifier.padding(top = 1.dp),
+            tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun GalleryCell(
+    item: GalleryItem,
+    loader: ImageLoader,
+    modifier: Modifier,
+    order: Int,
+    preview: (String) -> Unit,
+    toggle: (String) -> Unit,
+) {
+    val checked = order > 0
+    val shrink by
+        animateFloatAsState(
+            if (checked) .89f else 1f,
+            if (LocalMotion.current) spring(dampingRatio = .77f, stiffness = 600f) else snap(),
+            label = "照片选择",
+        )
+    Box(
+        modifier
+            .background(if (checked) accent.copy(alpha = .18f) else palette.surfaceVariant)
+            .clickable(onClickLabel = "预览") { preview(item.uri) }
+    ) {
+        Box(
+            Modifier.fillMaxSize()
+                .scale(shrink)
+                .then(if (checked) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier)
+        ) {
+            AttachmentArtwork(item, loader, Modifier.fillMaxSize())
+            if (item.video)
+                Row(
+                    Modifier.align(Alignment.BottomStart)
+                        .padding(5.dp)
+                        .background(Color.Black.copy(alpha = .62f), CircleShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(I.PlayArrow, "视频", Modifier.size(15.dp), Color.White)
+                    if (item.durationMs > 0) {
+                        val seconds = item.durationMs / 1000
+                        Text(
+                            String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+        }
+        Box(
+            Modifier.size(44.dp)
+                .align(Alignment.TopEnd)
+                .tactile { toggle(item.uri) }
+                .semantics {
+                    role = Role.Checkbox
+                    toggleableState = androidx.compose.ui.state.ToggleableState(checked)
+                    contentDescription =
+                        if (checked) "第 $order 项，取消选择 ${item.name}" else "选择 ${item.name}"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(25.dp)
+                    .background(
+                        if (checked) accent else Color.Black.copy(alpha = .23f),
+                        CircleShape,
+                    )
+                    .border(2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (checked)
+                    Text(
+                        "$order",
+                        color = palette.onPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+            }
+        }
+    }
+}
