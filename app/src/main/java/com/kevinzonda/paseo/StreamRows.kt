@@ -191,6 +191,12 @@ internal data class StreamRow(
     fun containsId(id: String) = entries.any { it.id == id }
 }
 
+internal val Entry.toolStatus: String
+    get() = when (val status = item.str("status")) {
+        "executing" -> "running"
+        else -> status
+    }
+
 internal val Entry.isLaunch: Boolean
     get() =
         type == "tool_call" &&
@@ -222,7 +228,7 @@ internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
                         (footerAt < 0 || entries[footerAt].type != "assistant_message"))
             )
                 footerAt = i
-            if (row.type == "tool_call" && row.item.str("status") == "running" && !row.isLaunch)
+            if (row.type == "tool_call" && row.toolStatus == "running" && !row.isLaunch)
                 running = true
         }
         val footer =

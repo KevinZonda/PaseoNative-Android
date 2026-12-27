@@ -1,8 +1,6 @@
 package com.kevinzonda.paseo
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,9 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 internal enum class ToolKind(private val source: String) {
     Command("执行命令"),
@@ -110,8 +111,36 @@ internal fun toolSummary(tools: List<Entry>): String {
         .joinToString(" · ")
 }
 
-private val Entry.status
-    get() = item.str("status")
+@Composable
+private fun Modifier.commandShimmer(text: String, detail: String): Modifier {
+    // Match Paseo's label speed and 30 steps per second, including its short-label adjustment.
+    val length = text.trim().length + detail.trim().length
+    val baseMs = if (length <= 12) 1000 else 1250
+    val durationMs = (baseMs + length * 8).coerceAtMost(2300)
+    val steps = (durationMs * 30f / 1000).roundToInt()
+    val phase = rememberInfiniteTransition(label = "Command").animateValue(
+        0, steps, Int.VectorConverter,
+        infiniteRepeatable(tween((steps * 1000f / 30).roundToInt(), easing = LinearEasing)),
+        label = "Command sweep",
+    )
+    val peak = ink
+    // Only the two text lines form the mask. Keep the gradient cached and read phase at draw time.
+    return wrapContentWidth(Alignment.Start)
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val width = (size.width * .28f).coerceIn(32.dp.toPx(), 120.dp.toPx())
+            val edge = peak.copy(alpha = 0f)
+            val brush = Brush.horizontalGradient(listOf(edge, peak, edge), endX = width)
+            val band = Size(width, size.height)
+            onDrawWithContent {
+                drawContent()
+                val x = (size.width + 2 * width) * phase.value / steps - width
+                translate(left = x) {
+                    drawRect(brush, size = band, blendMode = BlendMode.SrcAtop)
+                }
+            }
+        }
+}
 
 @Composable
 private fun ToolStatus(status: String, connected: Boolean) {
@@ -141,6 +170,7 @@ internal fun StreamDisclosure(
     tint: Color = muted,
     detail: String = "",
     leaf: Boolean = false,
+    shimmer: Boolean = false,
     end: @Composable () -> Unit = {},
 ) {
     val angle by
@@ -153,7 +183,10 @@ internal fun StreamDisclosure(
         Modifier.fillMaxWidth()
             .heightIn(min = 42.dp)
             .semantics {
-                if (!leaf) stateDescription = if (expanded) ui("已展开") else ui("已收起")
+                if (!leaf) {
+                    val disclosure = if (expanded) ui("已展开") else ui("已收起")
+                    stateDescription = if (shimmer) ui("运行中") + " · " + disclosure else disclosure
+                }
             }
             .clickable(onClick = click)
             .padding(vertical = 5.dp),
@@ -161,7 +194,8 @@ internal fun StreamDisclosure(
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Icon(icon, null, Modifier.size(17.dp), tint = tint)
-        Column(Modifier.weight(1f)) {
+        val labels = Modifier.weight(1f)
+        Column(if (shimmer) labels.commandShimmer(text, detail) else labels) {
             Text(
                 text,
                 color = tint,
@@ -222,9 +256,11 @@ internal fun StreamToolGroup(
             focus = highlight
         }
     }
-    val active = entries.lastOrNull { it.status == "running" }
-    val failures = entries.count { it.status == "failed" }
-    val canceled = entries.count { it.status == "canceled" }
+    val active = entries.lastOrNull { it.toolStatus == "running" }
+    val shimmer = active != null && connected && motion &&
+        entries.any { it.toolStatus == "running" && toolKind(it) == ToolKind.Command }
+    val failures = entries.count { it.toolStatus == "failed" }
+    val canceled = entries.count { it.toolStatus == "canceled" }
     val detail = buildList {
         if (failures > 0) add(ui("{0} 项失败", failures))
         if (canceled > 0) add(ui("{0} 项取消", canceled))
@@ -246,8 +282,9 @@ internal fun StreamToolGroup(
             },
             detail = detail,
             tint = if (failures > 0) palette.error else muted,
+            shimmer = shimmer,
         ) {
-            if (active != null) ToolStatus("running", connected)
+            if (active != null && !shimmer) ToolStatus("running", connected)
             else if (failures > 0) ToolStatus("failed", connected)
         }
         // Insert immediately in the same remeasure as pin(). Only delay removal for fade-out.
@@ -295,19 +332,21 @@ private fun ToolEntry(
     LaunchedEffect(highlighted) { if (highlighted) expanded = true }
     val kind = toolKind(row)
     val subject = toolSubject(row, kind)
+    val status = row.toolStatus
+    val shimmer = kind == ToolKind.Command && status == "running" && connected && LocalMotion.current
     val launch =
         kind == ToolKind.Agent &&
             onSubagent != null &&
             connected &&
-            row.status != "failed" &&
-            row.status != "canceled"
+            status != "failed" &&
+            status != "canceled"
     val label =
         when {
-            row.status == "failed" -> ui("失败")
-            row.status == "canceled" -> ui("已取消")
-            row.status == "running" && !connected -> ui("断线前运行中")
-            kind == ToolKind.Agent && row.status == "completed" -> ui("已启动")
-            row.status == "running" -> ui("运行中")
+            status == "failed" -> ui("失败")
+            status == "canceled" -> ui("已取消")
+            status == "running" && !connected -> ui("断线前运行中")
+            kind == ToolKind.Agent && status == "completed" -> ui("已启动")
+            status == "running" && !shimmer -> ui("运行中")
             else -> ""
         }
     Column {
@@ -325,15 +364,16 @@ private fun ToolEntry(
             },
             tint =
                 when {
-                    row.status == "failed" -> palette.error
+                    status == "failed" -> palette.error
                     launch -> accent
                     else -> muted
                 },
             detail = if (kind == ToolKind.Command) subject else "",
             leaf = launch,
+            shimmer = shimmer,
         ) {
             if (label.isNotEmpty()) Text(label, color = muted, fontSize = 12.sp)
-            ToolStatus(row.status, connected)
+            if (!shimmer) ToolStatus(status, connected)
         }
         if (expanded && !launch) {
             val chunks = remember(row.item) { toolDetails(row.item) }
