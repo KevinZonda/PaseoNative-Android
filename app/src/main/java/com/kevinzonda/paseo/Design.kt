@@ -118,8 +118,11 @@ fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modi
 }
 
 @Composable
-fun Modifier.tactile(click: () -> Unit): Modifier {
-    val source = remember { MutableInteractionSource() }
+fun Modifier.tactile(click: () -> Unit): Modifier =
+    tactile(remember { MutableInteractionSource() }, click)
+
+@Composable
+internal fun Modifier.tactile(source: MutableInteractionSource, click: () -> Unit): Modifier {
     val held by source.collectIsPressedAsState()
     val motion = LocalMotion.current
     val press = rememberCouiPressMotion()

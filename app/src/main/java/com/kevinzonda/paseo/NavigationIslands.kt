@@ -28,7 +28,7 @@ import com.itos.coui.motion.rememberCouiTouchMotion
 import com.itos.coui.shape.CouiShape
 
 @Composable
-private fun Modifier.islandMotion(): Modifier {
+internal fun Modifier.islandMotion(): Modifier {
     if (!LocalMotion.current) return this
     val touch = rememberCouiTouchMotion(expanded = true)
     val press = rememberCouiPressMotion()

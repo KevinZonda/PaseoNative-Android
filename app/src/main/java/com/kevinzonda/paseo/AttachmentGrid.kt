@@ -1,7 +1,9 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
@@ -66,7 +68,13 @@ internal fun AttachmentGrid(
         }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val gap = 2.dp
-    val footer = if (selected.isEmpty()) 94.dp else 160.dp
+    val motion = LocalMotion.current
+    val hasSelection = selected.isNotEmpty()
+    val footer by animateDpAsState(
+        if (hasSelection) 160.dp else 94.dp,
+        if (motion) tween(PaseoMotion.Resize) else snap(),
+        label = "Gallery bottom clearance",
+    )
     @Composable
     fun cell(position: Int, modifier: Modifier) {
         val item = items.getOrNull(position)
@@ -263,19 +271,45 @@ internal fun AttachmentGrid(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            if (selected.isNotEmpty())
+            AnimatedVisibility(
+                visible = hasSelection,
+                enter = if (motion) fadeIn(tween(PaseoMotion.Fade)) +
+                    scaleIn(spring(dampingRatio = .78f, stiffness = 520f), initialScale = .9f) +
+                    expandVertically(tween(PaseoMotion.Resize), expandFrom = Alignment.Bottom, clip = false)
+                else EnterTransition.None,
+                exit = if (motion) fadeOut(tween(PaseoMotion.Fade)) +
+                    scaleOut(tween(PaseoMotion.Fade), targetScale = .9f) +
+                    shrinkVertically(tween(PaseoMotion.Resize), shrinkTowards = Alignment.Bottom, clip = false)
+                else ExitTransition.None,
+            ) {
+                // Keep the last frame during exit without letting a stale remove tap re-add a file.
+                var lastItems by remember { mutableStateOf(emptyList<GalleryItem>()) }
+                var lastCount by remember { mutableIntStateOf(0) }
+                val shown = if (hasSelection) selectedInfo.filter { it.uri in selected } else lastItems
+                val count = if (hasSelection) selected.size else lastCount
+                if (hasSelection) SideEffect {
+                    lastItems = shown
+                    lastCount = count
+                }
+                val enabled = hasSelection && !working
                 Row(
-                    Modifier.fillMaxWidth().glass(backdrop, 28.dp, glass).padding(6.dp),
+                    Modifier.fillMaxWidth().glass(backdrop, 28.dp, glass).padding(6.dp)
+                        .then(if (hasSelection) Modifier else Modifier.clearAndSetSemantics {}),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LazyRow(
                         Modifier.weight(1f).height(46.dp),
+                        userScrollEnabled = enabled,
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        items(selectedInfo.filter { it.uri in selected }, key = { it.uri }) { item
-                            ->
+                        items(shown, key = { it.uri }) { item ->
+                            val movement = if (motion) Modifier.animateItem(
+                                fadeInSpec = tween(PaseoMotion.Fade),
+                                placementSpec = tween(PaseoMotion.Move),
+                                fadeOutSpec = tween(PaseoMotion.Fade),
+                            ) else Modifier
                             Row(
-                                Modifier.height(46.dp)
+                                movement.height(46.dp)
                                     .clip(RoundedCornerShape(15.dp))
                                     .background(palette.surfaceVariant),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -284,7 +318,7 @@ internal fun AttachmentGrid(
                                     AttachmentArtwork(
                                         item,
                                         loader,
-                                        Modifier.size(46.dp).clickable(onClickLabel = ui("预览")) {
+                                        Modifier.size(46.dp).clickable(enabled = enabled, onClickLabel = ui("预览")) {
                                             preview(item.uri)
                                         },
                                     )
@@ -304,7 +338,7 @@ internal fun AttachmentGrid(
                                     )
                                 }
                                 Action(I.Close, ui("移除 {0}", item.name), Modifier.size(36.dp), muted) {
-                                    toggle(item.uri)
+                                    if (enabled) toggle(item.uri)
                                 }
                             }
                         }
@@ -312,29 +346,43 @@ internal fun AttachmentGrid(
                     Box(
                         Modifier.padding(start = 7.dp)
                             .background(accent, CircleShape)
-                            .tactile(confirm)
+                            .tactile { if (enabled) confirm() }
                             .height(46.dp)
                             .widthIn(min = 96.dp)
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (working) Spinner(Modifier.size(20.dp), color = palette.onPrimary)
-                        else
+                        else AnimatedContent(
+                            targetState = count,
+                            transitionSpec = {
+                                if (motion) {
+                                    val direction = if (targetState > initialState) 1 else -1
+                                    (fadeIn(tween(PaseoMotion.Fade)) +
+                                        slideInVertically(tween(PaseoMotion.Move)) { direction * it / 2 })
+                                        .togetherWith(fadeOut(tween(PaseoMotion.Fade)) +
+                                            slideOutVertically(tween(PaseoMotion.Move)) { -direction * it / 2 })
+                                } else (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                            },
+                            label = "Attachment count",
+                        ) { value ->
                             Text(
-                                ui("添加 ({0})", selected.size),
+                                ui("添加 ({0})", value),
                                 color = palette.onPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                        }
                     }
                 }
+            }
             Row(
-                Modifier.fillMaxWidth().glass(backdrop, 34.dp, glass).padding(5.dp),
+                Modifier.fillMaxWidth().islandMotion().glass(backdrop, 34.dp, glass).padding(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AttachmentShortcut(ui("相册"), I.PhotoLibrary, true, system)
-                AttachmentShortcut(ui("文件"), I.Description, false, files)
-                AttachmentShortcut(ui("相机"), I.PhotoCamera, false, shoot)
+                AttachmentShortcut(ui("相册"), I.PhotoLibrary, system)
+                AttachmentShortcut(ui("文件"), I.Description, files)
+                AttachmentShortcut(ui("相机"), I.PhotoCamera, shoot)
             }
         }
     }
@@ -344,20 +392,25 @@ internal fun AttachmentGrid(
 private fun RowScope.AttachmentShortcut(
     title: String,
     icon: ImageVector,
-    active: Boolean,
     open: () -> Unit,
 ) {
-    val tint = if (active) accent else ink
+    // These launch external actions. Only highlight the current press or keyboard focus.
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
+    val emphasis by animateFloatAsState(
+        if (pressed || focused) 1f else 0f,
+        if (LocalMotion.current) tween(if (pressed) 60 else PaseoMotion.Fade) else snap(),
+        label = "Attachment action press",
+    )
+    val tint = lerp(ink, accent, emphasis)
     Column(
         Modifier.weight(1f)
             .height(57.dp)
             .clip(CircleShape)
-            .background(if (active) accent.copy(alpha = .16f) else Color.Transparent)
-            .tactile(open)
-            .semantics {
-                role = Role.Button
-                selected = active
-            },
+            .background(accent.copy(alpha = .16f * emphasis))
+            .tactile(source, open)
+            .semantics { role = Role.Button },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

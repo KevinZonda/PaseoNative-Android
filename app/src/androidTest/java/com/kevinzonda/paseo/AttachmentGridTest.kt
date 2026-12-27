@@ -1,0 +1,101 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.itos.coui.backdrop.rememberCouiBackdrop
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class AttachmentGridTest {
+    @get:Rule val compose = createComposeRule()
+    private val loader = localGalleryLoader(InstrumentationRegistry.getInstrumentation().targetContext)
+    private val files = listOf("a", "b").map { GalleryItem(it, it, "text/plain", 1L) }
+    private val actions = mutableListOf<String>()
+    private var selected by mutableStateOf(emptyList<String>())
+    private var mounted by mutableStateOf(true)
+
+    @After fun dispose() {
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+        loader.shutdown()
+    }
+
+    private fun show(motion: Boolean) {
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalMotion provides motion) {
+                AttachmentGrid(
+                    list = rememberLazyListState(), items = emptyList(), access = GalleryAccess.None,
+                    loading = false, failed = false, retry = {}, loader = loader, selected = selected,
+                    liveCamera = false, expanded = false, changeSize = {}, modifier = Modifier,
+                    backdrop = rememberCouiBackdrop(), close = {}, preview = {}, authorize = {},
+                    toggle = { selected = if (it in selected) selected - it else selected + it },
+                    system = { actions += "gallery" }, files = { actions += "files" },
+                    shoot = { actions += "camera" }, selectedInfo = files.filter { it.uri in selected },
+                    glass = 0, notice = null, working = false, confirm = { actions += "confirm" },
+                )
+            }
+        }
+    }
+
+    @Test fun shortcutsAreActionsAndDragsDoNotLaunchPickers() {
+        show(motion = true)
+        val gallery = compose.onNodeWithText(ui("相册"))
+        gallery.performTouchInput {
+            down(center)
+            moveBy(Offset(width.toFloat(), 0f))
+            moveTo(center)
+            up()
+        }
+        compose.runOnIdle { assertEquals(emptyList<String>(), actions) }
+        for (title in listOf(ui("相册"), ui("文件"), ui("相机"))) {
+            compose.onNodeWithText(title)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+                .performTouchInput { click() }
+        }
+        compose.runOnIdle { assertEquals(listOf("gallery", "files", "camera"), actions) }
+    }
+
+    @Test fun removingLastItemDisablesTheExitingTrayAndAllowsReselection() {
+        show(motion = true)
+        compose.runOnIdle { selected = listOf("a") }
+        compose.onNodeWithText(ui("添加 ({0})", 1)).assertIsDisplayed()
+        compose.runOnIdle { selected = listOf("a", "b") }
+        compose.onNodeWithText(ui("添加 ({0})", 2)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("移除 {0}", "b")).performClick()
+        val remove = compose.onNodeWithContentDescription(ui("移除 {0}", "a"))
+        val point = remove.fetchSemanticsNode().boundsInRoot.center
+        compose.mainClock.autoAdvance = false
+        remove.performClick()
+        compose.mainClock.advanceTimeBy(48)
+        remove.assertDoesNotExist()
+        compose.onRoot().performTouchInput { click(point) }
+        compose.runOnIdle {
+            assertEquals(emptyList<String>(), selected)
+            selected = listOf("b")
+        }
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription(ui("移除 {0}", "b")).assertIsDisplayed()
+        compose.onNodeWithText(ui("添加 ({0})", 1)).performClick()
+        compose.runOnIdle { assertEquals(listOf("confirm"), actions) }
+    }
+
+    @Test fun reducedMotionKeepsSelectionAndActionsUsable() {
+        show(motion = false)
+        compose.runOnIdle { selected = listOf("a") }
+        compose.onNodeWithContentDescription(ui("移除 {0}", "a")).performClick()
+        compose.onNodeWithText(ui("添加 ({0})", 1)).assertDoesNotExist()
+        compose.onNodeWithText(ui("文件")).performTouchInput { click() }
+        compose.runOnIdle { assertEquals(listOf("files"), actions) }
+    }
+}
