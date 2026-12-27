@@ -6,7 +6,13 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import android.os.Process
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.util.Locale
 
 internal enum class AppLanguage(val tag: String) {
@@ -67,13 +73,23 @@ internal fun ui(source: String, vararg values: Any?): String = formatUi(ui(sourc
 @Composable
 internal fun AppLanguageRow() {
     val manager = checkNotNull(LocalContext.current.getSystemService(LocaleManager::class.java))
-    val current = AppLanguage.selection(manager.applicationLocales[0])
+    AppLanguageSelector(
+        read = { AppLanguage.selection(manager.applicationLocales[0]) },
+        write = { manager.applicationLocales = LocaleList.forLanguageTags(it.tag) },
+    )
+}
+
+@Composable
+internal fun AppLanguageSelector(read: () -> AppLanguage, write: (AppLanguage) -> Unit) {
+    // Selecting the system's current language can change the preference without recreating the activity.
+    var current by remember { mutableStateOf(read()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { current = read() }
     SelectRow(
         ui("界面语言"),
         listOf(ui("跟随系统"), "简体中文", "English"),
         current.ordinal,
     ) { index ->
-        val choice = AppLanguage.entries[index]
-        if (choice != current) manager.applicationLocales = LocaleList.forLanguageTags(choice.tag)
+        write(AppLanguage.entries[index])
+        current = read()
     }
 }
