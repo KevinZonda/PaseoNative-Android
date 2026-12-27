@@ -81,7 +81,7 @@ internal fun RichMarkdown(
         )
     } else {
         TranscriptSelection(modifier) {
-            WithMarkdownGallery(m, blocks) {
+            WithMarkdownGallery(m, blocks, messageId) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     blocks.forEachIndexed { index, block -> key(index) { MarkdownBlock(m, block, size) } }
                 }

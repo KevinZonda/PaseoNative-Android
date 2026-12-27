@@ -19,10 +19,11 @@ class MarkdownGalleryTest {
             ![last](/other/private.png)
         """.trimIndent()
         val blocks = RichMarkdownParser().update(source, streaming = false).blocks
-        val opened = ImageTile(resolveRichTarget("./b.png", "/repo"), "second")
+        val opened = ImageTile(resolveRichTarget("./b.png", "/repo"), "second", messageId = "message")
         val pages = markdownImagePages(blocks, "/repo", opened)
         assertEquals(3, pages.size)
         assertSame(opened, pages[1])
+        assertTrue(pages.all { it.messageId == "message" })
         assertTrue(pages[0].pending)
         assertTrue(pages[2].pending)
         assertFalse(pages[1].pending)

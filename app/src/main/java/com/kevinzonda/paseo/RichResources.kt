@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -138,17 +137,28 @@ internal class MessageImageRequest(
     val uploadId: String = "",
     val automatic: Boolean = false,
     val requested: Boolean = false,
+    val messageId: String = "",
 ) {
     fun allowsFetch(target: RichTarget) = target.kind != RichKind.BLOCKED &&
         (requested || !target.external && !target.outside || automatic && target.kind == RichKind.IMAGE)
 
-    fun cached(cache: RichResourceCache, uid: String, cwd: String, target: RichTarget): RichData? {
+    // A generated path such as preview.png can refer to a different picture in every reply.
+    // Keep the original host/workspace partition, and distinguish messages within it.
+    fun cacheKey(session: String, target: RichTarget): String {
+        if (messageId.isBlank() || session.isBlank() || target.external || target.outside ||
+            target.path.startsWith("data:", true)) return target.path
+        return "message\u0000${session.length}:$session${messageId.length}:$messageId\u0000/${target.path}"
+    }
+
+    fun cached(
+        cache: RichResourceCache, uid: String, cwd: String, target: RichTarget, session: String = "",
+    ): RichData? {
         if (requested || target.kind == RichKind.BLOCKED || target.path.startsWith("data:", true)) return null
         uploadKey(uploadId, target)?.let { key ->
             // Local photos can be up to 3 MiB. Host reads still obey the 2 MiB transfer limit.
             cache.read(uid, cwd, key, RICH_IMAGE_LIMIT)?.let { return it }
         }
-        return cache.read(uid, cwd, target.path, if (target.external) RICH_IMAGE_LIMIT else FILE_PREVIEW_LIMIT)
+        return cache.read(uid, cwd, cacheKey(session, target), if (target.external) RICH_IMAGE_LIMIT else FILE_PREVIEW_LIMIT)
     }
 }
 
@@ -160,9 +170,38 @@ internal suspend fun loadRichResource(
     maxBytes: Int = RICH_MAX_BYTES,
 ): RichData = checkNotNull(readResource(m, target, allowExternal, maxBytes, null))
 
+// An agent can emit Markdown several minutes before the file is written. Only retry a
+// missing workspace image. Never hold the shared transfer permit while sleeping.
+internal suspend fun retryMissingImage(
+    target: RichTarget,
+    wait: suspend (Long) -> Unit,
+    read: suspend () -> RichData?,
+): RichData? {
+    if (target.external || target.outside || target.kind != RichKind.IMAGE ||
+        target.path.startsWith("data:", true)) return read()
+    for (seconds in intArrayOf(2, 5, 15, 30, 60, 120, 180)) {
+        try {
+            return read()
+        } catch (_: HostFileMissing) {
+            wait(seconds * 1000L)
+        }
+    }
+    return read()
+}
+
 // Null means a local miss that needs a tap. No remote read has taken place.
-internal suspend fun MessageImageRequest.load(m: PaseoModel, target: RichTarget): RichData? =
-    readResource(m, target, allowsFetch(target), RICH_IMAGE_LIMIT, this)
+internal suspend fun MessageImageRequest.load(
+    m: PaseoModel, target: RichTarget, wait: suspend (Long) -> Unit,
+): RichData? {
+    val link = RichLink(target, m.active?.uid, m.richCwd, m.agentId)
+    val socket = m.daemon
+    val generation = m.rich.cache.generation
+    return retryMissingImage(target, wait) {
+        if (!link.matches(m) || generation != m.rich.cache.generation || socket !== m.daemon)
+            throw IOException(ui("会话或连接已变更，请重试"))
+        readResource(m, target, allowsFetch(target), RICH_IMAGE_LIMIT, this)
+    }
+}
 
 private suspend fun readResource(
     m: PaseoModel, target: RichTarget, allowExternal: Boolean, maxBytes: Int, image: MessageImageRequest?,
@@ -199,7 +238,7 @@ private suspend fun readResource(
         if (image != null && !inline) {
             checkSource()
             val cached = withContext(Dispatchers.IO) {
-                image.cached(cache, checkNotNull(link.uid), link.cwd, target)
+                image.cached(cache, checkNotNull(link.uid), link.cwd, target, link.session)
             }
             checkSource()
             if (cached != null || !allowExternal) return@withContext cached
@@ -207,7 +246,7 @@ private suspend fun readResource(
         loadPermit.withPermit {
             checkSource()
             val data =
-                withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) transfer@ {
                     when {
                         inline -> {
                             val mime =
@@ -221,6 +260,7 @@ private suspend fun readResource(
                         target.external -> {
                             val data = loadPublicRich(target.path, limit)
                             if (image != null) {
+                                data.image
                                 withContext(Dispatchers.Main.immediate) { checkSource() }
                                 runCatching { cache.store(checkNotNull(link.uid), link.cwd, target.path, data, generation) }
                             }
@@ -229,21 +269,25 @@ private suspend fun readResource(
                         else -> {
                             val uid = checkNotNull(link.uid)
                             val (base, path) = richHostPath(link.cwd, target)
-                            val key = if (target.outside) target.path else path
+                            val key = image?.cacheKey(link.session, target) ?: target.path
+                            // Before per-message snapshots, only an unversioned copy may exist.
+                            fun legacy() = if (key != target.path) cache.read(uid, link.cwd, target.path, limit) else null
                             if (socket == null) {
-                                cache.read(uid, link.cwd, key, limit)
+                                cache.read(uid, link.cwd, key, limit) ?: legacy()
                                     ?: throw IOException(ui("当前离线，此文件尚未缓存或超过预览上限"))
                             } else {
                                 val bytes =
                                     try {
                                         socket.richTransfers.read(base, path, limit)
-                                    } catch (e: CancellationException) {
-                                        throw e
                                     } catch (e: IOException) {
-                                        cache.forget(uid, link.cwd, key)
+                                        // A failed refresh must not erase a previous chat snapshot.
+                                        if (image == null) cache.forget(uid, link.cwd, key)
+                                        else if (e is HostFileMissing && !image.requested)
+                                            legacy()?.let { return@transfer it }
                                         throw e
                                     }
                                 ensureActive()
+                                if (image != null) bytes.image
                                 withContext(Dispatchers.Main.immediate) { checkSource() }
                                 // Unavailable Keystore or a full cache must not prevent online
                                 // viewing.

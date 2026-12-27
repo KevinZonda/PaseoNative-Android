@@ -1,8 +1,30 @@
 package com.kevinzonda.paseo
 
 import android.graphics.BitmapFactory
+import java.io.IOException
 
 internal const val RICH_IMAGE_LIMIT = 12 * 1024 * 1024
+
+// Never display raw transport errors. They can contain local paths or signed URLs.
+internal fun imageFailureMessage(error: Exception, target: RichTarget, offline: Boolean): String {
+    val reason = error.message
+    return when {
+        error is HostFileMissing -> ui("主机上暂未找到图片文件")
+        error is PreviewTooLarge || error is ResourceTooLarge || error is PublicResourceUnavailable ->
+            checkNotNull(reason)
+        reason != null && reason in listOf(
+            ui("图片尺寸过大"), ui("图片为空或超过 12 MB"), ui("不支持的图片格式"),
+            ui("图片格式不支持或文件损坏"), ui("读取文件超时"), ui("主机连接已断开"),
+            ui("主机无法读取此文件，请检查路径和访问权限"), ui("请先连接并授权当前主机"),
+            ui("会话或连接已变更，请重试"), ui("禁止加载本地或专用地址"),
+            ui("无法连接公网资源，请检查网络和地址"), ui("主机文件响应无效"),
+        ) -> reason
+        target.path.startsWith("data:", true) -> ui("图片格式不支持或文件损坏")
+        offline && !target.external -> ui("离线，未缓存此图片")
+        error is IOException || error is IllegalStateException -> ui("图片传输中断，请检查连接")
+        else -> ui("图片加载失败")
+    }
+}
 
 internal data class RichImageFile(
     val bytes: ByteArray,

@@ -1,6 +1,9 @@
 package com.kevinzonda.paseo
 
+import java.io.IOException
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -15,6 +18,92 @@ class MessageImagePreviewTest {
     private val web = resolveRichTarget("https://example.org/file.png?version=1", "/repo")
     private val outside = resolveRichTarget("/other/file.png", "/repo")
     private val workspace = resolveRichTarget("file.png", "/repo")
+
+    @Test fun lateWindowsScreenshotRecoversWithoutLeakingPaths() = runBlocking {
+        val cwd = "C:/Users/test/BetterPaseo"
+        val target = resolveRichTarget("$cwd/preview/native-320/normal.png", cwd)
+        var elapsed = 0L
+        var attempts = 0
+        lateinit var transfers: RichTransfers
+        transfers = RichTransfers { _, request ->
+            attempts++
+            assertEquals("preview/native-320/normal.png", request.str("path"))
+            val reply = if (elapsed < 396_000L) {
+                json("error" to "ENOENT: no such file or directory, open '$cwd/preview/native-320/normal.png'")
+            } else json("file" to json("size" to 1, "encoding" to "base64", "content" to "YQ=="))
+            transfers.response(request.str("requestId"), reply)
+        }
+        val data = retryMissingImage(target, { elapsed += it }) {
+            transfers.read(cwd, target.path, FILE_PREVIEW_LIMIT)
+        }
+        assertArrayEquals(byteArrayOf(97), data!!.bytes)
+        assertTrue(attempts in 2..8)
+        assertTrue(elapsed in 396_000L..450_000L)
+    }
+
+    @Test fun retriesStopWhenExhaustedCancelledOrNotAMissingWorkspaceFile() = runBlocking {
+        var attempts = 0
+        val failure = runCatching {
+            retryMissingImage(workspace, {}) { attempts++; throw HostFileMissing() }
+        }.exceptionOrNull()
+        assertTrue(failure is HostFileMissing)
+        assertEquals(8, attempts)
+        attempts = 0
+        val cancelled = runCatching {
+            retryMissingImage(workspace, { throw CancellationException() }) { attempts++; throw HostFileMissing() }
+        }.exceptionOrNull()
+        assertTrue(cancelled is CancellationException)
+        assertEquals(1, attempts)
+        for (target in listOf(web, outside, resolveRichTarget("data:image/png;base64,YQ==", "/repo"))) {
+            val error = runCatching {
+                retryMissingImage(target, { fail("Unexpected retry") }) { throw HostFileMissing() }
+            }.exceptionOrNull()
+            assertTrue(error is HostFileMissing)
+        }
+        for (error in listOf(IOException("EACCES"), PreviewTooLarge(), IOException("network failure"))) {
+            assertSame(error, runCatching {
+                retryMissingImage(workspace, { fail("Unexpected retry") }) { throw error }
+            }.exceptionOrNull())
+        }
+    }
+
+    @Test fun fileErrorsAreSpecificAndNeverEchoPrivatePaths() = runBlocking {
+        for (problem in listOf(json("code" to "ENOENT", "message" to "private path"), "EACCES: /private/ENOENT.png")) {
+            lateinit var transfers: RichTransfers
+            transfers = RichTransfers { _, request ->
+                transfers.response(request.str("requestId"), json("error" to problem))
+            }
+            val cause = runCatching { transfers.read("/repo", "file.png", FILE_PREVIEW_LIMIT) }.exceptionOrNull()
+            assertEquals(problem is Json, cause is HostFileMissing)
+            assertFalse(imageFailureMessage(cause as IOException, workspace, false).contains("private"))
+        }
+        assertEquals(ui("图片传输中断，请检查连接"), imageFailureMessage(IOException("secret"), workspace, false))
+        assertEquals(ui("离线，未缓存此图片"), imageFailureMessage(IOException(), workspace, true))
+        assertEquals(ui("文件超过 2 MB，不支持预览"), imageFailureMessage(PreviewTooLarge(), workspace, false))
+        assertEquals(tooLarge(RICH_IMAGE_LIMIT).message, imageFailureMessage(tooLarge(RICH_IMAGE_LIMIT), web, false))
+        assertTrue(imageFailureMessage(PublicResourceUnavailable(404), web, false).contains("404"))
+    }
+
+    @Test fun twoRepliesReusingTheSamePathKeepTheirOwnEncryptedSnapshots() {
+        val first = MessageImageRequest(messageId = "one")
+        val second = MessageImageRequest(messageId = "two")
+        fun snapshot(request: MessageImageRequest, byte: Byte) {
+            cache.store("host", "/repo", request.cacheKey("chat", workspace),
+                RichData(byteArrayOf(byte), "image/png", "file.png"), cache.generation)
+        }
+        snapshot(first, 1)
+        snapshot(second, 2)
+        val original = first.cached(cache, "host", "/repo", workspace, "chat")!!
+        assertEquals("file.png", original.name)
+        assertArrayEquals(byteArrayOf(1), original.bytes)
+        assertArrayEquals(byteArrayOf(2), second.cached(cache, "host", "/repo", workspace, "chat")!!.bytes)
+        assertNull(first.cached(cache, "host", "/repo", workspace, "other"))
+        assertNull(first.cached(cache, "host", "/other", workspace, "chat"))
+        assertNull(first.cached(cache, "other", "/repo", workspace, "chat"))
+        assertNull(cache.read("host", "/repo", workspace.path, FILE_PREVIEW_LIMIT))
+        cache.clear("host")
+        assertNull(first.cached(cache, "host", "/repo", workspace, "chat"))
+    }
 
     @Test fun onlyRemoteAndOutsideImagesNeedOptInOnCacheMiss() {
         val default = MessageImageRequest()

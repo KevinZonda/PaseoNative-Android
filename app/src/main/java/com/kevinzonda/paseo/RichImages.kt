@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.gif.AnimatedImageDecoder
@@ -24,6 +26,7 @@ import coil3.request.*
 import coil3.svg.SvgDecoder
 import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 private data class ImageSource(val target: RichTarget, val label: String, val uploadId: String = "")
 
@@ -69,14 +72,17 @@ internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
 private const val TILE_LIMIT = 4
 
 private val LocalMarkdownImages = compositionLocalOf<((ImageTile) -> List<ImageTile>)?> { null }
+private val LocalImageMessageId = compositionLocalOf { "" }
 
 @Composable
-internal fun WithMarkdownGallery(m: PaseoModel, blocks: List<MdBlock>, content: @Composable () -> Unit) {
+internal fun WithMarkdownGallery(
+    m: PaseoModel, blocks: List<MdBlock>, messageId: String, content: @Composable () -> Unit,
+) {
     val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
     val images: (ImageTile) -> List<ImageTile> = remember(blocks, cwd) {
         { opened -> markdownImagePages(blocks, cwd, opened) }
     }
-    CompositionLocalProvider(LocalMarkdownImages provides images, content = content)
+    CompositionLocalProvider(LocalMarkdownImages provides images, LocalImageMessageId provides messageId, content = content)
 }
 
 // Only build a gallery on open. Each page checks its own cache and permission.
@@ -91,7 +97,7 @@ internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: Imag
                     if (piece is MdPiece.Preview && piece.target.kind == RichKind.IMAGE) {
                         pages.getOrPut(piece.target) {
                             if (piece.target == opened.target) opened
-                            else ImageTile(piece.target, piece.label, viewerOnly = true)
+                            else ImageTile(piece.target, piece.label, viewerOnly = true, messageId = opened.messageId)
                         }
                     }
                 }
@@ -106,10 +112,11 @@ internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: Imag
 @Composable
 private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
     if (sources.isEmpty()) return
-    key(m.active?.uid, m.workspaceId, m.agentId, sources) {
+    val messageId = LocalImageMessageId.current
+    key(m.active?.uid, m.workspaceId, m.agentId, messageId, sources) {
         val tiles = remember {
             sources.mapIndexed { i, it ->
-                ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT, uploadId = it.uploadId)
+                ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT, uploadId = it.uploadId, messageId = messageId)
             }
         }
         val gallery = LocalMarkdownImages.current
@@ -131,14 +138,14 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                         val shape = CouiShape(if (single) 16.dp else 10.dp)
                         Box(
                             Modifier.weight(1f)
-                                .height(if (single) 216.dp else 132.dp)
+                                .height(if (single && tile.compact) 64.dp else if (single) 216.dp else 132.dp)
                                 .clip(shape)
                                 .background(ink.copy(alpha = .06f))
                                 .border(.5.dp, ink.copy(alpha = .09f), shape),
                             contentAlignment = Alignment.Center,
                         ) {
                             // One Markdown message can contain many images in a single lazy row.
-                            // Defer off-screen rows and keep only their fixed-size placeholders.
+                            // Defer off-screen rows, including any delayed retries.
                             if (!visible && selected < 0) return@Box
                             DisposableEffect(tile) { onDispose { tile.release() } }
                             tile.Fetch(m)
@@ -224,6 +231,7 @@ internal class ImageTile(
     val label: String,
     private val viewerOnly: Boolean = false,
     private val uploadId: String = "",
+    val messageId: String = "",
 ) {
     val blocked = target.raw.isBlank() || target.kind == RichKind.BLOCKED
     private val confirm = target.external || target.outside
@@ -239,6 +247,9 @@ internal class ImageTile(
     var error by mutableStateOf<String?>(null)
         private set
 
+    // Preserve the small footprint across retries and offscreen disposal until bytes arrive.
+    var compact by mutableStateOf(blocked)
+
     var decoded by mutableStateOf(false)
     var revision by mutableIntStateOf(0)
         private set
@@ -251,6 +262,17 @@ internal class ImageTile(
 
     val title
         get() = label.take(160).ifBlank { file?.name ?: ui("图片") }
+
+    fun waitingForFile() {
+        compact = true
+        error = ui("等待图片生成，稍后自动重试")
+    }
+
+    fun failed(cause: Exception, offline: Boolean) {
+        compact = true
+        oversized = cause is PreviewTooLarge
+        error = imageFailureMessage(cause, target, offline)
+    }
 
     fun request() {
         granted = true
@@ -275,7 +297,8 @@ internal class ImageTile(
     @Composable
     fun Fetch(m: PaseoModel, initialData: RichData? = null, message: Boolean = true) {
         val automatic = message && m.autoPreviewImages
-        LaunchedEffect(m.daemon, revision, automatic) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(m.daemon, revision, automatic, lifecycle) {
             if (blocked || file != null) return@LaunchedEffect
             showPrompt = !message && pending
             if (showPrompt) return@LaunchedEffect
@@ -283,7 +306,11 @@ internal class ImageTile(
             oversized = false
             try {
                 val data = if (message) {
-                    MessageImageRequest(uploadId, automatic, granted).load(m, target)
+                    MessageImageRequest(uploadId, automatic, granted, messageId).load(m, target) { millis ->
+                        waitingForFile()
+                        delay(millis)
+                        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
+                    }
                 } else {
                     initialData?.takeIf { granted && revision == 1 }
                         ?: loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
@@ -292,21 +319,13 @@ internal class ImageTile(
                     showPrompt = true
                     return@LaunchedEffect
                 }
-                file = withContext(Dispatchers.Default) { inspectRichImage(data) }
+                file = withContext(Dispatchers.Default) { data.image }
+                error = null
+                compact = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                oversized = e is PreviewTooLarge
-                error =
-                    when {
-                        oversized -> e.message
-                        e is IllegalArgumentException &&
-                            e.message in listOf(ui("图片尺寸过大"), ui("图片为空或超过 12 MB"), ui("不支持的图片格式")) -> e.message
-                        m.daemon == null &&
-                            !target.external &&
-                            !target.raw.startsWith("data:", true) -> ui("离线，未缓存此图片")
-                        else -> ui("图片加载失败")
-                    }
+                failed(e, offline = m.daemon == null)
             }
         }
     }
@@ -385,7 +404,10 @@ internal fun RichImageContent(
                 state = "ready"
                 tile.decoded = true
             },
-            onError = { state = "error" },
+            onError = {
+                state = "error"
+                if (!full) tile.compact = true
+            },
         )
     }
     if (state != "ready" || failed) {
@@ -403,17 +425,37 @@ internal fun RichImageContent(
                 tile.showPrompt -> ui("加载工作区外图片\n") + tile.target.path.takeLast(80)
                 else -> ui("加载图片…")
             }
+        val action = when {
+            tile.oversized && onDownload != null ->
+                Modifier.clickable(role = Role.Button, onClickLabel = ui("下载文件"), onClick = onDownload)
+            actionable && !tile.oversized -> Modifier.clickable(role = Role.Button) { tile.request() }
+            else -> Modifier
+        }
+        val download = tile.oversized && onDownload != null
+        if (!full && !crop && tile.compact) {
+            Row(
+                Modifier.fillMaxSize().then(action).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Image(if (download) I.Download else I.BrokenImage, null, Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(tint))
+                Column(Modifier.weight(1f)) {
+                    BasicText(tile.title, style = TextStyle(color = ink, fontSize = 14.sp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(if (download) caption + " · " + ui("下载文件") else caption,
+                        style = TextStyle(color = tint, fontSize = 13.sp),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            return
+        }
         Column(
             // Empty space in a full-screen pager must never grant remote access or retry.
             (if (full) Modifier.widthIn(max = 320.dp)
                 .clip(CouiShape(20.dp)).background(Color.White.copy(alpha = .12f))
              else Modifier.fillMaxSize())
-                .then(
-                    if (tile.oversized && onDownload != null)
-                        Modifier.clickable(role = Role.Button, onClickLabel = ui("下载文件"), onClick = onDownload)
-                    else if (actionable && !tile.oversized) Modifier.clickable(role = Role.Button) { tile.request() }
-                    else Modifier
-                )
+                .then(action)
                 .padding(if (full) 18.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

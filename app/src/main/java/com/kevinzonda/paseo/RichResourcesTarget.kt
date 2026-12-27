@@ -23,7 +23,10 @@ internal data class RichTarget(
     val outside: Boolean = false,
 )
 
-internal data class RichData(val bytes: ByteArray, val mime: String, val name: String)
+internal data class RichData(val bytes: ByteArray, val mime: String, val name: String) {
+    // Validate a new chat image before caching. Rendering can reuse the same bounds check.
+    val image by lazy { inspectRichImage(this) }
+}
 
 private val extensions =
     mapOf(

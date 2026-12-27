@@ -57,6 +57,8 @@ private val publicClient by lazy {
         .build()
 }
 
+internal class PublicResourceUnavailable(code: Int) : IOException(ui("公网资源不可用（HTTP ") + code + "）")
+
 internal suspend fun loadPublicRich(path: String, limit: Int): RichData =
     suspendCancellableCoroutine { continuation ->
         val url = path.toHttpUrl()
@@ -81,7 +83,7 @@ internal suspend fun loadPublicRich(path: String, limit: Int): RichData =
                         runCatching {
                             response.use {
                                 if (!it.isSuccessful)
-                                    throw IOException(ui("公网资源不可用（HTTP ") + it.code + "）")
+                                    throw PublicResourceUnavailable(it.code)
                                 val body = it.body ?: throw IOException(ui("未收到文件"))
                                 if (body.contentLength() > limit) throw tooLarge(limit)
                                 val source = body.source()

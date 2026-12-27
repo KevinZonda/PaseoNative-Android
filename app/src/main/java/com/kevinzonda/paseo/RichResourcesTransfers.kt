@@ -8,9 +8,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val RICH_MAX_BYTES = 16 * 1024 * 1024
 
+internal class HostFileMissing : IOException(ui("主机上暂未找到文件"))
+internal class ResourceTooLarge(limit: Int) : IOException(ui("文件超过预览上限 ") + sizeLabel(limit.toLong()))
+
 internal fun tooLarge(limit: Int): IOException =
     if (limit == FILE_PREVIEW_LIMIT) PreviewTooLarge()
-    else IOException(ui("文件超过预览上限 ") + sizeLabel(limit.toLong()))
+    else ResourceTooLarge(limit)
 
 /**
  * One demultiplexer per authenticated socket. FileBegin, FileChunk and FileEnd are ordered
@@ -141,6 +144,11 @@ internal class RichTransfers(private val send: (String, Json) -> Unit) {
 
         fun jsonResponse(payload: Json) {
             payload.problem()?.let { problem ->
+                // The daemon sends Node's error message, including a private absolute path.
+                // Match the error code, never a substring in the supplied filename.
+                val code = payload.obj("error").str("code", problem.substringBefore(':')).trim()
+                if (code == "ENOENT" || problem.equals("File not found", ignoreCase = true))
+                    throw HostFileMissing()
                 if (limit != null && problem.contains("too large", true)) throw tooLarge(limit)
                 throw IOException(ui("主机无法读取此文件，请检查路径和访问权限"))
             }
