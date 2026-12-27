@@ -390,11 +390,20 @@ fun Form(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun Empty(icon: ImageVector, title: String, detail: String = "") {
+    EmptyContent(title, detail, Modifier.padding(vertical = 42.dp)) {
+        Icon(icon, null, Modifier.size(40.dp), tint = muted)
+    }
+}
+
+@Composable
+internal fun EmptyContent(
+    title: String, detail: String = "", modifier: Modifier = Modifier, icon: @Composable () -> Unit,
+) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 42.dp),
+        modifier.fillMaxWidth().padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, Modifier.size(40.dp), tint = muted)
+        icon()
         Text(title, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 14.dp),
             textAlign = TextAlign.Center)
         if (detail.isNotBlank()) Hint(detail, Modifier.padding(top = 6.dp), textAlign = TextAlign.Center)

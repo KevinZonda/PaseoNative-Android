@@ -107,7 +107,7 @@ internal fun Composer(
     val provider = m.providers.find { it.str("provider") == providerId }
     val config = remember(a, provider, staged) { ComposerModel(a, provider, staged) }
     val meter = remember(a) { composerUsage(a.obj("lastUsage")) }
-    val hasInput = draft.isNotBlank() || files.isNotEmpty()
+    val hasInput = hasComposerInput(draft, files)
     val supportsQueue = m.info.obj("features").opt("agentMessageQueue") == true
     val action = composerAction(
         waiting, a.busy, hasInput, m.sendBehavior,
@@ -144,12 +144,12 @@ internal fun Composer(
         if (!current() || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
         val c = m.composerClient(choice != ComposerAction.STOP) ?: return
         if (choice == ComposerAction.STOP) {
-            if (m.agent?.busy == true && editor.text.isBlank() && files.isEmpty())
+            if (m.agent?.busy == true && !hasComposerInput(editor.text, files))
                 m.agentAction("cancel_agent_request")
             return
         }
         if (choice.behavior == null && choice != ComposerAction.SEND) return
-        if (editor.text.isBlank() && files.isEmpty()) return
+        if (!hasComposerInput(editor.text, files)) return
         if (staged != null && provider?.canSwitchTo() != true) {
             m.error = ui("目标提供方暂不可用，请重新检测或取消切换")
             return

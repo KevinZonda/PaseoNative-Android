@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NewChatTest {
+    @Test fun firstMessageCanContainOnlyAnAttachment() {
+        val files = mutableListOf<PendingFile>()
+        assertFalse(hasComposerInput(" \n", files))
+        assertTrue(hasComposerInput("hello", files))
+        files.add(PendingFile.Photo("photo.png", "image/png", "AA=="))
+        assertTrue(hasComposerInput("", files))
+        files.clear()
+        assertFalse(hasComposerInput("", files))
+        files.add(PendingFile.Document("hello.txt", "text/plain", "test", byteArrayOf()))
+        assertTrue(hasComposerInput("  ", files))
+    }
+
     @Test fun typingKeepsTheCurrentModelWorktreeAndMessageIdentity() {
         val tab = WorkspaceTab(TabKind.Draft, "draft", draft = json(
             "model" to "sonnet", "thinking" to "medium", "message" to "first",

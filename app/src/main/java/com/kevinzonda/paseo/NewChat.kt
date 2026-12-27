@@ -1,18 +1,20 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import kotlinx.coroutines.launch
@@ -96,7 +98,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         editor = value
     }
     fun send() {
-        if (!current() || registering.value || prompt.isBlank()) return
+        if (!current() || registering.value || !hasComposerInput(prompt, files)) return
         val c = m.composerClient(sendingMessage = true) ?: return
         if (destination != null) {
             menu = destination
@@ -148,7 +150,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         "idempotencyKey" to tab.id,
                         "clientMessageId" to data.str("message", tab.id),
                         "labels" to Json(),
-                        "initialPrompt" to prompt,
+                        "initialPrompt" to prompt.takeIf { it.isNotBlank() },
                         "config" to launch,
                         "images" to images.takeIf { it.length() > 0 },
                         "attachments" to docs.takeIf { it.length() > 0 },
@@ -205,38 +207,55 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         },
     ) {
         Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.TopCenter) {
-            BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
-                Box(Modifier.matchParentSize().couiBackdrop(backdrop).background(bg))
-                val viewport = chatViewport(maxHeight)
-                val short = maxHeight < 300.dp || viewport.singleRow
-                val width = maxWidth
-                Column(Modifier.fillMaxSize().then(if (short) Modifier.statusBarsPadding() else Modifier)) {
-                    if (!short) NavigationTabs(m) { count, open ->
-                        ChatIsland(
-                            m, null, backdrop, 0f, { scope.launch { drawer.open() } }, open, count,
-                            draftTitle = title, draftProject = project,
-                        ) {
-                            if (canBrowse) Action(I.ViewSidebar, ui("文件与改动"), Modifier.size(48.dp)) {
-                                scope.launch { if (drawer.target == PanelSide.Files) drawer.close() else drawer.files() }
-                            }
-                            Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) {
-                                if (!busy) menu = "more"
+            ChatSurface { viewport, dockDp, composer ->
+                val singleRow = viewport.singleRow
+                val scroll = rememberScrollState()
+                val controls = !busy && !input.expanded && !singleRow
+                var controlsHeight by remember { mutableIntStateOf(0) }
+                val bottom = dockDp + 12.dp
+                val room = (viewport.height - viewport.header - bottom).coerceAtLeast(0.dp)
+                if (recovery != null) {
+                    Box(Modifier.fillMaxSize().couiBackdrop(backdrop).background(bg)
+                        .padding(top = viewport.header).navigationBarsPadding(),
+                        contentAlignment = Alignment.Center) {
+                        CreationRecoveryPanel(m, tab, recovery, prompt)
+                    }
+                } else ChatTranscript(backdrop, viewport, dockDp, singleRow && scroll.canScrollBackward) {
+                    if (busy) {
+                        val motion = LocalMotion.current
+                        val enter = remember(motion) { if (motion) Animatable(0f) else null }
+                        LaunchedEffect(enter) { enter?.animateTo(1f, tween(PaseoMotion.Move)) }
+                        PendingPrompt(m, prompt, files, singleRow, Modifier.fillMaxSize().verticalScroll(scroll)
+                            .padding(viewport.transcriptPadding(dockDp)).messageArrival(enter))
+                    } else if (!singleRow) {
+                        val reserved = with(LocalDensity.current) { controlsHeight.toDp() }
+                        Box(Modifier.fillMaxSize().padding(top = viewport.header, bottom = bottom + reserved),
+                            contentAlignment = Alignment.Center) {
+                            FloatingVisibility(controls && room - reserved >= 96.dp, edge = Alignment.CenterVertically) {
+                                EmptyContent(ui("开始对话")) { ProviderIcon(config.providerId, size = 40.dp) }
                             }
                         }
                     }
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (recovery != null) CreationRecoveryPanel(m, tab, recovery, prompt)
-                        else if (busy) PendingPrompt(m, prompt)
-                        else if (maxHeight >= 128.dp && !input.expanded) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                ProviderIcon(config.providerId, size = 46.dp, tint = ink)
-                                Text(ui("开始对话"), color = ink, fontSize = 22.sp,
-                                    fontWeight = FontWeight.SemiBold)
-                            }
+                }
+                NavigationTabs(m) { count, open ->
+                    // A draft has no scrolling transcript. Keep the island fully joined.
+                    if (!singleRow) ChatIsland(
+                        m, null, backdrop, progress = 1f,
+                        onDrawer = { scope.launch { drawer.open() } }, onTabs = open, tabCount = count,
+                        draftTitle = title, draftProject = project,
+                    ) {
+                        if (canBrowse) ChatFilesAction(drawer, scope)
+                        Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) {
+                            if (!busy) menu = "more"
                         }
                     }
-                    if (!busy && !input.expanded && !short) {
+                }
+                FloatingVisibility(controls, Modifier.align(Alignment.BottomStart).padding(bottom = dockDp)) {
+                    // Keep the button shadows inside the scroll clip on short screens.
+                    Column(Modifier.fillMaxWidth().heightIn(max = room + 12.dp)
+                        .verticalScroll(rememberScrollState(), reverseScrolling = true)
+                        .padding(top = 8.dp, bottom = 12.dp)
+                        .onSizeChanged { controlsHeight = it.height }) {
                         if (canBrowse) WorkspaceSetupDock(m, workspace, backdrop, draft = true)
                         if (profileIssue != null && (connected || provider != null))
                             Text(profileIssue, Modifier.tactile { remoteMenu("model") }.padding(horizontal = 18.dp),
@@ -249,37 +268,37 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Action(I.Close, ui("移除历史")) { update("fork", null) }
                             }
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val width = maxWidth
                             val branch = placement.branchLabel()
-                            DraftChip(I.FolderOpen, project.ifBlank { ui("选择工作区") },
-                                Modifier.widthIn(max = width * if (branch != null) .53f else .88f),
-                                highlight = project.isBlank()) { remoteMenu(workMenu) }
-                            if (branch != null)
-                                DraftChip(I.ForkRight, branch, Modifier.weight(1f, false),
-                                    highlight = !placement.ready) { remoteMenu(branchMenu) }
-                            if (registering.value) Spinner(Modifier.size(18.dp))
+                            TaskDockRow {
+                                DraftChip(backdrop, m.glass, I.FolderOpen, project.ifBlank { ui("选择工作区") },
+                                    width * if (branch != null) .53f else .88f, highlight = project.isBlank()) {
+                                    remoteMenu(workMenu)
+                                }
+                                TaskDockSlot(branch) { label ->
+                                    DraftChip(backdrop, m.glass, I.ForkRight, label, width * .53f,
+                                        highlight = !placement.ready) { remoteMenu(branchMenu) }
+                                }
+                                if (registering.value) Spinner(Modifier.size(18.dp))
+                            }
                         }
                     }
-                    if (recovery == null) ComposerSurface(
-                        m, backdrop, Modifier.keepPanelStill(), input,
-                        if (busy) TextFieldValue() else editor, { change(it) },
-                        files, config.providerId,
-                        if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
-                        else config.label.ifBlank { ui("选择提供方") }, connected, busy,
-                        current = { current() }, openModel = { remoteMenu(settings) },
-                        cwd = placement.cwd, editable = !busy, viewport = viewport,
-                    ) { size, _ ->
-                        val action = when {
-                            busy || registering.value -> ComposerAction.BUSY
-                            prompt.isBlank() -> ComposerAction.EMPTY
-                            else -> ComposerAction.SEND
-                        }
-                        ComposerSendButton(action, size, null, viewport.singleRow) { send() }
-                    }
+                }
+                if (recovery == null) ComposerSurface(
+                    m, backdrop, composer, input,
+                    if (busy) TextFieldValue() else editor, { change(it) },
+                    files, config.providerId,
+                    if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
+                    else config.label.ifBlank { ui("选择提供方") }, connected, busy,
+                    current = { current() }, openModel = { remoteMenu(settings) },
+                    cwd = placement.cwd, editable = !busy, viewport = viewport,
+                ) { size, _ ->
+                    val action = composerAction(
+                        waiting = busy || registering.value, running = false,
+                        input = hasComposerInput(prompt, files), behavior = m.sendBehavior,
+                    )
+                    ComposerSendButton(action, size, null, singleRow) { send() }
                 }
             }
         }
@@ -360,33 +379,38 @@ internal fun DraftPlacement.branchLabel(): String? {
 
 @Composable
 private fun DraftChip(
-    icon: ImageVector, label: String, modifier: Modifier, highlight: Boolean, click: () -> Unit,
+    backdrop: CouiBackdrop, glass: Int, icon: ImageVector, label: String,
+    maxWidth: Dp, highlight: Boolean, click: () -> Unit,
 ) {
     val tint = if (highlight) accent else ink
-    Row(modifier.heightIn(min = 44.dp).tactile(click).semantics { role = Role.Button },
-        verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.background(if (highlight) accent.copy(.10f) else palette.surfaceVariant, CircleShape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(16.dp), tint)
-            Text(label, Modifier.weight(1f, false), color = tint, fontSize = 13.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(I.ExpandMore, null, Modifier.size(14.dp), tint)
-        }
+    TaskDockButton(backdrop, glass, click, Modifier.widthIn(max = maxWidth).heightIn(min = 44.dp)) {
+        Icon(icon, null, Modifier.size(16.dp), tint)
+        Text(label, Modifier.weight(1f, false), color = tint, fontSize = 13.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(I.ExpandMore, null, Modifier.size(14.dp), tint)
     }
 }
 
 @Composable
-private fun PendingPrompt(m: PaseoModel, prompt: String) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        horizontalAlignment = Alignment.End) {
-        Text(prompt, Modifier.fillMaxWidth(.9f).wrapContentWidth(Alignment.End)
-            .background(if (LocalDark.current) ink.copy(.14f) else palette.primaryContainer,
-                RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp)).padding(15.dp, 11.dp),
-            color = ink, fontSize = m.font.sp, lineHeight = (m.font * 1.54f).sp)
+private fun PendingPrompt(
+    m: PaseoModel, prompt: String, files: List<PendingFile>, compact: Boolean, modifier: Modifier,
+) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        UserMessageBubble(compact) {
+            files.forEach { file ->
+                Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilePreview(file, Modifier.size(if (compact) 32.dp else 56.dp))
+                    Text(file.name, Modifier.weight(1f, false).padding(start = 8.dp),
+                        color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (prompt.isNotBlank()) UserMessageText(m, prompt)
+        }
         val progress = m.daemon?.creating?.collectAsState()?.value
         val label = progress?.let { it.label(it.phase.collectAsState().value) } ?: ui("正在创建会话…")
-        Hint(label, Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spinner(Modifier.size(15.dp), strokeWidth = 2.dp)
+            Hint(label, Modifier.padding(start = 9.dp))
+        }
     }
 }

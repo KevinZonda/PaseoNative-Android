@@ -20,6 +20,20 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.semantics.*
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.shape.CouiShape
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun ChatFilesAction(drawer: SidePanelState, scope: CoroutineScope) {
+    val showingFiles = drawer.target == PanelSide.Files
+    Action(
+        I.ViewSidebar, ui("文件与改动"),
+        Modifier.size(48.dp).semantics { selected = showingFiles },
+        tint = if (showingFiles) accent else ink,
+    ) {
+        scope.launch { if (drawer.target == PanelSide.Files) drawer.close() else drawer.files() }
+    }
+}
 
 /**
  * The page reserves the same space at either end of the 40 dp transition. Only the material moves.

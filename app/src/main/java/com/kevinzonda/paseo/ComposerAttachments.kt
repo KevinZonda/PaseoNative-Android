@@ -84,7 +84,7 @@ private fun PendingImage(
 }
 
 @Composable
-private fun FilePreview(file: PendingFile, modifier: Modifier) {
+internal fun FilePreview(file: PendingFile, modifier: Modifier) {
     key(file.previewKey) {
         Box(
             modifier.clip(RoundedCornerShape(7.dp)).background(palette.surfaceVariant),

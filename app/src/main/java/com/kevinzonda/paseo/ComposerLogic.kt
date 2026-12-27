@@ -38,6 +38,9 @@ internal enum class ComposerAction(private val source: String, val behavior: Str
     val label get() = ui(source)
 }
 
+internal fun hasComposerInput(text: String, files: List<PendingFile>) =
+    text.isNotBlank() || files.isNotEmpty()
+
 internal fun composerAction(
     waiting: Boolean,
     running: Boolean,

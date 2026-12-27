@@ -234,35 +234,40 @@ internal fun StreamMessage(
 }
 
 @Composable
+internal fun UserMessageBubble(compact: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.widthIn(max = 590.dp).fillMaxWidth(.9f),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Column(
+            Modifier.background(
+                    if (LocalDark.current) palette.onSurface.copy(alpha = .14f)
+                    else palette.primaryContainer,
+                    RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp),
+                )
+                .padding(15.dp, if (compact) 3.dp else 11.dp)
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+internal fun UserMessageText(m: PaseoModel, text: String) {
+    Text(text, color = ink, fontSize = m.font.sp, lineHeight = (m.font * 1.54f).sp)
+}
+
+@Composable
 private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean, compact: Boolean) {
     val item = entry.item
     var rewind by remember(entry.id) { mutableStateOf(false) }
     val time = remember(entry) { streamTime(entry) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Column(
-            Modifier.widthIn(max = 590.dp).fillMaxWidth(.9f),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Column(
-                Modifier.background(
-                        if (LocalDark.current) palette.onSurface.copy(alpha = .14f)
-                        else palette.primaryContainer,
-                        RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp),
-                    )
-                    .padding(15.dp, if (compact) 3.dp else 11.dp)
-            ) {
-                RichUploadedImages(m, item.rows("images"))
-                UploadedDocuments(m, entry)
-                if (entry.text.isNotBlank())
-                    TranscriptSelection {
-                        Text(
-                            entry.text,
-                            color = ink,
-                            fontSize = m.font.sp,
-                            lineHeight = (m.font * 1.54f).sp,
-                        )
-                    }
-            }
+        UserMessageBubble(compact) {
+            RichUploadedImages(m, item.rows("images"))
+            UploadedDocuments(m, entry)
+            if (entry.text.isNotBlank())
+                TranscriptSelection { UserMessageText(m, entry.text) }
         }
         if (!compact) Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),

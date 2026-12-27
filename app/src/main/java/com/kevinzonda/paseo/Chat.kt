@@ -262,24 +262,13 @@ private fun Conversation(
         rows, connected, inspector, m.subagents::openLaunch,
         contentAlignment = Alignment.TopCenter,
     ) {
-        BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
-            val viewport = chatViewport(maxHeight)
+        ChatSurface { viewport, dockDp, composer ->
             val singleRow = viewport.singleRow
-            var dockHeight by remember(singleRow) { mutableIntStateOf(0) }
-            val dockDp = viewport.dock(with(density) { dockHeight.toDp() })
             val spacing = if (singleRow) 6.dp else 14.dp
             // In the keyboard strip, clip the list to the space between system
             // icons and the editor. Keep the same reverse list and reading anchor.
-            val padding = if (singleRow) PaddingValues(18.dp, 2.dp, 18.dp, 5.dp)
-                else PaddingValues(18.dp, viewport.header - (if (tailAnchor) spacing else 0.dp),
-                    18.dp, dockDp + chipDp + 12.dp)
-            Box(
-                Modifier.fillMaxSize()
-                    .couiBackdrop(backdrop)
-                    .background(if (LocalDark.current) palette.background else palette.surface)
-                    .then(if (singleRow) Modifier.padding(top = viewport.status, bottom = dockDp)
-                        .clipToBounds() else Modifier)
-            ) {
+            val padding = viewport.transcriptPadding(dockDp + chipDp, if (tailAnchor) spacing else 0.dp)
+            ChatTranscript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = list,
@@ -297,14 +286,9 @@ private fun Conversation(
                                 Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
                         }
-                                toggleTurn = toggleTurn,
                     items(rows, key = { it.id }, contentType = { it.type }) {
                         val enter = if (it.id == tail) arrival else null
-                        Column(if (enter == null) Modifier else Modifier.graphicsLayer {
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                            alpha = .3f + .7f * enter.value
-                            translationY = (1f - enter.value) * 7.dp.toPx()
-                        }) {
+                        Column(Modifier.messageArrival(enter)) {
                             StreamMessage(
                                 m,
                                 it,
@@ -313,6 +297,7 @@ private fun Conversation(
                                 listState = list,
                                 pin = pin,
                                 compact = singleRow,
+                                toggleTurn = toggleTurn,
                             )
                             if (!singleRow && !m.rich.refused && changesRow != null && it.containsId(changesRow)) {
                                 WorkspaceChangesChip(summary.value, ::reviewChanges)
@@ -350,47 +335,12 @@ private fun Conversation(
                         if (singleRow) Hint(title) else Empty(I.ChatBubbleOutline, title)
                     }
             }
-            val bg = if (LocalDark.current) palette.background else palette.surface
-            if (singleRow && list.canScrollForward) {
-                // Fade only the clipped leading edge, leaving the last full line legible.
-                val fade = ((viewport.usable - dockDp) / 3).coerceIn(0.dp, 12.dp)
-                Box(Modifier.fillMaxWidth().padding(top = viewport.status).height(fade)
-                    .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f)))))
-            }
-            if (!singleRow) Box(
-                Modifier.fillMaxWidth()
-                    .height(viewport.header + 3.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to bg,
-                            .56f to bg,
-                            .77f to bg.copy(alpha = .58f),
-                            1f to bg.copy(alpha = 0f),
-                        )
-                    )
-            )
-            if (!singleRow) Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(dockDp + 14.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(bg.copy(alpha = 0f), bg.copy(alpha = .76f), bg, bg)
-                        )
-                    )
-            )
             NavigationTabs(m) { count, openTabs ->
                 if (!singleRow) ChatIsland(
                     m, a, backdrop, progress,
                     { scope.launch { drawer.open() } }, openTabs, count,
                 ) {
-                    val showingFiles = drawer.target == PanelSide.Files
-                    Action(
-                        I.ViewSidebar, ui("文件与改动"), Modifier.size(48.dp),
-                        tint = if (showingFiles) accent else ink,
-                    ) {
-                        scope.launch { if (showingFiles) drawer.close() else drawer.files() }
-                    }
+                    ChatFilesAction(drawer, scope)
                     Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
                 }
             }
@@ -433,7 +383,7 @@ private fun Conversation(
                 queue,
                 a,
                 backdrop,
-                Modifier.align(Alignment.BottomCenter).keepPanelStill().onSizeChanged { dockHeight = it.height },
+                composer,
                 viewport,
                 jump = if (singleRow && !bottom) ::jumpToBottom else null,
             ) {
