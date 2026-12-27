@@ -1,12 +1,8 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -18,11 +14,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -361,30 +354,38 @@ private fun ToolEntry(
         TranscriptDetails(expanded && !launch, pin) {
             val chunks = remember(row.item) { toolDetails(row.item) }
             Column(
-                Modifier.fillMaxWidth()
-                    .background(
-                        palette.surfaceVariant.copy(alpha = .46f),
-                        RoundedCornerShape(14.dp),
-                    )
-                    .padding(13.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (chunks.isEmpty()) Hint(ui("此操作没有返回详情"))
                 chunks.forEach { section ->
-                    Column {
-                        Hint(section.title)
-                        val text = section.text
-                        TranscriptSelection {
-                            if (section.diff) DiffText(text)
-                            else
-                                Text(
-                                    text,
-                                    color = if (section.error) palette.error else ink,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                )
-                        }
+                    key(section.title) {
+                        if (section.reader)
+                            RichCodeBlock(
+                                section.text,
+                                language = if (section.diff) "diff" else "",
+                                streaming = status == "running",
+                                fontSize = 15f,
+                                title = section.title,
+                                initialWrap = !section.diff && section.text.length <= 1024,
+                                error = section.error,
+                            )
+                        else
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Hint(section.title)
+                                TranscriptSelection(Modifier.weight(1f)) {
+                                    Text(
+                                        section.text,
+                                        color = ink,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                }
+                            }
                     }
                 }
             }
@@ -397,22 +398,32 @@ internal data class ToolSection(
     val text: String,
     val diff: Boolean = false,
     val error: Boolean = false,
+    val reader: Boolean = false,
 )
 
-private fun String.limitTo(n: Int) = if (length <= n) this else take(n) + ui("\n… 已截断")
+private fun String.limitTo(n: Int) =
+    if (length <= n) this else take(n).trimEnd { it.isHighSurrogate() } + ui("\n… 已截断")
 
 // Render protocol values by meaning. Arbitrary MCP payloads may contain secrets and large blobs,
 // so do not dump unknown maps or log them. Display the provider's human-readable result only.
 internal fun toolDetails(item: Json): List<ToolSection> = buildList {
     val d = item.obj("detail")
-    fun section(title: String, body: String, diff: Boolean = false, error: Boolean = false) {
+    fun section(
+        title: String,
+        body: String,
+        diff: Boolean = false,
+        error: Boolean = false,
+        reader: Boolean = false,
+    ) {
         if (body.isBlank()) return
         val text = body.limitTo(24000)
         val bounded =
             if (text.count { it == '\n' } >= 700)
                 text.lineSequence().take(700).joinToString("\n") + ui("\n… 仅显示前 700 行")
             else text
-        add(ToolSection(title, bounded, diff, error))
+        // Keep short metadata compact. Choose a reader from the protocol, never a localized label.
+        val inspect = reader || diff || error || bounded.length > 180 || '\n' in bounded || '\r' in bounded
+        add(ToolSection(title, bounded, diff, error, inspect))
     }
     fun describe(value: Any?): String =
         when (value) {
@@ -431,8 +442,8 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
     when (d.str("type")) {
         "shell" -> {
             section(ui("目录"), d.str("cwd"))
-            section(ui("命令"), d.str("command"))
-            section(ui("输出"), d.str("output"))
+            section(ui("命令"), d.str("command"), reader = true)
+            section(ui("输出"), d.str("output"), reader = true)
             section(ui("退出码"), d.str("exitCode"))
         }
         "read",
@@ -441,7 +452,7 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
             section(ui("文件"), d.str("filePath", d.str("path")))
             if (!d.isNull("offset")) section(ui("起始行"), d.str("offset"))
             if (!d.isNull("limit")) section(ui("行数上限"), d.str("limit"))
-            section(ui("内容"), d.str("content"))
+            section(ui("内容"), d.str("content"), reader = true)
             val diff = d.str("unifiedDiff")
             if (diff.isNotEmpty()) section(ui("代码变更"), diff, true)
             else if (!d.isNull("oldString") || !d.isNull("newString")) {
@@ -486,8 +497,8 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
         "worktree_setup" -> {
             section(ui("工作树"), d.str("worktreePath"))
             section(ui("分支"), d.str("branchName"))
-            section(ui("命令"), d.rows("commands").take(100).joinToString("\n") { it.str("command") })
-            section(ui("日志"), d.str("log"))
+            section(ui("命令"), d.rows("commands").take(100).joinToString("\n") { it.str("command") }, reader = true)
+            section(ui("日志"), d.str("log"), reader = true)
         }
         "sub_agent" -> {
             section(ui("任务"), d.str("description"))
@@ -499,48 +510,9 @@ internal fun toolDetails(item: Json): List<ToolSection> = buildList {
         else -> {
             section(ui("工具"), item.str("name"))
             section(ui("输入"), describe(d.opt("input")))
-            section(ui("输出"), describe(d.opt("output")))
+            section(ui("输出"), describe(d.opt("output")), reader = true)
         }
     }
     if (item.str("status") == "failed")
         section(ui("失败原因"), describe(item.opt("error")).ifBlank { ui("主机未提供错误说明") }, error = true)
-}
-
-@Composable
-private fun DiffText(text: String) {
-    val base = ink
-    val add = green
-    val del = palette.error
-    val hunk = muted
-    val lines =
-        remember(text, base, add, del, hunk) {
-            buildAnnotatedString {
-                text.lineSequence().forEach { line ->
-                    val tint =
-                        when (line.firstOrNull()) {
-                            '+' -> add
-                            '-' -> del
-                            '@' -> hunk
-                            else -> base
-                        }
-                    withStyle(
-                        SpanStyle(
-                            color = tint,
-                            background =
-                                if (tint == base) Color.Transparent else tint.copy(alpha = .08f),
-                        )
-                    ) {
-                        append(line.limitTo(1600))
-                        append("\n")
-                    }
-                }
-            }
-        }
-    Text(
-        lines,
-        Modifier.keepPanelStill().horizontalScroll(rememberScrollState()),
-        fontFamily = FontFamily.Monospace,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
-    )
 }

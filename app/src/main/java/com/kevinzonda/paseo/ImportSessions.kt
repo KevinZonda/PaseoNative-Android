@@ -3,13 +3,11 @@ package com.kevinzonda.paseo
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -121,7 +119,13 @@ internal fun ImportSessions(
         m.daemon === client && !client.closed.isCompleted &&
             (workspace == null || m.spaces.any { it.id == workspace.id && it.cwd == workspace.cwd })
 
-    PaseoSheet(dismiss, title = ui("导入历史会话")) {
+    PaseoSheet(
+        dismiss, title = ui("导入历史会话"),
+        trailing = if (problem == null && !importing) sheetAction(I.Refresh, ui("刷新历史会话")) {
+            generation++
+            failure = ""
+        } else null,
+    ) {
         if (problem != null) {
             Hint(problem, Modifier.padding(18.dp))
             return@PaseoSheet
@@ -131,22 +135,15 @@ internal fun ImportSessions(
             Hint(ui("正在导入会话…"), Modifier.padding(18.dp))
             return@PaseoSheet
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                cwd ?: (client.host.name + ui(" · 全部目录")),
-                Modifier.weight(1f),
-                color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (workspace != null)
-                LinkButton({ scoped = !scoped }) { Text(if (scoped) ui("全部目录") else ui("当前工作区")) }
-            Action(I.Refresh, ui("刷新历史会话"), Modifier.size(40.dp)) {
-                generation++
-                failure = ""
+        if (workspace != null)
+            SelectRow("", listOf(ui("当前工作区"), ui("全部目录")), if (scoped) 0 else 1) {
+                scoped = it == 0
             }
-        }
+        Text(
+            cwd ?: (client.host.name + ui(" · 全部目录")),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         if (features.optBoolean("importSessionSearch"))
             SearchField(search, ui("搜索历史会话")) { search = it }
         else Hint(ui("更新主机后可搜索会话"), Modifier.padding(horizontal = 16.dp))
@@ -205,16 +202,15 @@ private fun SessionResults(
     choose: (Json) -> Unit,
 ) {
     var selected by remember { mutableStateOf("") }
-    if (providers.size > 1)
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(10.dp)) {
-            (mapOf("" to ui("全部")) + providers).forEach { (id, label) ->
-                val active = selected == id
-                Box(Modifier.clip(CircleShape).clickable { selected = id }
-                    .semantics { this.selected = active }.padding(4.dp)) {
-                    Tag(label, if (active) accent else muted)
-                }
+    if (providers.size > 1) {
+        val options = listOf(PickerOption("", ui("全部"))) +
+            providers.map { (id, label) -> PickerOption(id, label) }
+        if (useFloatingControls())
+            FilterTabs(options.map { it.label }, options.indexOfFirst { it.id == selected }.coerceAtLeast(0)) {
+                selected = options[it].id
             }
-        }
+        else OptionPicker(ui("提供方"), selected, options) { selected = it }
+    }
     val pages = remember(query) { mutableStateMapOf<String, Json>() }
     val errors = remember(query) { mutableStateMapOf<String, String>() }
     val retries = remember(query) { mutableStateMapOf<String, Int>() }
@@ -264,13 +260,14 @@ private fun SessionResults(
             val provider = entry.str("providerId")
             val first = entry.str("firstPromptPreview")
             val preview = entry.str("lastPromptPreview", first)
-            Row(Modifier.fillMaxWidth().clickable { choose(entry) }.padding(16.dp)) {
+            val title = entry.str("title", first.ifBlank { ui("未命名会话") })
+            Row(Modifier.fillMaxWidth().clickable { choose(entry) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 ProviderIcon(provider)
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(entry.str("title", first.ifBlank { ui("未命名会话") }),
+                Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (preview.isNotBlank())
-                        Text(preview, fontSize = 14.sp, color = muted,
+                    if (preview.isNotBlank() && preview != title)
+                        Text(preview, fontSize = 13.sp, lineHeight = 18.sp, color = muted,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val meta = listOfNotNull(providers[provider], stamp(entry.str("lastActivityAt")),
                         entry.cwd.takeIf { cwd == null }).joinToString(" · ")

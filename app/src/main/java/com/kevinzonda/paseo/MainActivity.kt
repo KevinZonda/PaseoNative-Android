@@ -35,11 +35,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Diagnostics.record(LogStep.Resume)
         model.notices.visible(true)
     }
 
     override fun onPause() {
         model.notices.visible(false)
+        Diagnostics.record(LogStep.Pause)
         super.onPause()
     }
 
@@ -126,6 +128,7 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
                             Page.Home -> Home(m)
                             Page.Hosts -> Hosts(m)
                             Page.Settings -> Settings(m)
+                            Page.Diagnostics -> DiagnosticsScreen(m)
                             Page.Chat -> Chat(m)
                             Page.NewChat -> NewChat(m)
                             Page.Search -> Search(m)

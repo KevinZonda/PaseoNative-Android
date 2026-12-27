@@ -12,9 +12,9 @@ import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,8 +32,11 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,7 +46,31 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.itos.coui.backdrop.couiBackdrop
+import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.shape.CouiShape
 import java.util.concurrent.Executors
+
+@Composable
+internal fun PairingToolbar(
+    title: String,
+    close: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val source = rememberCouiBackdrop()
+    Box {
+        // Only the toolbar's own backing is sampled, never camera frames or invite data.
+        Box(Modifier.matchParentSize().clip(CouiShape(24.dp))
+            .couiBackdrop(source).background(palette.surface))
+        NavigationIsland(source, LocalGlassLevel.current, height = 48.dp) {
+            IslandAction(I.Close, ui("关闭"), click = close)
+            Text(title, Modifier.weight(1f, fill = false).padding(end = 14.dp),
+                color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            actions()
+        }
+    }
+}
 
 @Composable
 internal fun PairingScanner(close: () -> Unit, gallery: () -> Unit, accept: (String) -> Unit) {
@@ -136,25 +163,18 @@ internal fun PairingScanner(close: () -> Unit, gallery: () -> Unit, accept: (Str
             AndroidView({ surface }, Modifier.fillMaxSize())
             val short = maxHeight < 540.dp
             val fontScale = LocalDensity.current.fontScale
-            val reserved = if (short) 0.dp else (136.dp + 44.dp * fontScale) * 2
+            val reserved = if (short) 136.dp else (82.dp + 50.dp * fontScale) * 2
             val side = minOf(maxWidth * .81f, maxHeight * .66f, maxHeight - reserved, 460.dp)
             if (!failed) Finder(side.coerceAtLeast(120.dp))
-            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)) {
-                val glass = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .58f))
-                Row(Modifier.align(Alignment.TopStart).then(glass).clickable(role = Role.Button, onClick = { finish(close) })
-                    .heightIn(min = 48.dp).padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(I.Close, ui("关闭"), Modifier.size(22.dp), Color.White)
-                    if (!short) Text(ui("扫描配对码"), Modifier.padding(start = 10.dp),
-                        Color.White, 16.sp, FontWeight.Medium)
-                }
-                if (flash && !failed) Box(
-                    Modifier.align(Alignment.TopEnd).size(48.dp).then(glass)
-                        .clickable(role = Role.Button) { controller.enableTorch(!lit) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(I.Bolt, if (lit) ui("关闭手电筒") else ui("打开手电筒"),
-                        Modifier.size(23.dp), if (lit) Color(0xffffda78) else Color.White)
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PairingToolbar(ui("扫描配对码"), { finish(close) }) {
+                    if (flash && !failed)
+                        IslandAction(I.Bolt, if (lit) ui("关闭手电筒") else ui("打开手电筒"),
+                            if (lit) accent else ink) { controller.enableTorch(!lit) }
+                    IslandAction(I.PhotoLibrary, ui("相册")) { finish(gallery) }
                 }
                 val message = when {
                     failed -> ui("无法启动相机，请从相册选择二维码")
@@ -162,23 +182,21 @@ internal fun PairingScanner(close: () -> Unit, gallery: () -> Unit, accept: (Str
                     hint == PairingQr.Multiple -> ui("请只保留一个配对码")
                     else -> ui("将配对码放入框内")
                 }
-                if (!short || failed || hint != PairingQr.Empty) Column(
-                    Modifier.align(if (failed) Alignment.Center else Alignment.BottomCenter)
-                        .padding(bottom = if (failed) 0.dp else 64.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-                        .background(Color.Black.copy(.58f)).padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(message, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    if (!failed && !short) Text(ui("轻触对焦，双指缩放"),
-                        Modifier.padding(top = 3.dp), Color.White.copy(.78f), 13.sp)
-                }
-                Row(Modifier.align(if (short) Alignment.BottomEnd else Alignment.BottomCenter)
-                    .then(glass).clickable(role = Role.Button, onClick = { finish(gallery) })
-                    .heightIn(min = 48.dp).padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(I.PhotoLibrary, null, Modifier.size(21.dp), Color.White)
-                    Text(ui("相册"), Modifier.padding(start = 8.dp), Color.White, 15.sp)
+                if (!short || failed || hint != PairingQr.Empty) {
+                    Spacer(Modifier.weight(1f))
+                    Panel(Modifier.widthIn(max = 320.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                        Column(
+                            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(message, color = if (failed || hint != PairingQr.Empty) palette.error else ink,
+                                fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                            if (failed) LinkButton({ finish(gallery) }) { Text(ui("相册")) }
+                            else if (!short) Hint(ui("轻触对焦，双指缩放"), Modifier.padding(top = 2.dp))
+                        }
+                    }
+                    if (failed) Spacer(Modifier.weight(1f))
                 }
             }
         }

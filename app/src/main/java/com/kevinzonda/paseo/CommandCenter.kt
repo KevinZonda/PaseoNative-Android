@@ -171,6 +171,8 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
 private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var preview by remember(client, work.id, work.cwd) { mutableStateOf<String?>(null) }
+    var oversized by remember(client, work.id, work.cwd) { mutableStateOf<String?>(null) }
+    oversized?.let { DownloadInstead(m, work.cwd, it) { oversized = null } }
     FileNavigation(preview, { preview = null }, { file ->
         FilesScreen(m, file) { preview = null }
     }) {
@@ -194,8 +196,10 @@ private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () ->
                     if (files.isEmpty()) item { Empty(I.SearchOff, ui("未找到文件")) }
                     items(files, key = { it.path }) { file ->
                         Line(I.Description, file.name, file.path) {
-                            if (m.daemon === client && m.space?.id == work.id && m.space?.cwd == work.cwd)
-                                preview = file.path
+                            if (m.daemon === client && m.space?.id == work.id && m.space?.cwd == work.cwd) {
+                                if (exceedsPreview(file.size)) oversized = file.path
+                                else preview = file.path
+                            }
                         }
                     }
                 }

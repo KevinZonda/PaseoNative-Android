@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
+import androidx.core.view.WindowCompat
 import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
 
@@ -35,87 +36,79 @@ internal enum class BlockGlyph(private val source: String) {
 
 @Composable
 internal fun BlockButton(glyph: BlockGlyph, active: Boolean? = null, click: () -> Unit) {
-    val color = if (active == true) accent else muted
+    val color = when {
+        active == true -> accent
+        glyph == BlockGlyph.Close -> ink
+        else -> muted
+    }
     Box(
         Modifier.size(44.dp)
             .semantics {
                 contentDescription = glyph.label
+                role = Role.Button
                 if (active != null) selected = active
             }
-            .clip(CouiShape(14.dp))
-            .clickable(role = Role.Button, onClick = click),
+            .tactile(click),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(21.dp)) {
-            val stroke = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            scale(size.width / 24f, pivot = Offset.Zero) {
-                fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-                    drawLine(color, Offset(x1, y1), Offset(x2, y2), stroke.width, StrokeCap.Round)
-                when (glyph) {
-                    BlockGlyph.Copy -> {
-                        drawRoundRect(
-                            color,
-                            Offset(8f, 8f),
-                            Size(12f, 13f),
-                            CornerRadius(2f),
-                            style = stroke,
-                        )
-                        drawPath(
-                            Path().apply {
-                                moveTo(5f, 16f)
-                                quadraticTo(3f, 16f, 3f, 14f)
-                                lineTo(3f, 5f)
-                                quadraticTo(3f, 3f, 5f, 3f)
-                                lineTo(14f, 3f)
-                                quadraticTo(16f, 3f, 16f, 5f)
-                            },
-                            color,
-                            style = stroke,
-                        )
-                    }
-                    BlockGlyph.Full ->
-                        for (i in 0..3) rotate(90f * i, Offset(12f, 12f)) {
-                            line(4f, 9f, 4f, 4f)
-                            line(4f, 4f, 9f, 4f)
-                        }
-                    BlockGlyph.Close -> {
-                        line(5f, 5f, 19f, 19f)
-                        line(5f, 19f, 19f, 5f)
-                    }
-                    BlockGlyph.Numbers -> {
-                        line(9f, 3f, 6f, 21f)
-                        line(18f, 3f, 15f, 21f)
-                        line(4f, 9f, 21f, 9f)
-                        line(3f, 15f, 20f, 15f)
-                    }
-                    BlockGlyph.Wrap -> {
-                        line(3f, 5f, 20f, 5f)
-                        line(3f, 18f, 7f, 18f)
-                        drawPath(
-                            Path().apply {
-                                moveTo(3f, 11f)
-                                lineTo(17f, 11f)
-                                cubicTo(22f, 11f, 22f, 18f, 17f, 18f)
-                                lineTo(12f, 18f)
-                            },
-                            color,
-                            style = stroke,
-                        )
-                        line(15f, 15f, 12f, 18f)
-                        line(12f, 18f, 15f, 21f)
-                    }
-                    BlockGlyph.Pin -> {
-                        drawRoundRect(
-                            color,
-                            Offset(3f, 4f),
-                            Size(18f, 16f),
-                            CornerRadius(2f),
-                            style = stroke,
-                        )
-                        line(9f, 4f, 9f, 20f)
-                        drawRect(color.copy(alpha = .18f), Offset(4f, 5f), Size(4f, 14f))
-                    }
+        if (active == true || glyph == BlockGlyph.Close)
+            Spacer(
+                Modifier.size(34.dp).background(
+                    if (active == true) palette.primaryContainer else palette.surfaceVariant,
+                    CouiShape(16.dp),
+                )
+            )
+        when (glyph) {
+            BlockGlyph.Copy -> Icon(I.ContentCopy, null, Modifier.size(20.dp), color)
+            BlockGlyph.Full -> Icon(I.Fullscreen, null, Modifier.size(20.dp), color)
+            BlockGlyph.Close -> Icon(I.Close, null, Modifier.size(20.dp), color)
+            else -> BlockToggleIcon(glyph, color)
+        }
+    }
+}
+
+@Composable
+private fun BlockToggleIcon(glyph: BlockGlyph, color: Color) {
+    Canvas(Modifier.size(20.dp)) {
+        val stroke = Stroke(width = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        scale(size.width / 24f, pivot = Offset.Zero) {
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+                drawLine(color, Offset(x1, y1), Offset(x2, y2), stroke.width, StrokeCap.Round)
+            when (glyph) {
+                BlockGlyph.Numbers -> {
+                    line(9f, 3f, 6f, 21f)
+                    line(18f, 3f, 15f, 21f)
+                    line(4f, 9f, 21f, 9f)
+                    line(3f, 15f, 20f, 15f)
                 }
+                BlockGlyph.Wrap -> {
+                    line(3f, 5f, 20f, 5f)
+                    line(3f, 18f, 7f, 18f)
+                    drawPath(
+                        Path().apply {
+                            moveTo(3f, 11f)
+                            lineTo(17f, 11f)
+                            cubicTo(22f, 11f, 22f, 18f, 17f, 18f)
+                            lineTo(12f, 18f)
+                        },
+                        color,
+                        style = stroke,
+                    )
+                    line(15f, 15f, 12f, 18f)
+                    line(12f, 18f, 15f, 21f)
+                }
+                BlockGlyph.Pin -> {
+                    drawRoundRect(
+                        color,
+                        Offset(3f, 4f),
+                        Size(18f, 16f),
+                        CornerRadius(2f),
+                        style = stroke,
+                    )
+                    line(9f, 4f, 9f, 20f)
+                    drawRect(color.copy(alpha = .18f), Offset(4f, 5f), Size(4f, 14f))
+                }
+                else -> Unit
             }
         }
     }
@@ -171,46 +164,100 @@ internal fun rememberBlockCopy(source: String): (BlockCopyFormat) -> Unit {
 }
 
 @Composable
+private fun BlockToolbar(
+    title: String,
+    full: Boolean,
+    toggle: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth()
+            .background(if (full) palette.surface else palette.surfaceVariant)
+            .padding(start = if (full) 6.dp else 14.dp, end = 4.dp)
+    ) {
+        // Keep the close/expand target accessible even in a narrow pane or nested list.
+        val actionWidth = (maxWidth - 92.dp).coerceAtLeast(0.dp)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = if (full) 52.dp else 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (full) BlockButton(BlockGlyph.Close, click = toggle)
+            BasicText(
+                title,
+                Modifier.weight(1f).padding(start = if (full) 8.dp else 0.dp)
+                    .semantics { heading() },
+                style = TextStyle(
+                    color = if (full) ink else muted,
+                    fontSize = if (full) 16.sp else 13.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                Modifier.widthIn(max = actionWidth)
+                    .keepPanelStill().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+            if (!full) BlockButton(BlockGlyph.Full, click = toggle)
+        }
+    }
+    Spacer(Modifier.fillMaxWidth().height(.75.dp).background(palette.outlineVariant))
+}
+
+@Composable
+internal fun BlockReader(
+    title: String,
+    close: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    if (!LocalPageActive.current) return
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val view = LocalView.current
+        val dark = LocalDark.current
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+        // Handle selection before dismissing the reader, independently of the underlying chat.
+        BackPane(true, close) {
+            TranscriptBox(Modifier.fillMaxSize().background(palette.surface).safeDrawingPadding()) {
+                Column(Modifier.fillMaxSize().semantics { paneTitle = title }) {
+                    BlockToolbar(title, true, close, actions)
+                    body()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun BlockPanel(
     title: String,
-    actions: @Composable RowScope.() -> Unit,
+    actions: @Composable RowScope.(full: Boolean) -> Unit,
     body: @Composable ColumnScope.(full: Boolean, open: () -> Unit) -> Unit,
 ) {
     var full by rememberSaveable { mutableStateOf(false) }
     val shape = CouiShape(17.dp)
-    val rule = ink.copy(alpha = .09f)
-    val background = ink.copy(alpha = .035f).compositeOver(palette.surface)
-    @Composable
-    fun Surface(reader: Boolean) {
-        Column(
-            if (reader) Modifier.fillMaxSize().background(background).safeDrawingPadding()
-            else
-                Modifier.fillMaxWidth().clip(shape).background(background).border(1.dp, rule, shape)
-        ) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .background(rule.copy(alpha = .035f))
-                    .padding(start = 14.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BlockLabel(title, Modifier.weight(1f))
-                actions()
-                BlockButton(if (reader) BlockGlyph.Close else BlockGlyph.Full) { full = !reader }
-            }
-            Spacer(Modifier.fillMaxWidth().height(1.dp).background(rule))
-            body(reader) { full = true }
-        }
+    val open = { full = true }
+    Column(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.outlineVariant, shape)
+    ) {
+        BlockToolbar(title, false, open) { actions(false) }
+        body(false, open)
     }
-    Surface(false)
     if (full)
-        Dialog(
-            onDismissRequest = { full = false },
-            properties =
-                DialogProperties(
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false,
-                ),
-        ) {
-            Surface(true)
+        BlockReader(title, { full = false }, actions = { actions(true) }) {
+            body(true, open)
         }
 }

@@ -15,12 +15,58 @@ import kotlinx.coroutines.withContext
 
 internal class RichResources(app: Application, storage: Storage) {
     val cache = RichResourceCache(File(app.cacheDir, "rich-v1"), storage.cipher)
+    val readingPositions = FileReadingPositions()
     var link by mutableStateOf<RichLink?>(null)
     var refused by mutableStateOf(false)
 }
 
 internal val PaseoModel.richCwd
     get() = space?.cwd ?: agent?.cwd.orEmpty()
+
+internal fun RichTarget.withPreviewType(mime: String, fileName: String = ""): RichTarget {
+    // Metadata can only select a renderer. The original path, host and consent boundaries
+    // must survive even when an uploaded file was renamed to an opaque server-side ID.
+    if (kind == RichKind.BLOCKED || external || path.startsWith("data:", true)) return this
+    val type = mime.substringBefore(';').trim().lowercase()
+    val preview = when {
+        type.startsWith("video/") -> RichKind.VIDEO
+        type.startsWith("audio/") -> RichKind.AUDIO
+        type.startsWith("image/") -> RichKind.IMAGE
+        type == "application/pdf" -> RichKind.PDF
+        kind != RichKind.FILE || fileName.isBlank() -> return this
+        else -> {
+            val suffix = fileName.substringAfterLast('.', "")
+            if (suffix.isEmpty() || !suffix.all { it.isLetterOrDigit() }) return this
+            resolveRichTarget("file.$suffix", "").kind
+        }
+    }
+    return copy(kind = preview)
+}
+
+// Upload receipts and directory entries carry literal paths. Preserve percent signs and
+// hash characters before handing them to the same validator used for Markdown links.
+private fun String.escapeFilePath() = replace("%", "%25").replace("#", "%23")
+
+internal fun uploadedFileTarget(path: String, cwd: String, mime: String, name: String): RichTarget {
+    val literal = path.length <= 8192 && (path.startsWith('/') || path.getOrNull(1) == ':' ||
+        !path.substringBefore('/').contains(':'))
+    return resolveRichTarget(if (literal) path.escapeFilePath() else path, cwd)
+        .withPreviewType(mime, name)
+}
+
+// Directory entries are literal host paths, not Markdown. Never fetch a different path
+// after resolving escapes, line references, schemes or parent segments.
+internal fun workspaceMediaTarget(path: String, cwd: String, mime: String = ""): RichTarget? {
+    if (cwd.isBlank()) return null
+    val relative = workspacePath(path, cwd) ?: return null
+    val literal = relative.escapeFilePath()
+    val target = resolveRichTarget("./$literal", cwd).withPreviewType(mime)
+    if (target.external || target.outside || target.path != relative) return null
+    return when (target.kind) {
+        RichKind.IMAGE, RichKind.VIDEO, RichKind.AUDIO, RichKind.PDF -> target
+        else -> null
+    }
+}
 
 internal data class RichLink(
     val target: RichTarget,

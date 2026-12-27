@@ -148,6 +148,7 @@ internal fun Composer(
             m.error = ui("目标提供方暂不可用，请重新检测或取消切换")
             return
         }
+        Diagnostics.record(LogStep.Prepare, choice, files.size)
         val snapshot = editor.text
         val attached = files.toList()
         val outgoing = delivery.begin(choice, snapshot, attached, staged,
@@ -202,6 +203,7 @@ internal fun Composer(
                     }
                 }
             } catch (e: Exception) {
+                Diagnostics.record(LogStep.PrepareFailed, failure = e)
                 delivery.failed = true
                 throw e
             } finally {
@@ -738,16 +740,9 @@ fun Options(
 ) {
     Sheet(title, close) {
         if (items.isEmpty()) Hint(ui("当前提供方没有返回可选项"), Modifier.padding(20.dp))
-        items.forEach { opt ->
-            Line(
-                if (current == opt.id) I.CheckCircle else I.RadioButtonUnchecked,
-                opt.str("label", opt.id),
-                opt.str("description"),
-                color = if (current == opt.id) accent else ink,
-            ) {
-                close()
-                choose(opt.id)
-            }
+        ModelChoices(items, current) {
+            close()
+            choose(it)
         }
     }
 }
@@ -938,20 +933,23 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     when (menu) {
         "provider" ->
             Sheet(ui("提供方"), close) {
-                available.forEach { p ->
-                    Line(I.AutoAwesome, p.str("label", p.str("provider")), p.str("status")) {
-                        if (p.str("provider") != providerId)
-                            m.tabs.editDraft(tab.id, data.withDraftProfile(null, "").put("provider", p.str("provider")))
-                        close()
+                ChoiceGroup {
+                    available.forEach { p ->
+                        val id = p.str("provider")
+                        ChoiceRow(p.str("label", id), id == provider?.str("provider"), p.str("status")) {
+                            if (id != providerId)
+                                m.tabs.editDraft(tab.id, data.withDraftProfile(null, "").put("provider", id))
+                            close()
+                        }
                     }
                 }
-                Line(I.Refresh, ui("重新检测")) {
+                Line(I.Refresh, ui("重新检测"), end = {}) {
                     m.loadProviders(providerRoot)
                     close()
                 }
             }
         "model" ->
-            Options(ui("模型"), models, modelId, close) {
+            Options(ui("模型"), models, selectedModel?.id ?: modelId, close) {
                 update("model", it)
                 update("thinking", "")
             }

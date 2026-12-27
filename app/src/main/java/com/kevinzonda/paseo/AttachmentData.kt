@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -24,6 +25,22 @@ internal const val FILE_LIMIT = 6
 internal const val FILE_MIB = 1024 * 1024
 internal val imageMimes = setOf("image/jpeg", "image/png", "image/webp", "image/gif")
 internal const val RECENT_LIMIT = 180
+// A single structured sort direction only applies to the last column on Android.
+internal const val RECENT_SORT_ORDER = "date_added DESC, _id DESC"
+
+internal enum class GalleryAccess { None, Selected, Photos, Videos, Full }
+
+internal fun galleryAccess(images: Boolean, videos: Boolean, selected: Boolean) =
+    when {
+        images && videos -> GalleryAccess.Full
+        selected -> GalleryAccess.Selected
+        images -> GalleryAccess.Photos
+        videos -> GalleryAccess.Videos
+        else -> GalleryAccess.None
+    }
+
+internal fun pickerSlots(remaining: Int, selected: Int) =
+    (remaining - selected).coerceIn(0, FILE_LIMIT)
 
 internal fun String.safeAttachmentName() =
     substringAfterLast('/')
@@ -140,8 +157,18 @@ internal fun ContentResolver.describeAttachment(value: String): GalleryItem {
     return GalleryItem(value, name, mime, size)
 }
 
+// A null cursor is a provider failure. Only a successful query can report an empty library.
+internal fun loadRecentGallery(query: () -> List<GalleryItem>?): Result<List<GalleryItem>> =
+    try {
+        Result.success(checkNotNull(query()))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        Result.failure(failure)
+    }
+
 // Small, recent window for fast in-chat selection. The system picker exposes all albums.
-internal fun ContentResolver.recentAttachments(): List<GalleryItem> {
+internal fun ContentResolver.recentAttachments(): List<GalleryItem>? {
     val volume = MediaStore.VOLUME_EXTERNAL
     val projection = arrayOf("_id", "_display_name", "mime_type", "_size", "duration", "media_type")
     val query =
@@ -154,15 +181,12 @@ internal fun ContentResolver.recentAttachments(): List<GalleryItem> {
                     MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
                 ),
             )
-            putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf("date_added", "_id"))
-            putInt(
-                ContentResolver.QUERY_ARG_SORT_DIRECTION,
-                ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
-            )
+            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, RECENT_SORT_ORDER)
             putInt(ContentResolver.QUERY_ARG_LIMIT, RECENT_LIMIT)
         }
-    return buildList {
-        query(MediaStore.Files.getContentUri(volume), projection + "date_added", query, null)?.use {
+    val cursor = query(MediaStore.Files.getContentUri(volume), projection + "date_added", query, null) ?: return null
+    return cursor.use {
+        buildList {
             while (size < RECENT_LIMIT && it.moveToNext()) {
                 val video = it.getInt(5) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                 val uri =

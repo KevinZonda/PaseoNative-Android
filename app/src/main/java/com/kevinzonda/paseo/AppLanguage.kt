@@ -29,6 +29,7 @@ internal enum class AppLanguage(val tag: String) {
 class PaseoApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (!Process.isIsolated()) runCatching { Diagnostics.install(this) }
         updateLanguage(resources.configuration)
     }
 

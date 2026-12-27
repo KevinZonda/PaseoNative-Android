@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -22,11 +21,28 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
 
 @Composable
 fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit = { m.back() }) {
     val cwd = m.space?.cwd ?: m.agent?.cwd ?: return
+    key(m.active?.uid, m.workspaceId, cwd, previewPath) {
+        FilesContent(m, cwd, previewPath, onExit)
+    }
+}
+
+@Composable
+private fun WorkspaceFileMedia(m: PaseoModel, target: RichTarget) {
+    val label = target.path.substringAfterLast('/')
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+        if (target.kind == RichKind.IMAGE) RichImage(m, target, label)
+        else RichMedia(m, target, label, showDownload = false)
+    }
+}
+
+@Composable
+private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExit: () -> Unit) {
     var path by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath ?: ".") }
     var file by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath != null) }
     var version by remember { mutableIntStateOf(0) }
@@ -34,10 +50,13 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
     var oversized by remember(cwd) { mutableStateOf<String?>(null) }
     oversized?.let { DownloadInstead(m, cwd, it) { oversized = null } }
     var creating by remember { mutableStateOf("") }
-    var dirty by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf<FileDraft?>(null) }
+    val dirty = draft?.dirty == true
+    var saving by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     fun up() {
+        draft = null
         if (path == "." || previewPath != null) onExit()
         else {
             path = path.replace('\\', '/').substringBeforeLast('/', ".")
@@ -46,6 +65,7 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
         }
     }
     fun leave() {
+        if (saving) return
         if (dirty) discard = true else up()
     }
     val local = previewPath == null && path != "."
@@ -76,9 +96,16 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                 Action(I.CreateNewFolder, ui("新建文件夹")) { creating = "directory" }
                 Action(I.NoteAdd, ui("新建文件")) { creating = "file" }
                 Action(I.Refresh, ui("刷新")) { version++ }
-            } else if (!dirty) {
+            } else if (!dirty && m.daemon != null && !m.rich.refused) {
                 Action(I.Download, ui("下载文件")) { m.downloadFile(cwd, path) }
             }
+        }
+        // Both standalone browsing and command search enter here. Known media must
+        // go through the bounded authenticated binary transport before any text RPC.
+        val media = remember(cwd, path, file) { if (file) workspaceMediaTarget(path, cwd) else null }
+        if (media != null) {
+            WorkspaceFileMedia(m, media)
+            return@Column
         }
         Request(
             m,
@@ -106,37 +133,33 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
             },
         ) { result ->
             if (!file) {
-                val list =
-                    result
-                        .obj("directory")
-                        .rows("entries")
-                        .filter { it.str("name").contains(search, true) }
-                        .sortedWith(
-                            compareBy<Json> { it.str("kind") != "directory" }
-                                .thenBy { it.str("name").lowercase() }
-                        )
+                val entries = remember(result, cwd, path) {
+                    normalizeEntries(result.obj("directory").rows("entries"), cwd, path)
+                        .sortedWith(compareBy<ExplorerEntry> { !it.directory }.thenBy { it.name.lowercase() })
+                }
+                val list = entries.filter { it.name.contains(search, true) }
                 SearchField(search, ui("筛选当前目录")) { search = it }
                 LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
-                    items(list, key = { it.str("path") }) { entry ->
-                        val folder = entry.str("kind") == "directory"
+                    items(list, key = { it.path }) { entry ->
+                        val folder = entry.directory
                         Line(
                             if (folder) I.Folder else I.Description,
-                            entry.str("name"),
+                            entry.name,
                             color = if (folder) accent else ink,
                             end = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (!folder) Hint(sizeLabel(entry.optLong("size")))
-                                    Action(I.MoreHoriz, ui("文件操作"), Modifier.size(35.dp), muted) {
-                                        target = entry
+                                    if (!folder) Hint(sizeLabel(entry.size))
+                                    Action(I.MoreHoriz, ui("文件操作"), Modifier.size(44.dp), muted) {
+                                        target = entry.asJson()
                                     }
                                 }
                             },
                         ) {
-                            if (!folder && exceedsPreview(entry.optLong("size"))) {
-                                oversized = entry.getString("path")
+                            if (!folder && exceedsPreview(entry.size)) {
+                                oversized = entry.path
                             } else {
                                 file = !folder
-                                path = entry.getString("path")
+                                path = entry.path
                                 search = ""
                             }
                         }
@@ -151,108 +174,97 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
                     }
                     return@Request
                 }
+                val typed = remember(data) { workspaceMediaTarget(path, cwd, data.str("mimeType")) }
+                if (typed != null) {
+                    WorkspaceFileMedia(m, typed)
+                    return@Request
+                }
                 when (data.str("kind")) {
                     "text" -> {
                         val text = data.optString("content", "")
-                        var editing by remember(data) { mutableStateOf(false) }
-                        var content by remember(data) { mutableStateOf(text) }
+                        val lines = remember(text) { BlockLines(text, splitLong = true) }
+                        val position = rememberFilePosition(m, path, 0, lines.count)
+                        var numbers by rememberSaveable { mutableStateOf(true) }
                         var save by remember { mutableStateOf(false) }
-                        val clip = LocalClipboardManager.current
+                        var cancel by remember { mutableStateOf(false) }
+                        val editing = draft
+                        val canEdit = !data.isNull("content") && !data.optBoolean("truncated") &&
+                            text.length < 400000 && data.str("modifiedAt").isNotEmpty()
                         Row(
-                            Modifier.padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+                                .clip(CouiShape(22.dp)).background(palette.surface)
+                                .padding(start = 14.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Hint(sizeLabel(data.optLong("size")), Modifier.weight(1f))
-                            Action(I.ContentCopy, ui("复制")) {
-                                clip.setText(AnnotatedString(content))
-                                m.error = ui("已复制")
-                            }
-                            if (
-                                !editing &&
-                                    !data.isNull("content") &&
-                                    !data.optBoolean("truncated") &&
-                                    text.length < 400000 &&
-                                    data.str("modifiedAt").isNotEmpty()
-                            )
-                                Action(I.Edit, ui("编辑文件")) { editing = true }
-                            if (editing)
-                                LinkButton(
-                                    enabled = dirty && m.daemon != null,
-                                    onClick = { save = true },
-                                ) {
-                                    Text(ui("保存"))
-                                }
-                        }
-                        if (editing) {
-                            val panelEditor = LocalPanelEditor.current
-                            DisposableEffect(panelEditor) {
-                                panelEditor?.value = true
-                                onDispose { panelEditor?.value = false }
-                            }
-                            BasicTextField(
-                                content,
-                                {
-                                    content = it
-                                    dirty = it != text
+                            Text(
+                                when {
+                                    saving -> ui("正在保存…")
+                                    dirty -> ui("未保存")
+                                    editing != null -> ui("编辑文件")
+                                    else -> sizeLabel(data.optLong("size"))
                                 },
-                                Modifier.fillMaxSize().background(palette.surface).padding(14.dp),
-                                textStyle =
-                                    TextStyle(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 14.sp,
-                                        color = ink,
-                                    ),
-                                cursorBrush = SolidColor(accent),
+                                Modifier.weight(1f), color = if (dirty) accent else muted,
+                                fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
+                            CopyFileText(text, editing)
+                            if (editing == null) {
+                                if (canEdit) Action(I.Edit, ui("编辑文件"), tint = accent) {
+                                    val row = position.firstVisibleItemIndex.coerceIn(0, lines.count - 1)
+                                    draft = FileDraft(text, lines.start(row))
+                                }
+                            } else if (!saving) {
+                                Action(I.Close, ui("取消")) {
+                                    if (dirty) cancel = true else draft = null
+                                }
+                                LinkButton(
+                                    enabled = dirty && m.daemon != null && !m.rich.refused,
+                                    onClick = { save = true },
+                                ) { Text(ui("保存")) }
+                            }
+                        }
+                        if (editing == null) {
+                            if (data.optBoolean("truncated")) Hint(ui("文件较大，仅显示部分内容。"))
+                            FileTextReader(
+                                position, lines.count, Modifier.fillMaxSize().background(palette.surface),
+                                numbers = numbers, lineNumber = lines::lineNumber, line = lines::text,
                             )
                         } else {
-                            if (data.optBoolean("truncated")) Hint(ui("文件较大，仅显示部分内容。"))
-                            val lines = remember(text) { text.lines() }
-                            SelectionContainer {
-                                LazyColumn(
-                                    Modifier.fillMaxSize()
-                                        .background(palette.surface)
-                                        .padding(horizontal = 10.dp)
-                                ) {
-                                    itemsIndexed(lines) { i, line ->
-                                        Row {
-                                            Text(
-                                                (i + 1).toString(),
-                                                Modifier.width(41.dp),
-                                                color = muted,
-                                                fontSize = 12.sp,
-                                                fontFamily = FontFamily.Monospace,
+                            FileTextEditor(editing, numbers, saving)
+                            if (cancel)
+                                Confirm(ui("放弃未保存的修改？"), path, { cancel = false }, ui("放弃"),
+                                    dangerous = true) { draft = null }
+                            if (save)
+                                Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
+                                    val client = m.daemon
+                                    if (client == null || m.rich.refused || client.host.uid != m.active?.uid ||
+                                        m.richCwd != cwd) {
+                                        m.error = ui("请先连接并授权当前主机")
+                                        return@Confirm
+                                    }
+                                    val content = editing.field.text.toString()
+                                    val destination = path
+                                    saving = true
+                                    m.act {
+                                        try {
+                                            client.rpc(
+                                                "fs.file.write.request",
+                                                json(
+                                                    "cwd" to cwd,
+                                                    "path" to destination,
+                                                    "content" to content,
+                                                    "expectedModifiedAt" to data.str("modifiedAt"),
+                                                    "expectedRevision" to data.str("revision").ifBlank { null },
+                                                ),
                                             )
-                                            Text(
-                                                line,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 13.sp,
-                                                lineHeight = 19.sp,
-                                            )
+                                            draft = null
+                                            version++
+                                        } finally {
+                                            saving = false
                                         }
                                     }
                                 }
-                            }
                         }
-                        if (save)
-                            Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
-                                m.act {
-                                    m.client()
-                                        .rpc(
-                                            "fs.file.write.request",
-                                            json(
-                                                "cwd" to cwd,
-                                                "path" to path,
-                                                "content" to content,
-                                                "expectedModifiedAt" to data.str("modifiedAt"),
-                                                "expectedRevision" to
-                                                    data.str("revision").ifBlank { null },
-                                            ),
-                                        )
-                                    editing = false
-                                    dirty = false
-                                    version++
-                                }
-                            }
                     }
                     "image" -> {
                         val bmp = remember(data) { decodePreview(data) }
@@ -269,10 +281,15 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
     }
     if (creating.isNotEmpty()) CreateEntry(m, cwd, path, creating, { creating = "" }) { version++ }
     if (discard)
-        Confirm(ui("放弃未保存的修改？"), path, { discard = false }, ui("放弃")) {
-            dirty = false
+        Confirm(ui("放弃未保存的修改？"), path, { discard = false }, ui("放弃"), dangerous = true) {
             up()
         }
+}
+
+@Composable
+private fun CopyFileText(text: String, draft: FileDraft?) {
+    val copy = rememberBlockCopy(draft?.field?.text?.toString() ?: text)
+    Action(I.ContentCopy, ui("复制")) { copy(BlockCopyFormat.Markdown) }
 }
 
 @Composable
@@ -304,7 +321,7 @@ internal fun FileOperations(
     when (op) {
         "rename" -> Prompt(ui("重命名"), name, close = close) { apply("rename", it) }
         "delete" ->
-            Confirm(ui("删除主机上的文件或目录？"), ui("此操作会删除 ") + selectedPath + ui(" 及其内容，无法在这里撤销。"), close, ui("删除")) {
+            Confirm(ui("删除主机上的文件或目录？"), ui("此操作会删除 ") + selectedPath + ui(" 及其内容，无法在这里撤销。"), close, ui("删除"), dangerous = true) {
                 apply("delete")
             }
         else ->
@@ -505,7 +522,6 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
 
 @Composable
 private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () -> Unit) {
-    val handler = LocalUriHandler.current
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var base by remember { mutableStateOf("") }
@@ -525,8 +541,7 @@ private fun PullRequest(m: PaseoModel, cwd: String, version: Int, refresh: () ->
                     )
                     Line(I.OpenInNew, ui("在浏览器中打开"), status.str("url")) {
                         val url = status.str("url")
-                        if (url.startsWith("https://"))
-                            runCatching { handler.openUri(url) }.onFailure { m.error = ui("无法打开链接") }
+                        if (url.startsWith("https://")) openRichLink(m, url)
                     }
                 }
                 Section(ui("检查 · ") + status.str("checksStatus", status.str("mergeable")))

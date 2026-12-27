@@ -3,12 +3,16 @@ package com.kevinzonda.paseo
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.itos.coui.shape.CouiShape
 import org.json.JSONArray
 
 private fun PaseoModel.reviewKey(mode: String) =
@@ -41,8 +45,11 @@ internal fun ReviewFiles(
     var localOpen by remember(scope) { mutableStateOf(setOfNotNull(files.firstOrNull()?.str("path"))) }
     val open = if (position == null) localOpen else
         position.openChanges ?: setOfNotNull(files.singleOrNull()?.str("path"))
-    val expanded = remember(files, open) {
-        files.filter { it.str("path") in open }.associateWith { reviewHunks(it).flatten() }
+    // Keep one horizontal position per file, even when rows are recycled or a sibling opens.
+    val diffs = remember(scope, files) {
+        files.associateWith { file ->
+            lazy(LazyThreadSafetyMode.NONE) { ReviewDiff(reviewHunks(file).flatten()) }
+        }
     }
     if (locked && drawerList != null) BusyLine(Modifier.fillMaxWidth())
     if (comments.isNotEmpty())
@@ -67,15 +74,24 @@ internal fun ReviewFiles(
         if (files.isEmpty()) item { Empty(I.DoneAll, ui("没有改动")) }
         files.forEach { file ->
             val path = file.str("path")
-            val lines = expanded[file]
+            val diff = if (path in open) diffs.getValue(file).value else null
+            val hasLines = !diff?.lines.isNullOrEmpty()
             item("file:$path") {
-                Panel(Modifier.navigationRow(this).padding(top = 7.dp)) {
+                val shape = if (hasLines) reviewTop else CouiShape(18.dp)
+                Column(
+                    Modifier.navigationRow(this).padding(top = 10.dp)
+                        .fillMaxWidth().clip(shape).background(palette.surface),
+                ) {
                     Line(
-                        if (lines != null) I.ExpandMore else I.ChevronRight,
+                        if (diff != null) I.ExpandMore else I.ChevronRight,
                         path,
                         file.str("oldPath").let { if (it.isEmpty()) "" else ui("原路径 · {0}", it) },
                         end = {
-                            Tag(gitLineCounts(file), green)
+                            Text(
+                                "+${displayCount(file.optLong("additions"))}",
+                                Modifier.padding(horizontal = 6.dp), color = green, fontSize = 13.sp,
+                            )
+                            Text("−${displayCount(file.optLong("deletions"))}", color = palette.error, fontSize = 13.sp)
                             if (!locked && discardPaths(m.info, mode, file) != null)
                                 Action(I.Undo, ui("放弃 {0} 的改动", path), tint = palette.error) {
                                     discard = file
@@ -85,7 +101,9 @@ internal fun ReviewFiles(
                         val updated = if (path in open) open - path else open + path
                         if (position != null) position.openChanges = updated else localOpen = updated
                     }
-                    if (lines != null && lines.isEmpty())
+                    if (hasLines)
+                        Spacer(Modifier.fillMaxWidth().height(1.dp).background(palette.outlineVariant))
+                    else if (diff != null)
                         Hint(
                             when (file.str("status")) {
                                 "binary" -> ui("二进制文件")
@@ -96,10 +114,8 @@ internal fun ReviewFiles(
                         )
                 }
             }
-            if (lines != null) {
-                itemsIndexed(lines, key = { index, _ -> "row:$index:$path" }) { _, line ->
-                    ReviewRow(line, comments[line], canReview) { editor = line }
-                }
+            if (diff != null) {
+                reviewRows(diff, comments, canReview) { editor = it }
             }
         }
     }
@@ -185,6 +201,7 @@ internal fun ReviewFiles(
                 ui("\n\n将移除暂存和未暂存的改动，新增文件会被删除。此操作无法撤销。"),
             { discard = null },
             ui("放弃改动"),
+            dangerous = true,
         ) {
             fun current() = m.daemon === client && scope == m.reviewKey(mode)
             if (!current() || scope.owner in m.explorer.gitWrites) return@Confirm
@@ -206,37 +223,81 @@ internal fun ReviewFiles(
     }
 }
 
+private val reviewTop = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+private val reviewBottom = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
+
+internal class ReviewDiff(val lines: List<ReviewLine>) {
+    val horizontal = ScrollState(0)
+    val digits = maxOf(3, (lines.maxOfOrNull { it.number ?: 0 } ?: 0).toString().length)
+    val columns = lines.maxOfOrNull { blockUnits(it.content) } ?: 0
+}
+
+internal fun LazyListScope.reviewRows(
+    diff: ReviewDiff,
+    comments: Map<ReviewLine, ReviewComment>,
+    enabled: Boolean,
+    edit: (ReviewLine) -> Unit,
+) {
+    itemsIndexed(diff.lines, key = { index, line -> "row:$index:${line.path}" }) { index, line ->
+        ReviewRow(diff, line, comments[line], enabled, index == diff.lines.lastIndex) { edit(line) }
+    }
+}
+
 @Composable
-private fun LazyItemScope.ReviewRow(line: ReviewLine, comment: ReviewComment?, enabled: Boolean, edit: () -> Unit) {
+private fun LazyItemScope.ReviewRow(
+    diff: ReviewDiff,
+    line: ReviewLine,
+    comment: ReviewComment?,
+    enabled: Boolean,
+    last: Boolean,
+    edit: () -> Unit,
+) {
     val (marker, tint) = when (line.type) {
         "add" -> "+" to green
         "remove" -> "−" to palette.error
         "context" -> " " to ink
-        else -> "" to muted
+        else -> " " to muted
     }
     val number = line.number
-    val bg = if (line.type == "context") palette.surface else tint.copy(alpha = .08f)
+    // All lazy rows must report the same scroll bounds, including short and unnumbered lines.
+    // Soft-wrap exceptional minified lines before exceeding Android's layout/texture limits.
+    val width = with(LocalDensity.current) {
+        ((diff.columns * .63f * 12.sp.toPx()) + 12.dp.toPx()).coerceAtMost(8192f).toDp()
+    }
+    val gutter = with(LocalDensity.current) { 12.sp.toDp() * (.63f * (diff.digits + 3)) + 2.dp }
+    val bg = when (line.type) {
+        "context" -> palette.surface
+        "header" -> palette.surfaceVariant
+        else -> tint.copy(alpha = .09f)
+    }
     Column(
-        Modifier.navigationRow(this).fillMaxWidth().background(bg)
+        Modifier.navigationRow(this).fillMaxWidth()
+            .then(if (last) Modifier.clip(reviewBottom) else Modifier)
+            .background(palette.surface).background(bg)
             .clickable(enabled && number != null, onClickLabel = ui("评论此行"), onClick = edit)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(start = 9.dp, end = 9.dp, top = 4.dp, bottom = if (last) 11.dp else 4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (number != null)
-                Text(
-                    number.toString().padStart(3) + " $marker ",
-                    color = tint,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                )
-            SelectionContainer(Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                number?.toString().orEmpty().padStart(diff.digits) + " $marker ",
+                Modifier.width(gutter),
+                color = if (line.type == "context") muted else tint,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+                letterSpacing = 0.sp,
+            )
+            SelectionContainer(
+                Modifier.weight(1f).keepPanelStill()
+                    .horizontalScroll(diff.horizontal, overscrollEffect = null).width(width),
+            ) {
                 Text(
                     line.content,
-                    Modifier.keepPanelStill().horizontalScroll(rememberScrollState()),
                     color = tint,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
+                    letterSpacing = 0.sp,
                 )
             }
         }

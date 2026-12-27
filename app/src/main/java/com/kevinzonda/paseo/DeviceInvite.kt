@@ -6,20 +6,30 @@ import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.os.PersistableBundle
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.itos.coui.shape.CouiShape
 import java.net.URI
 import java.net.URLEncoder
 import java.time.Instant
@@ -76,36 +86,64 @@ private fun inviteQr(link: String): Bitmap {
 @Composable
 internal fun ShareDeviceInvite(invite: DeviceInvite, close: () -> Unit) {
     val context = LocalContext.current
-    val qr by produceState<Bitmap?>(null, invite) {
-        value = withContext(Dispatchers.Default) { runCatching { inviteQr(invite.link) }.getOrNull() }
+    val qr by key(invite) {
+        produceState<Result<Bitmap>?>(null) {
+            value = withContext(Dispatchers.Default) { runCatching { inviteQr(invite.link) } }
+        }
     }
     var message by remember(invite) { mutableStateOf("") }
-    Dialog(close, DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        Panel {
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        BoxWithConstraints(Modifier.safeDrawingPadding().padding(12.dp)) {
+            val wide = maxWidth >= 560.dp && maxHeight < 600.dp && qr?.isFailure != true
+            val edge = (maxHeight - 90.dp).coerceIn(120.dp, 288.dp)
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.widthIn(max = if (wide) 680.dp else 420.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(ui("一次性邀请 · {0} 到期", stamp(invite.expiry.toString())))
-                qr?.let { Image(it.asImageBitmap(), ui("邀请二维码"), Modifier.fillMaxWidth().aspectRatio(1f)) }
-                Hint(ui("仅交给受信任的人。可在添加主机时扫码或粘贴链接。关闭后无法再次查看，未使用的邀请仍可撤销。"))
-                if (invite.link.startsWith("tcp:") && !invite.link.contains("?ssl=true&"))
-                    Text(ui("此直连地址不加密，请仅在受信任的网络中使用。"), color = palette.error)
-                if (message.isNotBlank()) Hint(message)
-                Cta(ui("复制邀请链接")) {
-                    if (Instant.now() >= invite.expiry) close()
-                    else message = runCatching {
-                        val clip = ClipData.newPlainText("Paseo", invite.link)
-                        clip.description.extras = PersistableBundle().apply {
-                            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                PairingToolbar(ui("邀请二维码"), close)
+                Panel(Modifier.weight(1f, fill = false)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (wide) InviteCode(qr?.getOrNull(), Modifier.size(edge))
+                        Column(
+                            Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(ui("一次性邀请 · {0} 到期", stamp(invite.expiry.toString())),
+                                fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                            if (!wide && qr?.isFailure != true)
+                                InviteCode(qr?.getOrNull(), Modifier.widthIn(max = edge).fillMaxWidth().aspectRatio(1f))
+                            Hint(ui("仅交给受信任的人。可在添加主机时扫码或粘贴链接。关闭后无法再次查看，未使用的邀请仍可撤销。"))
+                            if (invite.link.startsWith("tcp:") && !invite.link.contains("?ssl=true&"))
+                                Text(ui("此直连地址不加密，请仅在受信任的网络中使用。"),
+                                    color = palette.error, fontSize = 13.sp, lineHeight = 19.sp)
+                            if (message.isNotBlank()) Hint(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            Cta(ui("复制邀请链接")) {
+                                if (Instant.now() >= invite.expiry) close()
+                                else message = runCatching {
+                                    val clip = ClipData.newPlainText("Paseo", invite.link)
+                                    clip.description.extras = PersistableBundle().apply {
+                                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                    }
+                                    checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+                                    ui("已复制。分享后请清空剪贴板。")
+                                }.getOrDefault(ui("复制失败，请扫码。"))
+                            }
                         }
-                        checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
-                        ui("已复制。分享后请清空剪贴板。")
-                    }.getOrDefault(ui("复制失败，请扫码。"))
+                    }
                 }
-                LinkButton(onClick = close) { Text(ui("关闭")) }
             }
         }
+    }
+}
+
+@Composable
+private fun InviteCode(bitmap: Bitmap?, modifier: Modifier) {
+    Box(modifier.clip(CouiShape(16.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+        if (bitmap == null) Spinner(Modifier.size(26.dp))
+        else Image(bitmap.asImageBitmap(), ui("邀请二维码"), Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
     }
 }

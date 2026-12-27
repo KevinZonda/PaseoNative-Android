@@ -15,6 +15,12 @@
 
 配对链接可能包含一次性邀请码或密码，请勿公开分享。中继使用 protected 模式，支持 v2 和 v3 配对信息，不回退到旧版加密协议。明文 ws 仅宜在受信任的隔离网络内使用。已保存的主机、设备签名私钥与消息草稿使用 Android Keystore 管理的 AES-GCM 密钥加密。移除主机会删除该主机在本设备上的配置和草稿。
 
+## 0.30.0 本地诊断和媒体预览
+
+- 设置 → 关于 → 诊断。默认以固定字段记录生命周期、连接、发送和队列状态。仅保存在本机，随时可关闭、清除或手动导出。事件日志按两段各约 64 KiB 轮换，显示和导出最近 300 条事件，另外保留最近 6 份 JVM 未捕获异常堆栈。系统退出摘要来自 Android，应用更新和正常退出也会出现在这里。
+- 日志省略聊天正文、附件名、主机地址、密钥和异常原文。手动导出的文本含时间、进程号、设备系统 API 级别和堆栈，分享前请检查。清除只删除应用自己的记录，旧的系统记录会在应用中隐藏。
+- 最近项目按入库时间倒序，区分有限授权和查询失败。改进视频播放、文件预览、代码和图表阅读、Git 横向审阅、终端快捷键、选择与审批界面。
+
 ## 0.29.0 界面动效与布局衔接
 
 - 侧栏会话、工作区、文件树和 Git 审阅列表按稳定条目平移。附件、输入框、队列及任务胶囊随内容变化调整尺寸。
@@ -220,7 +226,7 @@
 .\gradlew.bat :app:assembleRelease "-PsigningFile=$env:USERPROFILE/.android/paseo-native/signing.properties"
 ```
 
-`signing.properties` 需要包含 `storeFile`、`keyAlias`、`storePassword`、`keyPassword`。密钥库路径相对于该配置文件。自行创建签名时请将密钥库和配置一起保存在安全位置，后续覆盖升级必须沿用原签名。
+`signing.properties` 需要包含 `storeFile`、`keyAlias`、`storePassword`、`keyPassword`。密钥库路径相对于该配置文件。自行创建签名时请将密钥库和配置一起保存在安全位置，后续覆盖升级必须沿用原签名。发布后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 一起私下保存，供 R8 Retrace 还原异常堆栈。
 
 ## 复现集成测试
 

@@ -2,23 +2,13 @@ package com.kevinzonda.paseo
 
 import android.annotation.SuppressLint
 import android.webkit.*
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.input.*
-import androidx.compose.ui.text.style.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
@@ -138,6 +128,7 @@ fun TerminalScreen(m: PaseoModel) {
             ui("将中止 ") + selected.title + ui(" 中正在运行的进程。仅关闭标签可保留进程。"),
             { kill = false },
             ui("结束进程"),
+            dangerous = true,
         ) {
             m.act {
                 val reply = c.rpc("kill_terminal_request", json("terminalId" to current))
@@ -170,23 +161,24 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
     var attached by remember { mutableStateOf(false) }
     val command = m.tabs.command(id)
     var commandMode by remember { mutableStateOf(true) }
-    var control by remember { mutableStateOf(false) }
+    var control by remember { mutableStateOf(TerminalControl.Off) }
     var failure by remember { mutableStateOf("") }
-    fun input(message: Json) {
-        if (m.page != Page.Terminal || c !== m.daemon || id != m.tabs.terminalId) return
-        try {
+    fun input(message: Json): Boolean {
+        if (m.page != Page.Terminal || c !== m.daemon || id != m.tabs.terminalId || m.tabs.ended(id))
+            return false
+        return try {
             c.send("terminal_input", json("terminalId" to id, "message" to message))
+            true
         } catch (e: Exception) {
             m.report(e)
+            false
         }
     }
-    fun send(s: String) {
-        if (!attached || s.isEmpty()) return
-        val data =
-            if (control && s.length == 1) (s[0].uppercaseChar().code and 31).toChar().toString()
-            else s
-        control = false
-        input(json("type" to "input", "data" to data))
+    fun send(s: String): Boolean {
+        if (!attached || s.isEmpty()) return false
+        val sent = input(json("type" to "input", "data" to control.encode(s)))
+        if (sent) control = control.afterKey()
+        return sent
     }
     LaunchedEffect(size, attached) {
         val (cols, rows) = size ?: return@LaunchedEffect
@@ -236,14 +228,12 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             attached = true
             awaitCancellation()
         } catch (e: Exception) {
-            if (e !is CancellationException) failure = e.message ?: ui("无法连接终端")
+            if (e !is CancellationException) failure = e.message.orEmpty().ifBlank { ui("无法连接终端") }
         } finally {
             if (m.terminalSink === sink) m.terminalSink = null
             c.release(subscription)
         }
     }
-    if (failure.isNotEmpty()) Line(I.ErrorOutline, ui("重新连接终端"), failure) { exit() }
-    if (!attached && failure.isEmpty()) BusyLine(Modifier.fillMaxWidth())
     AndroidView(
         modifier = Modifier.fillMaxWidth().weight(1f).background(Color(0xff101216)).padding(7.dp),
         factory = { ctx ->
@@ -325,57 +315,61 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             it.destroy()
         },
     )
+    if (!attached) {
+        if (failure.isNotEmpty())
+            Line(
+                I.CloudOff, ui("终端已断开"), failure, color = palette.error,
+                end = { Action(I.Refresh, ui("重新连接终端"), click = exit) },
+                click = exit,
+            )
+        else Row(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Hint(ui("正在连接"))
+        }
+        return
+    }
     if (commandMode)
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Field(command, ui("命令"), Modifier.weight(1f)) {
                 if (m.daemon === c && m.tabs.terminalId == id) m.tabs.command(id, it)
             }
-            Action(I.Send, ui("发送命令")) {
-                if (attached && command.isNotEmpty() && m.daemon === c && m.tabs.terminalId == id) {
-                    send(command + "\r")
-                    m.tabs.command(id, "")
-                }
-            }
-        }
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(7.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        listOf(
-                ui("命令") to "",
-                "Ctrl" to "",
-                "Esc" to "\u001b",
-                "Tab" to "\t",
-                "↑" to "\u001b[A",
-                "↓" to "\u001b[B",
-                "←" to "\u001b[D",
-                "→" to "\u001b[C",
-                "^C" to "\u0003",
-                "↵" to "\r",
-            )
-            .forEach { (label, value) ->
-                Text(
-                    label,
-                    Modifier.background(
-                            if ((label == "Ctrl" && control) || (label == ui("命令") && commandMode))
-                                palette.primaryContainer
-                            else palette.surface,
-                            RoundedCornerShape(11.dp),
-                        )
-                        .clickable {
-                            when (label) {
-                                ui("命令") -> commandMode = !commandMode
-                                "Ctrl" -> control = !control
-                                else -> send(value)
-                            }
-                        }
-                        .padding(14.dp, 11.dp),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 15.sp,
+            val canSend = command.isNotEmpty()
+            Box(
+                Modifier.size(44.dp).semantics {
+                    role = Role.Button
+                    if (!canSend) disabled()
+                }.then(if (canSend) Modifier.tactile {
+                    if (m.tabs.command(id) == command && send(command + "\r")) m.tabs.command(id, "")
+                } else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    I.Send, ui("发送命令"), Modifier.size(21.dp),
+                    tint = if (canSend) accent else muted.copy(alpha = .45f),
                 )
             }
-    }
+        }
+    TerminalToolbar(
+        commandMode = commandMode,
+        toggleCommand = { commandMode = !commandMode },
+        control = control,
+        setControl = {
+            control = it
+            if (it != TerminalControl.Off) {
+                // Send the next keystroke to xterm even when the command draft had focus.
+                web?.apply {
+                    requestFocus()
+                    evaluateJavascript("term.focus()", null)
+                }
+            }
+        },
+        send = { send(it) },
+    )
 }

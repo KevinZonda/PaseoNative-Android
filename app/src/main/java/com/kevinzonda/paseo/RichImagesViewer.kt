@@ -7,7 +7,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
@@ -16,11 +15,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.window.*
-import com.itos.coui.shape.CouiShape
 import kotlin.math.min
 import kotlinx.coroutines.*
 
@@ -30,6 +25,9 @@ internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.
             viewport.width == 0 ||
                 viewport.height == 0 ||
                 ratio <= 0f ||
+                !ratio.isFinite() ||
+                !focus.isFinite ||
+                !pan.isFinite ||
                 !zoom.isFinite() ||
                 zoom <= 0f
         )
@@ -54,103 +52,83 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
     val pager = rememberPagerState(initialPage = start, pageCount = { tiles.size })
     val selected = tiles[pager.currentPage]
     var chrome by remember { mutableStateOf(true) }
-    Dialog(
-        onDismissRequest = close,
-        properties =
-            DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false,
-            ),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
-                val tile = tiles[index]
-                tile.FetchViewerPage(m, index)
-                ZoomPage(tile) { chrome = !chrome }
+    MediaPreviewDialog(close) {
+        HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
+            val tile = tiles[index]
+            tile.FetchViewerPage(m, index)
+            key(tile.revision) {
+                ZoomableImage({ chrome = !chrome }) { modifier, onRatio ->
+                    RichImageContent(tile, true, modifier, onRatio = onRatio)
+                }
             }
-            if (chrome) {
-                Row(
-                    Modifier.align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Black.copy(.85f), Color.Transparent)
-                            )
-                        )
+        }
+        if (chrome) {
+            MediaPreviewHeader(
+                selected.title,
+                close,
+                if (tiles.size > 1) "${pager.currentPage + 1} / ${tiles.size}" else null,
+            )
+            val file = selected.file
+            if (file != null && selected.decoded && !pager.isScrollInProgress) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
                             )
                         )
-                        .padding(8.dp, 6.dp, 8.dp, 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(bottom = 18.dp)
                 ) {
-                    Action(I.Close, ui("关闭"), tint = Color.White, click = close)
-                    BasicText(
-                        selected.title,
-                        Modifier.weight(1f).padding(horizontal = 8.dp),
-                        style = TextStyle(color = Color.White, fontSize = 15.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (tiles.size > 1)
-                        BasicText(
-                            (pager.currentPage + 1).toString() + " / " + tiles.size,
-                            Modifier.padding(end = 12.dp),
-                            style = TextStyle(color = Color.White, fontSize = 14.sp),
-                        )
-                }
-                val file = selected.file
-                if (file != null && selected.decoded && !pager.isScrollInProgress) {
-                    Box(
-                        Modifier.align(Alignment.BottomCenter)
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                                )
-                            )
-                            .padding(bottom = 18.dp)
-                    ) {
-                        key(file) { ImageActions(file) }
-                    }
+                    key(file) { ImageActions(file) }
                 }
             }
         }
     }
 }
 
+// Each page reports its own decoded aspect ratio. Never use a grid thumbnail's load state
+// to start handling gestures while the full-size image is still loading or needs consent.
 @Composable
-private fun ZoomPage(tile: ImageTile, toggle: () -> Unit) {
+internal fun ZoomableImage(
+    toggle: () -> Unit,
+    content: @Composable (Modifier, (Float) -> Unit) -> Unit,
+) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var ratio by remember { mutableFloatStateOf(1f) }
-    var zoom by remember(viewport, tile.revision) { mutableStateOf(RichZoom()) }
+    var ratio by remember { mutableFloatStateOf(0f) }
+    var zoom by remember(viewport) { mutableStateOf(RichZoom()) }
+    val onToggle by rememberUpdatedState(toggle)
     Box(
         Modifier.fillMaxSize()
             .clipToBounds()
             .onSizeChanged { viewport = it }
-            .pointerInput(viewport, tile.revision) {
+            .pointerInput(viewport) {
                 detectTapGestures(
-                    onTap = { toggle() },
+                    onTap = { onToggle() },
                     onDoubleTap = { focus ->
-                        if (tile.decoded)
+                        if (ratio > 0f)
                             zoom =
                                 if (zoom.scale > 1f) RichZoom()
                                 else zoom.move(viewport, ratio, focus, 2.5f, Offset.Zero)
                     },
                 )
             }
-            .pointerInput(viewport, tile.revision) {
+            .pointerInput(viewport) {
                 // A single unzoomed pointer belongs to HorizontalPager. Consume pinches and panning
                 // before the pager can start a fling, including the last finger after a pinch.
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
                     var pinching = false
+                    var dragging = false
                     do {
                         val event = awaitPointerEvent()
                         if (event.changes.count { it.pressed } >= 2) pinching = true
+                        if (zoom.scale > 1f && !dragging)
+                            dragging = event.changes.any {
+                                (it.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            }
                         if (
-                            tile.decoded &&
-                                (pinching || zoom.scale > 1f) &&
+                            ratio > 0f &&
+                                (pinching || dragging) &&
                                 event.changes.any { it.positionChanged() }
                         ) {
                             val focus = event.calculateCentroid(useCurrent = false)
@@ -170,9 +148,7 @@ private fun ZoomPage(tile: ImageTile, toggle: () -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        RichImageContent(
-            tile,
-            true,
+        content(
             Modifier.fillMaxSize().graphicsLayer {
                 scaleX = zoom.scale
                 scaleY = zoom.scale
@@ -210,10 +186,9 @@ private fun ImageActions(file: RichImageFile) {
                 }
         }
     Row(
-        Modifier.background(Color(0xD5323232), CouiShape(28.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.previewPill().padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Action(I.Download, ui("保存原图"), tint = Color.White) {
             runCatching { save.launch(file.name) }.onFailure { notify(ui("无法打开保存位置")) }

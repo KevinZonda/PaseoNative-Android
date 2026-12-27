@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,7 +25,7 @@ internal fun ScheduleEditor(
     val create = original == null
     val project = form.project
     Sheet(if (create) ui("新建计划任务") else ui("编辑计划任务"), close) {
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Hint(ui("主机 · ") + daemon.host.name)
             if (saving) {
                 BusyLine(Modifier.fillMaxWidth())
@@ -90,7 +89,7 @@ internal fun ScheduleEditor(
                 val target = m.agents.find { it.id == form.agentId }
                 if (create) {
                     if (m.agents.isEmpty()) Hint(ui("暂无可选会话，可切换到项目新会话"))
-                    else ScheduleChoice(ui("会话"), form.agentId, m.agents.map { it.id to it.title }) {
+                    else OptionPicker(ui("会话"), form.agentId, m.agents.map { PickerOption(it.id, it.title) }, inset = 0.dp) {
                         form = form.copy(agentId = it)
                     }
                 } else Line(I.ChatBubbleOutline, target?.title ?: form.agentId, ui("会话目标不可更换"))
@@ -135,10 +134,10 @@ private fun ProjectOptions(
         val roots = scheduleRoots(data.rows("projects"))
         val options = roots.map {
             val path = it.str("projectRootPath").trim()
-            path to (it.str("projectCustomName", it.str("projectDisplayName")) + "\n" + path)
+            PickerOption(path, it.str("projectCustomName", it.str("projectDisplayName", path)), path)
         }
         if (roots.isEmpty()) Hint(ui("主机上没有可选项目"))
-        else ScheduleChoice(ui("项目"), cwd, options) { path ->
+        else OptionPicker(ui("项目"), cwd, options, inset = 0.dp, showDetail = true) { path ->
             if (path != cwd) change(ScheduleProject(cwd = path, archive = project.archive))
         }
         if (cwd.isBlank()) return@Request
@@ -157,9 +156,9 @@ private fun ProjectOptions(
                 it.optBoolean("enabled", true) && it.str("status") == "ready"
             }
             val provider = providers.find { it.str("provider") == project.provider }
-            ScheduleChoice(ui("提供方"), project.provider, providers.map {
-                it.str("provider") to it.str("label", it.str("provider"))
-            }) { id ->
+            OptionPicker(ui("提供方"), project.provider, providers.map {
+                PickerOption(it.str("provider"), it.str("label", it.str("provider")))
+            }, inset = 0.dp) { id ->
                 if (id != project.provider) change(project.copy(provider = id, model = "", mode = "", thinking = ""))
             }
             if (provider == null) Line(I.Refresh, ui("刷新提供方"), if (providers.isEmpty()) ui("暂无可用提供方") else "") { revision++ }
@@ -168,37 +167,16 @@ private fun ProjectOptions(
                 val selected = findComposerModel(models, project.model)
                 val modes = provider.rows("modes")
                 val thinking = selected?.rows("thinkingOptions").orEmpty()
-                fun options(rows: List<Json>) = listOf("" to ui("主机默认")) + rows.map { it.id to it.str("label", it.id) }
-                ScheduleChoice(ui("模型"), selected?.id ?: project.model, options(models)) {
+                fun choices(rows: List<Json>) = listOf(PickerOption("", ui("主机默认"))) +
+                    rows.map { PickerOption(it.id, it.str("label", it.id), it.str("description")) }
+                OptionPicker(ui("模型"), selected?.id ?: project.model, choices(models), inset = 0.dp) {
                     if (it != project.model) change(project.copy(model = it, thinking = ""))
                 }
                 if (modes.isNotEmpty() || project.mode.isNotBlank())
-                    ScheduleChoice(ui("权限模式"), project.mode, options(modes)) { change(project.copy(mode = it)) }
+                    OptionPicker(ui("权限模式"), project.mode, choices(modes), inset = 0.dp) { change(project.copy(mode = it)) }
                 if (thinking.isNotEmpty() || project.thinking.isNotBlank())
-                    ScheduleChoice(ui("思考"), project.thinking, options(thinking)) { change(project.copy(thinking = it)) }
+                    OptionPicker(ui("思考"), project.thinking, choices(thinking), inset = 0.dp) { change(project.copy(thinking = it)) }
                 save(project.model.isBlank() || selected != null)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScheduleChoice(
-    label: String, selected: String, options: List<Pair<String, String>>, choose: (String) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    val title = options.find { it.first == selected }?.second ?: selected.ifBlank { ui("请选择") }
-    Line(if (open) I.ExpandLess else I.ExpandMore, label, title, end = {}) { open = !open }
-    if (open) {
-        var search by remember { mutableStateOf("") }
-        if (options.size > 7) SearchField(search, ui("查找{0}", label)) { search = it }
-        val matches = options.filter { it.second.contains(search, true) || it.first.contains(search, true) }
-        LazyColumn(Modifier.heightIn(max = 240.dp)) {
-            items(matches) { (id, value) ->
-                Line(if (id == selected) I.CheckCircle else I.RadioButtonUnchecked, value, end = {}) {
-                    choose(id)
-                    open = false
-                }
             }
         }
     }

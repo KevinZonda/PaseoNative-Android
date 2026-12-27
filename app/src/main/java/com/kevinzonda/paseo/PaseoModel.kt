@@ -15,6 +15,7 @@ enum class Page {
     NewChat,
     Hosts,
     Settings,
+    Diagnostics,
     Files,
     Git,
     Terminal,
@@ -323,7 +324,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun navigate(to: Page) {
         if (
             daemon == null &&
-                to !in listOf(Page.Home, Page.Chat, Page.Search, Page.CommandCenter, Page.Settings, Page.Hosts)
+                to !in listOf(Page.Home, Page.Chat, Page.Search, Page.CommandCenter, Page.Settings, Page.Diagnostics, Page.Hosts)
         ) {
             error = ui("请先连接主机")
             return
@@ -588,6 +589,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 var online = false
                 try {
                     owner.status = if (retry > 0) "正在重连" else "正在连接"
+                    Diagnostics.record(if (route.relay) LogStep.Relay else LogStep.Direct)
                     val quickAttempt = !route.relay && attempts.hasNext() && previous == null
                     val hello = withContext(Dispatchers.IO) {
                         if (quickAttempt)
@@ -608,6 +610,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     refresh(c, true)
                     owner.daemon = c
                     online = true
+                    Diagnostics.record(LogStep.Connected)
                     if (TrackAccess(hello).live) launch { c.tracks.subscribe(c) }
                     saveDirectory(owner)
                     retry = 0
@@ -623,6 +626,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     }
                 } catch (e: Throwable) {
                     currentCoroutineContext().ensureActive()
+                    Diagnostics.record(if (online) LogStep.Lost else LogStep.Failed, failure = e)
                     owner.status = if (e is Refused) "连接被拒绝" else "连接中断"
                     val rollback = previous
                     if (rollback != null) {
@@ -1071,6 +1075,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (sending || id.isBlank() || loading) return
         sending = true
         act {
+            val started = System.nanoTime()
+            var acknowledged = false
             try {
                 val fields =
                     json(
@@ -1081,6 +1087,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                         "images" to images.takeIf { it.length() > 0 },
                     )
                 val type = composerRequest(fields, info.obj("features"), behavior, staged)
+                Diagnostics.record(LogStep.Request)
                 val p = try {
                     c.rpc(type, fields, 90000)
                 } catch (e: Exception) {
@@ -1090,6 +1097,13 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (daemon !== c) return@act
                 val receipt = sendReceipt(p, id, messageKey)
+                acknowledged = true
+                Diagnostics.record(when {
+                    receipt.queued -> LogStep.Queued
+                    receipt.disposition == "steered" -> LogStep.Steered
+                    receipt.disposition == "turn_started" -> LogStep.TurnStarted
+                    else -> LogStep.Accepted
+                }, elapsed = (System.nanoTime() - started) / 1_000_000)
                 if (receipt.queued || behavior == "queue") queueEvents.refresh(c, id)
                 if (staged != null) {
                     val updated = p.optJSONObject("agent")
@@ -1102,7 +1116,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     scheduleSave()
                 }
                 success(receipt)
+                Diagnostics.record(LogStep.Applied)
             } catch (e: Exception) {
+                Diagnostics.record(if (acknowledged) LogStep.ApplyFailed else LogStep.Rejected, failure = e)
                 if (e !is CancellationException) failed()
                 throw e
             } finally {

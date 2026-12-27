@@ -77,6 +77,7 @@ internal class LiveQueue(val client: Daemon?, val id: String) {
         items = next.values.sortedBy { it.optLong("seq") }
         held = delta.obj("meta").optBoolean("held", held)
         head = seq
+        Diagnostics.record(LogStep.Queue, count = items.size)
     }
 
     internal fun install(reply: Json) {
@@ -116,6 +117,7 @@ internal class LiveQueue(val client: Daemon?, val id: String) {
                     }
                     currentCoroutineContext().ensureActive()
                     install(reply)
+                    Diagnostics.record(LogStep.QueueSync, count = items.size)
                     subscribe = subscription.isNotEmpty() && epoch.isNotEmpty() && head >= 0
                 } catch (e: CancellationException) {
                     throw e
@@ -125,6 +127,7 @@ internal class LiveQueue(val client: Daemon?, val id: String) {
                         subscribe = false
                         continue
                     }
+                    Diagnostics.record(LogStep.QueueError, failure = e)
                     error = e.message ?: ui("队列操作失败")
                     loading = false
                 }

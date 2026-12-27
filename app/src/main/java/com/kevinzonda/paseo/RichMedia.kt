@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,6 +23,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.itos.coui.shape.CouiShape
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 
@@ -60,7 +60,7 @@ internal fun RichMedia(
         fun close() {
             if (activePreview === token) activePreview = null
         }
-        val shape = RoundedCornerShape(18.dp)
+        val shape = CouiShape(20.dp)
         val fileName =
             target.path
                 .substringBefore('?')
@@ -105,14 +105,39 @@ internal fun RichMedia(
             if (open) {
                 DisposableEffect(token) { onDispose { close() } }
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
-                MediaContent(m, target, title)
+                LoadedMedia(m, target, title)
             }
         }
     }
 }
 
 @Composable
-private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
+internal fun CloseInlineMedia() {
+    LaunchedEffect(Unit) { activePreview = null }
+}
+
+// The file dialog has already obtained permission to load this particular target.
+@Composable
+internal fun MediaContent(
+    m: PaseoModel,
+    target: RichTarget,
+    title: String,
+    initialData: RichData? = null,
+) {
+    if (target.kind !in setOf(RichKind.AUDIO, RichKind.VIDEO, RichKind.PDF)) return
+    CloseInlineMedia()
+    key(m.active?.uid, m.agentId, m.workspaceId, target, initialData?.bytes) {
+        LoadedMedia(m, target, title, initialData)
+    }
+}
+
+@Composable
+private fun LoadedMedia(
+    m: PaseoModel,
+    target: RichTarget,
+    title: String,
+    initialData: RichData? = null,
+) {
     var attempt by remember { mutableIntStateOf(0) }
     key(attempt) {
         var bytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -120,7 +145,7 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
         var oversized by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             try {
-                val data =
+                val data = initialData?.takeIf { attempt == 0 } ?:
                     loadRichResource(
                         m,
                         target,
@@ -147,7 +172,15 @@ private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
                     MediaText(error.orEmpty(), Modifier.weight(1f), color = muted, lines = 3)
                     if (!oversized) Action(I.Refresh, ui("重试")) { attempt++ }
                 }
-            content == null -> MediaText(ui("正在加载到内存…"), Modifier.padding(14.dp), color = muted)
+            content == null ->
+                Row(
+                    Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    MediaText(ui("正在加载到内存…"), color = muted)
+                }
             target.kind == RichKind.PDF -> RichMediaPdf(content, title) { error = it }
             else -> RichMediaPlayer(content, title, target.kind == RichKind.VIDEO) { error = it }
         }
@@ -182,6 +215,7 @@ internal fun MediaViewport(
     title: String,
     fullscreen: Boolean,
     setFullscreen: (Boolean) -> Unit,
+    video: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // Keep the chat row at its previous height so a LazyColumn doesn't recycle its
@@ -189,6 +223,12 @@ internal fun MediaViewport(
     var inlineHeight by remember { mutableIntStateOf(0) }
     if (fullscreen) {
         Spacer(Modifier.height(with(LocalDensity.current) { inlineHeight.toDp() }))
+        if (video) {
+            MediaPreviewDialog({ setFullscreen(false) }) {
+                Column(Modifier.fillMaxSize().safeDrawingPadding(), content = content)
+            }
+            return
+        }
         Dialog(
             onDismissRequest = { setFullscreen(false) },
             properties =
@@ -196,7 +236,7 @@ internal fun MediaViewport(
         ) {
             Column(
                 Modifier.fillMaxSize()
-                    .background(if (LocalDark.current) Color(0xff171717) else Color(0xfffafafa))
+                    .background(palette.surface)
                     .safeDrawingPadding()
             ) {
                 Row(

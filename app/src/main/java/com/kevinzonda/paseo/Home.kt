@@ -242,20 +242,26 @@ fun Hosts(m: PaseoModel) {
     removing?.let { route ->
         if (editing != null) Confirm(
             ui("移除连接"), ui("仅移除 {0}，保留这台主机的其他连接和本地数据。", route.description),
-            { removing = null }, ui("移除"),
+            { removing = null }, ui("移除"), dangerous = true,
         ) {
             m.removeRoute(editing, route)
             edit(RouteForm())
         }
     }
     deleting?.let { h ->
-        Confirm(ui("移除 {0}？", h.name), ui("将删除本机保存的连接信息、离线会话和草稿。"), { deleting = null }, ui("移除")) {
+        Confirm(
+            ui("移除 {0}？", h.name), ui("将删除本机保存的连接信息、离线会话和草稿。"),
+            { deleting = null }, ui("移除"), dangerous = true,
+        ) {
             m.removeHost(h)
             edit(RouteForm())
         }
     }
     pending?.let { h ->
-        Confirm(ui("使用明文连接？"), ui("此地址使用 ws，网络中的其他人可能读取密码和对话。建议使用配对链接或 wss。"), { pending = null }, ui("仍然连接")) {
+        Confirm(
+            ui("使用明文连接？"), ui("此地址使用 ws，网络中的其他人可能读取密码和对话。建议使用配对链接或 wss。"),
+            { pending = null }, ui("仍然连接"), dangerous = true,
+        ) {
             m.connect(h, explicit = true)
         }
     }
@@ -270,6 +276,7 @@ fun Settings(m: PaseoModel) {
             ui("清除当前主机的本地会话列表、消息和阅读位置。主机上的数据和本机草稿将保留，联网后浏览会话会重新缓存。"),
             { clear = false },
             ui("清除"),
+            dangerous = true,
         ) {
             m.clearCache()
         }
@@ -349,7 +356,7 @@ fun Settings(m: PaseoModel) {
                         h.name,
                         ui("已缓存 ") + m.cachedIds.size + ui(" 个会话 · ") + cacheTime(m.directoryTime),
                     )
-                    Line(I.DeleteOutline, ui("清除离线会话"), ui("保留草稿和连接信息"), color = palette.error) {
+                    Line(I.DeleteOutline, ui("清除离线会话"), ui("保留草稿和连接信息"), color = palette.error, end = {}) {
                         clear = true
                     }
                 }
@@ -394,6 +401,7 @@ fun Settings(m: PaseoModel) {
             }
             Section(ui("关于"))
             Panel {
+                Line(I.History, ui("诊断"), ui("崩溃历史与本地日志")) { m.navigate(Page.Diagnostics) }
                 Line(
                     I.Info,
                     "Paseo Native  " + BuildConfig.VERSION_NAME,

@@ -69,6 +69,9 @@ internal fun DeliveryBubble(m: PaseoModel, queue: LiveQueue, delivery: ComposerD
         }
     }
     if (!delivery.visible) return
+    LaunchedEffect(attempt, receipt) {
+        if (receipt != null) Diagnostics.record(LogStep.ReceiptVisible)
+    }
     val pending = !failed && receipt == null
     val position = if (receipt?.queued == true && queue.error.isEmpty())
         queue.items.indexOfFirst { it.id == attempt.id && it.str("state") == "queued" } + 1

@@ -61,7 +61,10 @@ internal fun UploadedDocuments(m: PaseoModel, entry: Entry) {
     files.forEach { file ->
         val path = file.str("path")
         val name = file.str("fileName").safeAttachmentName()
-        val target = remember(path, m.richCwd) { resolveRichTarget(path, m.richCwd) }
+        val mime = file.str("mimeType").ifBlank { file.str("mime") }
+        val target = remember(path, m.richCwd, mime, name) {
+            uploadedFileTarget(path, m.richCwd, mime, name)
+        }
         val canOpen =
             path.isNotBlank() &&
                 target.kind != RichKind.BLOCKED &&
@@ -73,7 +76,13 @@ internal fun UploadedDocuments(m: PaseoModel, entry: Entry) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                if (file.str("mimeType").startsWith("video/")) I.Movie else I.Description,
+                when (target.kind) {
+                    RichKind.AUDIO -> I.GraphicEq
+                    RichKind.VIDEO -> I.Movie
+                    RichKind.IMAGE -> I.Image
+                    RichKind.PDF -> I.PictureAsPdf
+                    else -> I.Description
+                },
                 null,
                 Modifier.size(19.dp),
                 tint = accent,

@@ -25,12 +25,16 @@ internal fun RichCodeBlock(
     language: String,
     streaming: Boolean,
     fontSize: Float = 16f,
+    title: String? = null,
+    initialWrap: Boolean = false,
+    error: Boolean = false,
+    inlinePreview: (@Composable () -> Unit)? = null,
 ) {
     val id = remember(language) { blockLanguage(language) }
     val diff = id == "diff" || id == "patch" || id == "udiff" || id == "diffs"
     val dark = LocalDark.current
     val copy = rememberBlockCopy(code)
-    var wrap by rememberSaveable { mutableStateOf(false) }
+    var wrap by rememberSaveable { mutableStateOf(initialWrap) }
     var numbers by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val preview = remember(code) { BlockLines(code, CODE_INLINE, splitLong = true) }
@@ -38,7 +42,7 @@ internal fun RichCodeBlock(
     val highlighted by
         produceState<AnnotatedString?>(null, code, id, dark, streaming) {
             value = null
-            if (code.length > 16384 || syntaxForBlock(id) == null) return@produceState
+            if (id.isEmpty() || code.length > 16384 || syntaxForBlock(id) == null) return@produceState
             // Coalesce streaming updates. Render raw source immediately, even while the worker is
             // busy.
             delay(if (streaming) 210 else 40)
@@ -57,13 +61,19 @@ internal fun RichCodeBlock(
                 }
         }
     BlockPanel(
-        id.ifBlank { ui("代码") },
-        actions = {
-            BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
-            BlockButton(BlockGlyph.Wrap, wrap) { wrap = !wrap }
+        title ?: id.ifBlank { ui("代码") },
+        actions = { full ->
+            if (full || inlinePreview == null) {
+                BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
+                BlockButton(BlockGlyph.Wrap, wrap) { wrap = !wrap }
+            }
             BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) }
         },
     ) { full, open ->
+        if (!full && inlinePreview != null) {
+            inlinePreview()
+            return@BlockPanel
+        }
         val lines =
             if (full && preview.more) {
                 val all by
@@ -86,7 +96,7 @@ internal fun RichCodeBlock(
             }
         val style =
             TextStyle(
-                color = ink,
+                color = if (error) palette.error else ink,
                 fontFamily = FontFamily.Monospace,
                 fontSize = size.sp,
                 lineHeight = (size * 1.55f).sp,
@@ -154,8 +164,8 @@ internal fun RichCodeBlock(
         if (!full && (lines.count > CODE_PREVIEW || lines.more)) {
             BlockFooter(
                 when {
-                    lines.more -> ui("全屏查看完整代码")
-                    expanded -> ui("收起代码")
+                    lines.more -> if (title == null) ui("全屏查看完整代码") else ui("全屏阅读")
+                    expanded -> if (title == null) ui("收起代码") else ui("收起")
                     else -> ui("展开全部 {0} 行", displayCount(lines.count))
                 }
             ) {

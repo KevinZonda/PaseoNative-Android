@@ -519,9 +519,11 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
 fun Approval(m: PaseoModel, req: Json) {
     val input = req.obj("input")
     val questions = input.rows("questions")
-    val answers = remember(req.id) { mutableStateMapOf<String, String>() }
-    var pending by remember { mutableStateOf(false) }
-    LaunchedEffect(pending) {
+    val preview = remember(req) { approvalPreview(req) }
+    val answers = remember(req.id) { mutableStateMapOf<String, ApprovalAnswer>() }
+    var pending by remember(req.id) { mutableStateOf(false) }
+    var details by remember(req.id) { mutableStateOf(false) }
+    LaunchedEffect(req.id, pending) {
         if (pending) {
             delay(3000)
             pending = false
@@ -529,64 +531,62 @@ fun Approval(m: PaseoModel, req: Json) {
     }
     Column(
         Modifier.fillMaxWidth()
-            .background(palette.primaryContainer, RoundedCornerShape(23.dp))
+            .background(palette.primaryContainer, com.itos.coui.shape.CouiShape(23.dp))
             .padding(17.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(I.VerifiedUser, null, tint = accent)
             Text(
-                req.str("title", req.str("name", ui("需要确认"))),
+                preview.title,
                 Modifier.padding(start = 10.dp),
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        val detail = req.obj("detail")
-        if (questions.isEmpty()) {
-            val info =
-                listOfNotNull(
-                        req.str("description"),
-                        detail.str("command"),
-                        input.takeIf { it.length() > 0 }?.toString(2),
-                    )
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .joinToString("\n")
-                    .ifBlank { detail.toString(2) }
+        if (preview.description.isNotBlank()) {
             SelectionContainer {
                 Text(
-                    info,
-                    Modifier.padding(vertical = 12.dp),
+                    preview.description, Modifier.padding(top = 10.dp),
                     fontSize = 14.sp,
-                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 21.sp,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+        if (preview.commands.isNotEmpty() || preview.fields.isNotEmpty()) {
+            Panel(Modifier.padding(top = 12.dp)) {
+                preview.commands.forEach { ApprovalValue(ui("命令预览"), it.approvalExcerpt(), 6) }
+                preview.fields.forEach { (label, value) -> ApprovalValue(label, value, 3) }
             }
         }
         questions.forEach { q ->
             val key = q.str("header", q.str("question", q.id))
-            Text(q.str("question", key), Modifier.padding(vertical = 10.dp))
-            q.rows("options").forEach { opt ->
-                val label = opt.str("label")
-                val selected = label in answers[key].orEmpty().split(", ")
-                Line(
-                    if (selected) I.CheckCircle else I.RadioButtonUnchecked,
-                    label,
-                    opt.str("description"),
-                ) {
-                    answers[key] =
-                        if (q.optBoolean("multiSelect")) {
-                            val set =
-                                answers[key]
-                                    .orEmpty()
-                                    .split(", ")
-                                    .filter { it.isNotBlank() }
-                                    .toMutableSet()
-                            if (selected) set.remove(label) else set.add(label)
-                            set.joinToString(", ")
-                        } else label
+            val multiple = q.optBoolean("multiSelect")
+            val options = q.rows("options")
+            val answer = answers[key] ?: ApprovalAnswer("")
+            Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(q.str("question", key), Modifier.weight(1f).padding(end = 8.dp))
+                if (options.isNotEmpty()) Tag(if (multiple) ui("多选") else ui("单选"))
+            }
+            if (options.isNotEmpty()) Panel(Modifier.padding(bottom = 8.dp)) {
+                ChoiceGroup(multiple) {
+                    options.forEach { opt ->
+                        val label = opt.str("label")
+                        ChoiceRow(label, answer.selected(label, multiple), opt.str("description"), multiple) {
+                            answers[key] = (answers[key] ?: answer).choose(label, multiple)
+                        }
+                    }
                 }
             }
-            Field(answers[key].orEmpty(), ui("输入回答")) { answers[key] = it }
+            Field(answer.text, ui("输入回答")) { answers[key] = ApprovalAnswer.typed(it, options) }
         }
+        LinkButton(onClick = { details = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Icon(I.DataObject, null, Modifier.size(18.dp), tint = accent)
+            Text(ui("查看完整请求"), Modifier.padding(start = 7.dp), color = accent)
+        }
+        if (details) ApprovalSource(req, preview.commands) { details = false }
         val actions =
             req.rows("actions").ifEmpty {
                 listOf(
@@ -603,13 +603,13 @@ fun Approval(m: PaseoModel, req: Json) {
                 !pending &&
                     (!allow ||
                         questions.all {
-                            !answers[it.str("header", it.str("question", it.id))].isNullOrBlank()
+                            !answers[it.str("header", it.str("question", it.id))]?.text.isNullOrBlank()
                         })
             val answer = {
                 pending = true
                 val updated =
                     if (questions.isNotEmpty() && allow)
-                        Json(input.toString()).put("answers", Json(answers.toMap()))
+                        Json(input.toString()).put("answers", Json(answers.mapValues { it.value.text }))
                     else null
                 m.permission(
                     req,
@@ -620,11 +620,64 @@ fun Approval(m: PaseoModel, req: Json) {
                     ),
                 )
             }
-            if (allow) Cta(action.str("label"), enabled, Modifier.padding(top = 6.dp), answer)
-            else
-                LinkButton(answer, Modifier.fillMaxWidth(), enabled = enabled) {
-                    Text(action.str("label"), color = palette.error)
+            val danger = !allow || action.str("variant") == "danger"
+            if (!danger && action.str("variant") != "secondary")
+                Cta(action.str("label"), enabled, Modifier.padding(top = 6.dp), answer)
+            else {
+                LinkButton(answer, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled) {
+                    Text(action.str("label"), color = if (!enabled) muted else if (danger) palette.error else accent)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApprovalValue(label: String, value: String, lines: Int) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
+        Hint(label)
+        SelectionContainer {
+            Text(
+                value, color = ink, fontSize = 14.sp, lineHeight = 20.sp,
+                fontFamily = FontFamily.Monospace, maxLines = lines, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApprovalSource(request: Json, commands: List<String>, close: () -> Unit) {
+    PaseoSheet(close, ui("完整请求")) {
+        // Render the exact command separately from JSON escapes. Large patches and
+        // long individual lines share the same bounded layout as the code viewer.
+        val sections by produceState<List<Pair<String, BlockLines>>>(emptyList(), request) {
+            value = withContext(Dispatchers.Default) {
+                commands.map { ui("命令") to BlockLines(it, splitLong = true) } +
+                    ("JSON" to BlockLines(request.toString(2), splitLong = true))
+            }
+        }
+        if (sections.isEmpty()) BusyLine(Modifier.fillMaxWidth())
+        else SelectionContainer {
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 540.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                sections.forEach { (label, lines) ->
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                            val copy = rememberBlockCopy(lines.source)
+                            Action(I.ContentCopy, ui("复制原文")) { copy(BlockCopyFormat.Markdown) }
+                        }
+                    }
+                    items(lines.count) { index ->
+                        Text(
+                            lines.text(index), fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp, lineHeight = 21.sp, color = ink,
+                        )
+                    }
+                }
+            }
         }
     }
 }

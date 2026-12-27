@@ -175,13 +175,16 @@ internal class ImageTile(val target: RichTarget, val label: String) {
     // Only one fetch owns the bytes at a time. The viewer borrows grid tiles, so opening an
     // HTTP image does not issue a second request. Later pages are released as they leave.
     @Composable
-    fun Fetch(m: PaseoModel) {
+    fun Fetch(m: PaseoModel, initialData: RichData? = null) {
         LaunchedEffect(m.daemon, revision) {
             if (blocked || pending || file != null) return@LaunchedEffect
             error = null
             oversized = false
             try {
-                val data = loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
+                // Only the confirmed link's first request can reuse its already verified bytes.
+                // A retry still performs a fresh read under the current connection.
+                val data = initialData?.takeIf { granted && revision == 1 }
+                    ?: loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
                 file = withContext(Dispatchers.Default) { inspectRichImage(data) }
             } catch (e: CancellationException) {
                 throw e

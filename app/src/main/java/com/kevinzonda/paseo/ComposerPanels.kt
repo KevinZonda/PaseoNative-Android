@@ -177,7 +177,6 @@ internal fun ModelPanel(
     close: () -> Unit,
     draft: QueueDraft,
 ) {
-    var confirm by remember { mutableStateOf<Json?>(null) }
     val modes = config.modes
     val thoughts = config.thinking
     val available =
@@ -265,24 +264,30 @@ internal fun ModelPanel(
             }
         }
         if (values.isEmpty())
-            Line(I.Refresh, ui("重新检测模型"), ui("主机还没有返回可选模型")) { m.loadProviders(config.agent.cwd) }
-        values.forEach { opt ->
+            Line(I.Refresh, ui("重新检测模型"), ui("主机还没有返回可选模型"), end = {}) { m.loadProviders(config.agent.cwd) }
+        key(active, config.agent.id, config.providerId, currentTab) {
+            ModelChoices(values, current, ::apply)
+        }
+    }
+}
+
+@Composable
+internal fun ModelChoices(items: List<Json>, current: String, choose: (String) -> Unit) {
+    var confirmId by remember(current) { mutableStateOf<String?>(null) }
+    ChoiceGroup {
+        items.forEach { opt ->
             val selected = current == opt.id
-            val unattended = currentTab == "mode" && opt.optBoolean("isUnattended")
-            Line(
-                if (selected) I.CheckCircle else I.RadioButtonUnchecked,
-                opt.str("label", opt.id),
-                opt.str("description"),
-                color = if (selected) accent else if (unattended) palette.error else ink,
-                end = {},
-            ) {
-                if (unattended && !selected) confirm = opt else apply(opt.id)
+            val unattended = opt.optBoolean("isUnattended")
+            ChoiceRow(opt.str("label", opt.id), selected, opt.str("description"), dangerous = unattended) {
+                if (unattended && !selected) confirmId = opt.id else choose(opt.id)
             }
         }
     }
-    confirm?.let { choice ->
-        Confirm(ui("切换到无人值守模式？"), ui("该模式可能允许模型在无需逐项确认的情况下执行操作。"), { confirm = null }, ui("切换")) {
-            if (currentTab == "mode") apply(choice.id)
-        }
+    items.firstOrNull { it.id == confirmId && it.optBoolean("isUnattended") }?.let { choice ->
+        Confirm(
+            ui("切换到无人值守模式？"),
+            choice.str("label", choice.id) + "\n" + ui("该模式可能允许模型在无需逐项确认的情况下执行操作。"),
+            { confirmId = null }, ui("切换"), dangerous = true,
+        ) { choose(choice.id) }
     }
 }

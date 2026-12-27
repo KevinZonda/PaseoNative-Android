@@ -23,9 +23,10 @@ import java.util.Locale
 internal fun AttachmentGrid(
     list: LazyListState,
     items: List<GalleryItem>,
+    access: GalleryAccess,
     loading: Boolean,
-    granted: Boolean,
-    full: Boolean,
+    failed: Boolean,
+    retry: () -> Unit,
     loader: ImageLoader,
     selected: List<String>,
     liveCamera: Boolean,
@@ -46,6 +47,15 @@ internal fun AttachmentGrid(
     working: Boolean,
     confirm: () -> Unit,
 ) {
+    val granted = access != GalleryAccess.None
+    val subtitle =
+        when (access) {
+            GalleryAccess.None -> null
+            GalleryAccess.Selected -> ui("本机最近添加 · 部分授权")
+            GalleryAccess.Photos -> ui("本机最近添加 · 仅照片")
+            GalleryAccess.Videos -> ui("本机最近添加 · 仅视频")
+            GalleryAccess.Full -> ui("本机最近添加")
+        }
     val visible by
         remember(list) {
             derivedStateOf {
@@ -79,17 +89,23 @@ internal fun AttachmentGrid(
                 ) {
                     Action(I.Close, ui("关闭附件"), Modifier.size(40.dp)
                         .background(palette.surface.copy(.85f), CircleShape), click = close)
-                    Row(
-                        Modifier.weight(1f).height(48.dp).tactile(system),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 48.dp).tactile(system)
+                            .semantics { onClick(label = ui("系统相册"), action = null) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(if (granted) ui("最近项目") else ui("系统相册"),
-                            Modifier.weight(1f, fill = false), fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Icon(I.ExpandMore, null, Modifier.size(19.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (granted) ui("最近项目") else ui("系统相册"),
+                                Modifier.weight(1f, fill = false), fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Icon(I.ExpandMore, null, Modifier.size(19.dp))
+                        }
+                        if (subtitle != null)
+                            Text(subtitle, color = muted, fontSize = 12.sp, lineHeight = 16.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (granted && !full)
+                    if (granted && access != GalleryAccess.Full)
                         Action(I.Settings, ui("管理访问"), Modifier.size(40.dp)
                             .background(palette.surface.copy(.85f), CircleShape), click = authorize)
                     else
@@ -141,7 +157,11 @@ internal fun AttachmentGrid(
                                     if (loading) Spinner()
                                     else {
                                         Text(
-                                            if (granted) ui("没有可见的照片或视频") else ui("在这里浏览照片和视频"),
+                                            when {
+                                                failed -> ui("无法加载最近项目")
+                                                granted -> ui("没有可见的照片或视频")
+                                                else -> ui("在这里浏览照片和视频")
+                                            },
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Medium,
                                         )
@@ -152,17 +172,19 @@ internal fun AttachmentGrid(
                                                 color = muted,
                                                 fontSize = 13.sp,
                                             )
+                                        val (label, action) =
+                                            when {
+                                                failed -> ui("重试") to retry
+                                                granted -> ui("系统相册") to system
+                                                else -> ui("允许访问") to authorize
+                                            }
                                         Box(
                                             Modifier.padding(top = 15.dp)
                                                 .background(accent.copy(alpha = .14f), CircleShape)
-                                                .tactile(if (granted) system else authorize)
+                                                .tactile(action)
                                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                                         ) {
-                                            Text(
-                                                if (granted) ui("系统相册") else ui("允许访问"),
-                                                color = accent,
-                                                fontSize = 14.sp,
-                                            )
+                                            Text(label, color = accent, fontSize = 14.sp)
                                         }
                                     }
                                 }

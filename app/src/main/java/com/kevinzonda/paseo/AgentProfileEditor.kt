@@ -1,54 +1,115 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.itos.coui.shape.CouiShape
 import org.json.JSONArray
 
 private val profileIcons by lazy {
     mapOf(
-        "code" to I.Code, "terminal" to I.Terminal, "bug" to I.BugReport, "wrench" to I.Build,
-        "flask" to I.Science, "search" to I.Search, "eye" to I.Visibility, "palette" to I.Palette,
-        "pencil" to I.Edit, "fileText" to I.Description, "book" to I.Book, "rocket" to I.RocketLaunch,
-        "server" to I.Dns, "cpu" to I.Memory, "cloud" to I.Cloud, "globe" to I.Public,
-        "gitBranch" to I.ForkRight, "layers" to I.Layers, "compass" to I.Explore,
-        "brain" to I.Psychology, "sparkles" to I.AutoAwesome, "shield" to I.Shield,
+        "" to (I.Tune to "默认"),
+        "code" to (I.Code to "代码"), "terminal" to (I.Terminal to "终端"),
+        "bug" to (I.BugReport to "甲虫"), "wrench" to (I.Build to "工具"),
+        "flask" to (I.Science to "烧瓶"), "search" to (I.Search to "搜索"),
+        "eye" to (I.Visibility to "眼睛"), "palette" to (I.Palette to "调色板"),
+        "pencil" to (I.Edit to "编辑"), "fileText" to (I.Description to "文件"),
+        "book" to (I.Book to "书本"), "rocket" to (I.RocketLaunch to "火箭"),
+        "server" to (I.Dns to "主机"), "cpu" to (I.Memory to "芯片"),
+        "cloud" to (I.Cloud to "云"), "globe" to (I.Public to "地球"),
+        "gitBranch" to (I.ForkRight to "分支"), "layers" to (I.Layers to "图层"),
+        "compass" to (I.Explore to "指南针"), "brain" to (I.Psychology to "思考"),
+        "sparkles" to (I.AutoAwesome to "星光"), "shield" to (I.Shield to "盾牌"),
     )
 }
 
+private data class Swatch(val label: String, val light: Long, val dark: Long)
+
 private val profileColors = mapOf(
-    "violet" to (0xff6d49b5 to 0xffa392d5), "sky" to (0xff3d6985 to 0xff6aa6ce),
-    "emerald" to (0xff3e6e5d to 0xff6cae96), "orange" to (0xff845838 to 0xffcc8f64),
-    "pink" to (0xff974168 to 0xffd87da3), "indigo" to (0xff5251c2 to 0xff9299d5),
-    "teal" to (0xff3e6d6c to 0xff6cacab), "red" to (0xff9c4243 to 0xffd88381),
-    "amber" to (0xff716239 to 0xffb29d64), "blue" to (0xff39649e to 0xff7ba1d5),
+    "violet" to Swatch("紫色", 0xff6d49b5, 0xffa392d5), "sky" to Swatch("天蓝", 0xff3d6985, 0xff6aa6ce),
+    "emerald" to Swatch("翠绿", 0xff3e6e5d, 0xff6cae96), "orange" to Swatch("橙色", 0xff845838, 0xffcc8f64),
+    "pink" to Swatch("粉色", 0xff974168, 0xffd87da3), "indigo" to Swatch("靛蓝", 0xff5251c2, 0xff9299d5),
+    "teal" to Swatch("青绿", 0xff3e6d6c, 0xff6cacab), "red" to Swatch("红色", 0xff9c4243, 0xffd88381),
+    "amber" to Swatch("琥珀", 0xff716239, 0xffb29d64), "blue" to Swatch("蓝色", 0xff39649e, 0xff7ba1d5),
 )
 
-internal fun Json.profileIcon() = profileIcons[str("icon")] ?: I.Tune
+internal fun Json.profileIcon() = profileIcons[str("icon")]?.first ?: I.Tune
 
 @Composable
-internal fun Json.profileColor(): Color {
-    val colors = profileColors[str("color")] ?: return ink
-    return Color(if (LocalDark.current) colors.second else colors.first)
-}
+private fun Swatch.tint() = Color(if (LocalDark.current) dark else light)
+
+@Composable
+internal fun Json.profileColor(): Color = profileColors[str("color")]?.tint() ?: ink
 
 @Composable
 private fun ProfileAppearance(profile: Json, update: (Json) -> Unit) {
-    var menu by remember { mutableStateOf("") }
-    Line(profile.profileIcon(), ui("图标"), profile.str("icon", ui("默认")), color = profile.profileColor()) { menu = "icon" }
-    Line(I.Palette, ui("颜色"), profile.str("color", ui("默认")), color = profile.profileColor()) { menu = "color" }
-    if (menu.isNotEmpty()) Sheet(if (menu == "icon") ui("图标") else ui("颜色"), { menu = "" }) {
-        val keys = if (menu == "icon") profileIcons.keys else profileColors.keys
-        (listOf("") + keys).forEach { key ->
-            val next = profile.withSetting(menu, key.ifBlank { null })
-            Line(next.profileIcon(), key.ifBlank { ui("默认") }, color = next.profileColor()) {
-                update(next)
-                menu = ""
+    var expanded by remember { mutableStateOf(false) }
+    val icon = profile.str("icon")
+    val color = profile.str("color")
+    val tint = profile.profileColor()
+    val iconName = ui(profileIcons[icon]?.second ?: "默认")
+    val colorName = ui(profileColors[color]?.label ?: "默认")
+    Line(profile.profileIcon(), ui("外观"), "$iconName · $colorName", color = tint, end = {
+        Box(Modifier.size(18.dp).background(tint, CircleShape))
+        Icon(if (expanded) I.ExpandLess else I.ExpandMore, if (expanded) ui("收起") else ui("展开"),
+            Modifier.padding(start = 10.dp).size(18.dp), muted)
+    }) { expanded = !expanded }
+    if (!expanded) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Hint(ui("图标"), Modifier.padding(start = 5.dp))
+        FlowRow(Modifier.fillMaxWidth().selectableGroup()) {
+            profileIcons.forEach { (key, item) ->
+                AppearanceOption(ui(item.second), icon == key, tint, {
+                    update(profile.withSetting("icon", key.ifBlank { null }))
+                }) {
+                    Icon(item.first, null, Modifier.size(23.dp), tint)
+                }
+            }
+        }
+        Hint(ui("颜色"), Modifier.padding(start = 5.dp, top = 8.dp))
+        FlowRow(Modifier.fillMaxWidth().selectableGroup()) {
+            AppearanceOption(ui("默认"), color.isBlank(), ink, {
+                update(profile.withSetting("color", null))
+            }) { Icon(I.Tune, null, Modifier.size(23.dp), ink) }
+            profileColors.forEach { (key, swatch) ->
+                val sample = swatch.tint()
+                AppearanceOption(ui(swatch.label), color == key, sample, {
+                    update(profile.withSetting("color", key))
+                }) {
+                    Box(Modifier.size(26.dp).background(sample, CircleShape), contentAlignment = Alignment.Center) {
+                        if (color == key) Icon(I.Check, null, Modifier.size(17.dp), palette.surface)
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AppearanceOption(
+    label: String, active: Boolean, tint: Color, select: () -> Unit, content: @Composable () -> Unit,
+) {
+    val shape = CouiShape(13.dp)
+    Box(
+        Modifier.size(48.dp).clip(shape)
+            .selectable(active, role = Role.RadioButton, onClick = select)
+            .semantics { contentDescription = label }
+            .padding(4.dp)
+            .then(if (active) Modifier.background(tint.copy(.1f), shape).border(1.5.dp, tint, shape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 @Composable
@@ -60,16 +121,14 @@ internal fun SettingsChoice(
     default: String? = null,
     choose: (String) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    val selected = items.find { it.str(key) == current }
-    Line(I.Tune, label, selected?.str("label", current) ?: current.ifBlank { default ?: ui("请选择") }) {
-        open = true
+    val options = buildList {
+        if (default != null) add(PickerOption("", default))
+        items.forEach {
+            val id = it.str(key)
+            add(PickerOption(id, it.str("label", id), it.str("description")))
+        }
     }
-    if (open) {
-        val options = items.map { it.withSetting("id", it.str(key)) }
-        val first = default?.let { listOf(json("id" to "", "label" to it)) }.orEmpty()
-        Options(label, first + options, current, { open = false }, choose)
-    }
+    OptionPicker(label, current, options, choose = choose)
 }
 
 @Composable
@@ -124,7 +183,7 @@ internal fun ProfileEditor(writer: AgentSettingsWriter, original: Json?, back: (
     val provider = profile.str("provider")
     Line(I.ArrowBack, ui("全部配置"), click = back)
     if (!writer.writable) {
-        Line(I.Tune, name, provider)
+        Line(profile.profileIcon(), name, provider, color = profile.profileColor())
         Text(profile.str("systemPrompt"), Modifier.padding(16.dp))
         return
     }

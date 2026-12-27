@@ -22,6 +22,9 @@ internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, 
     val badge = if (items.isEmpty() && queue.error.isBlank() && !queue.held) null
         else QueueBadge(items.size, queue.held, queue.error.isNotBlank(), items.all { it.str("state") == "dispatching" })
     val ms = if (LocalMotion.current) PaseoMotion.Move else 0
+    LaunchedEffect(badge) {
+        if (badge != null) Diagnostics.record(LogStep.QueueVisible, count = badge.count)
+    }
     // Retain the outgoing count while the last message leaves. Shrink the reserved list
     // padding and make room for adjacent chips in the same transition.
     AnimatedContent(

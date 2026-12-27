@@ -6,6 +6,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -226,6 +229,49 @@ fun Line(
 }
 
 @Composable
+internal fun ChoiceGroup(multiple: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Column(if (multiple) Modifier else Modifier.selectableGroup(), content = content)
+}
+
+@Composable
+internal fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    subtitle: String = "",
+    multiple: Boolean = false,
+    dangerous: Boolean = false,
+    select: () -> Unit,
+) {
+    val interaction =
+        if (multiple) Modifier.toggleable(selected, role = Role.Checkbox) { select() }
+        else Modifier.selectable(selected, role = Role.RadioButton, onClick = select)
+    val tint = if (dangerous) palette.error else accent
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (selected) tint.copy(alpha = .08f) else Color.Transparent)
+            .then(interaction)
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                label,
+                color = if (selected || dangerous) tint else ink,
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            )
+            if (subtitle.isNotBlank()) Hint(subtitle)
+        }
+        if (dangerous) Icon(I.ErrorOutline, null, Modifier.size(18.dp), tint = tint)
+        if (multiple) com.itos.coui.checkbox.Checkbox(checked = selected)
+        else com.itos.coui.radiobutton.RadioButton(selected = selected)
+    }
+}
+
+@Composable
 fun Field(
     value: String,
     label: String,
@@ -319,6 +365,16 @@ fun Confirm(
     close: () -> Unit,
     ok: String = ui("确认"),
     submit: () -> Unit,
+) = Confirm(title, detail, close, ok, dangerous = false, submit = submit)
+
+@Composable
+fun Confirm(
+    title: String,
+    detail: String,
+    close: () -> Unit,
+    ok: String = ui("确认"),
+    dangerous: Boolean,
+    submit: () -> Unit,
 ) {
     com.itos.coui.dialog.Dialog(
         onDismissRequest = close,
@@ -332,7 +388,9 @@ fun Confirm(
                     submit()
                 },
                 style = CouiButtonStyle.Primary,
-                colors = actionColors(),
+                colors =
+                    if (dangerous) actionColors().copy(surface = palette.error, content = palette.onError)
+                    else actionColors(),
             ),
         dismissAction = CouiDialogAction(ui("取消"), close),
     )

@@ -14,6 +14,12 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.menu.Menu
+import com.itos.coui.menu.couiMenuAnchor
+import com.itos.coui.menu.rememberCouiMenuAnchor
 import com.itos.coui.shape.CouiShape
 
 @Composable
@@ -52,17 +58,14 @@ fun NavigationTabs(
     val group = m.tabs.group
     var show by remember(host, m.workspaceId) { mutableStateOf(false) }
     var workspaceActions by remember(host, m.workspaceId) { mutableStateOf(false) }
-    var menu by remember(host, m.workspaceId) { mutableStateOf("") }
     var discard by remember(host, m.workspaceId) { mutableStateOf(emptySet<String>()) }
     val online = m.daemon != null
     val guard = navigationGuard(m)
     fun dismiss() {
         show = false
         workspaceActions = false
-        menu = ""
     }
     fun close(keys: Set<String>) {
-        menu = ""
         if (group.tabs.any { it.key in keys && it.kind == TabKind.Draft }) discard = keys
         else {
             dismiss()
@@ -72,7 +75,6 @@ fun NavigationTabs(
     trigger(group.tabs.size) { guard { show = true } }
     if (!show) return
     val workspace = m.space
-    val selected = group.tabs.find { it.key == menu }
     val hasTerms = group.tabs.any { it.kind == TabKind.Terminal }
     LaunchedEffect(workspace?.id, m.daemon, hasTerms) {
         val c = m.daemon ?: return@LaunchedEffect
@@ -109,8 +111,9 @@ fun NavigationTabs(
                         (m.page != Page.Terminal || m.tabs.terminalId.isNotEmpty())
                 val title = tabTitle(tab, agent, group)
                 Row(
-                    Modifier.navigationRow(this).fillMaxWidth()
-                        .clip(CouiShape(17.dp))
+                    Modifier.navigationRow(this).fillMaxWidth().padding(horizontal = 6.dp)
+                        .clip(CouiShape(15.dp))
+                        .then(if (active) Modifier.background(accent.copy(.09f)) else Modifier)
                         .clickable {
                             guard {
                                 dismiss()
@@ -118,8 +121,8 @@ fun NavigationTabs(
                             }
                         }
                         .semantics { this.selected = active }
-                        .heightIn(min = 58.dp)
-                        .padding(start = 15.dp, end = 3.dp),
+                        .heightIn(min = 50.dp)
+                        .padding(start = 10.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     when (tab.kind) {
@@ -143,14 +146,15 @@ fun NavigationTabs(
                     Text(
                         title,
                         Modifier.weight(1f).padding(horizontal = 11.dp),
-                        color = if (ended) muted else ink,
-                        fontSize = 16.sp,
+                        color = if (ended) muted else if (active) accent else ink,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (ended) Hint(ui("已结束"))
                     if (active) Icon(I.Check, ui("当前标签"), Modifier.size(19.dp), tint = accent)
-                    Action(I.MoreHoriz, ui("更多操作 · {0}", title), tint = muted) { menu = tab.key }
+                    TabMenu(tab, title, group, ::close)
                 }
             }
         }
@@ -175,26 +179,6 @@ fun NavigationTabs(
         }
         if (!online) Hint(ui("离线浏览 · 连接后可新建会话或终端"), Modifier.padding(horizontal = 18.dp))
     }
-    if (selected != null) {
-        val agent = m.agents.find { it.id == selected.id }
-        Sheet(tabTitle(selected, agent, group), { menu = "" }) {
-            Line(
-                I.Close,
-                ui("关闭标签"),
-                when (selected.kind) {
-                    TabKind.Agent -> ui("保留会话记录和草稿")
-                    TabKind.Terminal -> ui("不结束终端进程")
-                    TabKind.Draft -> ui("丢弃未发送的草稿")
-                },
-            ) {
-                close(setOf(selected.key))
-            }
-            if (group.tabs.size > 1)
-                Line(I.TabUnselected, ui("关闭其他标签"), ui("保留会话和运行中的终端")) {
-                    close(group.tabs.map { it.key }.toSet() - selected.key)
-                }
-        }
-    }
     if (workspaceActions) {
         Sheet(ui("工作区操作"), { workspaceActions = false }) {
             if (online && workspace != null)
@@ -218,6 +202,35 @@ fun NavigationTabs(
     }
 }
 
+@Composable
+private fun TabMenu(tab: WorkspaceTab, title: String, group: WorkspaceGroup, close: (Set<String>) -> Unit) {
+    val anchor = rememberCouiMenuAnchor()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Action(I.MoreHoriz, ui("更多操作 · {0}", title), Modifier.couiMenuAnchor(anchor), muted) {
+            anchor.open { open = true }
+        }
+        Menu(
+            expanded = open,
+            anchor = anchor,
+            onDismissRequest = { open = false },
+            headerText = when (tab.kind) {
+                TabKind.Agent -> ui("保留会话记录和草稿")
+                TabKind.Terminal -> ui("不结束终端进程")
+                TabKind.Draft -> ui("丢弃未发送的草稿")
+            },
+            items = buildList<CouiMenuItem<Boolean>> {
+                add(CouiMenuItem(false, ui("关闭标签"), I.Close))
+                if (group.tabs.size > 1) add(CouiMenuItem(true, ui("关闭其他标签"), I.TabUnselected))
+            },
+            onItemClick = { item ->
+                open = false
+                close(if (item.value) group.tabs.map { it.key }.toSet() - tab.key else setOf(tab.key))
+            },
+        )
+    }
+}
+
 private fun tabTitle(tab: WorkspaceTab, agent: Json?, group: WorkspaceGroup) =
     when (tab.kind) {
         TabKind.Agent -> agent?.title ?: ui("会话暂不可用")
@@ -232,19 +245,16 @@ private fun RowScope.TabAction(
     enabled: Boolean,
     click: () -> Unit,
 ) {
-    val color = if (enabled) ink else muted
-    Row(
-        Modifier.weight(1f)
-            .heightIn(min = 52.dp)
-            .clip(CircleShape)
-            .background(muted.copy(alpha = if (LocalDark.current) .26f else .12f))
-            .clickable(enabled = enabled, onClick = click)
-            .padding(horizontal = 4.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    Button(
+        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        onClick = click,
+        enabled = enabled,
+        style = CouiButtonStyle.Secondary,
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
     ) {
-        Icon(icon, null, Modifier.size(19.dp), tint = color)
-        Spacer(Modifier.width(7.dp))
-        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = color)
+        Icon(icon, null, Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontWeight = FontWeight.Medium, fontSize = 15.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

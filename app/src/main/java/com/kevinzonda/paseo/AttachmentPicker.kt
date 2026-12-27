@@ -52,26 +52,25 @@ internal fun AttachmentPicker(
         generation++
         onPauseOrDispose {}
     }
-    val granted = remember(generation) { mediaPermissions.count(context::hasAttachmentPermission) }
-    val full =
+    val access =
         remember(generation) {
-            context.hasAttachmentPermission(READ_MEDIA_IMAGES) &&
-                context.hasAttachmentPermission(READ_MEDIA_VIDEO)
+            galleryAccess(
+                images = context.hasAttachmentPermission(READ_MEDIA_IMAGES),
+                videos = context.hasAttachmentPermission(READ_MEDIA_VIDEO),
+                selected = context.hasAttachmentPermission(READ_MEDIA_VISUAL_USER_SELECTED),
+            )
         }
     val cameraAllowed = remember(generation) { context.hasAttachmentPermission(CAMERA) }
-    val allPhotos by
-        produceState<List<GalleryItem>?>(null, generation, active) {
-            if (!active || granted == 0) {
-                value = emptyList()
-                return@produceState
-            }
+    val galleryResult by
+        produceState<Result<List<GalleryItem>>?>(null, generation, active) {
             value = null
+            if (!active || access == GalleryAccess.None) return@produceState
             value =
                 withContext(Dispatchers.IO) {
-                    runCatching { resolver.recentAttachments() }.getOrDefault(emptyList())
+                    loadRecentGallery(resolver::recentAttachments)
                 }
         }
-    val recent = allPhotos.orEmpty()
+    val recent = galleryResult?.getOrNull().orEmpty()
     val selectedInfo by
         produceState<List<GalleryItem>>(emptyList(), selected, generation) {
             value =
@@ -143,8 +142,13 @@ internal fun AttachmentPicker(
         } else add(listOf(uri))
     }
 
+    fun acceptSingle(uri: Uri?) {
+        if (uri != null) accept(listOf(uri))
+    }
+    val document = rememberLauncherForActivityResult(OpenDocument(), ::acceptSingle)
     val documents = rememberLauncherForActivityResult(OpenMultipleDocuments(), ::accept)
-    val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia(FILE_LIMIT), ::accept)
+    val singleMedia = rememberLauncherForActivityResult(PickVisualMedia(), ::acceptSingle)
+    val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia(), ::accept)
     val mediaPermission =
         rememberLauncherForActivityResult(RequestMultiplePermissions()) {
             generation++
@@ -184,13 +188,14 @@ internal fun AttachmentPicker(
             generation++
             if (it) shoot() else notice = ui("相机未授权，可从相册或文件选择")
         }
-    fun launchPicker(open: () -> Unit) {
+    fun launchPicker(open: (Int) -> Unit) {
         if (working || closing) return
-        if (selected.size >= remaining) {
+        val slots = pickerSlots(remaining, selected.size)
+        if (slots == 0) {
             notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
             return
         }
-        runCatching(open).onFailure { notice = ui("无法打开选择器") }
+        runCatching { open(slots) }.onFailure { notice = ui("无法打开选择器") }
     }
 
     var importJob by remember { mutableStateOf<Job?>(null) }
@@ -236,9 +241,10 @@ internal fun AttachmentPicker(
             AttachmentGrid(
                 list = list,
                 items = recent,
-                loading = allPhotos == null,
-                granted = granted > 0,
-                full = full,
+                access = access,
+                loading = access != GalleryAccess.None && galleryResult == null,
+                failed = galleryResult?.isFailure == true,
+                retry = { generation++ },
                 loader = loader,
                 selected = selected,
                 liveCamera =
@@ -252,14 +258,21 @@ internal fun AttachmentPicker(
                 toggle = ::toggle,
                 authorize = { mediaPermission.launch(mediaPermissions) },
                 system = {
-                    launchPicker {
-                        gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
+                    launchPicker { slots ->
+                        val media = PickVisualMedia.ImageAndVideo
+                        if (slots == 1) singleMedia.launch(PickVisualMediaRequest(media))
+                        else gallery.launch(PickVisualMediaRequest(media, maxItems = slots))
                     }
                 },
                 shoot = {
                     launchPicker { if (cameraAllowed) shoot() else cameraPermission.launch(CAMERA) }
                 },
-                files = { launchPicker { documents.launch(arrayOf("*/*")) } },
+                files = {
+                    launchPicker { slots ->
+                        if (slots == 1) document.launch(arrayOf("*/*"))
+                        else documents.launch(arrayOf("*/*"))
+                    }
+                },
                 selectedInfo = selectedInfo,
                 glass = glass,
                 notice = notice,

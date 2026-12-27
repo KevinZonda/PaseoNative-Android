@@ -6,7 +6,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
@@ -169,15 +168,8 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                     Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(palette.outlineVariant))
                     ChildHistory(m, state, Modifier.weight(1f))
                     val nested = state.find(child.str("parentSubagentId"))
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(palette.surfaceVariant.copy(alpha = .75f))
-                            .clickable { state.openParent() }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.outlineVariant))
+                    LinkButton(state::openParent, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         ProviderIcon(
                             nested?.str("provider") ?: parent.str("provider"),
                             size = 18.dp,
@@ -185,19 +177,14 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                         Text(
                             nested?.childTitle ?: parent.title,
                             Modifier.weight(1f).padding(horizontal = 8.dp),
+                            color = ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 14.sp,
                         )
-                        Row(
-                            Modifier.background(palette.surface, CircleShape)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(I.Reply, null, Modifier.size(17.dp))
-                            Text(ui("返回父会话"), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        }
+                        Icon(I.Reply, null, Modifier.size(17.dp))
+                        Text(ui("返回父会话"), Modifier.padding(start = 5.dp),
+                            fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -210,12 +197,12 @@ internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Com
     Row(
         Modifier.fillMaxWidth()
             .clickable { state.showChild(child.id) }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ProviderIcon(child.str("provider"), size = 23.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 child.childTitle,
                 maxLines = 1,

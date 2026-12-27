@@ -6,73 +6,109 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
+import androidx.core.net.toUri
 import kotlinx.coroutines.*
 
+internal enum class PendingPreview { Image, Video, File }
+
+internal val PendingFile.previewKind: PendingPreview
+    get() = when {
+        this is PendingFile.Photo -> PendingPreview.Image
+        this !is PendingFile.Document || !uri.startsWith("content://") -> PendingPreview.File
+        mime.startsWith("video/") -> PendingPreview.Video
+        mime.startsWith("image/") -> PendingPreview.Image
+        else -> PendingPreview.File
+    }
+
+private fun PendingFile.videoItem(): GalleryItem {
+    require(this is PendingFile.Document)
+    return GalleryItem(uri, name, mime, -1)
+}
+
 @Composable
-private fun FilePreview(file: PendingFile, modifier: Modifier, large: Boolean = false) {
-    val bitmap by
-        produceState<ImageBitmap?>(null, file, large) {
-            value = null
-            if (file !is PendingFile.Photo) return@produceState
-            value =
-                withContext(Dispatchers.Default) {
-                    runCatching {
-                        val bytes = file.data.bytes64()
-                        val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
-                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                                val longest = maxOf(info.size.width, info.size.height)
-                                val limit = if (large) 1600 else 200
-                                if (longest > limit)
-                                    decoder.setTargetSize(
-                                        (info.size.width * limit.toLong() / longest)
-                                            .toInt()
-                                            .coerceAtLeast(1),
-                                        (info.size.height * limit.toLong() / longest)
-                                            .toInt()
-                                            .coerceAtLeast(1),
-                                    )
-                            }
-                            .asImageBitmap()
-                    }
-                        .getOrNull()
+private fun PendingImage(
+    file: PendingFile,
+    modifier: Modifier,
+    full: Boolean = false,
+    onRatio: (Float) -> Unit = {},
+) {
+    val resolver = LocalContext.current.contentResolver
+    val result by produceState<Result<ImageBitmap>?>(null, file, full) {
+        value = null
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = when (file) {
+                    is PendingFile.Photo -> file.data.bytes64()
+                    // HEIC and other non-inline images may still be previewable by Android.
+                    is PendingFile.Document ->
+                        checkNotNull(resolver.openInputStream(file.uri.toUri()))
+                            .use { readAttachment(it, file.mime) }.also(file::verify)
+                    is PendingFile.Remote -> error("No local image")
                 }
+                val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    val longest = maxOf(info.size.width, info.size.height)
+                    val limit = if (full) 2400L else 200L
+                    if (longest > limit)
+                        decoder.setTargetSize(
+                            (info.size.width * limit / longest).toInt().coerceAtLeast(1),
+                            (info.size.height * limit / longest).toInt().coerceAtLeast(1),
+                        )
+                }.asImageBitmap()
+            }
         }
-    Box(
-        modifier
-            .clip(RoundedCornerShape(if (large) 18.dp else 7.dp))
-            .background(palette.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        val image = bitmap
-        if (image != null)
+    }
+    val image = result?.getOrNull()
+    when {
+        image != null -> {
+            if (full) SideEffect { onRatio(image.width.toFloat() / image.height) }
             Image(
                 image,
                 file.name,
-                Modifier.fillMaxSize(),
-                contentScale = if (large) ContentScale.Fit else ContentScale.Crop,
+                modifier,
+                contentScale = if (full) ContentScale.Fit else ContentScale.Crop,
             )
-        else
-            Icon(
-                if (file is PendingFile.Photo) I.Image else I.Description,
-                file.name,
-                Modifier.size(if (large) 42.dp else 18.dp),
-                tint = muted,
-            )
+        }
+        !full -> Icon(I.Image, file.name, Modifier.size(18.dp), tint = muted)
+        result == null -> Spinner(color = Color.White)
+        else -> Text(ui("无法预览此图片"), color = Color.White)
+    }
+}
+
+@Composable
+private fun FilePreview(file: PendingFile, modifier: Modifier) {
+    key(file.previewKey) {
+        Box(
+            modifier.clip(RoundedCornerShape(7.dp)).background(palette.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (file.previewKind) {
+                PendingPreview.Image -> PendingImage(file, Modifier.fillMaxSize())
+                PendingPreview.Video -> {
+                    LocalVideoArtwork(file.videoItem(), Modifier.fillMaxSize())
+                    Icon(
+                        I.PlayArrow,
+                        ui("播放视频"),
+                        Modifier.size(20.dp).background(Color.Black.copy(alpha = .54f), CircleShape)
+                            .padding(2.dp),
+                        tint = Color.White,
+                    )
+                }
+                PendingPreview.File -> Icon(I.Description, file.name, Modifier.size(18.dp), tint = muted)
+            }
+        }
     }
 }
 
@@ -239,17 +275,19 @@ private fun AttachmentStrip(
     selected
         ?.takeIf { enabled && it in files }
         ?.let { file ->
-            Dialog(onDismissRequest = { selected = null }) {
+            if (file.previewKind != PendingPreview.File) {
+                PendingMediaViewer(
+                    files.filter { it.previewKind != PendingPreview.File },
+                    file,
+                    locked,
+                    close = { selected = null },
+                    remove = remove,
+                )
+            } else Dialog(onDismissRequest = { selected = null }) {
                 Box(
                     Modifier.clip(com.itos.coui.shape.CouiShape(24.dp)).background(palette.surface)
                 ) {
                     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
-                        if (file is PendingFile.Photo)
-                            FilePreview(
-                                file,
-                                Modifier.fillMaxWidth().heightIn(max = 410.dp).aspectRatio(1f),
-                                large = true,
-                            )
                         Text(
                             file.name,
                             Modifier.padding(top = 10.dp),
@@ -272,4 +310,52 @@ private fun AttachmentStrip(
                 }
             }
         }
+}
+
+@Composable
+private fun PendingMediaViewer(
+    media: List<PendingFile>,
+    start: PendingFile,
+    locked: Boolean,
+    close: () -> Unit,
+    remove: (PendingFile) -> Unit,
+) {
+    val pager = rememberPagerState(initialPage = media.indexOf(start)) { media.size }
+    val current = media.getOrNull(pager.currentPage) ?: return
+    var chrome by remember(current.previewKey) { mutableStateOf(true) }
+    MediaPreviewDialog(close) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), key = { media[it].previewKey }) { index ->
+            val file = media[index]
+            if (file.previewKind == PendingPreview.Video) {
+                val item = file.videoItem()
+                val modifier = Modifier.fillMaxSize().safeDrawingPadding()
+                if (index == pager.settledPage)
+                    LocalVideoPreview(item, modifier) { chrome = it }
+                else LocalVideoArtwork(item, modifier, large = true)
+            } else {
+                ZoomableImage({ chrome = !chrome }) { modifier, onRatio ->
+                    PendingImage(file, modifier, full = true, onRatio = onRatio)
+                }
+            }
+        }
+        if (chrome) {
+            MediaPreviewHeader(
+                current.name,
+                close,
+                if (media.size > 1) "${pager.currentPage + 1} / ${media.size}" else null,
+            ) {
+                if (locked || pager.isScrollInProgress) Spacer(Modifier.width(44.dp))
+                else
+                    Action(
+                        I.RemoveCircleOutline,
+                        ui("移除 ") + current.name,
+                        Modifier.previewPill(),
+                        Color.White,
+                    ) {
+                        close()
+                        remove(current)
+                    }
+            }
+        }
+    }
 }
