@@ -23,7 +23,11 @@ import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
 
 @Composable
-internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
+internal fun WorkspaceDrawer(
+    m: PaseoModel,
+    summary: MutableState<WorkspaceChangeSummary?>,
+    close: () -> Unit,
+) {
     val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
     val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, cwd)
     val client = m.daemon
@@ -31,18 +35,19 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
         key(owner) {
             val position = remember { m.explorer.position(owner) }
             var preview by rememberSaveable { mutableStateOf<String?>(null) }
-            val file = preview
-            if (file != null) {
-                // A swipe must never bypass the editor's unsaved changes confirmation.
+            FileNavigation(preview, { preview = null }, { file ->
                 Box(Modifier.fillMaxSize().keepPanelStill()) {
                     WorkspacePreview(m, file) { preview = null }
                 }
-            } else
+            }) {
                 Column(
                     Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 ) {
                     var revision by remember { mutableIntStateOf(0) }
                     var changes by remember(client, revision) { mutableStateOf(ExplorerChanges()) }
+                    LaunchedEffect(changes, changes.files, changes.error, summary) {
+                        summary.value = if (changes.error == null) changeSummary(changes.files) else null
+                    }
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     LaunchedEffect(client, revision, lifecycle) {
                         if (client == null || cwd.isBlank()) return@LaunchedEffect
@@ -103,6 +108,7 @@ internal fun WorkspaceDrawer(m: PaseoModel, close: () -> Unit) {
                         else -> ExplorerDiff(m, cwd, changes, position) { revision++ }
                     }
                 }
+            }
         }
     }
 }
@@ -479,7 +485,6 @@ private fun WorkspacePreview(m: PaseoModel, path: String, exit: () -> Unit) {
         FilesScreen(m, path, exit)
         return
     }
-    androidx.activity.compose.BackHandler(onBack = exit)
     val label = path.substringAfterLast('/')
     Column(
         Modifier.fillMaxSize()

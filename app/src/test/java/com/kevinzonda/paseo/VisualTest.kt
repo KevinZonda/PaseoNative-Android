@@ -22,6 +22,10 @@ class VisualTest {
                 "kiro",
                 "minimax",
                 "antigravity",
+                "kimi",
+                "zai",
+                "grok",
+                "openrouter-host",
             )
         for (id in ids) {
             val mark = requireNotNull(providerVector(id))

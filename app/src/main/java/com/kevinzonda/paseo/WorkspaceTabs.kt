@@ -20,7 +20,15 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     var terminalId by mutableStateOf("")
         private set
 
-    private var lastTab: Pair<String, String>? = null
+    private var lastTab by mutableStateOf<Pair<String, String>?>(null)
+
+    private fun returnTab(): WorkspaceTab? {
+        val prev = lastTab ?: return null
+        if (prev.first != m.workspaceId) return null
+        return group.tabs.find { it.key == prev.second && it.key != group.selected }
+    }
+
+    val canReturnToTab get() = returnTab() != null
 
     val group
         get() = book[m.workspaceId]
@@ -159,15 +167,12 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     }
 
     fun back() {
-        val prev = lastTab
+        val dest = returnTab()
         lastTab = null
-        if (prev?.first == m.workspaceId) {
-            val dest = group.tabs.find { it.key == prev.second && it.key != group.selected }
-            if (dest != null) {
-                switch(dest)
-                lastTab = null
-                return
-            }
+        if (dest != null) {
+            switch(dest)
+            lastTab = null
+            return
         }
         m.home()
     }

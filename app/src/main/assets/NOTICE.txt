@@ -2,7 +2,8 @@ Paseo Native for Android · independent client
 The UI is implemented in Kotlin and Jetpack Compose. Paseo is an upstream project.
 Protocol reference https://github.com/getpaseo/paseo
 Provider vector paths adapted from getpaseo/paseo packages/app/src/components/icons
-and assets/acp-provider-icons. Copyright (c) 2025-present Mohamed Boudra.
+and assets/acp-provider-icons, and the Kimi and Z.ai usage plugins.
+Copyright (c) 2025-present Mohamed Boudra.
 Apache License 2.0 (Apache-2.0.txt). Provider trademarks belong to their respective owners.
 
 COUI-Kit 17.0.2 by ItosEO is included as an unmodified dependency.

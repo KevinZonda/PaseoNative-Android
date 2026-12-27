@@ -180,7 +180,8 @@ internal fun navigationQuotas(reports: List<Json>): List<NavigationQuota> =
             if (labels.isEmpty()) return@mapNotNull null
             NavigationQuota(
                 entry.str("sourceLabel", entry.str("sourceId")),
-                entry.str("icon", entry.str("sourceId")),
+                // The daemon's optional icon is SVG markup. Local marks are keyed by source ID.
+                entry.str("sourceId", entry.str("sourceLabel")),
                 entry.obj("account").str("label"),
                 labels,
             )

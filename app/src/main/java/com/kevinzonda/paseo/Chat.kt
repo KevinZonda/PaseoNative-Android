@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -23,6 +22,8 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.itos.coui.backdrop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -30,6 +31,26 @@ import kotlinx.coroutines.flow.first
 @Composable
 fun Chat(m: PaseoModel) {
     val a = m.agent ?: return
+    DisposableEffect(m) {
+        m.mountChat()
+        onDispose { m.unmountChat() }
+    }
+    val change by remember(m) {
+        derivedStateOf {
+            m.entries.lastOrNull { entry ->
+                entry.type == "tool_call" && when (toolKind(entry)) {
+                    ToolKind.Write, ToolKind.Edit -> true
+                    else -> false
+                }
+            }
+        }
+    }
+    // Keep only totals after closing the drawer. A new edit, workspace snapshot or
+    // connection invalidates them without fetching another copy of the diff.
+    val summary = remember(m.daemon, m.space, m.workspaceId, a.id, change, a.busy) {
+        mutableStateOf(workspaceLineSummary(m.space))
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { summary.value = null }
     val drawer = rememberSidePanel()
     val split = LocalWorkspaceLayout.current.split
     val scope = rememberCoroutineScope()
@@ -49,16 +70,26 @@ fun Chat(m: PaseoModel) {
                 if (!split) scope.launch { drawer.close() }
             }
             CompositionLocalProvider(LocalInsertReview provides insert) {
-                WorkspaceDrawer(m) { scope.launch { drawer.close() } }
+                WorkspaceDrawer(m, summary) { scope.launch { drawer.close() } }
             }
         },
     ) {
-        key(m.active?.uid, a.id) { Conversation(m, a, drawer) }
+        key(m.active?.uid, a.id) {
+            if (split) BackPane(enabled = m.page == Page.Chat, close = m::back) {
+                Conversation(m, a, drawer, change?.id, summary)
+            } else Conversation(m, a, drawer, change?.id, summary)
+        }
     }
 }
 
 @Composable
-private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
+private fun Conversation(
+    m: PaseoModel,
+    a: Json,
+    drawer: SidePanelState,
+    changesRow: String?,
+    summary: State<WorkspaceChangeSummary?>,
+) {
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
     val approvals = if (connected) a.rows("pendingPermissions") else emptyList()
@@ -70,14 +101,6 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
                 Approval(m, req)
             }
         } else LaunchedEffect(review) { m.notices.finishReview() }
-    }
-    val changesRow = remember(m.entries) {
-        m.entries.lastOrNull { entry ->
-            entry.type == "tool_call" && when (toolKind(entry)) {
-                ToolKind.Write, ToolKind.Edit -> true
-                else -> false
-            }
-        }?.id
     }
     fun reviewChanges() {
         val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, m.space?.cwd ?: a.cwd)
@@ -237,17 +260,7 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
                                 pin = pin,
                             )
                             if (connected && changesRow != null && it.containsId(changesRow)) {
-                                Row(
-                                    Modifier.padding(top = 6.dp).fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp)).background(accent.copy(.08f))
-                                        .clickable { reviewChanges() }.padding(horizontal = 14.dp).heightIn(min = 50.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(I.Difference, null, Modifier.size(19.dp), accent)
-                                    Text(ui("查看工作区改动"), Modifier.weight(1f).padding(horizontal = 10.dp),
-                                        fontSize = 14.sp, color = accent, fontWeight = FontWeight.Medium)
-                                    Icon(I.ChevronRight, null, Modifier.size(17.dp), accent)
-                                }
+                                WorkspaceChangesChip(summary.value, ::reviewChanges)
                             }
                         }
                     }

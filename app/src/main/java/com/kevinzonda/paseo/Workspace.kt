@@ -48,8 +48,12 @@ fun FilesScreen(m: PaseoModel, previewPath: String? = null, onExit: () -> Unit =
     fun leave() {
         if (dirty) discard = true else up()
     }
-    BackHandler { leave() }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    val local = previewPath == null && path != "."
+    BackHandler(LocalPageActive.current && dirty) { leave() }
+    Column(
+        Modifier.fillMaxSize().paneBack(local && !dirty, ::leave)
+            .statusBarsPadding().navigationBarsPadding().imePadding()
+    ) {
         Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
             Action(I.ArrowBack, if (previewPath != null) ui("返回文件树") else ui("上一级")) { leave() }
             Column(Modifier.weight(1f)) {

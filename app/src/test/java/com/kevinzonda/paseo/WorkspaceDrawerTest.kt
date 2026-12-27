@@ -161,6 +161,9 @@ class WorkspaceDrawerTest {
                     }
                     assertNull(feed.error)
                     assertTrue(feed.files!!.any { it.str("path") == "README.md" })
+                    val summary = checkNotNull(changeSummary(feed.files))
+                    assertEquals(feed.files!!.size, summary.files)
+                    assertTrue(summary.additions >= 2L)
                 } finally {
                     watch.cancelAndJoin()
                 }

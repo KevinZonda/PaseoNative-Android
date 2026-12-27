@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -236,11 +237,11 @@ internal fun SidePanel(
         val left = minOf(maxWidth * .89f, 410.dp)
         val wide = layout.split
         val modal = !wide && drawerState.isOpen
-        val files = if (wide) drawerState.target == PanelSide.Files else drawerState.side == PanelSide.Files
+        val files = drawerState.side == PanelSide.Files
         val expanded = files && wide && enlarged.value
         val right = layout.fileWidth(maxWidth.value.toInt(), expanded).dp
         val start = if (expanded) 0.dp else layout.sessionsWidth(files).dp
-        val end = if (files && wide) right else 0.dp
+        val end = if (files && wide) right * abs(drawerState.offset) else 0.dp
         val density = LocalDensity.current
         val leftPx = with(density) { left.toPx() }
         val rightPx = with(density) { right.toPx() }
@@ -257,7 +258,22 @@ internal fun SidePanel(
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
                 ) { content() }
                 // Register before the editor so unsaved changes get the first Back event.
-                BackHandler(modal || files) { close() }
+                PredictiveBackHandler(LocalPageActive.current && (modal || files)) { events ->
+                    val side = drawerState.side
+                    val origin = drawerState.offset
+                    val token = drawerState.begin()
+                    try {
+                        events.collect { event ->
+                            if (drawerState.motion) {
+                                drawerState.drag(token, side, origin * (1f - event.progress.coerceIn(0f, .98f)))
+                            }
+                        }
+                        scope.launch { drawerState.move(PanelSide.Chat, id = token) }
+                    } catch (cancelled: CancellationException) {
+                        scope.launch { drawerState.move(side, id = token) }
+                        throw cancelled
+                    }
+                }
                 if (modal) {
                     Box(
                         Modifier.fillMaxSize()
@@ -292,6 +308,7 @@ internal fun SidePanel(
                 )
                 if (files) {
                     val position = if (wide) Modifier.align(Alignment.CenterEnd)
+                        .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
                     else Modifier.align(AbsoluteAlignment.CenterRight)
                         .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
                         .graphicsLayer {

@@ -220,7 +220,9 @@ internal fun PaseoSheet(
     val closeButton = if (closeLabel.length <= 5 && title.length <= 12)
         CouiSheetButton(onClick = { visible.value = false }, label = closeLabel)
     else sheetAction(I.Close, closeLabel) { visible.value = false }
+    val backMotion = remember { BackMotion() }
     BottomSheet(
+        modifier = Modifier.graphicsLayer { translationY = size.height * .32f * backMotion.progress },
         backdrop = backdrop,
         material = if (glass) CouiSheetDefaults.material(LocalDark.current) else null,
         colors = com.itos.coui.dialog.CouiDialogDefaults.themeColors(LocalDark.current)
@@ -239,6 +241,8 @@ internal fun PaseoSheet(
             )
         },
     ) {
+        // This handler must live in the dialog window. COUI owns the rest of the exit.
+        backMotion.HandleBack(visible.value) { visible.value = false }
         // Keep the dialog mounted until COUI finishes the drag/back exit transition.
         DisposableEffect(Unit) { onDispose { if (!visible.value) dismiss() } }
         // Only the outer shell samples the window. Text and controls sit on an

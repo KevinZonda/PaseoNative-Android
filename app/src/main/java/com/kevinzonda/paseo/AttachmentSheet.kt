@@ -108,6 +108,7 @@ internal fun AttachmentSheet(
             if (closing) state.move(0f) { currentEnd() }
             else state.move(if (expanded) max else half)
         }
+        PredictiveAttachmentBack(!disabled, state, currentClose)
         val connection =
             remember(state) {
                 object : NestedScrollConnection {
@@ -184,6 +185,25 @@ internal fun AttachmentSheet(
                 .clickable(remember { MutableInteractionSource() }, null) {}
         ) {
             body(expanded, { settle(!expanded) }, handle, backdrop)
+        }
+    }
+}
+
+@Composable
+private fun PredictiveAttachmentBack(enabled: Boolean, state: SheetMotion, close: () -> Unit) {
+    androidx.activity.compose.PredictiveBackHandler(enabled && LocalPageActive.current) { events ->
+        val initial = state.height
+        try {
+            events.collect { event ->
+                if (state.animate) {
+                    val next = initial * (1f - .55f * event.progress.coerceIn(0f, 1f))
+                    state.adjust(state.height - next)
+                }
+            }
+            close()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            state.move(initial)
+            throw cancelled
         }
     }
 }

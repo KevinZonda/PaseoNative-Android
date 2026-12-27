@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
@@ -29,7 +28,6 @@ internal fun CommandRestore(m: PaseoModel, target: CommandRestoreTarget, dismiss
 
 @Composable
 internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Unit) {
-    if (m.page != Page.CommandCenter) return
     val guard = navigationGuard(m)
     val connections = m.connections
     val host = m.active
@@ -83,7 +81,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
     }
 
     Screen(m, ui("搜索与命令")) {
-        SearchField(query, ui("工作区、会话或操作"), autoFocus = true) { query = it }
+        SearchField(query, ui("工作区、会话或操作"), autoFocus = LocalPageActive.current) { query = it }
         FilterTabs(CenterTab.entries.map { it.label }, tab.ordinal) { tab = CenterTab.entries[it] }
         val scroll = rememberLazyListState()
         LaunchedEffect(tab, needle) { scroll.scrollToItem(0) }
@@ -173,33 +171,32 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
 private fun CommandFiles(m: PaseoModel, client: Daemon, work: Json, close: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var preview by remember(client, work.id, work.cwd) { mutableStateOf<String?>(null) }
-    preview?.let {
-        FilesScreen(m, it) { preview = null }
-        return
-    }
-    BackHandler(onBack = close)
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Action(I.ArrowBack, ui("返回搜索"), click = close)
-            SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = true) { query = it }
-        }
-        Section("${client.host.name} · ${work.title}")
-        val needle = query.trim()
-        Request(m, client, work.id, work.cwd, needle, load = { daemon ->
-            delay(180)
-            daemon.rpc(
-                "directory_suggestions_request",
-                json("cwd" to work.cwd, "query" to needle, "includeFiles" to true,
-                    "includeDirectories" to false, "limit" to 100),
-            ).also { check(it.has("entries")) { ui("当前主机不支持文件搜索") } }
-        }) { data ->
-            val files = remember(data) { normalizeEntries(data.rows("entries"), work.cwd).filterNot { it.directory } }
-            LazyColumn {
-                if (files.isEmpty()) item { Empty(I.SearchOff, ui("未找到文件")) }
-                items(files, key = { it.path }) { file ->
-                    Line(I.Description, file.name, file.path) {
-                        if (m.daemon === client && m.space?.id == work.id && m.space?.cwd == work.cwd)
-                            preview = file.path
+    FileNavigation(preview, { preview = null }, { file ->
+        FilesScreen(m, file) { preview = null }
+    }) {
+        Column(Modifier.fillMaxSize().paneBack(true, close).statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Action(I.ArrowBack, ui("返回搜索"), click = close)
+                SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = LocalPageActive.current) { query = it }
+            }
+            Section("${client.host.name} · ${work.title}")
+            val needle = query.trim()
+            Request(m, client, work.id, work.cwd, needle, load = { daemon ->
+                delay(180)
+                daemon.rpc(
+                    "directory_suggestions_request",
+                    json("cwd" to work.cwd, "query" to needle, "includeFiles" to true,
+                        "includeDirectories" to false, "limit" to 100),
+                ).also { check(it.has("entries")) { ui("当前主机不支持文件搜索") } }
+            }) { data ->
+                val files = remember(data) { normalizeEntries(data.rows("entries"), work.cwd).filterNot { it.directory } }
+                LazyColumn {
+                    if (files.isEmpty()) item { Empty(I.SearchOff, ui("未找到文件")) }
+                    items(files, key = { it.path }) { file ->
+                        Line(I.Description, file.name, file.path) {
+                            if (m.daemon === client && m.space?.id == work.id && m.space?.cwd == work.cwd)
+                                preview = file.path
+                        }
                     }
                 }
             }

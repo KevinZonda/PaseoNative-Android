@@ -84,6 +84,7 @@ internal fun ComposerFiles(
     short: Boolean,
     locked: Boolean,
     toggle: () -> Unit,
+    backProgress: Float = 0f,
     remove: (PendingFile) -> Unit,
 ) {
     if (files.isEmpty() && !loading) return
@@ -149,7 +150,7 @@ internal fun ComposerFiles(
             }
         else if (expanded) {
             LazyRow(
-                Modifier.fillMaxWidth().padding(top = 7.dp),
+                Modifier.fillMaxWidth().height(63.dp * (1f - backProgress)).padding(top = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(files) { file ->

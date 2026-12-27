@@ -127,6 +127,33 @@ class NavigationTest {
     }
 
     @Test
+    fun usageIconsResolveLocalSourceMarksEvenWhenHostIncludesSvg() {
+        val sources = mapOf(
+            "codex" to "Codex",
+            "kimi" to "Kimi",
+            "omp" to "OMP",
+            "claude" to "Claude",
+            "copilot" to "Copilot",
+            "cursor" to "Cursor",
+            "grok" to "Grok",
+            "minimax" to "MiniMax",
+            "opencode-go" to "OpenCode",
+            "openrouter-host" to "OpenRouter",
+            "zai" to "Z.ai",
+            "custom" to null,
+        )
+        for ((id, mark) in sources) {
+            val report = quota(json("usedPct" to 7))
+                .put("sourceId", id)
+                .put("sourceLabel", "Personal account")
+                .put("icon", """<svg viewBox="0 0 24 24"><path d="M0 0H24"/></svg>""")
+            val account = navigationQuotas(listOf(report)).single()
+            assertEquals(id, account.provider)
+            assertEquals(id, mark, providerVector(account.provider)?.name)
+        }
+    }
+
+    @Test
     fun noInventedNumbersOrDisabledReports() {
         val hidden = quota(json("usedPct" to 0)).put("defaultEnabled", false)
         val failed = quota().put("report", json("status" to "error", "error" to "fetch failed"))

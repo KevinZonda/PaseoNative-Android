@@ -113,7 +113,6 @@ class MainActivity : ComponentActivity() {
 fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
     // Host switches recreate the page subtree. Keep cross-host restore confirmation outside it.
     var restore by remember { mutableStateOf<CommandRestoreTarget?>(null) }
-    BackHandler(enabled = m.page != Page.Home) { m.back() }
     Box(modifier.fillMaxSize().background(palette.background)) {
         Box(
             Modifier.fillMaxSize()
@@ -122,17 +121,7 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
             val motion = LocalMotion.current
             key(m.active?.uid) {
                 WorkspaceWindow(m) {
-                    AnimatedContent(
-                        m.page,
-                        transitionSpec = {
-                            val ms = if (motion) 245 else 0
-                            (fadeIn(tween(ms)) +
-                                slideInHorizontally(if (motion) spring(dampingRatio = .92f, stiffness = 540f) else snap()) {
-                                    if (targetState == Page.Home) -it / 10 else it / 9
-                                }) togetherWith fadeOut(tween(ms / 2))
-                        },
-                        label = "navigation",
-                    ) { screen ->
+                    PageNavigation(m, motion) { screen ->
                         when (screen) {
                             Page.Home -> Home(m)
                             Page.Hosts -> Hosts(m)

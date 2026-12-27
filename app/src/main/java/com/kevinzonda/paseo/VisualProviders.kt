@@ -1,6 +1,7 @@
 /*
  * Provider glyphs adapted from getpaseo/paseo packages/app/src/components/icons and
- * packages/app/src/assets/acp-provider-icons. Copyright (c) 2025-present Mohamed Boudra.
+ * packages/app/src/assets/acp-provider-icons, and the Kimi and Z.ai usage plugins.
+ * Copyright (c) 2025-present Mohamed Boudra.
  * Apache License 2.0. Converted to a 24-unit viewport with absolute path commands.
  * Brand names and marks belong to their respective owners.
  */
@@ -60,6 +61,15 @@ internal fun providerVector(id: String): ImageVector? =
         "kiro-cli" -> kiro
         "minimax",
         "minimax-code" -> minimax
+        "kimi",
+        "kimi-cli",
+        "moonshot" -> kimi
+        "z.ai",
+        "zai" -> zai
+        "grok",
+        "xai" -> grok
+        "openrouter-host",
+        "openrouter" -> openrouter
         "antigravity" -> antigravity
         else -> null
     }
@@ -157,4 +167,31 @@ private val antigravity by
         "Antigravity",
         "M20.151 20.82C21.271 21.66 22.951 21.1 21.411 19.56C16.791 15.08 17.771 2.76 12.031 2.76C6.291 2.76 7.271 15.08 2.651 19.56C0.971 21.24 2.791 21.66 3.911 20.82C8.251 17.88 7.971 12.7 12.031 12.7C16.091 12.7 15.811 17.88 20.151 20.82Z",
         evenOdd = false,
+    )
+
+private val kimi by
+    mark(
+        "Kimi",
+        "M19.514 7.342C19.711 7.862 19.814 8.413 19.816 8.969C19.816 12.494 15.998 14.697 12.946 12.934C11.529 12.116 10.657 10.605 10.657 8.969C10.657 5.646 14.085 3.431 17.115 4.793C15.26 3.373 12.99 2.607 10.655 2.612C4.772 2.614 0.005 7.381 0 13.265C0.002 19.148 4.772 23.918 10.655 23.92C16.538 23.916 21.306 19.147 21.31 13.265C21.312 11.155 20.687 9.095 19.514 7.342ZM14.841 4.666C14.841 8.191 18.657 10.395 21.709 8.632C23.127 7.814 24 6.302 24 4.666C24 1.14 20.184-1.061 17.13 0.699C15.714 1.519 14.841 3.03 14.841 4.666",
+        evenOdd = false,
+    )
+
+private val grok by
+    mark(
+        "Grok",
+        "M9.269 14.855L17.248 8.932C17.639 8.642 18.198 8.755 18.385 9.206C19.365 11.585 18.927 14.443 16.976 16.406C15.024 18.369 12.308 18.799 9.826 17.819L7.115 19.081C11.004 21.755 15.726 21.094 18.677 18.124C21.018 15.77 21.743 12.561 21.065 9.667L21.071 9.674C20.088 5.423 21.313 3.724 23.822 0.249C23.881 0.167 23.941 0.084 24 0L20.699 3.32V3.31L9.267 14.857",
+        "M7.622 16.295C4.831 13.613 5.312 9.463 7.694 7.07C9.455 5.299 12.341 4.576 14.86 5.639L17.565 4.383C17.078 4.028 16.453 3.647 15.736 3.38C12.497 2.039 8.618 2.706 5.984 5.353C3.451 7.9 2.654 11.818 4.022 15.16C5.044 17.658 3.369 19.425 1.681 21.209C1.083 21.841 0.483 22.474 0 23.143L7.62 16.297",
+        evenOdd = false,
+    )
+
+private val zai by
+    mark(
+        "Z.ai",
+        "M12.105 2L9.927 4.953H0.653L2.83 2ZM23.255 19.049L21.078 22H11.837L14.01 19.049ZM24 2L9.264 22H0L14.736 2Z",
+    )
+
+private val openrouter by
+    mark(
+        "OpenRouter",
+        "M1 10.5H6C10 10.5 10 4 16 4H17V0.5L23 5.5L17 10.5V7H16C13 7 12 10.5 10 12C12 13.5 13 17 16 17H17V13.5L23 18.5L17 23.5V20H16C10 20 10 13.5 6 13.5H1Z",
     )

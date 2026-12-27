@@ -96,7 +96,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         }
         if (change) guard(action) else action()
     }
-    BackHandler(searching || split && query.isNotEmpty()) { hideSearch() }
+    BackHandler(LocalPageActive.current && (searching || split && query.isNotEmpty())) { hideSearch() }
     LaunchedEffect(searching, filter, query) {
         if (searching || query.isNotEmpty() || filter != NavigationFilter.All) list.scrollToItem(0)
     }

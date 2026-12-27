@@ -1,11 +1,5 @@
 package com.kevinzonda.paseo
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -106,7 +100,10 @@ fun Composer(
             keyboard?.show()
         }
     }
-    BackHandler(expanded || filesOpen) { if (filesOpen) filesOpen = false else expanded = false }
+    val collapse = remember(key, expanded, filesOpen) { BackMotion() }
+    collapse.HandleBack(expanded || filesOpen, finish = true) {
+        if (filesOpen) filesOpen = false else expanded = false
+    }
     var picking by rememberSaveable(key) { mutableStateOf(false) }
     var restoreIme by rememberSaveable(key) { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
@@ -116,27 +113,6 @@ fun Composer(
             focus.requestFocus()
             keyboard?.show()
         }
-    }
-    val speech =
-        rememberLauncherForActivityResult(StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK && current()) {
-                result.data
-                    ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                    ?.firstOrNull()
-                    ?.let { insert(it) }
-            }
-        }
-    fun dictate() {
-        runCatching {
-            speech.launch(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                    )
-            )
-        }
-            .onFailure { m.error = ui("设备没有可用的语音输入服务") }
     }
     fun send() {
         if (!current() || m.loading || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
@@ -211,7 +187,7 @@ fun Composer(
         val attachmentHeight =
             when {
                 !attachmentRow -> 0.dp
-                filesOpen && !short -> 105.dp
+                filesOpen && !short -> 105.dp - 63.dp * collapse.progress
                 else -> 42.dp
             }
         val banner = state.recovered != null || staged != null
@@ -227,9 +203,13 @@ fun Composer(
             (room - suggestionHeight)
                 .coerceAtLeast(30.dp)
                 .coerceAtMost(if (expanded) 420.dp else if (short) 58.dp else 138.dp)
-        val minInput = if (expanded) maxInput else 30.dp
+        val minInput = when {
+            !expanded -> 30.dp
+            filesOpen -> maxInput
+            else -> maxInput - (maxInput - 30.dp) * collapse.progress
+        }
         val motion =
-            if (LocalMotion.current)
+            if (LocalMotion.current && collapse.progress == 0f)
                 Modifier.animateContentSize(tween(180), alignment = Alignment.BottomStart)
             else Modifier
         Column(
@@ -250,6 +230,7 @@ fun Composer(
                 short,
                 waiting,
                 { filesOpen = !filesOpen },
+                collapse.progress,
             ) {
                 files.remove(it)
                 if (files.isEmpty()) filesOpen = false
@@ -354,7 +335,6 @@ fun Composer(
                         }
                     }
                     ComposerMeter(meter, iconSize) { menu = "usage" }
-                    Action(I.MicNone, ui("语音输入"), Modifier.size(iconSize)) { dictate() }
                     ComposerSendButton(action, iconSize, ::send)
                 }
         }

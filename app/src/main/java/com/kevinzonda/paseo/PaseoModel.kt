@@ -130,7 +130,24 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     private var timeline = Timeline()
     private var subscription: String? = null
     private var publishJob: Job? = null
-    private val history = mutableListOf<Page>()
+    private val history = mutableStateListOf<Page>()
+    internal val navigationPages: List<Page>
+        get() = pageStack(history, page)
+
+    // A button/key pop may keep the outgoing chat on screen for the exit transition.
+    // Only retire that selection after its last composition has actually left.
+    private var chatWindows = 0
+    private var leavingChat = false
+
+    internal fun mountChat() { chatWindows++ }
+
+    internal fun unmountChat() {
+        chatWindows--
+        if (chatWindows == 0 && leavingChat) {
+            clearSelection()
+            replaceSubscription("")
+        }
+    }
 
     private val cache =
         OfflineStore(java.io.File(app.noBackupFilesDir, "offline-v1"), storage.cipher)
@@ -339,7 +356,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (page == Page.Chat) {
-            home()
+            if (chatWindows == 0) home()
+            else {
+                leavingChat = true
+                navigate(Page.Home)
+            }
             return
         }
         forkContext = null
@@ -353,6 +374,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun clearSelection() {
+        leavingChat = false
         subagents.clear()
         if (pendingHistory != null) saveHistory()
         openedKey = null
@@ -830,6 +852,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun open(a: Json) {
         if (active == null) return
         if (a.id.isBlank()) return
+        leavingChat = false
         if (a.id != agentId) clearSelection()
         if (agents.none { it.id == a.id }) {
             if (daemon == null) return
