@@ -116,9 +116,8 @@ internal fun NavigationMenus(
         "more" ->
             PaseoSheet(
                 dismiss, title = ui("更多操作"), scrollable = true,
-                trailing = if (online) sheetAction(I.Refresh, ui("刷新工作区")) {
-                    dismiss()
-                    m.act { m.refresh() }
+                trailing = if (online) workspaceRefreshAction(m.activeSession?.refreshing == true) {
+                    m.act { if (m.activeSession?.refreshing == false) m.refresh() }
                 } else null,
             ) {
                 if (online)

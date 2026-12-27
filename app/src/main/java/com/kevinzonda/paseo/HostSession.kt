@@ -31,7 +31,7 @@ internal class HostSession(initial: Host) {
     var pendingDirectory: Job? = null
     var loop: Job? = null
     var wire: Daemon? = null
-    var refreshing = false
+    var refreshing by mutableStateOf(false)
     var refreshSerial = 0
     val directoryEvents = mutableListOf<Pair<String, Json>>()
 

@@ -206,6 +206,21 @@ internal fun BusyLine(modifier: Modifier = Modifier) {
 internal fun sheetAction(icon: ImageVector, label: String, click: () -> Unit) =
     CouiSheetButton(onClick = click, icon = { Icon(icon, label, Modifier.size(22.dp), ink) })
 
+internal fun workspaceRefreshAction(refreshing: Boolean, refresh: () -> Unit) =
+    CouiSheetButton(
+        enabled = !refreshing,
+        onClick = refresh,
+        icon = {
+            val phase = if (refreshing) busyPhase() else null
+            Icon(
+                I.Refresh,
+                if (refreshing) ui("正在同步…") else ui("刷新工作区"),
+                Modifier.size(22.dp).graphicsLayer { rotationZ = (phase?.value ?: 0f) * 360f },
+                if (refreshing) accent else ink,
+            )
+        },
+    )
+
 @Composable
 internal fun PaseoSheet(
     close: () -> Unit,
