@@ -246,7 +246,7 @@ private fun Conversation(
             val spacing = if (singleRow) 6.dp else 14.dp
             // In the keyboard strip, clip the list to the space between system
             // icons and the editor. Keep the same reverse list and reading anchor.
-            val padding = if (singleRow) PaddingValues(horizontal = 18.dp, vertical = 2.dp)
+            val padding = if (singleRow) PaddingValues(18.dp, 2.dp, 18.dp, 5.dp)
                 else PaddingValues(18.dp, viewport.header - (if (tailAnchor) spacing else 0.dp),
                     18.dp, dockDp + chipDp + 12.dp)
             Box(
@@ -321,6 +321,12 @@ private fun Conversation(
                     }
             }
             val bg = if (LocalDark.current) palette.background else palette.surface
+            if (singleRow && list.canScrollForward) {
+                // Fade only the clipped leading edge, leaving the last full line legible.
+                val fade = ((viewport.usable - dockDp) / 3).coerceIn(0.dp, 12.dp)
+                Box(Modifier.fillMaxWidth().padding(top = viewport.status).height(fade)
+                    .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f)))))
+            }
             if (!singleRow) Box(
                 Modifier.fillMaxWidth()
                     .height(viewport.header + 3.dp)

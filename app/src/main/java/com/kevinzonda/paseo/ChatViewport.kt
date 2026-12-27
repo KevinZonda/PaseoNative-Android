@@ -22,7 +22,8 @@ internal data class ChatViewport(
     // Keep the full UI reachable by dismissing the IME, even in split screen.
     val singleRow = keyboard && usable < island + 184.dp
     val header = if (singleRow) status else status + island + 22.dp
-    val editorHeight = 48.dp
+    val keyboardGap = 6.dp
+    val editorHeight = 44.dp + keyboardGap
     val extraHeight = (usable - editorHeight).coerceIn(0.dp, 84.dp)
 
     fun dock(measured: Dp): Dp = when {

@@ -273,7 +273,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             prompt.isBlank() -> ComposerAction.EMPTY
                             else -> ComposerAction.SEND
                         }
-                        ComposerSendButton(action, size, null) { send() }
+                        ComposerSendButton(action, size, null, viewport.singleRow) { send() }
                     }
                 }
             }

@@ -15,6 +15,20 @@ import org.junit.Test
 class ComposerRowsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun compactSendRetainsItsFullTouchTarget() {
+        var sent = false
+        var mounted by mutableStateOf(true)
+        compose.setContent {
+            if (mounted) ComposerSendButton(ComposerAction.SEND, 44.dp, null, singleRow = true) { sent = true }
+        }
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label)
+            .assertWidthIsEqualTo(44.dp).assertHeightIsEqualTo(44.dp)
+            .performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, center.y)) }
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+        assertTrue(sent)
+    }
+
     @Test fun switchingRowsKeepsFocusAndReservesSpaceForSend() {
         val compact = mutableStateOf(false)
         compose.setContent {

@@ -244,6 +244,7 @@ internal fun Composer(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
                 iconSize, ::send,
                 narrow = narrow,
+                singleRow = viewport.singleRow,
                 ready = { choice -> m.composerClient(choice != ComposerAction.STOP) != null },
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
@@ -331,14 +332,14 @@ internal fun ComposerSurface(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, bottom = if (singleRow) 2.dp else 8.dp)
+            .padding(start = 14.dp, end = 14.dp, bottom = if (singleRow) viewport.keyboardGap else 8.dp)
     ) {
         // Chat already consumes IME insets. Calculate the remaining room from
         // these constraints so a landscape keyboard never buries Send.
         val short = singleRow || maxHeight < 300.dp
         val compact = maxWidth < 340.dp
         val narrow = singleRow && maxWidth < 420.dp
-        val iconSize = if (compact) 38.dp else 44.dp
+        val iconSize = if (compact && !singleRow) 38.dp else 44.dp
         val attachmentRow = (editable && files.isNotEmpty()) || uploading
         val attachmentHeight =
             when {
@@ -380,14 +381,29 @@ internal fun ComposerSurface(
         val resize = if (!singleRow && LocalMotion.current && collapse.progress == 0f)
             Modifier.animateContentSize(tween(PaseoMotion.Resize), alignment = Alignment.TopStart)
         else Modifier
-        Column(
-            Modifier.fillMaxWidth()
-                .glass(backdrop, if (short) 23.dp else 28.dp, m.glass)
-                .padding(
-                    horizontal = if (compact) 7.dp else 9.dp,
-                    vertical = if (singleRow) 1.dp else if (short) 4.dp else 7.dp,
-                )
-        ) {
+        // Keep the jump action outside the editor and the send target stationary.
+        val jumpAction = jump?.takeIf { singleRow && !narrow }
+        if (jumpAction != null) {
+            Action(I.ArrowDownward, ui("回到底部"),
+                Modifier.align(Alignment.BottomStart).background(palette.surfaceVariant, CircleShape),
+                accent, jumpAction)
+        }
+        val surface = if (singleRow) {
+            Modifier.padding(start = if (jumpAction != null) 52.dp else 0.dp)
+                .background(palette.surfaceVariant, RoundedCornerShape(22.dp))
+                .padding(start = 4.dp, end = 1.dp)
+        } else {
+            Modifier.glass(backdrop, if (short) 23.dp else 28.dp, m.glass)
+                .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (short) 4.dp else 7.dp)
+        }
+        fun addAttachment() {
+            if (!waiting && files.size < FILE_LIMIT) {
+                restoreIme = imeVisible
+                keyboard?.hide()
+                picking = true
+            } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
+        }
+        Column(Modifier.fillMaxWidth().then(surface)) {
             // Delivery timers must stay mounted, even when multiple banners
             // need to share a small scrollable area above the editor.
             Column(if (singleRow) Modifier.heightIn(max = viewport.extraHeight - suggestionHeight)
@@ -414,9 +430,7 @@ internal fun ComposerSurface(
             val fieldModifier = resize.padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
             ComposerRows(singleRow, fieldModifier, editor = {
                 if (singleRow) {
-                    Action(I.KeyboardArrowDown, ui("收起键盘"), Modifier.size(iconSize)) {
-                        keyboard?.hide()
-                    }
+                    if (!narrow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
                     if (attachmentRow) Box {
                         Action(I.InsertDriveFile, ui("{0} 个附件", files.size), Modifier.size(iconSize), accent) {
                             filesOpen = true
@@ -431,7 +445,7 @@ internal fun ComposerSurface(
                     { m.notices.input(); change(it) },
                     Modifier.weight(1f)
                         .focusRequester(focus)
-                        .padding(start = 9.dp, top = if (singleRow) 0.dp else 5.dp, end = 4.dp)
+                        .padding(start = if (singleRow && !narrow) 2.dp else 9.dp, top = if (singleRow) 0.dp else 5.dp, end = 4.dp)
                         .then(if (singleRow) Modifier.heightIn(max = iconSize)
                             else Modifier.heightIn(min = minInput, max = maxInput)),
                     readOnly = !editable,
@@ -468,15 +482,7 @@ internal fun ComposerSurface(
                         expanded = !expanded
                     }
             }, controls = {
-                if (jump != null && !narrow)
-                    Action(I.ArrowDownward, ui("回到底部"), Modifier.size(iconSize), accent, jump)
-                if (!narrow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize)) {
-                    if (!waiting && files.size < FILE_LIMIT) {
-                        restoreIme = imeVisible
-                        keyboard?.hide()
-                        picking = true
-                    } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
-                }
+                if (!singleRow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
                 if (!singleRow) Row(
                     Modifier.weight(1f)
                         .tactile { if (!waiting) openModel() }
@@ -561,6 +567,7 @@ private fun ComposerSendControls(
     size: Dp,
     send: (ComposerAction) -> Unit,
     narrow: Boolean,
+    singleRow: Boolean,
     ready: (ComposerAction) -> Boolean,
     unsupported: () -> Unit,
     meter: @Composable () -> Unit,
@@ -616,7 +623,7 @@ private fun ComposerSendControls(
             }
         }
         meter()
-        ComposerSendButton(action, size, choose.takeIf { canChoose }) { submit(action) }
+        ComposerSendButton(action, size, choose.takeIf { canChoose }, singleRow) { submit(action) }
         if (canChoose) {
             Menu(
                 modifier = Modifier.width(256.dp),
@@ -678,7 +685,9 @@ private fun ComposerSendControls(
 }
 
 @Composable
-internal fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() -> Unit)?, send: () -> Unit) {
+internal fun ComposerSendButton(
+    action: ComposerAction, size: Dp, choose: (() -> Unit)?, singleRow: Boolean, send: () -> Unit,
+) {
     val enabled = action != ComposerAction.BUSY && action != ComposerAction.EMPTY
     val ms = if (LocalMotion.current) PaseoMotion.Fade else 0
     val bg by
@@ -720,6 +729,7 @@ internal fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() ->
                 role = Role.Button
                 if (!enabled) disabled()
             }
+            .padding(if (singleRow) 5.dp else 0.dp)
             .background(bg, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -747,7 +757,7 @@ internal fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() ->
                         else -> I.ArrowUpward
                     },
                     null,
-                    Modifier.size(23.dp),
+                    Modifier.size(if (singleRow) 20.dp else 23.dp),
                     tint =
                         when (state) {
                             ComposerAction.EMPTY -> muted

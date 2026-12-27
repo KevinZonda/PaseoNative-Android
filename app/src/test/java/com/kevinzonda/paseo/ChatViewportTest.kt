@@ -10,8 +10,8 @@ class ChatViewportTest {
         val chat = ChatViewport(146.dp, 52.dp, 60.dp, keyboard = true)
         assertTrue(chat.singleRow)
         assertEquals(52.dp, chat.header)
-        assertEquals(48.dp, chat.dock(0.dp))
-        assertEquals(46.dp, chat.height - chat.header - chat.dock(48.dp))
+        assertEquals(50.dp, chat.dock(0.dp))
+        assertEquals(44.dp, chat.height - chat.header - chat.dock(50.dp))
         // Banners/suggestions must never push Send into the keyboard.
         assertEquals(chat.usable, chat.extraHeight + chat.editorHeight)
         assertEquals(chat.usable, chat.dock(160.dp))

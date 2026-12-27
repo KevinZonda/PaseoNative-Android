@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.itos.coui.menu.CouiMenuItem
+import com.itos.coui.menu.Menu
+import com.itos.coui.menu.couiMenuAnchor
+import com.itos.coui.menu.rememberCouiMenuAnchor
 import org.json.JSONArray
 
 private const val PROMPT = "{{{prompt}}}"
@@ -79,46 +82,66 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
             }
         }
     } else {
-        Section(ui("启动配置"))
-        Hint(ui("进入工作区终端，打开终端列表即可选择配置。"), Modifier.padding(12.dp))
-        profiles.forEachIndexed { i, p ->
-            val title = p.str("name")
-            fun move(to: Int) = persist(profiles.toMutableList().apply { add(to, removeAt(i)) })
-            TerminalProfileLine(title, p.str("command"), editable) {
-                if (i > 0) Action(I.KeyboardArrowUp, ui("上移 {0}", title)) { move(i - 1) }
-                if (i < profiles.lastIndex) Action(I.KeyboardArrowDown, ui("下移 {0}", title)) { move(i + 1) }
-                Action(I.Edit, ui("编辑 {0}", title)) { editing = i }
-                Action(I.DeleteOutline, ui("删除 {0}", title), tint = palette.error) {
-                    confirm(ui("删除终端配置？"), ui("将从主机中移除「{0}」，已启动的终端不受影响。", title)) {
-                        persist(profiles.filterIndexed { j, _ -> j != i })
-                    }
+        TerminalProfiles(profiles, editable,
+            edit = { editing = it },
+            move = { from, to -> persist(profiles.toMutableList().apply { add(to, removeAt(from)) }) },
+            remove = { i ->
+                confirm(ui("删除终端配置？"), ui("将从主机中移除「{0}」，已启动的终端不受影响。", profiles[i].str("name"))) {
+                    persist(profiles.filterIndexed { j, _ -> j != i })
                 }
-            }
-        }
-        if (editable) Line(I.Add, ui("添加启动配置")) { editing = profiles.size }
+            },
+        )
     }
 }
 
+private enum class ProfileAction { Edit, Up, Down, Delete }
+
 @Composable
-private fun TerminalProfileLine(title: String, command: String, editable: Boolean, actions: @Composable () -> Unit) {
-    if (!editable) {
-        Line(I.Terminal, title, command)
-        return
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Keep every row aligned, including the middle rows with four actions.
-        val textWidth = maxWidth - 68.dp - 44.dp * 4 // Line insets, icon and actions
-        if (textWidth >= 176.dp * LocalDensity.current.fontScale) {
-            Line(I.Terminal, title, command, end = actions)
-        } else {
-            Column {
-                Line(I.Terminal, title, command)
-                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 17.dp), horizontalArrangement = Arrangement.End) {
-                    actions()
+internal fun TerminalProfiles(
+    profiles: List<Json>,
+    editable: Boolean,
+    edit: (Int) -> Unit,
+    move: (Int, Int) -> Unit,
+    remove: (Int) -> Unit,
+) {
+    Section(ui("启动配置"), Modifier.padding(start = 11.dp))
+    Hint(ui("进入工作区终端，打开终端列表即可选择配置。"), Modifier.padding(horizontal = 17.dp).padding(bottom = 6.dp))
+    profiles.forEachIndexed { i, profile ->
+        val title = profile.str("name")
+        val command = profile.str("command")
+        if (!editable) Line(I.Terminal, title, command, unlimitedSubtitle = true)
+        else Line(I.Terminal, title, command, unlimitedSubtitle = true, click = { edit(i) }, end = {
+            val anchor = rememberCouiMenuAnchor()
+            var open by remember(profile) { mutableStateOf(false) }
+            Box {
+                Action(I.MoreHoriz, ui("更多操作 · {0}", title), Modifier.couiMenuAnchor(anchor), muted) {
+                    anchor.open { open = true }
                 }
+                Menu(
+                    expanded = open,
+                    anchor = anchor,
+                    onDismissRequest = { open = false },
+                    items = buildList {
+                        add(CouiMenuItem(ProfileAction.Edit, ui("编辑"), I.Edit))
+                        if (i > 0) add(CouiMenuItem(ProfileAction.Up, ui("上移"), I.ArrowUpward))
+                        if (i < profiles.lastIndex) add(CouiMenuItem(ProfileAction.Down, ui("下移"), I.ArrowDownward))
+                        add(CouiMenuItem(ProfileAction.Delete, ui("删除"), I.DeleteOutline,
+                            dividerBefore = true, iconTint = palette.error))
+                    },
+                    onItemClick = {
+                        open = false
+                        when (it.value) {
+                            ProfileAction.Edit -> edit(i)
+                            ProfileAction.Up -> move(i, i - 1)
+                            ProfileAction.Down -> move(i, i + 1)
+                            ProfileAction.Delete -> remove(i)
+                        }
+                    },
+                )
             }
-        }
+        })
     }
+    if (editable) Line(I.Add, ui("添加启动配置")) { edit(profiles.size) }
 }
 
 @Composable
