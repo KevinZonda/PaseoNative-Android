@@ -1,0 +1,6 @@
+* text=auto
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+app/src/main/assets/xterm* -text
+app/src/main/assets/addon-fit* -text

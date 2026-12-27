@@ -1,0 +1,237 @@
+package com.kevinzonda.paseo
+
+import kotlin.math.roundToInt
+import org.json.JSONArray
+
+internal enum class NavigationFilter(val label: String) {
+    All("全部会话"),
+    Active("正在运行"),
+    Approval("等待批准"),
+    Attention("有新消息"),
+    Cached("离线可读");
+
+    fun accepts(a: Json, online: Boolean, cached: Set<String>): Boolean =
+        when (this) {
+            All -> true
+            Cached -> a.id in cached
+            Active -> online && a.busy && navigationStatus(a, true) != "approval"
+            Approval -> navigationStatus(a, online) == "approval"
+            Attention -> online && a.optBoolean("requiresAttention")
+        }
+}
+
+internal fun navigationStatus(a: Json, online: Boolean): String {
+    val attention = a.optBoolean("requiresAttention")
+    return when {
+        !online -> "offline"
+        a.optJSONArray("pendingPermissions")?.length()?.let { it > 0 } == true ||
+            (attention && a.str("attentionReason") == "permission") -> "approval"
+        a.busy -> "running"
+        a.str("status") == "error" || (attention && a.str("attentionReason") == "error") -> "error"
+        attention -> "unread"
+        a.str("status") == "closed" -> "completed"
+        else -> "idle"
+    }
+}
+
+internal fun navigationStatusLabel(status: String, cached: Boolean = false) =
+    when (status) {
+        "offline" -> if (cached) "已缓存" else "未缓存"
+        "approval" -> "等待批准"
+        "running" -> "正在运行"
+        "error" -> "出错"
+        "unread" -> "有新消息"
+        "completed" -> "已结束"
+        else -> "空闲"
+    }
+
+internal data class NavigationWorkspace(val workspace: Json, val agents: List<Json>)
+
+internal data class NavigationProject(
+    val key: String,
+    val name: String,
+    val workspaces: List<NavigationWorkspace>,
+) {
+    val count = workspaces.sumOf { it.agents.size }
+    val first
+        get() = workspaces.first().workspace
+
+    val nested
+        get() = workspaces.size > 1 || (first.id.isNotEmpty() && first.title != name)
+}
+
+internal fun navigationProjects(
+    spaces: List<Json>,
+    agents: List<Json>,
+    online: Boolean,
+    cached: Set<String>,
+    query: String,
+    filter: NavigationFilter,
+): List<NavigationProject> {
+    val needle = query.trim()
+    val bySpace =
+        agents
+            .asSequence()
+            .filter { filter.accepts(it, online, cached) }
+            .groupBy { it.str("workspaceId") }
+            .toMutableMap()
+    val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()
+    val names = mutableMapOf<String, String>()
+    fun add(key: String, w: Json, name: String, rows: List<Json>) {
+        val matches =
+            needle.isEmpty() ||
+                listOf(name, w.title, w.str("branch"), w.cwd).any { it.contains(needle, true) }
+        val visible =
+            if (matches) rows
+            else
+                rows.filter { a ->
+                    listOf(a.title, a.str("model"), a.str("provider"), a.cwd).any {
+                        it.contains(needle, true)
+                    }
+                }
+        if (visible.isEmpty() && (!matches || filter != NavigationFilter.All || w.id.isEmpty()))
+            return
+        projects.getOrPut(key) { mutableListOf() }.add(NavigationWorkspace(w, visible))
+        names[key] = name
+    }
+    spaces
+        .sortedByDescending { it.str("pinnedAt") }
+        .forEach { w ->
+            add(
+                projectKey(w),
+                w,
+                w.str("projectDisplayName", w.title),
+                bySpace.remove(w.id).orEmpty(),
+            )
+        }
+    if (bySpace.isNotEmpty()) add("other", json("name" to "其他会话"), "其他会话", bySpace.values.flatten())
+    return projects.map { (key, items) -> NavigationProject(key, names.getValue(key), items) }
+}
+
+private fun projectKey(w: Json) =
+    w.str("projectId").let { if (it.isEmpty()) "workspace/" + w.id else "project/$it" }
+
+internal fun projectInitial(title: String): String {
+    val text = title.trim()
+    if (text.isEmpty()) return "?"
+    val cp = text.codePointAt(0)
+    return String(Character.toChars(Character.toUpperCase(cp)))
+}
+
+internal data class NavigationQuota(
+    val name: String,
+    val provider: String,
+    val account: String,
+    val labels: List<QuotaValue>,
+) {
+    val summary
+        get() = labels.filter { it.summary }.ifEmpty { labels.take(1) }
+}
+
+internal data class QuotaValue(
+    val name: String,
+    val short: String,
+    val used: Int,
+    val summary: Boolean,
+)
+
+private fun Json.numberOrNull(field: String) =
+    (opt(field) as? Number)?.toDouble()?.takeIf { it.isFinite() }
+
+internal fun navigationQuotas(reports: List<Json>): List<NavigationQuota> =
+    reports
+        .mapNotNull { entry ->
+            val report = entry.obj("report")
+            if (report.str("status") != "available" || !entry.optBoolean("defaultEnabled", true))
+                return@mapNotNull null
+            val windows =
+                report.rows("windows").mapNotNull window@{ w ->
+                    val used =
+                        w.numberOrNull("usedPct")
+                            ?: w.numberOrNull("remainingPct")?.let { 100 - it }
+                            ?: return@window null
+                    val name = w.str("label", w.id)
+                    QuotaValue(
+                        name,
+                        w.str("shortLabel", name),
+                        used.coerceIn(0.0, 100.0).roundToInt(),
+                        w.optBoolean("summary"),
+                    )
+                }
+            val balances =
+                report.rows("balances").mapNotNull balance@{ b ->
+                    val limit = b.numberOrNull("limit")?.takeIf { it > 0 } ?: return@balance null
+                    val used =
+                        b.numberOrNull("used")
+                            ?: b.numberOrNull("remaining")?.let { limit - it }
+                            ?: return@balance null
+                    val name = b.str("label", b.id)
+                    QuotaValue(
+                        name,
+                        b.str("shortLabel", name),
+                        (used / limit * 100).coerceIn(0.0, 100.0).roundToInt(),
+                        false,
+                    )
+                }
+            val labels = windows + balances
+            if (labels.isEmpty()) return@mapNotNull null
+            NavigationQuota(
+                entry.str("sourceLabel", entry.str("sourceId")),
+                entry.str("icon", entry.str("sourceId")),
+                entry.obj("account").str("label"),
+                labels,
+            )
+        }
+        .sortedWith(compareBy({ it.name }, { it.account }))
+
+// The encrypted value stores only per-host recent IDs. Never restore archived or removed rows.
+internal fun updatedTabs(
+    previous: List<String>,
+    available: Set<String>,
+    active: String,
+): List<String> =
+    (listOf(active) + previous).filter { it.isNotBlank() && it in available }.distinct()
+
+private fun readNavigationKeys(m: PaseoModel, key: String): List<String> = runCatching {
+    val data = JSONArray(m.storage.load(key).ifBlank { "[]" })
+    List(data.length()) { data.optString(it) }.filter { it.isNotBlank() }.distinct()
+}
+    .getOrDefault(emptyList())
+
+internal fun readNavigationFolds(m: PaseoModel, host: String): Set<String> {
+    // Earlier builds persisted folded workspace IDs; a project now owns the fold state.
+    val legacy = m.prefs.getStringSet("fold/$host", null)
+    if (legacy != null)
+        return m.spaces.filter { it.id in legacy }.mapTo(mutableSetOf(), ::projectKey)
+    return readNavigationKeys(m, "nav-fold/$host").toSet()
+}
+
+internal fun saveNavigationFolds(m: PaseoModel, host: String, keys: Set<String>) {
+    if (m.active?.uid != host) return
+    runCatching {
+        m.storage.save("nav-fold/$host", if (keys.isEmpty()) "" else JSONArray(keys).toString())
+        m.prefs.edit().remove("fold/$host").apply()
+    }
+        .onFailure { m.error = "无法保存折叠状态" }
+}
+
+internal fun readNavigationTabs(m: PaseoModel, host: String) = readNavigationKeys(m, "tabs/$host")
+
+internal fun saveNavigationTabs(m: PaseoModel, host: String, ids: List<String>) {
+    if (m.active?.uid != host) return
+    runCatching {
+        m.storage.save("tabs/$host", if (ids.isEmpty()) "" else JSONArray(ids).toString())
+    }
+        .onFailure { m.error = "无法保存打开的标签" }
+}
+
+fun rememberOpenTab(m: PaseoModel, id: String) {
+    val uid = m.active?.uid ?: return
+    val previous = readNavigationTabs(m, uid)
+    val updated = updatedTabs(previous, m.agents.mapTo(mutableSetOf()) { it.id }, id)
+    if (previous != updated) saveNavigationTabs(m, uid, updated)
+}
+
+fun forgetNavigationHost(m: PaseoModel, host: String) {
+    m.prefs.edit().remove("tabs/$host").remove("nav-fold/$host").remove("fold/$host").apply()
+}

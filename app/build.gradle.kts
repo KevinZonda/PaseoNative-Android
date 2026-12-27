@@ -1,0 +1,68 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+android {
+    namespace = "com.kevinzonda.paseo"
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    defaultConfig {
+        applicationId = "com.kevinzonda.paseo"
+        minSdk = 34
+        targetSdk = 37
+        versionCode = 4
+        versionName = "0.4.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->
+        val props = Properties().apply { file(path).inputStream().use { load(it) } }
+        signingConfigs.create("localRelease") {
+            storeFile = file(path).parentFile.resolve(props.getProperty("storeFile"))
+            storePassword = props.getProperty("storePassword")
+            keyAlias = props.getProperty("keyAlias")
+            keyPassword = props.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release {
+            signingConfig = localSigning
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    packaging.resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF","META-INF/INDEX.LIST")
+}
+dependencies {
+    implementation("io.github.itoseo:coui:17.0.2")
+    implementation("androidx.activity:activity-compose:1.12.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.compose.foundation:foundation:1.13.0")
+    implementation("androidx.compose.animation:animation:1.13.0")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.google.crypto.tink:tink-android:1.18.0")
+    implementation("org.signal.forks:noise-java:0.1.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-tables:4.6.2")
+    implementation("io.noties.markwon:ext-strikethrough:4.6.2")
+    implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.property("liveDaemon", providers.environmentVariable("PN_FIXTURE").orElse(""))
+    inputs.property("demoScenes", providers.environmentVariable("PN_DEMO").orElse(""))
+    inputs.property("liveRelay", providers.environmentVariable("PN_RELAY").orElse(""))
+    outputs.upToDateWhen { System.getenv("PN_FIXTURE") != "1" && System.getenv("PN_RELAY") != "1" }
+}

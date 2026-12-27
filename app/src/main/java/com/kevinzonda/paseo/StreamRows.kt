@@ -1,0 +1,241 @@
+package com.kevinzonda.paseo
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+// Keep local presentation metadata separate from the daemon's item fields. History serializes
+// item, so a cold offline start can restore timestamps, per-turn metrics and fork cursors too.
+private const val STAMP = "_paseoStream"
+
+private fun Json.shallowCopy() =
+    Json().also { copy ->
+        keys().forEach { key -> copy.put(key, get(key)) }
+    }
+
+internal fun streamItem(
+    row: Json,
+    timestamp: String = row.str("timestamp"),
+    epoch: String = row.str("epoch"),
+    seq: Long = row.optLong("seqEnd", row.optLong("seq", -1)),
+): Json {
+    val item = row.getJSONObject("item")
+    val meta =
+        json(
+            "time" to timestamp.takeIf { it.isNotBlank() },
+            "metrics" to row.optJSONArray("turnMetrics"),
+            "epoch" to epoch.takeIf { it.isNotBlank() && seq >= 0 },
+            "seq" to seq.takeIf { it >= 0 },
+        )
+    return item.shallowCopy().put(STAMP, meta)
+}
+
+/** Keep the newest boundary and timestamp, but retain a metric issued with an earlier delta. */
+internal fun streamMergedItem(previous: Json, next: Json): Json {
+    val meta = previous.optJSONObject(STAMP)?.shallowCopy() ?: Json()
+    next.optJSONObject(STAMP)?.let { update ->
+        update.keys().forEach { meta.put(it, update.get(it)) }
+    }
+    val merged = next.shallowCopy().put(STAMP, meta)
+    if (next.str("type") == "assistant_message" && next.str("messageId").isEmpty()) {
+        merged.put("messageId", previous.opt("messageId"))
+    }
+    return merged
+}
+
+private val triggers =
+    setOf(
+        "heartbeat",
+        "agent_message",
+        "agent_finished",
+        "agent_errored",
+        "agent_needs_permission",
+        "agent_closed",
+    )
+private val Entry.trigger: Boolean
+    get() =
+        type == "user_message" ||
+            type == "provider_switch" ||
+            (type == "tool_call" && item.str("name") in triggers)
+
+private val Entry.stamp
+    get() = item.optJSONObject(STAMP)
+private val Entry.at
+    get() = stamp?.str("time").orEmpty()
+
+// User steering starts a new visual turn. Autonomous triggers delivered inside an existing
+// runtime turn only split it when the host omitted its canonical turn IDs.
+private fun beginsTurn(before: Entry, next: Entry): Boolean =
+    when {
+        next.type == "user_message" -> true
+        next.turn.isNotEmpty() && before.turn.isNotEmpty() -> next.turn != before.turn
+        else -> next.trigger
+    }
+
+/**
+ * Completion packets have no projected seq. Attach them to their actual turn, even when a different
+ * turn has just started. Never mutate an already published Entry.
+ */
+internal fun streamTurnEvent(entries: MutableList<Entry>, event: Json, timestamp: String) {
+    val status = event.str("type")
+    if (status !in setOf("turn_completed", "turn_failed", "turn_canceled")) return
+    val turn = event.str("turnId")
+    val end = if (turn.isEmpty()) entries.lastIndex else entries.indexOfLast { it.turn == turn }
+    if (end < 0) return
+    var footer = -1
+    for (i in end downTo 0) {
+        val row = entries[i]
+        if (i < end && beginsTurn(row, entries[i + 1])) break
+        if (row.trigger) continue
+        if (row.type == "assistant_message") {
+            footer = i
+            break
+        }
+        if (footer < 0 && row.type == "tool_call") footer = i
+    }
+    if (footer < 0) return
+    val row = entries[footer]
+    val meta = row.stamp?.shallowCopy() ?: Json()
+    meta.put("status", status)
+    if (timestamp.isNotBlank()) meta.put("ended", timestamp)
+    event.optJSONObject("usage")?.let { meta.put("usage", it) }
+    event.optJSONArray("metrics")?.takeIf { it.length() > 0 }?.let { meta.put("metrics", it) }
+    entries[footer] = row.copy(item = row.item.shallowCopy().put(STAMP, meta))
+}
+
+internal data class StreamFooter(
+    val entry: Entry,
+    val start: String,
+    val end: String,
+    val latest: Boolean,
+    val nextSeq: Long?,
+    val hasRunning: Boolean,
+) {
+    val status
+        get() = entry.stamp?.str("status").orEmpty()
+
+    val usage
+        get() = entry.stamp?.optJSONObject("usage")
+
+    val metrics
+        get() = entry.stamp?.rows("metrics").orEmpty()
+
+    val elapsedMillis: Long?
+        get() {
+            val first = parseTime(start) ?: return null
+            val last = parseTime(end) ?: return null
+            return (last - first).takeIf { it >= 0 }
+        }
+
+    // A tool may finish after the next turn starts. Forking past that boundary would include
+    // a later prompt. Older hosts support a message ID, but never silently fall back to tail.
+    fun forkArgs(features: Json): Json? {
+        if (!features.optBoolean("agentForkContext", features.optBoolean("agentForkContextCursor")))
+            return null
+        val stamp = entry.stamp
+        val seq = stamp?.optLong("seq", -1) ?: -1L
+        val epoch = stamp?.str("epoch").orEmpty()
+        if (nextSeq != null && seq >= nextSeq) return null
+        val args = Json()
+        if (features.optBoolean("agentForkContextCursor") && epoch.isNotEmpty() && seq >= 0) {
+            args.put("boundaryCursor", json("epoch" to epoch, "seq" to seq))
+        }
+        if (entry.type == "assistant_message") {
+            entry.item
+                .str("messageId")
+                .takeIf { it.isNotEmpty() }
+                ?.let { args.put("boundaryMessageId", it) }
+        }
+        return args.takeIf { it.length() > 0 }
+    }
+}
+
+private fun parseTime(iso: String): Long? =
+    if (iso.isEmpty()) null else runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+
+internal fun streamTime(entry: Entry): String {
+    val ms = parseTime(entry.at) ?: return ""
+    val local = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+    val pattern = if (local.toLocalDate() == java.time.LocalDate.now()) "HH:mm" else "MM/dd HH:mm"
+    return local.format(DateTimeFormatter.ofPattern(pattern))
+}
+
+internal fun streamDuration(ms: Long): String {
+    val seconds = ms / 1000
+    return when {
+        seconds < 1 -> "不足 1 秒"
+        seconds < 60 -> "$seconds 秒"
+        seconds < 3600 -> "${seconds / 60} 分 ${seconds % 60} 秒"
+        else -> "${seconds / 3600} 小时 ${seconds / 60 % 60} 分"
+    }
+}
+
+internal data class StreamRow(
+    val entries: List<Entry>,
+    val footer: StreamFooter? = null,
+) {
+    val id
+        get() = entries.first().id
+
+    val type
+        get() = entries.first().type
+
+    fun containsId(id: String) = entries.any { it.id == id }
+}
+
+internal val Entry.isLaunch: Boolean
+    get() =
+        type == "tool_call" &&
+            (item.optJSONObject("detail")?.str("type") == "sub_agent" ||
+                item.str("name") == "spawn_agent")
+private val Entry.groupable: Boolean
+    get() = type == "tool_call" && !trigger && !isLaunch
+
+/**
+ * Chronological input and output. Rows retain canonical IDs for restore, live updates and search.
+ * Group only contiguous tools inside one visual turn. Keep assistant text and agent launches apart.
+ */
+internal fun streamRows(entries: List<Entry>): List<StreamRow> = buildList {
+    var start = 0
+    while (start < entries.size) {
+        var end = start + 1
+        while (end < entries.size && !beginsTurn(entries[end - 1], entries[end])) end++
+        val first = entries[start]
+        var footerAt = -1
+        var running = false
+        for (i in start until end) {
+            val row = entries[i]
+            if (
+                row.type == "assistant_message" ||
+                    (row.type == "tool_call" &&
+                        !row.trigger &&
+                        (footerAt < 0 || entries[footerAt].type != "assistant_message"))
+            )
+                footerAt = i
+            if (row.type == "tool_call" && row.item.str("status") == "running" && !row.isLaunch)
+                running = true
+        }
+        val footer =
+            if (footerAt >= 0) {
+                val source = entries[footerAt]
+                StreamFooter(
+                    source,
+                    first.at.takeIf { first.trigger }.orEmpty(),
+                    source.stamp?.str("ended").orEmpty().ifEmpty { entries[end - 1].at },
+                    end == entries.size,
+                    entries.getOrNull(end)?.seq,
+                    running,
+                )
+            } else null
+        var i = start
+        while (i < end) {
+            var limit = i + 1
+            if (entries[i].groupable) while (limit < end && entries[limit].groupable) limit++
+            val group =
+                if (limit == i + 1) listOf(entries[i]) else entries.subList(i, limit).toList()
+            add(StreamRow(group, footer.takeIf { limit == end }))
+            i = limit
+        }
+        start = end
+    }
+}

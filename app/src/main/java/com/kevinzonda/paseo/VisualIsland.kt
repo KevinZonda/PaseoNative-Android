@@ -1,0 +1,160 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import com.itos.coui.backdrop.CouiBackdrop
+import com.itos.coui.shape.CouiShape
+
+/**
+ * The page reserves the same space at either end of the 40 dp transition. Only the material moves.
+ * The child buttons keep their original touch coordinates.
+ */
+@Composable
+fun ChatIsland(
+    m: PaseoModel,
+    a: Json,
+    backdrop: CouiBackdrop,
+    progress: Float,
+    onDrawer: () -> Unit,
+    onInfo: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    val motion = LocalMotion.current
+    val p = progress.coerceIn(0f, 1f)
+    var pressed by remember { mutableStateOf(false) }
+    var touch by remember { mutableStateOf(Offset.Unspecified) }
+    val highlight =
+        if (LocalDark.current) Color.White.copy(alpha = .11f) else Color.White.copy(alpha = .54f)
+    val depth by
+        animateFloatAsState(
+            if (pressed && motion) 1f else 0f,
+            if (!motion) snap() else if (pressed) tween(82) else spring(.72f, 580f),
+            label = "Island press",
+        )
+    val fontScale = LocalDensity.current.fontScale
+    // Keep header text accessible without growing into the first timeline item.
+    val height = (60f + 36f * (fontScale - 1.15f).coerceIn(0f, .4f)).dp
+    Box(
+        Modifier.statusBarsPadding()
+            .padding(top = 6.dp)
+            .padding(horizontal = 14.dp)
+            .fillMaxWidth()
+            .height(height)
+            .pointerInput(motion) {
+                if (!motion) return@pointerInput
+                awaitEachGesture {
+                    touch =
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            .position
+                    pressed = true
+                    try {
+                        waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                    } finally {
+                        pressed = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (p > 0f) {
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer {
+                        alpha = p
+                        if (motion) {
+                            scaleX = 1f + .064f * (1f - p) - .012f * depth
+                            scaleY = .88f + .12f * p - .032f * depth
+                        }
+                    }
+                    .glass(backdrop, height / 2, m.glass)
+                    .drawWithCache {
+                        if (!motion || !touch.isSpecified || m.glass == 0)
+                            return@drawWithCache onDrawBehind {}
+                        val outline =
+                            CouiShape(height / 2, cornerWeight = 2.22f)
+                                .createOutline(size, layoutDirection, this)
+                        val glow =
+                            Brush.radialGradient(
+                                listOf(highlight, highlight.copy(alpha = 0f)),
+                                touch,
+                                84.dp.toPx(),
+                            )
+                        onDrawBehind {
+                            if (depth > 0f)
+                                drawOutline(outline, glow, alpha = depth.coerceAtMost(1f))
+                        }
+                    }
+            )
+        }
+        val fill = palette.surfaceVariant.copy(alpha = 1f - p)
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Action(I.Menu, "切换会话", Modifier.background(fill, CircleShape), click = onDrawer)
+            Column(
+                Modifier.weight(1f).fillMaxHeight().tactile(onInfo).padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    a.title,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    autoSize =
+                        TextAutoSize.StepBased(
+                            minFontSize = 14.sp,
+                            maxFontSize = 16.sp,
+                            stepSize = .5.sp,
+                        ),
+                    lineHeight = 20.sp,
+                )
+                val cached = m.messageTime
+                val connected = m.daemon != null
+                val project = m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty()
+                val host = m.active?.name.orEmpty()
+                val caption =
+                    when {
+                        !connected && cached > 0 -> "离线 · 缓存于 " + cacheTime(cached)
+                        !connected -> "离线 · 未缓存"
+                        m.loading -> "正在同步…"
+                        else ->
+                            listOf(project, host)
+                                .filter(String::isNotBlank)
+                                .distinct()
+                                .joinToString(" · ")
+                    }
+                Text(
+                    caption,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (connected) muted else palette.error,
+                )
+            }
+            Row(
+                Modifier.background(fill, CircleShape),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
+    }
+}

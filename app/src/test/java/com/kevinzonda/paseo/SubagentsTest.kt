@@ -1,0 +1,253 @@
+package com.kevinzonda.paseo
+
+import java.time.Instant
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+
+class SubagentsTest {
+    private val state = Subagents().apply { bind("host", "parent") }
+
+    private fun child(id: String = "worker", status: String = "running", second: Int = 0) =
+        json(
+            "id" to id,
+            "provider" to "codex",
+            "parentAgentId" to "parent",
+            "status" to status,
+            "title" to "离线记录",
+            "toolCallId" to "call-$id",
+            "createdAt" to "2026-11-25T00:00:00Z",
+            "updatedAt" to "2026-11-25T00:01:${second.toString().padStart(2,'0')}Z",
+        )
+
+    private fun upsert(row: Json) = state.accept(json("kind" to "upsert", "subagent" to row))
+
+    private fun marker() =
+        Entry(
+            "tool",
+            json(
+                "type" to "tool_call",
+                "callId" to "call-worker",
+                "status" to "completed",
+                "detail" to
+                    json(
+                        "type" to "sub_agent",
+                        "childSessionId" to "remote-id",
+                        "description" to "测试离线缓存",
+                    ),
+            ),
+            "",
+            1,
+        )
+
+    private fun item(seq: Int) = json("type" to "user_message", "text" to "message-$seq")
+
+    private fun frame(seq: Int, content: Json = item(seq)) =
+        json(
+            "kind" to "timeline",
+            "parentAgentId" to "parent",
+            "subagentId" to "worker",
+            "seq" to seq,
+            "epoch" to "e",
+            "item" to content,
+        )
+
+    private fun page(first: Int, last: Int) =
+        json(
+            "epoch" to "e",
+            "startCursor" to json("epoch" to "e", "seq" to first),
+            "endCursor" to json("epoch" to "e", "seq" to last),
+            "hasOlder" to (first > 1),
+            "rows" to
+                JSONArray(
+                    (first..last).map { json("seqStart" to it, "seqEnd" to it, "item" to item(it)) }
+                ),
+        )
+
+    @Test
+    fun acceptsOnlyTheActiveParentsProviderAndClearsOnHostSwitch() {
+        upsert(child().put("parentAgentId", "other"))
+        assertTrue(state.all.isEmpty())
+        upsert(child())
+        state.showChild("worker")
+        state.bind("another", "parent")
+        assertFalse(state.visible)
+        assertTrue(state.all.isEmpty())
+        state.clear()
+        upsert(child())
+        assertTrue(state.all.isEmpty())
+    }
+
+    @Test
+    fun launcherCompletionDoesNotFinishWorkerAndDescriptorReplacesProvisionalId() {
+        val marker = marker()
+        state.observeLaunches(listOf(marker))
+        assertEquals("unknown", state.all.single().str("status"))
+        state.openLaunch(marker)
+        assertEquals("remote-id", state.selected)
+        upsert(child())
+        assertEquals("worker", state.selected)
+        assertTrue(state.all.single().runningChild)
+        state.openLaunch(marker)
+        assertEquals("worker", state.selected)
+    }
+
+    @Test
+    fun removeDoesNotResurrectFromOldLaunchOnNextParentDelta() {
+        val marker = marker()
+        state.observeLaunches(listOf(marker))
+        upsert(child())
+        state.openLaunch(marker)
+        state.accept(
+            json("kind" to "remove", "subagentId" to "worker", "parentAgentId" to "parent")
+        )
+        state.observeLaunches(listOf(marker))
+        assertEquals("", state.selected)
+        assertTrue(state.all.isEmpty())
+        state.openLaunch(marker)
+        assertTrue(state.all.isEmpty())
+        upsert(child(second = 3))
+        assertTrue(state.all.single().runningChild)
+    }
+
+    @Test
+    fun childStatusSurvivesParentCompletionAndIgnoresStaleUpserts() {
+        upsert(child())
+        state.accept(
+            frame(
+                1,
+                json(
+                    "type" to "tool_call",
+                    "status" to "running",
+                    "detail" to json("type" to "read", "filePath" to "folder/Cache.kt"),
+                ),
+            )
+        )
+        assertEquals("读取 Cache.kt", state.nowDoing("worker"))
+        upsert(child(status = "completed", second = 16))
+        upsert(child(second = 1))
+        assertEquals("", state.nowDoing("worker"))
+        assertFalse(state.all.single().runningChild)
+        assertEquals("1 分 16 秒", childElapsed(state.all.single(), 0L))
+        assertEquals(
+            "4 秒",
+            childElapsed(child(), Instant.parse("2026-11-25T00:00:04Z").toEpochMilli()),
+        )
+    }
+
+    @Test
+    fun nestedParentReturnsToTheCallingWorkerThenToTheChat() {
+        upsert(child())
+        upsert(child("inner", "failed").put("parentSubagentId", "worker"))
+        state.showChild("inner")
+        state.openParent()
+        assertEquals("worker", state.selected)
+        state.openParent()
+        assertFalse(state.visible)
+        assertEquals(2, state.all.size)
+    }
+
+    @Test
+    fun childTailReplaysLiveUpdatesAndDeduplicatesEchoes() {
+        val log = SubagentLog()
+        log.begin(false)
+        log.live(frame(2))
+        log.live(frame(3))
+        assertTrue(log.install(page(1, 2), false))
+        log.finish()
+        log.live(frame(3))
+        log.live(frame(4))
+        assertEquals(listOf(1L, 2L, 3L, 4L), log.rows.map { it.seq })
+        assertEquals("message-4", log.rows.last().text)
+    }
+
+    @Test
+    fun childHistoryCanPrependWithoutDroppingLiveEvents() {
+        val log = SubagentLog()
+        assertTrue(log.install(page(3, 4), false))
+        assertEquals(3, log.cursor?.getInt("seq"))
+        log.begin(true)
+        log.live(frame(5))
+        assertTrue(log.install(page(1, 3), true))
+        log.finish()
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), log.rows.map { it.seq })
+        assertNull(log.cursor)
+    }
+
+    @Test
+    fun sequenceGapsAndEpochChangesNeedANewTail() {
+        val log = SubagentLog()
+        assertTrue(log.install(page(3, 4), false))
+        assertFalse(log.install(page(1, 2).put("staleCursor", true), true))
+        log.live(frame(6))
+        assertTrue(log.needsRefresh)
+        log.begin(false)
+        assertTrue(log.install(page(1, 6), false))
+        log.finish()
+        assertFalse(log.needsRefresh)
+        log.live(frame(7).put("epoch", "another"))
+        assertTrue(log.needsRefresh)
+        assertEquals(6, log.rows.size)
+    }
+
+    @Test
+    fun listCannotOverwriteNewerUpsertsOrReviveRemovals() =
+        kotlinx.coroutines.runBlocking {
+            state.loadList("parent") {
+                upsert(child(status = "completed", second = 16))
+                state.accept(
+                    json("kind" to "remove", "subagentId" to "deleted", "parentAgentId" to "parent")
+                )
+                json(
+                    "parentAgentId" to "parent",
+                    "subagents" to JSONArray(listOf(child(), child("deleted"))),
+                )
+            }
+            assertEquals("completed", state.all.single().str("status"))
+            assertFalse(state.loading)
+        }
+
+    @Test
+    fun responseFromPreviousHostIsIgnoredEvenOnMatchingParentId() =
+        kotlinx.coroutines.runBlocking {
+            state.loadList("parent") {
+                state.bind("second-host", "parent")
+                json("parentAgentId" to "parent", "subagents" to JSONArray(listOf(child())))
+            }
+            assertTrue(state.all.isEmpty())
+            assertFalse(state.loading)
+        }
+
+    @Test
+    fun failedRefreshRetainsCurrentSnapshotAndCanRecover() =
+        kotlinx.coroutines.runBlocking {
+            upsert(child())
+            state.loadList("parent") { error("offline") }
+            assertTrue(state.failure)
+            assertTrue(state.all.single().runningChild)
+            state.loadList("parent") {
+                json(
+                    "parentAgentId" to "parent",
+                    "subagents" to JSONArray(listOf(child(status = "canceled"))),
+                )
+            }
+            assertEquals("canceled", state.all.single().str("status"))
+            assertFalse(state.failure)
+        }
+
+    @Test
+    fun settledChildToolsDoNotSpinForeverOrInventASuccess() {
+        val pending =
+            Entry(
+                "tool",
+                json("type" to "tool_call", "callId" to "x", "status" to "running"),
+                "",
+                1,
+            )
+        val rows = listOf(pending)
+        assertSame(rows, settledChildRows(rows, child()))
+        val settled = settledChildRows(rows, child(status = "failed"))
+        assertEquals("unknown", settled.single().item.str("status"))
+        assertEquals("running", pending.item.str("status"))
+    }
+}

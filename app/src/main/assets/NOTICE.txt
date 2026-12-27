@@ -1,0 +1,23 @@
+Paseo Native for Android · independent client
+The UI is implemented in Kotlin and Jetpack Compose. Paseo is an upstream project.
+Protocol reference https://github.com/getpaseo/paseo
+Provider vector paths adapted from getpaseo/paseo packages/app/src/components/icons
+and assets/acp-provider-icons. Copyright (c) 2025-present Mohamed Boudra.
+Apache License 2.0 (Apache-2.0.txt). Provider trademarks belong to their respective owners.
+
+COUI-Kit 17.0.2 by ItosEO is included as an unmodified dependency.
+Mozilla Public License 2.0 (MPL-2.0.txt)
+Source code for the covered library is available from
+https://repo.maven.apache.org/maven2/io/github/itoseo/coui/17.0.2/coui-17.0.2-sources.jar
+https://github.com/ItosEO/COUI-Kit
+
+The local terminal renderer uses @xterm/xterm 6.0.0 and @xterm/addon-fit 0.11.0.
+See xterm-LICENSE and addon-fit-LICENSE for the MIT terms and copyright notices.
+https://github.com/xtermjs/xterm.js
+
+Noise-Java 0.1.1 (org.signal.forks) · MIT · see noise-java-LICENSE
+https://github.com/signalapp/noise-java
+
+Kotlin, Kotlin Coroutines, AndroidX, Material, OkHttp, Okio, Tink, ZXing, Markwon
+and their Apache-licensed components are used under Apache License 2.0 (Apache-2.0.txt).
+Dependency coordinates are listed in app/build.gradle.kts.

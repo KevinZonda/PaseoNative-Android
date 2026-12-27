@@ -1,0 +1,148 @@
+package com.kevinzonda.paseo
+
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+
+class NavigationTest {
+    private fun space(id: String, project: String = "", name: String = "", pin: String = "") =
+        json(
+            "id" to id,
+            "projectId" to project,
+            "name" to id,
+            "projectDisplayName" to name,
+            "pinnedAt" to pin,
+        )
+
+    private fun agent(id: String, work: String, status: String = "idle") =
+        json(
+            "id" to id,
+            "title" to "Conversation $id",
+            "workspaceId" to work,
+            "status" to status,
+            "provider" to "codex",
+            "model" to "gpt-5",
+        )
+
+    private val work =
+        listOf(
+            space("empty"),
+            space("main", "p", "安卓工具"),
+            space("worktree", "p", "安卓工具", "2026-12-27"),
+        )
+    private val agents =
+        listOf(agent("1", "main"), agent("2", "worktree", "running"), agent("3", "unknown"))
+
+    @Test
+    fun groupsProjectsAndUnknownAgentsWithoutDroppingEmptyWorkspaces() {
+        val groups = navigationProjects(work, agents, true, emptySet(), "", NavigationFilter.All)
+        assertEquals(listOf("安卓工具", "empty", "其他会话"), groups.map { it.name })
+        assertEquals(listOf("worktree", "main"), groups.first().workspaces.map { it.workspace.id })
+        assertEquals(2, groups.first().count)
+        assertEquals(0, groups[1].count)
+        assertEquals(1, groups[2].count)
+    }
+
+    @Test
+    fun searchMatchesProjectsProvidersBranchesAndTitles() {
+        fun count(q: String) =
+            navigationProjects(work, agents, true, emptySet(), q, NavigationFilter.All).sumOf {
+                it.count
+            }
+        assertEquals(2, count("安卓"))
+        assertEquals(3, count("CodEx"))
+        assertEquals(3, count("gpt-5"))
+        assertEquals(1, count(" workTREE "))
+        assertEquals(1, count("Conversation 3"))
+        assertEquals(0, count("other"))
+    }
+
+    @Test
+    fun offlineDoesNotAnnounceStaleRunningOrApprovals() {
+        val ask =
+            agent("asking", "main", "running")
+                .put("pendingPermissions", JSONArray().put(json("id" to "approve")))
+        assertEquals("approval", navigationStatus(ask, true))
+        assertEquals("offline", navigationStatus(ask, false))
+        assertFalse(NavigationFilter.Active.accepts(ask, true, emptySet()))
+        assertFalse(NavigationFilter.Approval.accepts(ask, false, emptySet()))
+        assertTrue(NavigationFilter.Approval.accepts(ask, true, emptySet()))
+        assertTrue(
+            navigationProjects(work, agents, false, emptySet(), "", NavigationFilter.Active)
+                .isEmpty()
+        )
+        val cached =
+            navigationProjects(work, agents, false, setOf("1"), "", NavigationFilter.Cached)
+        assertEquals("1", cached.single().workspaces.single().agents.single().id)
+    }
+
+    @Test
+    fun distinguishErrorsUnreadAndClosed() {
+        val a = agent("x", "main").put("requiresAttention", true)
+        assertEquals("unread", navigationStatus(a, true))
+        assertEquals("error", navigationStatus(a.put("attentionReason", "error"), true))
+        assertEquals("completed", navigationStatus(agent("x", "main", "closed"), true))
+    }
+
+    @Test
+    fun initialsAreWholeUnicodeCodePoints() {
+        assertEquals("中", projectInitial("  中文名"))
+        assertEquals("K", projectInitial("kevin"))
+        assertEquals("🚀", projectInitial("🚀Demo"))
+        assertEquals("?", projectInitial("   "))
+    }
+
+    @Test
+    fun activeTabMovesToFrontAndArchivedIdsDisappear() {
+        val previous = listOf("z", "2", "1", "1", "4")
+        assertEquals(listOf("1", "2"), updatedTabs(previous, setOf("1", "2", "3"), "1"))
+        assertEquals(listOf("3", "2", "1"), updatedTabs(previous, setOf("1", "2", "3"), "3"))
+        assertEquals(emptyList<String>(), updatedTabs(previous, emptySet(), "1"))
+    }
+
+    private fun quota(vararg windows: Json) =
+        json(
+            "sourceId" to "codex",
+            "sourceLabel" to "Codex",
+            "account" to json("label" to "Personal"),
+            "report" to json("status" to "available", "windows" to JSONArray(windows.toList())),
+        )
+
+    @Test
+    fun summaryUsesRealValuesAndHonorsSummaryFlag() {
+        val q =
+            quota(
+                json("label" to "Daily", "remainingPct" to 39),
+                json("label" to "Monthly", "usedPct" to 11.5, "summary" to true),
+                json("label" to "No data"),
+                json("label" to "Missing", "usedPct" to Json.NULL),
+            )
+        val item = navigationQuotas(listOf(q)).single()
+        assertEquals(listOf(61, 12), item.labels.map { it.used })
+        assertEquals("Monthly", item.summary.single().name)
+        assertEquals("Personal", item.account)
+    }
+
+    @Test
+    fun noInventedNumbersOrDisabledReports() {
+        val hidden = quota(json("usedPct" to 0)).put("defaultEnabled", false)
+        val failed = quota().put("report", json("status" to "error", "error" to "fetch failed"))
+        assertTrue(
+            navigationQuotas(listOf(hidden, failed, quota(json("remainingPct" to "40")))).isEmpty()
+        )
+    }
+
+    @Test
+    fun balanceNeedsValidLimit() {
+        val entry = quota()
+        entry
+            .obj("report")
+            .put(
+                "balances",
+                JSONArray()
+                    .put(json("label" to "Credits", "limit" to 80, "remaining" to 20))
+                    .put(json("label" to "Unlimited", "limit" to 0, "used" to 999)),
+            )
+        assertEquals(75, navigationQuotas(listOf(entry)).single().labels.single().used)
+    }
+}

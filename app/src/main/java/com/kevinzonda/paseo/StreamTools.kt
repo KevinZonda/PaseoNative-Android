@@ -1,0 +1,517 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+internal enum class ToolKind(val label: String) {
+    Command("执行命令"),
+    Read("读取"),
+    Write("写入"),
+    Edit("修改"),
+    Search("搜索"),
+    Fetch("访问"),
+    Setup("准备工作树"),
+    Agent("子代理"),
+    Plan("更新计划"),
+    Other("工具调用"),
+}
+
+private fun ToolKind.icon(): ImageVector =
+    when (this) {
+        ToolKind.Command -> I.Terminal
+        ToolKind.Read -> I.Description
+        ToolKind.Write -> Icons.AutoMirrored.Outlined.NoteAdd
+        ToolKind.Edit -> I.Edit
+        ToolKind.Search -> I.Search
+        ToolKind.Fetch -> I.Language
+        ToolKind.Agent -> I.AccountTree
+        ToolKind.Setup -> I.ForkRight
+        ToolKind.Plan -> I.Checklist
+        ToolKind.Other -> I.Build
+    }
+
+internal fun toolKind(row: Entry): ToolKind =
+    if (row.isLaunch) ToolKind.Agent
+    else
+        when (row.item.obj("detail").str("type")) {
+            "shell" -> ToolKind.Command
+            "read" -> ToolKind.Read
+            "write" -> ToolKind.Write
+            "edit" -> ToolKind.Edit
+            "search" -> ToolKind.Search
+            "fetch" -> ToolKind.Fetch
+            "worktree_setup" -> ToolKind.Setup
+            "plan" -> ToolKind.Plan
+            else -> ToolKind.Other
+        }
+
+private fun toolSubject(row: Entry, kind: ToolKind): String {
+    val d = row.item.obj("detail")
+    return when (kind) {
+            ToolKind.Command -> d.str("command")
+            ToolKind.Read,
+            ToolKind.Write,
+            ToolKind.Edit ->
+                d.str("filePath", d.str("path")).replace('\\', '/').substringAfterLast('/')
+            ToolKind.Search -> d.str("query")
+            ToolKind.Fetch -> d.str("url")
+            ToolKind.Setup -> d.str("branchName")
+            ToolKind.Agent -> d.str("description", d.str("subAgentType", d.str("childSessionId")))
+            ToolKind.Plan -> d.str("text")
+            ToolKind.Other -> d.str("label", d.str("text", row.item.str("name")))
+        }
+        .lineSequence()
+        .firstOrNull()
+        ?.take(160)
+        .orEmpty()
+}
+
+internal fun toolSummary(tools: List<Entry>): String {
+    if (tools.isEmpty()) return ""
+    val count = tools.groupingBy(::toolKind).eachCount()
+    return buildList {
+            fun n(kind: ToolKind) = count[kind] ?: 0
+            val commands = n(ToolKind.Command)
+            val reads = n(ToolKind.Read)
+            val writes = n(ToolKind.Write) + n(ToolKind.Edit)
+            val searches = n(ToolKind.Search) + n(ToolKind.Fetch)
+            val other = tools.size - commands - reads - writes - searches
+            if (commands > 0) add("$commands 条命令")
+            if (reads > 0) add("$reads 次读取")
+            if (writes > 0) add("$writes 次修改")
+            if (searches > 0) add("$searches 次检索")
+            if (other > 0) add("$other 次其他操作")
+        }
+        .joinToString(" · ")
+}
+
+private val Entry.status
+    get() = item.str("status")
+
+@Composable
+private fun ToolStatus(status: String, connected: Boolean) {
+    when (status) {
+        "running" ->
+            if (!connected) Icon(I.CloudOff, "断线前运行中", Modifier.size(15.dp), tint = muted)
+            else if (LocalMotion.current)
+                Spinner(
+                    Modifier.size(14.dp).semantics { contentDescription = "运行中" },
+                    strokeWidth = 1.8.dp,
+                    color = accent,
+                )
+            else Icon(I.Schedule, "运行中", Modifier.size(15.dp), tint = accent)
+        "failed" -> Icon(I.ErrorOutline, "失败", Modifier.size(16.dp), tint = palette.error)
+        "canceled" -> Icon(I.Block, "已取消", Modifier.size(15.dp), tint = muted)
+        "completed" -> Icon(I.Check, "完成", Modifier.size(15.dp), tint = green)
+    }
+}
+
+/** One touch target for the entire row; the icon and text do not capture nested clicks. */
+@Composable
+internal fun StreamDisclosure(
+    icon: ImageVector,
+    text: String,
+    expanded: Boolean,
+    click: () -> Unit,
+    tint: Color = muted,
+    detail: String = "",
+    leaf: Boolean = false,
+    end: @Composable () -> Unit = {},
+) {
+    val angle by
+        animateFloatAsState(
+            if (expanded && !leaf) 90f else 0f,
+            tween(if (LocalMotion.current) 170 else 0),
+            label = "工具详情",
+        )
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .semantics {
+                if (!leaf) stateDescription = if (expanded) "已展开" else "已收起"
+            }
+            .clickable(onClick = click)
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Icon(icon, null, Modifier.size(17.dp), tint = tint)
+        Column(Modifier.weight(1f)) {
+            Text(
+                text,
+                color = tint,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotBlank())
+                Text(
+                    detail,
+                    color = muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+        }
+        end()
+        Icon(I.ChevronRight, null, Modifier.size(17.dp).rotate(angle), tint = muted)
+    }
+}
+
+@Composable
+internal fun StreamToolGroup(
+    entries: List<Entry>,
+    connected: Boolean,
+    highlight: String,
+    onSubagent: ((Entry) -> Unit)?,
+    pin: () -> Unit,
+) {
+    if (entries.size == 1) {
+        ToolEntry(entries.first(), connected, entries.first().id == highlight, onSubagent, pin)
+        return
+    }
+    val group = entries.first().id
+    var expanded by rememberSaveable(group) { mutableStateOf(false) }
+    var visible by rememberSaveable(group) { mutableIntStateOf(24) }
+    // A search hit inside a collapsed group opens the right child, even when it was beyond
+    // the display limit. Only the matching row appears first for precise search positioning.
+    var focus by rememberSaveable(group) { mutableStateOf("") }
+    LaunchedEffect(highlight) {
+        if (highlight.isNotEmpty() && entries.any { it.id == highlight }) {
+            expanded = true
+            focus = highlight
+        }
+    }
+    val active = entries.lastOrNull { it.status == "running" }
+    val failures = entries.count { it.status == "failed" }
+    val canceled = entries.count { it.status == "canceled" }
+    val detail = buildList {
+        if (failures > 0) add("$failures 项失败")
+        if (canceled > 0) add("$canceled 项取消")
+        if (active != null) {
+            val kind = toolKind(active)
+            add((if (connected) "正在" else "断线前正在") + kind.label + " " + toolSubject(active, kind))
+        }
+    }
+        .joinToString(" · ")
+    Column {
+        StreamDisclosure(
+            I.Build,
+            remember(entries) { toolSummary(entries) },
+            expanded,
+            {
+                pin()
+                expanded = !expanded
+                focus = ""
+            },
+            detail = detail,
+            tint = if (failures > 0) palette.error else muted,
+        ) {
+            if (active != null) ToolStatus("running", connected)
+            else if (failures > 0) ToolStatus("failed", connected)
+        }
+        val duration = if (LocalMotion.current) 150 else 0
+        AnimatedVisibility(
+            expanded,
+            enter = fadeIn(tween(duration)),
+            exit = fadeOut(tween(duration)),
+        ) {
+            Column(Modifier.padding(start = 11.dp)) {
+                val hit = entries.firstOrNull { it.id == focus }
+                if (hit != null) {
+                    key(hit.id) { ToolEntry(hit, connected, true, onSubagent, pin) }
+                    LinkButton(
+                        onClick = {
+                            pin()
+                            focus = ""
+                        }
+                    ) {
+                        Text("从头查看整组操作")
+                    }
+                } else {
+                    entries.take(visible).forEach { e ->
+                        key(e.id) { ToolEntry(e, connected, false, onSubagent, pin) }
+                    }
+                    if (entries.size > visible)
+                        LinkButton(
+                            onClick = {
+                                pin()
+                                visible += 24
+                            }
+                        ) {
+                            Text("再显示 " + minOf(24, entries.size - visible) + " 项")
+                        }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolEntry(
+    row: Entry,
+    connected: Boolean,
+    highlighted: Boolean,
+    onSubagent: ((Entry) -> Unit)?,
+    pin: () -> Unit,
+) {
+    var expanded by rememberSaveable(row.id) { mutableStateOf(highlighted) }
+    LaunchedEffect(highlighted) { if (highlighted) expanded = true }
+    val kind = toolKind(row)
+    val subject = toolSubject(row, kind)
+    val launch =
+        kind == ToolKind.Agent &&
+            onSubagent != null &&
+            connected &&
+            row.status != "failed" &&
+            row.status != "canceled"
+    val label =
+        when {
+            row.status == "failed" -> "失败"
+            row.status == "canceled" -> "已取消"
+            row.status == "running" && !connected -> "断线前运行中"
+            kind == ToolKind.Agent && row.status == "completed" -> "已启动"
+            row.status == "running" -> "运行中"
+            else -> ""
+        }
+    Column {
+        StreamDisclosure(
+            kind.icon(),
+            if (kind == ToolKind.Command) kind.label
+            else listOf(kind.label, subject).filter { it.isNotEmpty() }.joinToString("  "),
+            expanded,
+            {
+                if (launch) onSubagent(row)
+                else {
+                    pin()
+                    expanded = !expanded
+                }
+            },
+            tint =
+                when {
+                    row.status == "failed" -> palette.error
+                    launch -> accent
+                    else -> muted
+                },
+            detail = if (kind == ToolKind.Command) subject else "",
+            leaf = launch,
+        ) {
+            if (label.isNotEmpty()) Text(label, color = muted, fontSize = 12.sp)
+            ToolStatus(row.status, connected)
+        }
+        if (expanded && !launch) {
+            val chunks = remember(row.item) { toolDetails(row.item) }
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(
+                        palette.surfaceVariant.copy(alpha = .46f),
+                        RoundedCornerShape(14.dp),
+                    )
+                    .padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (chunks.isEmpty()) Hint("此操作没有返回详情")
+                chunks.forEach { section ->
+                    Column {
+                        Hint(section.title)
+                        val text = section.text
+                        SelectionContainer {
+                            if (section.diff) DiffText(text)
+                            else
+                                Text(
+                                    text,
+                                    color = if (section.error) palette.error else ink,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal data class ToolSection(
+    val title: String,
+    val text: String,
+    val diff: Boolean = false,
+    val error: Boolean = false,
+)
+
+private fun String.limitTo(n: Int) = if (length <= n) this else take(n) + "\n… 已截断"
+
+// Render protocol values by meaning. Arbitrary MCP payloads may contain secrets and large blobs,
+// so do not dump unknown maps or log them. Display the provider's human-readable result only.
+internal fun toolDetails(item: Json): List<ToolSection> = buildList {
+    val d = item.obj("detail")
+    fun section(title: String, body: String, diff: Boolean = false, error: Boolean = false) {
+        if (body.isBlank()) return
+        val text = body.limitTo(24000)
+        val bounded =
+            if (text.count { it == '\n' } >= 700)
+                text.lineSequence().take(700).joinToString("\n") + "\n… 仅显示前 700 行"
+            else text
+        add(ToolSection(title, bounded, diff, error))
+    }
+    fun describe(value: Any?): String =
+        when (value) {
+            is Json ->
+                value
+                    .str("message", value.str("text", value.str("description")))
+                    .takeIf { !it.startsWith("{") }
+                    .orEmpty()
+            is org.json.JSONArray ->
+                value.objects().take(20).joinToString("\n") { it.str("text").take(2000) }
+            is String -> value
+            is Number,
+            is Boolean -> value.toString()
+            else -> ""
+        }
+    when (d.str("type")) {
+        "shell" -> {
+            section("目录", d.str("cwd"))
+            section("命令", d.str("command"))
+            section("输出", d.str("output"))
+            section("退出码", d.str("exitCode"))
+        }
+        "read",
+        "write",
+        "edit" -> {
+            section("文件", d.str("filePath", d.str("path")))
+            if (!d.isNull("offset")) section("起始行", d.str("offset"))
+            if (!d.isNull("limit")) section("行数上限", d.str("limit"))
+            section("内容", d.str("content"))
+            val diff = d.str("unifiedDiff")
+            if (diff.isNotEmpty()) section("代码变更", diff, true)
+            else if (!d.isNull("oldString") || !d.isNull("newString")) {
+                fun block(k: String, prefix: String): String {
+                    val source = d.optString(k, "")
+                    if (source.isEmpty()) return ""
+                    return source.limitTo(11000).lineSequence().joinToString("\n") { prefix + it }
+                }
+                section(
+                    "替换片段",
+                    listOf(block("oldString", "- "), block("newString", "+ "))
+                        .filter { it.isNotEmpty() }
+                        .joinToString("\n"),
+                    true,
+                )
+            }
+        }
+        "search" -> {
+            section("搜索", d.str("query"))
+            val count = buildList {
+                if (!d.isNull("numFiles")) add(d.str("numFiles") + " 个文件")
+                if (!d.isNull("numMatches")) add(d.str("numMatches") + " 处匹配")
+                if (!d.isNull("durationMs")) add(d.str("durationMs") + " ms")
+                else if (!d.isNull("durationSeconds")) add(d.str("durationSeconds") + " 秒")
+            }
+            section("统计", count.joinToString(" · "))
+            section("匹配文件", d.values("filePaths").take(80).joinToString("\n"))
+            section("结果", d.str("content"))
+            section(
+                "网页",
+                d.rows("webResults").take(30).joinToString("\n\n") {
+                    it.str("title") + "\n" + it.str("url")
+                },
+            )
+            if (d.optBoolean("truncated")) section("范围", "主机仅返回了部分结果")
+        }
+        "fetch" -> {
+            section("地址", d.str("url"))
+            section("结果", d.str("result"))
+            section("HTTP", d.str("code"))
+        }
+        "worktree_setup" -> {
+            section("工作树", d.str("worktreePath"))
+            section("分支", d.str("branchName"))
+            section("命令", d.rows("commands").take(100).joinToString("\n") { it.str("command") })
+            section("日志", d.str("log"))
+        }
+        "sub_agent" -> {
+            section("任务", d.str("description"))
+            section("角色", d.str("subAgentType"))
+            section("子会话", d.str("childSessionId"))
+        }
+        "plan",
+        "plain_text" -> section(d.str("label", "详情"), d.str("text"))
+        else -> {
+            section("工具", item.str("name"))
+            section("输入", describe(d.opt("input")))
+            section("输出", describe(d.opt("output")))
+        }
+    }
+    if (item.str("status") == "failed")
+        section("失败原因", describe(item.opt("error")).ifBlank { "主机未提供错误说明" }, error = true)
+}
+
+@Composable
+private fun DiffText(text: String) {
+    val base = ink
+    val add = green
+    val del = palette.error
+    val hunk = muted
+    val lines =
+        remember(text, base, add, del, hunk) {
+            buildAnnotatedString {
+                text.lineSequence().forEach { line ->
+                    val tint =
+                        when (line.firstOrNull()) {
+                            '+' -> add
+                            '-' -> del
+                            '@' -> hunk
+                            else -> base
+                        }
+                    withStyle(
+                        SpanStyle(
+                            color = tint,
+                            background =
+                                if (tint == base) Color.Transparent else tint.copy(alpha = .08f),
+                        )
+                    ) {
+                        append(line.limitTo(1600))
+                        append("\n")
+                    }
+                }
+            }
+        }
+    Text(
+        lines,
+        Modifier.horizontalScroll(rememberScrollState()),
+        fontFamily = FontFamily.Monospace,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+    )
+}

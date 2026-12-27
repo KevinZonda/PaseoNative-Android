@@ -1,0 +1,192 @@
+package com.kevinzonda.paseo
+
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.Base64
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+typealias Json = JSONObject
+
+fun json(vararg fields: Pair<String, Any?>) =
+    Json().apply { fields.forEach { (k, v) -> put(k, v) } }
+
+fun Json.str(k: String, fallback: String = "") =
+    if (isNull(k)) fallback else optString(k).ifBlank { fallback }
+
+fun Json.obj(k: String) = optJSONObject(k) ?: Json()
+
+fun Json.rows(k: String) = optJSONArray(k)?.objects().orEmpty()
+
+fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }
+
+fun Json.values(k: String) =
+    optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+
+fun Json.problem(): String? =
+    if (isNull("error")) null else obj("error").str("message", str("error")).ifEmpty { null }
+
+fun uuid() = UUID.randomUUID().toString()
+
+fun ByteArray.b64(): String = Base64.getEncoder().encodeToString(this)
+
+fun String.bytes64(): ByteArray = Base64.getDecoder().decode(this)
+
+private fun decode(s: String) = URLDecoder.decode(s, "UTF-8")
+
+data class Endpoint(
+    val url: String,
+    val id: String = "",
+    val key: String = "",
+    val invite: String = "",
+    val password: String = "",
+) {
+    val relay
+        get() = key.isNotEmpty()
+
+    val host
+        get() = URI(url).host.orEmpty()
+
+    override fun toString() = host
+}
+
+fun parseEndpoint(input: String): Endpoint {
+    val raw = input.trim()
+    val address = if (raw.contains("#connect=")) decode(raw.substringAfter("#connect=")) else raw
+    if (address.contains("#offer=") || address.startsWith("relay://")) {
+        val offer =
+            if (address.startsWith("relay://")) {
+                val u = URI(address)
+                require(u.port > 0 && u.userInfo == null)
+                val parts =
+                    u.rawQuery.orEmpty().split("&").map {
+                        decode(it.substringBefore("=")) to decode(it.substringAfter("=", ""))
+                    }
+                val params = parts.toMap()
+                require(
+                    params.size == parts.size && params["security"] in listOf(null, "protected")
+                )
+                json(
+                    "v" to if ("route" in params) 3 else 2,
+                    "serverId" to u.path.removePrefix("/"),
+                    "daemonPublicKeyB64" to params["key"],
+                    "password" to params["password"],
+                    "invite" to params["invite"],
+                    "relay" to
+                        json(
+                            "endpoint" to u.rawAuthority,
+                            "useTls" to (params["ssl"] == "true"),
+                            "routeId" to params["route"],
+                        ),
+                )
+            } else {
+                val data = address.substringAfter("#offer=").substringBefore("&")
+                Json(Base64.getUrlDecoder().decode(data).decodeToString())
+            }
+        val relay = offer.obj("relay")
+        val id = offer.getString("serverId")
+        val key = offer.getString("daemonPublicKeyB64")
+        require(id.isNotBlank() && !id.contains('/') && key.bytes64().size == 32)
+        require(offer.str("minimumSecurityMode") in listOf("", "protected"))
+        val slot =
+            when (offer.getInt("v")) {
+                2 -> id
+                3 ->
+                    relay.getString("routeId").also {
+                        require(it.matches(Regex("rt-[a-z2-7]{52}")))
+                    }
+                else -> error("不支持此配对版本")
+            }
+        val protocol = if (relay.optBoolean("useTls", true)) "wss" else "ws"
+        val uri = URI(protocol + "://" + relay.getString("endpoint"))
+        require(
+            uri.host != null &&
+                uri.port in 1..65535 &&
+                uri.userInfo == null &&
+                uri.path.isEmpty() &&
+                uri.query == null &&
+                uri.fragment == null
+        )
+        return Endpoint(
+            "$uri/ws?serverId=" + URLEncoder.encode(slot, "UTF-8") + "&role=client&v=2",
+            id,
+            key,
+            offer.str("invite"),
+            offer.str("password"),
+        )
+    }
+    val normalized = if ("://" !in address) "ws://$address" else address
+    val uri = URI(normalized)
+    val scheme =
+        when (uri.scheme) {
+            "ws",
+            "http" -> "ws"
+            "wss",
+            "https" -> "wss"
+            else -> error("请使用 ws、wss 或 Paseo 配对链接")
+        }
+    require(
+        uri.host != null &&
+            uri.userInfo == null &&
+            uri.fragment == null &&
+            uri.query == null &&
+            uri.port in -1..65535 &&
+            uri.port != 0
+    ) {
+        "主机地址无效"
+    }
+    val port = if (uri.port == -1 && "://" !in address) 6767 else uri.port
+    val path = uri.path.takeUnless { it.isBlank() || it == "/" } ?: "/ws"
+    return Endpoint(URI(scheme, null, uri.host, port, path, null, null).toString())
+}
+
+data class Host(
+    val uid: String,
+    val name: String,
+    val endpoint: Endpoint,
+    val privateKey: String,
+    val publicKey: String,
+) {
+    override fun toString() = name
+
+    fun encode() =
+        json(
+            "uid" to uid,
+            "name" to name,
+            "url" to endpoint.url,
+            "id" to endpoint.id,
+            "key" to endpoint.key,
+            "password" to endpoint.password,
+            "private" to privateKey,
+            "public" to publicKey,
+        )
+
+    companion object {
+        fun read(j: Json) =
+            Host(
+                j.getString("uid"),
+                j.getString("name"),
+                Endpoint(
+                    j.getString("url"),
+                    j.str("id"),
+                    j.str("key"),
+                    password = j.str("password"),
+                ),
+                j.getString("private"),
+                j.getString("public"),
+            )
+
+        fun create(name: String, endpoint: Endpoint): Host {
+            val pair = com.google.crypto.tink.subtle.Ed25519Sign.KeyPair.newKeyPair()
+            return Host(
+                uuid(),
+                name.trim().ifBlank { endpoint.host },
+                endpoint,
+                pair.privateKey.b64(),
+                pair.publicKey.b64(),
+            )
+        }
+    }
+}

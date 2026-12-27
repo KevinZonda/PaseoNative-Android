@@ -1,0 +1,205 @@
+package com.kevinzonda.paseo
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+
+internal class DeviceCipher(private val key: () -> SecretKey) {
+    fun encrypt(name: String, data: ByteArray): ByteArray {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, key())
+        c.updateAAD(name.toByteArray())
+        return c.iv + c.doFinal(data)
+    }
+
+    fun decrypt(name: String, data: ByteArray): ByteArray {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))
+        c.updateAAD(name.toByteArray())
+        return c.doFinal(data, 12, data.size - 12)
+    }
+}
+
+internal data class Conversation(val host: String, val workspace: String, val agent: String)
+
+internal data class Directory(
+    val work: List<Json>,
+    val agents: List<Json>,
+    val time: Long = System.currentTimeMillis(),
+)
+
+internal data class ReadingSpot(val row: String, val offset: Int)
+
+/**
+ * One encrypted index per paired host, plus one atomic document per visited conversation. Serial
+ * disk access is owned by PaseoModel. Never derive a file path from a server string. Every file,
+ * including the temporary file, contains only authenticated ciphertext.
+ */
+internal class OfflineStore(
+    private val base: File,
+    private val cipher: DeviceCipher,
+    private val budget: Long = 64L * 1024 * 1024,
+) {
+    private fun digest(vararg fields: String) =
+        Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(
+                MessageDigest.getInstance("SHA-256")
+                    .digest(JSONArray(fields.toList()).toString().toByteArray())
+            )
+
+    private fun root(host: String) = File(base, digest(host))
+
+    private fun file(key: Conversation, suffix: String = "chat") =
+        File(root(key.host), digest(key.workspace, key.agent) + "." + suffix)
+
+    private fun label(f: File) = "offline/1/" + f.parentFile!!.name + "/" + f.name
+
+    private fun save(f: File, j: Json) {
+        val parent = f.parentFile!!
+        if (!parent.isDirectory) check(parent.mkdirs())
+        val serialized = j.toString().toByteArray()
+        require(serialized.size <= MAX_CLEAR)
+        val compressed =
+            ByteArrayOutputStream()
+                .also { out -> GZIPOutputStream(out).use { it.write(serialized) } }
+                .toByteArray()
+        val sealed = cipher.encrypt(label(f), compressed)
+        val tmp = File(parent, f.name + ".tmp")
+        try {
+            FileOutputStream(tmp).use { stream ->
+                stream.write(sealed)
+                stream.fd.sync()
+            }
+            Files.move(
+                tmp.toPath(),
+                f.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private fun load(f: File): Json? {
+        if (!f.isFile) return null
+        require(f.length() in 28..MAX_CLEAR + 65536L)
+        val compressed = cipher.decrypt(label(f), f.readBytes())
+        val bytes = GZIPInputStream(compressed.inputStream()).use { it.readNBytes(MAX_CLEAR + 1) }
+        require(bytes.size <= MAX_CLEAR)
+        return Json(bytes.decodeToString())
+    }
+
+    fun loadDirectory(host: String): Directory? {
+        val j = load(File(root(host), "index")) ?: return null
+        return Directory(j.rows("work"), j.rows("agents"), j.getLong("time"))
+    }
+
+    fun saveDirectory(host: String, data: Directory): Set<String> {
+        // Do not persist capability tokens, approval requests or provider configuration.
+        fun Json.select(vararg keys: String) =
+            Json().also { out -> keys.forEach { if (!isNull(it)) out.put(it, get(it)) } }
+        val work =
+            data.work.map {
+                it.select(
+                    "id",
+                    "title",
+                    "name",
+                    "projectDisplayName",
+                    "pinnedAt",
+                    "workspaceDirectory",
+                    "cwd",
+                )
+            }
+        val agents =
+            data.agents.map {
+                it.select(
+                    "id",
+                    "title",
+                    "name",
+                    "workspaceId",
+                    "cwd",
+                    "model",
+                    "provider",
+                    "updatedAt",
+                )
+            }
+        save(
+            File(root(host), "index"),
+            json("time" to data.time, "work" to JSONArray(work), "agents" to JSONArray(agents)),
+        )
+        val keep = agents.associate { digest(it.str("workspaceId"), it.id) to it.id }
+        val cached = mutableSetOf<String>()
+        root(host).listFiles()?.forEach { f ->
+            if (f.name == "index") return@forEach
+            val id = keep[f.nameWithoutExtension]
+            if (id == null) Files.deleteIfExists(f.toPath())
+            else if (f.extension == "chat") cached.add(id)
+        }
+        return cached
+    }
+
+    fun cached(host: String, agents: List<Json>): Set<String> {
+        val names = root(host).list()?.toHashSet().orEmpty()
+        return agents
+            .filter { digest(it.str("workspaceId"), it.id) + ".chat" in names }
+            .map { it.id }
+            .toSet()
+    }
+
+    fun loadHistory(key: Conversation) = load(file(key))?.let(History::decode)
+
+    fun saveHistory(key: Conversation, history: History): Boolean {
+        val f = file(key)
+        save(f, history.encode())
+        // Bound each host independently. Keep the active conversation when evicting older ones.
+        val others =
+            root(key.host)
+                .listFiles()
+                .orEmpty()
+                .filter { it.extension == "chat" && it != f }
+                .sortedBy { it.lastModified() }
+        var total = f.length() + others.sumOf { it.length() }
+        var removed = false
+        for (old in others) {
+            if (total <= budget) break
+            total -= old.length()
+            Files.deleteIfExists(old.toPath())
+            Files.deleteIfExists(File(old.parentFile, old.nameWithoutExtension + ".pos").toPath())
+            removed = true
+        }
+        return removed
+    }
+
+    fun saveSpot(key: Conversation, spot: ReadingSpot?) {
+        val f = file(key, "pos")
+        if (spot == null) Files.deleteIfExists(f.toPath())
+        else if (file(key).isFile) save(f, json("row" to spot.row, "offset" to spot.offset))
+    }
+
+    fun loadSpot(key: Conversation) =
+        load(file(key, "pos"))?.let {
+            ReadingSpot(it.getString("row"), it.getInt("offset").coerceAtLeast(0))
+        }
+
+    fun clear(host: String) {
+        val dir = root(host)
+        dir.listFiles()?.forEach { Files.deleteIfExists(it.toPath()) }
+        Files.deleteIfExists(dir.toPath())
+    }
+
+    private companion object {
+        const val MAX_CLEAR = 16 * 1024 * 1024
+    }
+}
