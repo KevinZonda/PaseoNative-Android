@@ -7,7 +7,6 @@ import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
@@ -187,21 +186,12 @@ internal fun AttachmentPreview(
                 back,
                 if (pages.size > 1) "${pager.currentPage + 1} / ${pages.size}" else null,
             ) {
-                val checked = current.uri in selected
-                if (!settled(current.uri) || current.uri != anchor || !(current.video || decoded || checked))
-                    Spacer(Modifier.width(64.dp))
-                else key(current.uri) {
-                    Box(
-                        Modifier.background(if (checked) Color.DarkGray else accent, CircleShape)
-                            .tactile { if (settled(current.uri)) toggle(current.uri) }
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            if (checked) ui("取消选择") else ui("选择"),
-                            color = if (checked) Color.White else palette.onPrimary,
-                            fontSize = 15.sp,
-                        )
+                val order = selected.indexOf(current.uri) + 1
+                val ready = settled(current.uri) && current.uri == anchor &&
+                    (current.video || decoded || order > 0)
+                key(current.uri) {
+                    AttachmentSelection(current, order, Modifier.size(48.dp), enabled = ready) {
+                        if (settled(current.uri)) toggle(current.uri)
                     }
                 }
             }

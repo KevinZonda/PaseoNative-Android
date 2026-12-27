@@ -14,7 +14,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -36,6 +38,7 @@ internal fun AttachmentPicker(
     attach: suspend (List<String>, List<String>) -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val activity = LocalActivity.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
@@ -331,7 +334,8 @@ internal fun AttachmentPicker(
                             notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
                         else {
                             toggle(uri)
-                            if (standalone && uri !in selected) preview = null
+                            if (uri in selected) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                            else if (standalone) preview = null
                         }
                     }
                 },

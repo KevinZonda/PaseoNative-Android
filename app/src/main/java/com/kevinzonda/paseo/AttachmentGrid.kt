@@ -421,35 +421,47 @@ private fun GalleryCell(
                     }
                 }
         }
+        AttachmentSelection(
+            item, order, Modifier.align(Alignment.TopEnd).size(44.dp),
+        ) { toggle(item.uri) }
+    }
+}
+
+@Composable
+internal fun AttachmentSelection(
+    item: GalleryItem,
+    order: Int,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    toggle: () -> Unit,
+) {
+    val checked = order > 0
+    Box(
+        modifier
+            .then(if (enabled) Modifier.tactile(toggle) else Modifier)
+            .semantics(mergeDescendants = true) {
+                role = Role.Checkbox
+                toggleableState = androidx.compose.ui.state.ToggleableState(checked)
+                contentDescription =
+                    if (checked) ui("第 {0} 项，取消选择 {1}", order, item.name) else ui("选择 {0}", item.name)
+                if (!enabled) disabled()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
-            Modifier.size(44.dp)
-                .align(Alignment.TopEnd)
-                .tactile { toggle(item.uri) }
-                .semantics {
-                    role = Role.Checkbox
-                    toggleableState = androidx.compose.ui.state.ToggleableState(checked)
-                    contentDescription =
-                        if (checked) ui("第 {0} 项，取消选择 {1}", order, item.name) else ui("选择 {0}", item.name)
-                },
+            Modifier.size(26.dp)
+                .background(if (checked) accent else Color.Black.copy(alpha = .3f), CircleShape)
+                .border(2.dp, Color.White, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(25.dp)
-                    .background(
-                        if (checked) accent else Color.Black.copy(alpha = .23f),
-                        CircleShape,
-                    )
-                    .border(2.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (checked)
-                    Text(
-                        "$order",
-                        color = palette.onPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-            }
+            if (checked)
+                Text(
+                    "$order",
+                    color = palette.onPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
         }
     }
 }

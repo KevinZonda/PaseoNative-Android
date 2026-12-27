@@ -2,8 +2,11 @@ package com.kevinzonda.paseo
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -46,26 +49,38 @@ class AttachmentPagerTest {
                     toggle = { selected = if (it in selected) selected - it else selected + it },
                 )
             }
-            fun waitForPage(counter: String, action: String) {
+            fun selection(counter: String, file: String, order: Int = 0): SemanticsNodeInteraction {
+                val label = if (order == 0) ui("选择 {0}", file)
+                    else ui("第 {0} 项，取消选择 {1}", order, file)
+                val checkbox = hasContentDescription(label) and isEnabled()
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText(counter).fetchSemanticsNodes().isNotEmpty() &&
-                        compose.onAllNodesWithText(action).fetchSemanticsNodes().isNotEmpty()
+                        compose.onAllNodes(checkbox).fetchSemanticsNodes().isNotEmpty()
                 }
+                val node = compose.onNode(checkbox)
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+                    .assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+                if (order == 0) node.assertIsOff()
+                else node.assertIsOn().assertTextEquals("$order")
+                return node
             }
-            waitForPage("2 / 3", ui("选择"))
+            val bounds = selection("2 / 3", "1.jpg").fetchSemanticsNode().boundsInRoot
             compose.onRoot().performTouchInput { swipeLeft() }
-            waitForPage("3 / 3", ui("选择"))
-            compose.onNodeWithText(ui("选择")).performClick()
+            selection("3 / 3", "2.jpg").performClick()
             compose.runOnIdle {
                 assertEquals(listOf(media[2].uri), selected)
                 pages = media.reversed()
             }
-            waitForPage("1 / 3", ui("取消选择"))
-            compose.onNodeWithText(ui("取消选择")).performClick()
+            assertEquals(bounds, selection("1 / 3", "2.jpg", 1).fetchSemanticsNode().boundsInRoot)
             compose.onRoot().performTouchInput { swipeLeft() }
-            waitForPage("2 / 3", ui("选择"))
+            selection("2 / 3", "1.jpg").performClick()
+            selection("2 / 3", "1.jpg", 2)
             compose.onRoot().performTouchInput { swipeRight() }
-            waitForPage("1 / 3", ui("选择"))
+            selection("1 / 3", "2.jpg", 1).performClick()
+            compose.onRoot().performTouchInput { swipeLeft() }
+            selection("2 / 3", "1.jpg", 1).performClick()
+            compose.onRoot().performTouchInput { swipeRight() }
+            selection("1 / 3", "2.jpg")
             compose.runOnIdle {
                 assertEquals(emptyList<String>(), selected)
                 assertEquals(media[2].uri, anchor)
