@@ -1,8 +1,5 @@
 package com.kevinzonda.paseo
 
-import android.content.SharedPreferences
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -10,54 +7,25 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.*
-import androidx.compose.ui.text.style.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.itos.coui.backdrop.*
-import kotlinx.coroutines.*
+import com.itos.coui.shape.CouiShape
 
 @Composable
-internal fun openNavigationTabs(m: PaseoModel, host: String): List<Json> {
-    var keys by remember(host) { mutableStateOf(readNavigationTabs(m, host)) }
-    DisposableEffect(host, m.prefs) {
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
-            if (name == "tabs/$host") keys = readNavigationTabs(m, host)
-        }
-        m.prefs.registerOnSharedPreferenceChangeListener(listener)
-        onDispose { m.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    return remember(m.agents, keys, m.agentId) {
-        val all = m.agents.associateBy { it.id }
-        updatedTabs(keys, all.keys, m.agentId).mapNotNull { all[it] }
-    }
+internal fun navigationGuard(m: PaseoModel): (() -> Unit) -> Unit = { action ->
+    if (m.uploading || m.sending || m.tabs.submitting) m.error = "请等待发送完成" else action()
 }
 
 @Composable
-internal fun NavigationGuard(m: PaseoModel): (() -> Unit) -> Unit {
-    var pending by remember(m.active?.uid) { mutableStateOf<(() -> Unit)?>(null) }
-    pending?.let { action ->
-        Confirm("离开当前会话？", "待发附件会移除，文本草稿会保留。", { pending = null }, "离开", action)
-    }
-    return { action ->
-        if (m.uploading || m.attachments.isNotEmpty()) pending = action else action()
-    }
-}
-
-@Composable
-fun NavigationTabs(m: PaseoModel) {
-    val host = m.active?.uid ?: return
-    val guard = NavigationGuard(m)
-    val tabs = openNavigationTabs(m, host)
-    var show by remember(host) { mutableStateOf(false) }
-    val count = tabs.size
+internal fun TabCount(count: Int, label: String, click: () -> Unit) {
     Box(
-        Modifier.size(40.dp)
-            .tactile { show = true }
-            .semantics { contentDescription = "切换会话，已打开 $count 个标签" },
+        Modifier.size(40.dp).tactile(click).semantics { contentDescription = "$label，$count 个标签" },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -72,76 +40,198 @@ fun NavigationTabs(m: PaseoModel) {
             )
         }
     }
-    if (show)
-        Sheet("已打开的会话 · $count", { show = false }) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(horizontal = 10.dp)) {
-                items(tabs, key = { it.id }) { a ->
-                    val selected = a.id == m.agentId
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (selected) palette.primaryContainer else Color.Transparent
-                            )
-                            .clickable {
-                                if (selected) show = false
-                                else
-                                    guard {
-                                        show = false
-                                        m.open(a)
-                                    }
+}
+
+@Composable
+fun NavigationTabs(m: PaseoModel) {
+    val host = m.active?.uid ?: return
+    val group = m.tabs.group
+    var show by remember(host, m.workspaceId) { mutableStateOf(false) }
+    var menu by remember(host, m.workspaceId) { mutableStateOf("") }
+    var discard by remember(host, m.workspaceId) { mutableStateOf(emptySet<String>()) }
+    val online = m.daemon != null
+    val guard = navigationGuard(m)
+    fun dismiss() {
+        show = false
+        menu = ""
+    }
+    fun close(keys: Set<String>) {
+        menu = ""
+        if (group.tabs.any { it.key in keys && it.kind == TabKind.Draft }) discard = keys
+        else {
+            dismiss()
+            m.tabs.close(keys)
+        }
+    }
+    TabCount(group.tabs.size, "工作区标签") { guard { show = true } }
+    if (!show) return
+    val workspace = m.space
+    val selected = group.tabs.find { it.key == menu }
+    val hasTerms = group.tabs.any { it.kind == TabKind.Terminal }
+    LaunchedEffect(workspace?.id, m.daemon, hasTerms) {
+        val c = m.daemon ?: return@LaunchedEffect
+        if (!hasTerms || workspace == null) return@LaunchedEffect
+        try {
+            val result = c.rpc("list_terminals_request", json("workspaceId" to workspace.id))
+            if (m.daemon === c && result.has("terminals"))
+                m.tabs.snapshot(workspace.id, result.rows("terminals"))
+        } catch (e: Exception) {
+            m.report(e)
+        }
+    }
+    PaseoSheet(::dismiss, title = "工作区标签") {
+        val height = LocalWindowInfo.current.containerSize.height
+        val limit = with(LocalDensity.current) { (height * .48f).toDp() }.coerceIn(92.dp, 480.dp)
+        val list =
+            rememberLazyListState(
+                group.tabs.indexOfFirst { it.key == group.selected }.coerceAtLeast(0)
+            )
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = limit).padding(horizontal = 10.dp),
+            state = list,
+        ) {
+            items(group.tabs, key = { it.key }) { tab ->
+                val agent =
+                    if (tab.kind == TabKind.Agent) m.agents.find { it.id == tab.id } else null
+                val ended = tab.kind == TabKind.Terminal && m.tabs.ended(tab.id)
+                val active =
+                    tab.key == group.selected &&
+                        (m.page != Page.Terminal || m.tabs.terminalId.isNotEmpty())
+                val title = tabTitle(tab, agent, group)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(CouiShape(17.dp))
+                        .clickable {
+                            guard {
+                                dismiss()
+                                m.tabs.switch(tab)
                             }
-                            .padding(start = 14.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ProviderIcon(a.str("provider"), tint = if (selected) accent else muted)
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(
-                                a.title,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val space = m.spaces.find { it.id == a.str("workspaceId") }
-                            Text(
-                                listOfNotNull(space?.title, a.str("model", a.str("provider")))
-                                    .joinToString(" · "),
-                                fontSize = 12.sp,
-                                color = muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
-                        StatusDot(navigationStatus(a, m.daemon != null))
-                        Action(I.Close, "关闭标签，保留会话", tint = muted) {
-                            val remaining = tabs.filterNot { it.id == a.id }
-                            val update = { saveNavigationTabs(m, host, remaining.map { it.id }) }
-                            if (!selected) update()
-                            else
-                                guard {
-                                    show = false
-                                    update()
-                                    remaining.firstOrNull()?.let { m.open(it) } ?: m.home()
-                                }
-                        }
+                        .semantics { this.selected = active }
+                        .heightIn(min = 58.dp)
+                        .padding(start = 15.dp, end = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    when (tab.kind) {
+                        TabKind.Agent ->
+                            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                ProviderIcon(agent?.str("provider").orEmpty())
+                                StatusDot(
+                                    if (agent != null) navigationStatus(agent, online)
+                                    else "offline",
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .offset(3.dp, 3.dp)
+                                        .background(palette.surface, CircleShape),
+                                    11.dp,
+                                )
+                            }
+                        TabKind.Terminal ->
+                            Icon(I.Terminal, "终端", Modifier.size(22.dp), tint = muted)
+                        TabKind.Draft ->
+                            Icon(I.EditNote, "新会话草稿", Modifier.size(23.dp), tint = muted)
                     }
+                    Text(
+                        title,
+                        Modifier.weight(1f).padding(horizontal = 11.dp),
+                        color = if (ended) muted else ink,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (ended) Hint("已结束")
+                    if (active) Icon(I.Check, "当前标签", Modifier.size(19.dp), tint = accent)
+                    Action(I.MoreHoriz, "更多操作 · $title", tint = muted) { menu = tab.key }
                 }
             }
-            if (count > 1)
-                Line(I.TabUnselected, "关闭其他标签", "保留全部会话记录") {
-                    saveNavigationTabs(m, host, listOf(m.agentId))
-                    show = false
+        }
+        if (group.tabs.isEmpty()) Hint("当前工作区还没有打开的标签", Modifier.padding(18.dp))
+        Spacer(Modifier.height(12.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .12f)))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TabAction(I.EditNote, "新建会话", online) {
+                dismiss()
+                m.navigate(Page.NewChat)
+            }
+            TabAction(
+                I.Terminal,
+                if (m.tabs.creatingTerminal) "正在创建" else "新建终端",
+                online && workspace != null && !m.tabs.creatingTerminal,
+            ) {
+                dismiss()
+                m.tabs.createTerminal()
+            }
+        }
+        if (!online) Hint("离线浏览 · 连接后可新建会话或终端", Modifier.padding(horizontal = 18.dp))
+    }
+    if (selected != null) {
+        val agent = m.agents.find { it.id == selected.id }
+        Sheet(tabTitle(selected, agent, group), { menu = "" }) {
+            Line(
+                I.Close,
+                "关闭标签",
+                when (selected.kind) {
+                    TabKind.Agent -> "保留会话记录和草稿"
+                    TabKind.Terminal -> "不结束终端进程"
+                    TabKind.Draft -> "丢弃未发送的草稿"
+                },
+            ) {
+                close(setOf(selected.key))
+            }
+            if (group.tabs.size > 1)
+                Line(I.TabUnselected, "关闭其他标签", "保留会话和运行中的终端") {
+                    close(group.tabs.map { it.key }.toSet() - selected.key)
+                }
+            if (online && workspace != null)
+                Line(I.Terminal, "查看工作区终端") {
+                    dismiss()
+                    m.tabs.showTerminals()
                 }
             Line(I.GridView, "所有工作区") {
-                guard {
-                    show = false
-                    m.home()
-                }
+                dismiss()
+                m.home()
             }
-            if (m.daemon != null)
-                Line(I.Add, "新建会话") {
-                    show = false
-                    m.navigate(Page.NewChat)
-                }
         }
+    }
+    if (discard.isNotEmpty()) {
+        val keys = discard
+        val count = group.tabs.count { it.key in keys && it.kind == TabKind.Draft }
+        Confirm("丢弃草稿？", "将移除 $count 个未发送的会话草稿。已有会话和终端会保留。", { discard = emptySet() }, "丢弃并关闭") {
+            dismiss()
+            m.tabs.close(keys)
+        }
+    }
+}
+
+private fun tabTitle(tab: WorkspaceTab, agent: Json?, group: WorkspaceGroup) =
+    when (tab.kind) {
+        TabKind.Agent -> agent?.title ?: "会话暂不可用"
+        TabKind.Terminal -> group.terminalTitle(tab)
+        TabKind.Draft -> tab.title.ifBlank { tab.fields().str("prompt", "新建会话") }
+    }
+
+@Composable
+private fun RowScope.TabAction(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    click: () -> Unit,
+) {
+    val color = if (enabled) ink else muted
+    Row(
+        Modifier.weight(1f)
+            .heightIn(min = 52.dp)
+            .clip(CircleShape)
+            .background(muted.copy(alpha = if (LocalDark.current) .26f else .12f))
+            .clickable(enabled = enabled, onClick = click)
+            .padding(horizontal = 4.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, Modifier.size(19.dp), tint = color)
+        Spacer(Modifier.width(7.dp))
+        Text(label, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = color)
+    }
 }

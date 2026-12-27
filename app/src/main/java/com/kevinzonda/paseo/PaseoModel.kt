@@ -74,7 +74,26 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         agents.find { it.id == id }?.let { open(it) }
     }
 
-    internal val attachments = mutableStateListOf<PendingFile>()
+    internal val tabs = WorkspaceTabs(this)
+    // Keep pending attachments local to their conversation, never in shared preferences.
+    private val filesByChat =
+        mutableMapOf<
+            Pair<String, String>,
+            androidx.compose.runtime.snapshots.SnapshotStateList<PendingFile>,
+        >()
+    internal val attachments
+        get() = filesFor("agent/$agentId")
+
+    internal fun hasPendingFiles(agent: String) =
+        filesByChat[active?.uid.orEmpty() to "agent/$agent"]?.isNotEmpty() == true
+
+    internal fun filesFor(key: String) =
+        filesByChat.getOrPut(active?.uid.orEmpty() to key) { mutableStateListOf() }
+
+    internal fun discardFiles(key: String) {
+        filesByChat.remove(active?.uid.orEmpty() to key)
+    }
+
     internal val sentDocuments = SentDocuments()
     var uploading by mutableStateOf(false)
     var chatPosition = 0 to 0
@@ -172,6 +191,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         cachedIds = ids
         directoryTime = data.time
         workspaceId = spaces.firstOrNull()?.id.orEmpty()
+        tabs.reconcile(false)
     }
 
     private fun saveDirectory() {
@@ -262,6 +282,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun removeAgent(id: String) {
+        tabs.removeAgent(id)
+        discardFiles("agent/$id")
         agents = agents.filterNot { it.id == id }
         if (agentId == id) home()
         if (!refreshing) saveDirectory()
@@ -283,6 +305,14 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             error = "请先连接主机"
             return
         }
+        if (to == Page.NewChat) {
+            tabs.newDraft()
+            return
+        }
+        if (to == Page.Terminal) {
+            tabs.showTerminals()
+            return
+        }
         if (to == page) return
         if (to == Page.Home || to == Page.Chat) history.clear() else history.add(page)
         if (to != Page.NewChat) forkContext = null
@@ -290,7 +320,22 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         page = to
     }
 
+    internal fun enterWorkspacePage(to: Page) {
+        if (agentId.isNotBlank()) {
+            clearSelection()
+            replaceSubscription("")
+        }
+        history.clear()
+        forkContext = null
+        previous = page
+        page = to
+    }
+
     fun back() {
+        if (page == Page.NewChat || page == Page.Terminal) {
+            tabs.back()
+            return
+        }
         if (page == Page.Chat) {
             home()
             return
@@ -316,7 +361,6 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         publishJob?.cancel()
         chatPosition = 0 to 0
         jumpTo = ""
-        attachments.clear()
         sentDocuments.clear()
         uploading = false
         insertText = ""
@@ -374,6 +418,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         info = Json()
         error = ""
         status = "未连接"
+        tabs.detach()
         active = null
         navigate(Page.Home)
     }
@@ -384,8 +429,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeHost(host: Host) {
-        forgetNavigationHost(this, host.uid)
+        filesByChat.keys.removeAll { it.first == host.uid }
         if (host.uid == active?.uid) disconnect()
+        forgetNavigationHost(this, host.uid)
         hosts = hosts.filterNot { it.uid == host.uid }
         storage.store(hosts)
         purge(host.uid)
@@ -398,6 +444,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun connect(initial: Host) {
         reset()
         active = initial
+        tabs.attach(initial.uid)
         status = "正在连接"
         connectionJob = viewModelScope.launch {
             if (hosts.any { it.uid == initial.uid }) {
@@ -478,6 +525,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             if (c !== wire || serial != refreshSerial) return
             spaces = work
             agents = list
+            tabs.reconcile(true)
         } finally {
             if (c === wire && serial == refreshSerial) {
                 refreshing = false
@@ -489,9 +537,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     if (current == null) home()
                     else if (workspaceId != current.str("workspaceId")) {
                         workspaceId = current.str("workspaceId")
+                        tabs.agent(current)
                         if (daemon === c) watch(agentId)
                     }
-                } else if (space == null) workspaceId = spaces.firstOrNull()?.id.orEmpty()
+                } else if (space == null && page != Page.NewChat && page != Page.Terminal)
+                    workspaceId = spaces.firstOrNull()?.id.orEmpty()
                 if (daemon === c) saveDirectory()
             }
         }
@@ -562,6 +612,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
         val id = p.str("agentId")
         when (type) {
+            "terminal_stream_exit" -> tabs.exited(p.str("terminalId"))
             "agent.provider_subagents.update" -> subagents.accept(p)
             "checkout_diff_update" -> explorer.feed?.accept(p)
             "usage.list_reports.update" -> {
@@ -635,7 +686,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             saveDirectory()
         }
         agentId = a.id
-        rememberOpenTab(this, a.id)
+        tabs.agent(a)
         workspaceId = a.str("workspaceId")
         navigate(Page.Chat)
         watch(a.id)
@@ -879,6 +930,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        tabs.flush()
         if (pendingDirectory != null) saveDirectory()
         if (pendingHistory != null) saveHistory()
         connectionJob?.cancel()

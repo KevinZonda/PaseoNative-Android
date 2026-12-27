@@ -93,11 +93,14 @@ class NavigationTest {
     }
 
     @Test
-    fun activeTabMovesToFrontAndArchivedIdsDisappear() {
+    fun activeTabPreservesOrderAndArchivedIdsDisappear() {
         val previous = listOf("z", "2", "1", "1", "4")
-        assertEquals(listOf("1", "2"), updatedTabs(previous, setOf("1", "2", "3"), "1"))
-        assertEquals(listOf("3", "2", "1"), updatedTabs(previous, setOf("1", "2", "3"), "3"))
-        assertEquals(emptyList<String>(), updatedTabs(previous, emptySet(), "1"))
+        val available = listOf("1", "2", "3").map { json("id" to it, "workspaceId" to "w") }
+        val book = TabBook.migrate(previous, available)
+        val active = book.enter("w", WorkspaceTab(TabKind.Agent, "1"))["w"]
+        assertEquals(listOf("2", "1"), active.tabs.map { it.id })
+        assertEquals("1", active.current?.id)
+        assertTrue(TabBook.migrate(previous, emptyList()).groups.isEmpty())
     }
 
     private fun quota(vararg windows: Json) =

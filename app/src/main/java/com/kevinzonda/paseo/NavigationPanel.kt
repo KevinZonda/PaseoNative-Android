@@ -35,15 +35,17 @@ fun NavigationDrawerContent(m: PaseoModel, visible: Boolean = true, close: () ->
 @Composable
 internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: () -> Unit) {
     val online = m.daemon != null
-    val guard = NavigationGuard(m)
+    val guard = navigationGuard(m)
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var filter by remember { mutableStateOf(NavigationFilter.All) }
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
     var menu by remember { mutableStateOf("") }
     var target by remember { mutableStateOf<Json?>(null) }
-    val tabs = openNavigationTabs(m, host.uid)
-    val current = m.agentId.ifBlank { tabs.firstOrNull()?.id.orEmpty() }
+    val current =
+        m.agentId.ifBlank {
+            m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
+        }
     val focus = LocalFocusManager.current
     val requester = remember { FocusRequester() }
     val list = rememberLazyListState()
@@ -130,7 +132,11 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Field(query, "搜索会话、项目或模型", Modifier.weight(1f).keepPanelStill().focusRequester(requester)) {
+                    Field(
+                        query,
+                        "搜索会话、项目或模型",
+                        Modifier.weight(1f).keepPanelStill().focusRequester(requester),
+                    ) {
                         query = it
                     }
                     Action(I.Close, "清除搜索") { hideSearch() }
@@ -207,6 +213,24 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         }
                     }
                 }
+                if (m.tabs.size("") > 0 && projects.none { it.first.id.isEmpty() })
+                    item("new-project-tabs") {
+                        Line(
+                            I.EditNote,
+                            "待选工作区的标签",
+                            end = {
+                                TabCount(m.tabs.size(""), "打开标签") {
+                                    end()
+                                    m.tabs.resume("")
+                                }
+                            },
+                        ) {
+                            guard {
+                                end()
+                                m.tabs.resume("")
+                            }
+                        }
+                    }
                 if (projects.isEmpty())
                     item("empty") {
                         if (query.isNotBlank() || filter != NavigationFilter.All)
@@ -258,6 +282,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     )
                                 if (collapsed) Hint("  " + project.count)
                             }
+                            if (!project.nested && m.tabs.size(project.first.id) > 0) {
+                                TabCount(m.tabs.size(project.first.id), "恢复工作区标签") {
+                                    guard {
+                                        end()
+                                        m.tabs.resume(project.first.id)
+                                    }
+                                }
+                            }
                             if (single && project.first.id.isNotEmpty() && online) {
                                 Action(I.MoreHoriz, "工作区操作", Modifier.size(40.dp), muted) {
                                     target = project.first
@@ -294,6 +326,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        val count = m.tabs.size(w.id)
+                                        if (count > 0)
+                                            TabCount(count, "恢复工作区标签") {
+                                                guard {
+                                                    end()
+                                                    m.tabs.resume(w.id)
+                                                }
+                                            }
                                         if (online && project.workspaces.size > 1) {
                                             Action(
                                                 I.MoreHoriz,

@@ -190,9 +190,7 @@ internal fun NavigationMenus(
                         if (online)
                             Confirm(
                                 "归档会话？",
-                                if (
-                                    a.id == m.agentId && (m.uploading || m.attachments.isNotEmpty())
-                                )
+                                if (m.hasPendingFiles(a.id) || (a.id == m.agentId && m.uploading))
                                     a.title + "\n归档会移除待发附件。"
                                 else a.title,
                                 dismiss,

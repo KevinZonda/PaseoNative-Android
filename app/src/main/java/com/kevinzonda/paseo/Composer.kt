@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
 import kotlinx.coroutines.*
-import org.json.JSONArray
 
 @Composable
 fun Composer(
@@ -89,7 +88,7 @@ fun Composer(
     var expanded by rememberSaveable(key) { mutableStateOf(false) }
     var filesOpen by rememberSaveable(key) { mutableStateOf(false) }
     var queue by rememberSaveable(key) { mutableStateOf(true) }
-    val files = m.attachments
+    val files = remember(key) { m.attachments }
     val online = m.daemon != null && !m.loading
     val waiting = m.sending || m.uploading
     val provider = m.providers.find { it.str("provider") == a.str("provider") }
@@ -166,8 +165,8 @@ fun Composer(
                         )
                             persist("")
                     }
+                    files.removeAll(attached)
                     if (current()) {
-                        files.removeAll(attached)
                         filesOpen = false
                         expanded = false
                         scroll()
@@ -562,20 +561,33 @@ fun Options(
 
 @Composable
 fun NewChat(m: PaseoModel) {
-    var workspace by remember { mutableStateOf(m.space) }
-    var cwd by remember { mutableStateOf("") }
-    var title by rememberSaveable { mutableStateOf("") }
-    var prompt by rememberSaveable { mutableStateOf("") }
-    var providerId by remember { mutableStateOf(m.agent?.str("provider").orEmpty()) }
-    var modelId by remember { mutableStateOf("") }
-    var modeId by remember { mutableStateOf("") }
-    var thinkingId by remember { mutableStateOf("") }
+    val tab = m.tabs.draft ?: return
+    key(tab.id) { DraftPage(m, tab) }
+}
+
+@Composable
+private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
+    val context = LocalContext.current
+    val files = remember(tab.id) { m.filesFor("draft/${tab.id}") }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var filesOpen by rememberSaveable { mutableStateOf(true) }
+    val data = remember(tab.draft) { tab.fields() }
+    fun update(key: String, value: Any?) = m.tabs.editDraft(tab.id, data.put(key, value))
+    val workspace = m.space.takeUnless { data.optBoolean("custom") }
+    val cwd = data.optString("cwd")
+    val title = data.optString("title")
+    val prompt = data.optString("prompt")
+    val providerId = data.str("provider")
+    val modelId = data.str("model")
+    val modeId = data.str("mode")
+    val thinkingId = data.str("thinking")
     var menu by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var worktree by remember { mutableStateOf(false) }
-    var branch by remember { mutableStateOf("") }
-    var base by remember { mutableStateOf("") }
-    val fork = m.forkContext
+    val busy = m.tabs.submitting
+    val worktree = data.optBoolean("worktree")
+    val branch = data.optString("branch")
+    val base = data.optString("base")
+    val fork = data.optJSONObject("fork")
+    DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
         m.providers.filter { it.optBoolean("enabled", true) && it.str("status") != "unavailable" }
     val provider = available.find { it.str("provider") == providerId } ?: available.firstOrNull()
@@ -585,22 +597,29 @@ fun NewChat(m: PaseoModel) {
         if (modelId.isBlank()) models.find { it.optBoolean("isDefault") }
         else findComposerModel(models, modelId)
     val thinking = selectedModel?.rows("thinkingOptions").orEmpty()
-    LaunchedEffect(workspace?.id) { m.loadProviders(workspace?.cwd) }
-    Screen(m, "新建会话") {
+    LaunchedEffect(workspace?.id, m.daemon) {
+        if (m.daemon != null) m.loadProviders(workspace?.cwd)
+    }
+    Screen(m, "新建会话", buttons = { NavigationTabs(m) }) {
+        if (busy) {
+            BusyLine(Modifier.fillMaxWidth())
+            Hint("正在创建会话…", Modifier.padding(18.dp))
+            return@Screen
+        }
         Form {
             Panel {
                 Line(I.FolderOpen, workspace?.title ?: "使用主机上的目录", workspace?.cwd.orEmpty()) {
                     menu = "work"
                 }
-                if (workspace != null && workspace?.str("projectId")?.isNotBlank() == true)
+                if (workspace != null && workspace.str("projectId").isNotBlank())
                     Line(
                         I.ForkRight,
                         "独立工作树",
-                        end = { Toggle("独立工作树", worktree, { worktree = it }) },
+                        end = { Toggle("独立工作树", worktree, { update("worktree", it) }) },
                     )
             }
             if (workspace == null) {
-                Field(cwd, "项目绝对路径", Modifier.padding(top = 10.dp)) { cwd = it }
+                Field(cwd, "项目绝对路径", Modifier.padding(top = 10.dp)) { update("cwd", it) }
                 Request(
                     m,
                     cwd,
@@ -621,13 +640,13 @@ fun NewChat(m: PaseoModel) {
                         .values("directories")
                         .filter { it != cwd }
                         .forEach { path ->
-                            Line(I.Folder, path) { cwd = path }
+                            Line(I.Folder, path) { update("cwd", path) }
                         }
                 }
             }
             if (worktree) {
-                Field(branch, "新分支名称", Modifier.padding(top = 10.dp)) { branch = it }
-                Field(base, "基础分支，例如 main", Modifier.padding(top = 10.dp)) { base = it }
+                Field(branch, "新分支名称", Modifier.padding(top = 10.dp)) { update("branch", it) }
+                Field(base, "基础分支，例如 main", Modifier.padding(top = 10.dp)) { update("base", it) }
             }
             Section("智能体")
             Panel {
@@ -659,23 +678,30 @@ fun NewChat(m: PaseoModel) {
                         I.ForkRight,
                         "沿用对话历史",
                         fork.str("title", m.agent?.title.orEmpty()),
-                        end = { Action(I.Close, "移除历史") { m.forkContext = null } },
+                        end = { Action(I.Close, "移除历史") { update("fork", null) } },
                     )
                 }
             Section("消息")
-            Field(title, "会话标题（可选）") { title = it }
+            Field(title, "会话标题（可选）") { update("title", it) }
             Field(prompt, "你想完成什么？", Modifier.padding(vertical = 12.dp), multi = true) {
-                prompt = it
+                update("prompt", it)
             }
+            ComposerFiles(files, false, filesOpen, false, busy, { filesOpen = !filesOpen }) {
+                files.remove(it)
+            }
+            if (files.size < FILE_LIMIT) Line(I.Add, "添加附件") { picking = true }
             Cta(
-                if (busy) "正在创建…" else "创建并发送",
+                "创建并发送",
                 !busy &&
+                    m.daemon != null &&
                     provider != null &&
                     prompt.isNotBlank() &&
                     (workspace != null || cwd.isNotBlank()) &&
                     (!worktree || (base.isNotBlank() && branch.isNotBlank())),
             ) {
-                busy = true
+                if (m.tabs.submitting || m.tabs.draft?.id != tab.id) return@Cta
+                m.tabs.submitting = true
+                m.tabs.flush()
                 m.act {
                     try {
                         val c = m.client()
@@ -706,8 +732,7 @@ fun NewChat(m: PaseoModel) {
                                         180000,
                                     )
                                     .getJSONObject("workspace")
-                            workspace = w
-                            worktree = false
+                            m.tabs.moveDraft(tab.id, w.id)
                             m.refresh()
                         }
                         val config =
@@ -723,39 +748,69 @@ fun NewChat(m: PaseoModel) {
                                         thinking.any { it.id == selected }
                                     },
                             )
-                        val data =
+                        val (images, docs) =
+                            prepareComposerFiles(
+                                files.toList(),
+                                context.contentResolver,
+                                m.info.obj("features").optBoolean("uploadedImageAttachments"),
+                            ) { name, mime, bytes ->
+                                check(m.daemon === c) { "连接已更改" }
+                                c.upload(name, mime, bytes)
+                            }
+                        if (fork != null) docs.put(fork)
+                        val request =
                             json(
                                 "workspaceId" to w.id,
-                                "idempotencyKey" to uuid(),
-                                "clientMessageId" to uuid(),
+                                "idempotencyKey" to tab.id,
+                                "clientMessageId" to data.str("message", tab.id),
                                 "labels" to Json(),
                                 "initialPrompt" to prompt,
                                 "config" to config,
-                                "attachments" to fork?.let { JSONArray().put(it) },
+                                "images" to images.takeIf { it.length() > 0 },
+                                "attachments" to docs.takeIf { it.length() > 0 },
                             )
                         val created =
-                            c.rpc("agent.create.request", data, 120000).getJSONObject("agent")
-                        if (m.page == Page.NewChat) m.open(created)
+                            c.rpc("agent.create.request", request, 120000).getJSONObject("agent")
+                        if (c === m.daemon) {
+                            m.tabs.created(tab.id, created)
+                            if (m.agentId == created.id)
+                                m.sentDocuments.accept(
+                                    request.str("clientMessageId"),
+                                    docs.objects(),
+                                )
+                        }
                     } finally {
-                        busy = false
+                        m.tabs.submitting = false
                     }
                 }
             }
         }
     }
+    if (picking)
+        AttachmentPicker(
+            remaining = (FILE_LIMIT - files.size).coerceAtLeast(0),
+            glass = m.glass,
+            dismiss = { picking = false },
+        ) { selected, captures ->
+            val before = files.toList()
+            val batch = context.stageAttachments(before, selected, captures)
+            check(m.tabs.draft?.id == tab.id && files.toList() == before && !m.tabs.submitting) {
+                "草稿已切换，请重新选择"
+            }
+            files.addAll(batch)
+            filesOpen = true
+        }
     val close = { menu = "" }
     when (menu) {
         "work" ->
             Sheet("工作区", close) {
                 Line(I.Add, "使用其他目录") {
-                    workspace = null
-                    worktree = false
+                    m.tabs.moveDraft(tab.id, "")
                     close()
                 }
                 m.spaces.forEach { w ->
                     Line(I.FolderOpen, w.title, w.cwd) {
-                        workspace = w
-                        worktree = false
+                        m.tabs.moveDraft(tab.id, w.id)
                         close()
                     }
                 }
@@ -764,10 +819,10 @@ fun NewChat(m: PaseoModel) {
             Sheet("提供方", close) {
                 available.forEach { p ->
                     Line(I.AutoAwesome, p.str("label", p.str("provider")), p.str("status")) {
-                        providerId = p.str("provider")
-                        modelId = ""
-                        modeId = ""
-                        thinkingId = ""
+                        update("provider", p.str("provider"))
+                        update("model", "")
+                        update("mode", "")
+                        update("thinking", "")
                         close()
                     }
                 }
@@ -778,10 +833,10 @@ fun NewChat(m: PaseoModel) {
             }
         "model" ->
             Options("模型", models, modelId, close) {
-                modelId = it
-                thinkingId = ""
+                update("model", it)
+                update("thinking", "")
             }
-        "mode" -> Options("权限模式", choices, modeId, close) { modeId = it }
-        "thinking" -> Options("思考强度", thinking, thinkingId, close) { thinkingId = it }
+        "mode" -> Options("权限模式", choices, modeId, close) { update("mode", it) }
+        "thinking" -> Options("思考强度", thinking, thinkingId, close) { update("thinking", it) }
     }
 }

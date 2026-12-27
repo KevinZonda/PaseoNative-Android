@@ -184,14 +184,6 @@ internal fun navigationQuotas(reports: List<Json>): List<NavigationQuota> =
         }
         .sortedWith(compareBy({ it.name }, { it.account }))
 
-// The encrypted value stores only per-host recent IDs. Never restore archived or removed rows.
-internal fun updatedTabs(
-    previous: List<String>,
-    available: Set<String>,
-    active: String,
-): List<String> =
-    (listOf(active) + previous).filter { it.isNotBlank() && it in available }.distinct()
-
 private fun readNavigationKeys(m: PaseoModel, key: String): List<String> = runCatching {
     val data = JSONArray(m.storage.load(key).ifBlank { "[]" })
     List(data.length()) { data.optString(it) }.filter { it.isNotBlank() }.distinct()
@@ -217,21 +209,12 @@ internal fun saveNavigationFolds(m: PaseoModel, host: String, keys: Set<String>)
 
 internal fun readNavigationTabs(m: PaseoModel, host: String) = readNavigationKeys(m, "tabs/$host")
 
-internal fun saveNavigationTabs(m: PaseoModel, host: String, ids: List<String>) {
-    if (m.active?.uid != host) return
-    runCatching {
-        m.storage.save("tabs/$host", if (ids.isEmpty()) "" else JSONArray(ids).toString())
-    }
-        .onFailure { m.error = "无法保存打开的标签" }
-}
-
-fun rememberOpenTab(m: PaseoModel, id: String) {
-    val uid = m.active?.uid ?: return
-    val previous = readNavigationTabs(m, uid)
-    val updated = updatedTabs(previous, m.agents.mapTo(mutableSetOf()) { it.id }, id)
-    if (previous != updated) saveNavigationTabs(m, uid, updated)
-}
-
 fun forgetNavigationHost(m: PaseoModel, host: String) {
-    m.prefs.edit().remove("tabs/$host").remove("nav-fold/$host").remove("fold/$host").apply()
+    m.prefs
+        .edit()
+        .remove("tabs/$host")
+        .remove("work-tabs/$host")
+        .remove("nav-fold/$host")
+        .remove("fold/$host")
+        .apply()
 }

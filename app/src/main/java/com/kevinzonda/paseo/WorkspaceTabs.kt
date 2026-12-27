@@ -1,0 +1,330 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+
+/** Kept on the view model so disposing a page never submits a draft or tears down a shell. */
+internal class WorkspaceTabs(private val m: PaseoModel) {
+    private var host = ""
+    private var legacy = emptyList<String>()
+    private var book by mutableStateOf(TabBook())
+    private var pending: Job? = null
+    private var dirty = false
+    var creatingTerminal by mutableStateOf(false)
+        private set
+
+    var submitting by mutableStateOf(false)
+    private val commands = mutableStateMapOf<String, String>()
+    private val exits = mutableStateMapOf<String, Boolean>()
+    var terminalId by mutableStateOf("")
+        private set
+
+    private var lastTab: Pair<String, String>? = null
+
+    val group
+        get() = book[m.workspaceId]
+
+    val draft
+        get() = group.current?.takeIf { it.kind == TabKind.Draft }
+
+    fun selected(workspace: String) = book[workspace].current
+
+    fun size(workspace: String) = book[workspace].tabs.size
+
+    fun command(id: String) = commands[id].orEmpty()
+
+    fun command(id: String, text: String) {
+        if (text == "") commands.remove(id) else commands[id] = text
+    }
+
+    fun ended(id: String) = exits[id] == true
+
+    fun exited(id: String) {
+        if (id.isNotBlank()) exits[id] = true
+    }
+
+    fun attach(uid: String) {
+        host = uid
+        val raw = runCatching {
+            m.storage.load("work-tabs/$uid")
+        }.onFailure { m.error = "无法读取工作区标签" }.getOrDefault("")
+        book =
+            if (raw.isBlank()) TabBook()
+            else
+                runCatching { TabBook.decode(raw) }
+                    .onFailure { m.error = "无法恢复工作区标签" }
+                    .getOrDefault(TabBook())
+        legacy = readNavigationTabs(m, uid)
+    }
+
+    fun detach() {
+        flush()
+        host = ""
+        legacy = emptyList()
+        book = TabBook()
+        commands.clear()
+        exits.clear()
+        terminalId = ""
+        lastTab = null
+        creatingTerminal = false
+        submitting = false
+    }
+
+    private fun update(value: TabBook, defer: Boolean = false) {
+        if (book == value || host.isBlank()) return
+        book = value
+        dirty = true
+        pending?.cancel()
+        if (defer)
+            pending = m.act {
+                delay(350)
+                flush()
+            }
+        else flush()
+    }
+
+    fun flush() {
+        if (!dirty || host.isBlank()) return
+        runCatching { m.storage.save("work-tabs/$host", book.encode()) }
+            .onSuccess { dirty = false }
+            .onFailure { m.error = "工作区标签或草稿保存失败" }
+    }
+
+    fun reconcile(complete: Boolean) {
+        var next = book
+        if (legacy.isNotEmpty()) {
+            for ((space, old) in TabBook.migrate(legacy, m.agents).groups) {
+                val already = next[space]
+                val merged = (already.tabs + old.tabs).distinctBy { it.key }
+                next =
+                    next.put(
+                        space,
+                        WorkspaceGroup(merged, already.selected.ifBlank { old.selected }),
+                    )
+            }
+        }
+        if (complete) {
+            val agents = m.agents.associateBy { it.id }
+            for ((space, group) in next.groups) {
+                val stale =
+                    group.tabs.filter {
+                        it.kind == TabKind.Agent && agents[it.id]?.str("workspaceId") != space
+                    }
+                if (stale.isNotEmpty())
+                    next = next.put(space, group.close(stale.map { it.key }.toSet()))
+            }
+        }
+        update(next)
+        if (!dirty && legacy.isNotEmpty()) {
+            val remaining =
+                if (complete) emptyList() else legacy - m.agents.mapTo(mutableSetOf()) { it.id }
+            if (remaining.size != legacy.size) {
+                val encoded =
+                    if (remaining.isEmpty()) "" else org.json.JSONArray(remaining).toString()
+                runCatching { m.storage.save("tabs/$host", encoded) }
+                    .onSuccess { legacy = remaining }
+            }
+        }
+    }
+
+    fun removeAgent(id: String) {
+        val key = WorkspaceTab(TabKind.Agent, id).key
+        var next = book
+        for ((space, group) in book.groups) if (group.tabs.any { it.key == key })
+            next = next.put(space, group.close(setOf(key)))
+        update(next)
+    }
+
+    fun agent(a: Json) {
+        lastTab = null
+        terminalId = ""
+        update(book.enter(a.str("workspaceId"), WorkspaceTab(TabKind.Agent, a.id)))
+    }
+
+    fun resume(workspace: String) {
+        val tab = selected(workspace) ?: return
+        if (m.workspaceId != workspace) m.home()
+        m.workspaceId = workspace
+        switch(tab)
+    }
+
+    private fun rememberReturn() {
+        if (m.page in listOf(Page.Chat, Page.NewChat, Page.Terminal)) {
+            group.current?.let { lastTab = m.workspaceId to it.key }
+        } else lastTab = null
+    }
+
+    fun back() {
+        val prev = lastTab
+        lastTab = null
+        if (prev?.first == m.workspaceId) {
+            val dest = group.tabs.find { it.key == prev.second && it.key != group.selected }
+            if (dest != null) {
+                switch(dest)
+                lastTab = null
+                return
+            }
+        }
+        m.home()
+    }
+
+    fun switch(tab: WorkspaceTab) {
+        val live = group.tabs.find { it.key == tab.key } ?: return
+        if (live.kind == TabKind.Agent) {
+            val agent = m.agents.find { it.id == live.id && it.str("workspaceId") == m.workspaceId }
+            if (agent != null) m.open(agent) else m.error = "当前无法打开这条会话"
+            return
+        }
+        rememberReturn()
+        update(book.enter(m.workspaceId, live))
+        terminalId = if (live.kind == TabKind.Terminal) live.id else ""
+        m.enterWorkspacePage(if (live.kind == TabKind.Terminal) Page.Terminal else Page.NewChat)
+    }
+
+    fun newDraft() {
+        rememberReturn()
+        val data =
+            json(
+                "provider" to m.agent?.str("provider"),
+                "fork" to m.forkContext,
+                "message" to uuid(),
+            )
+        val tab = WorkspaceTab(TabKind.Draft, uuid(), draft = data.toString())
+        update(book.enter(m.workspaceId, tab))
+        terminalId = ""
+        m.enterWorkspacePage(Page.NewChat)
+    }
+
+    fun editDraft(id: String, data: Json) {
+        val old = draft?.takeIf { it.id == id } ?: return
+        update(
+            book.enter(m.workspaceId, old.copy(title = data.str("title"), draft = data.toString())),
+            true,
+        )
+    }
+
+    fun moveDraft(id: String, workspace: String) {
+        val old = draft?.takeIf { it.id == id } ?: return
+        val fields =
+            old.fields().put("worktree", false).put("cwd", "").put("custom", workspace.isBlank())
+        val target = workspace.ifBlank { m.workspaceId }
+        update(book.replace(m.workspaceId, old, target, old.copy(draft = fields.toString())))
+        m.workspaceId = target
+    }
+
+    fun created(id: String, agent: Json) {
+        val source =
+            book.groups.entries.find { (_, g) ->
+                g.tabs.any { it.kind == TabKind.Draft && it.id == id }
+            } ?: return
+        val old = source.value.tabs.first { it.kind == TabKind.Draft && it.id == id }
+        val destination = agent.str("workspaceId")
+        val activate = m.page == Page.NewChat && draft?.id == id
+        val replacement = WorkspaceTab(TabKind.Agent, agent.id)
+        var next = book.replace(source.key, old, destination, replacement)
+        if (!activate) {
+            val selected = book[destination].current
+            if (selected != null && selected.key != old.key)
+                next = next.enter(destination, selected)
+        }
+        update(next)
+        m.discardFiles("draft/$id")
+        if (activate) m.open(agent)
+    }
+
+    fun showTerminals() {
+        rememberReturn()
+        terminalId = ""
+        m.enterWorkspacePage(Page.Terminal)
+    }
+
+    fun terminal(term: Json) {
+        val workspace = m.workspaceId
+        if (term.id.isBlank() || term.str("workspaceId", workspace) != workspace) return
+        rememberReturn()
+        val tab = WorkspaceTab(TabKind.Terminal, term.id, term.title)
+        update(book.enter(workspace, tab))
+        exits.remove(term.id)
+        terminalId = term.id
+        m.enterWorkspacePage(Page.Terminal)
+    }
+
+    fun snapshot(workspace: String, terminals: List<Json>) {
+        val current = book[workspace]
+        val all = terminals.associateBy { it.id }
+        val tabs =
+            current.tabs.map { tab ->
+                if (tab.kind != TabKind.Terminal) return@map tab
+                val term = all[tab.id]
+                if (term == null) {
+                    exited(tab.id)
+                    tab
+                } else {
+                    exits.remove(tab.id)
+                    tab.copy(title = term.title)
+                }
+            }
+        update(book.put(workspace, current.copy(tabs = tabs)))
+    }
+
+    fun createTerminal() {
+        val workspace = m.space ?: return
+        val c = m.daemon ?: return
+        if (creatingTerminal) return
+        creatingTerminal = true
+        val before = group.selected
+        val page = m.page
+        m.act {
+            try {
+                val term =
+                    c.rpc(
+                            "create_terminal_request",
+                            json(
+                                "workspaceId" to workspace.id,
+                                "cwd" to workspace.cwd,
+                                "terminalId" to uuid(),
+                            ),
+                        )
+                        .getJSONObject("terminal")
+                if (
+                    c !== m.daemon ||
+                        term.id.isBlank() ||
+                        term.str("workspaceId", workspace.id) != workspace.id
+                )
+                    return@act
+                if (workspace.id == m.workspaceId && before == group.selected && page == m.page)
+                    terminal(term)
+                else {
+                    val tab = WorkspaceTab(TabKind.Terminal, term.id, term.title)
+                    val group = book[workspace.id]
+                    val added =
+                        group.select(tab).copy(selected = group.selected.ifBlank { tab.key })
+                    update(book.put(workspace.id, added))
+                }
+            } finally {
+                creatingTerminal = false
+            }
+        }
+    }
+
+    fun close(keys: Set<String>) {
+        if (submitting || m.uploading || m.sending) {
+            m.error = "请等待发送完成"
+            return
+        }
+        val current = group
+        current.tabs
+            .filter { it.key in keys && it.kind == TabKind.Draft }
+            .forEach { m.discardFiles("draft/${it.id}") }
+        val next = current.close(keys)
+        update(book.put(m.workspaceId, next))
+        if (current.selected !in keys) return
+        val chosen = next.current
+        if (chosen != null) {
+            if (chosen.kind == TabKind.Agent && m.agents.none { it.id == chosen.id }) m.home()
+            else switch(chosen)
+        } else m.home()
+        lastTab = null
+    }
+}

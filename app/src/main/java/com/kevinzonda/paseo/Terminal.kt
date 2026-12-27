@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
@@ -37,88 +36,119 @@ private class TerminalBridge(val sendData: (String) -> Unit, val onSize: (Int, I
 @Composable
 fun TerminalScreen(m: PaseoModel) {
     val workspace = m.space ?: return
-    var current by rememberSaveable(workspace.id) { mutableStateOf("") }
+    val tabs = m.tabs
+    val current = tabs.terminalId
+    val c = m.daemon
     var refresh by remember { mutableIntStateOf(0) }
-    var create by remember { mutableStateOf(false) }
-    var kill by remember { mutableStateOf(false) }
-    var rename by remember { mutableStateOf(false) }
-    var chooser by remember { mutableStateOf(false) }
-    var terminals by remember { mutableStateOf(listOf<Json>()) }
-    fun fields() = json("workspaceId" to workspace.id, "cwd" to workspace.cwd)
-    LaunchedEffect(refresh, m.daemon) {
-        val c = m.daemon ?: return@LaunchedEffect
+    var kill by remember(current) { mutableStateOf(false) }
+    var rename by remember(current) { mutableStateOf(false) }
+    var chooser by remember(current) { mutableStateOf(false) }
+    var terminals by
+        remember(c, workspace.id, current, refresh) { mutableStateOf<List<Json>?>(null) }
+    var problem by remember(c, workspace.id, current, refresh) { mutableStateOf("") }
+    LaunchedEffect(refresh, c, workspace.id, current) {
+        if (c == null) return@LaunchedEffect
         try {
-            terminals = c.rpc("list_terminals_request", fields()).rows("terminals")
+            val result =
+                c.rpc(
+                    "list_terminals_request",
+                    json("workspaceId" to workspace.id, "cwd" to workspace.cwd),
+                )
+            check(result.has("terminals")) { "未能获取终端列表" }
+            val list =
+                result.rows("terminals").filter {
+                    it.str("workspaceId", workspace.id) == workspace.id
+                }
+            if (c === m.daemon) {
+                terminals = list
+                tabs.snapshot(workspace.id, list)
+            }
         } catch (e: Exception) {
-            m.report(e)
+            if (e !is CancellationException) problem = e.message ?: "无法获取终端列表"
         }
     }
+    val selected = terminals?.find { it.id == current }
+    val ended = tabs.ended(current)
+    val caption =
+        tabs.group.current
+            ?.takeIf { it.kind == TabKind.Terminal && it.id == current }
+            ?.let { tabs.group.terminalTitle(it) }
     Screen(
         m,
-        "终端",
+        caption ?: "终端",
         buttons = {
-            if (current.isNotEmpty()) {
-                Action(I.Edit, "重命名") { rename = true }
-                Action(I.DeleteOutline, "结束终端") { kill = true }
+            NavigationTabs(m)
+            if (c != null) {
+                Action(I.List, "终端列表") { chooser = true }
+                if (selected != null && !ended) {
+                    Action(I.Edit, "重命名") { rename = true }
+                    Action(I.DeleteOutline, "结束终端") { kill = true }
+                } else if (!tabs.creatingTerminal) Action(I.Add, "新建终端") { tabs.createTerminal() }
             }
-            Action(I.List, "切换终端") {
-                refresh++
-                chooser = true
-            }
-            Action(I.Add, "新建终端") { create = true }
         },
     ) {
-        if (current.isEmpty()) {
-            if (terminals.isEmpty()) Empty(I.Terminal, "暂无终端", "点右上角加号，在当前工作区启动 Shell。")
-            LazyColumn {
-                items(terminals) { t -> Line(I.Terminal, t.title, t.str("cwd")) { current = t.id } }
-            }
-        } else
-            m.daemon?.let { c ->
-                key(c, current) {
-                    TerminalView(m, c, current) {
-                        current = ""
-                        refresh++
+        when {
+            c == null -> Empty(I.CloudOff, "终端已断开", "恢复连接后将重新连接原来的终端。")
+            problem.isNotBlank() -> Line(I.Refresh, "重新加载", problem) { refresh++ }
+            terminals == null -> BusyLine(Modifier.fillMaxWidth())
+            current.isEmpty() -> {
+                if (terminals.isNullOrEmpty()) Empty(I.Terminal, "暂无终端", "点右上角加号，在当前工作区启动 Shell。")
+                LazyColumn {
+                    items(terminals.orEmpty(), key = { it.id }) { t ->
+                        Line(I.Terminal, t.title, t.str("cwd")) { tabs.terminal(t) }
                     }
                 }
             }
-    }
-    if (chooser)
-        Sheet("终端", { chooser = false }) {
-            terminals.forEach { t ->
-                Line(I.Terminal, t.title, t.str("cwd")) {
-                    current = t.id
-                    chooser = false
+            ended || selected == null -> {
+                Empty(I.Terminal, "终端已结束或不可用")
+                Line(I.Refresh, "重新检查") { refresh++ }
+                Line(I.Close, "关闭标签") {
+                    tabs.close(setOf(WorkspaceTab(TabKind.Terminal, current).key))
                 }
             }
+            else ->
+                key(c, current) {
+                    TerminalView(m, c, current) { refresh++ }
+                }
+        }
+    }
+    if (chooser)
+        Sheet("工作区终端", { chooser = false }) {
+            terminals.orEmpty().forEach { t ->
+                Line(I.Terminal, t.title, t.str("cwd")) {
+                    chooser = false
+                    if (t.id != current) tabs.terminal(t)
+                }
+            }
+            Line(I.Refresh, "刷新列表") { refresh++ }
             Line(I.Add, "新建终端") {
                 chooser = false
-                create = true
+                tabs.createTerminal()
             }
         }
-    if (create)
-        Confirm("新建终端？", workspace.cwd, { create = false }, "启动") {
+    if (kill && selected != null && c != null)
+        Confirm(
+            "结束终端？",
+            "将中止 " + selected.title + " 中正在运行的进程。仅关闭标签可保留进程。",
+            { kill = false },
+            "结束进程",
+        ) {
             m.act {
-                val term =
-                    m.client().rpc("create_terminal_request", fields()).getJSONObject("terminal")
-                current = term.id
-                refresh++
+                val reply = c.rpc("kill_terminal_request", json("terminalId" to current))
+                check(reply.optBoolean("success")) { "终端未结束" }
+                if (m.daemon === c) {
+                    tabs.exited(current)
+                    if (tabs.terminalId == current)
+                        tabs.close(setOf(WorkspaceTab(TabKind.Terminal, current).key))
+                }
             }
         }
-    if (kill)
-        Confirm("结束终端？", "正在运行的终端进程会被中止。", { kill = false }, "结束") {
-            val id = current
+    if (rename && selected != null && c != null)
+        Prompt("重命名终端", selected.title, close = { rename = false }) { name ->
             m.act {
-                m.client().rpc("kill_terminal_request", json("terminalId" to id))
-                current = ""
-                refresh++
-            }
-        }
-    if (rename)
-        Prompt("重命名终端", close = { rename = false }) { name ->
-            m.act {
-                m.client()
-                    .rpc("terminal.rename.request", json("terminalId" to current, "title" to name))
+                val reply =
+                    c.rpc("terminal.rename.request", json("terminalId" to current, "title" to name))
+                check(reply.optBoolean("success")) { "重命名失败" }
                 refresh++
             }
         }
@@ -132,11 +162,12 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
     var web by remember { mutableStateOf<WebView?>(null) }
     var size by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var attached by remember { mutableStateOf(false) }
-    var command by remember { mutableStateOf("") }
+    val command = m.tabs.command(id)
     var commandMode by remember { mutableStateOf(true) }
     var control by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf("") }
     fun input(message: Json) {
+        if (m.page != Page.Terminal || c !== m.daemon || id != m.tabs.terminalId) return
         try {
             c.send("terminal_input", json("terminalId" to id, "message" to message))
         } catch (e: Exception) {
@@ -180,14 +211,18 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
         var subscription = ""
         try {
             val result =
-                c.rpc(
-                    "subscribe_terminal_request",
-                    json(
-                        "terminalId" to id,
-                        "restore" to json("mode" to "visible-snapshot", "scrollbackLines" to 500),
-                    ),
-                )
-            subscription = result.str("subscriptionId")
+                withContext(NonCancellable) {
+                    c.rpc(
+                            "subscribe_terminal_request",
+                            json(
+                                "terminalId" to id,
+                                "restore" to
+                                    json("mode" to "visible-snapshot", "scrollbackLines" to 500),
+                            ),
+                        )
+                        .also { subscription = it.str("subscriptionId") }
+                }
+            ensureActive()
             slot = result.getInt("slot")
             early.filter { it.first == slot }.forEach { display(it.second, it.third) }
             early.clear()
@@ -203,7 +238,7 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
                 }
         }
     }
-    if (failure.isNotEmpty()) Line(I.ErrorOutline, "返回终端列表", failure) { exit() }
+    if (failure.isNotEmpty()) Line(I.ErrorOutline, "重新连接终端", failure) { exit() }
     if (!attached && failure.isEmpty()) BusyLine(Modifier.fillMaxWidth())
     AndroidView(
         modifier = Modifier.fillMaxWidth().weight(1f).background(Color(0xff101216)).padding(7.dp),
@@ -291,11 +326,11 @@ private fun ColumnScope.TerminalView(m: PaseoModel, c: Daemon, id: String, exit:
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Field(command, "命令", Modifier.weight(1f)) { command = it }
+            Field(command, "命令", Modifier.weight(1f)) { m.tabs.command(id, it) }
             Action(I.Send, "发送命令") {
                 if (attached && command.isNotEmpty()) {
                     send(command + "\r")
-                    command = ""
+                    m.tabs.command(id, "")
                 }
             }
         }
