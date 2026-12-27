@@ -58,6 +58,27 @@ fun Message(m: PaseoModel, row: Entry) {
     StreamMessage(m, StreamRow(listOf(row)))
 }
 
+// Reverse-layout keeps the bottom edge fixed when a reply grows. While the reader is
+// partway through that reply, compensate for appended lines. Never compete with a drag.
+@Composable
+private fun KeepReadingPosition(list: LazyListState, id: String) {
+    LaunchedEffect(list, id) {
+        var previous = 0
+        snapshotFlow {
+            if (list.isScrollInProgress || list.firstVisibleItemScrollOffset <= 0) 0
+            else list.layoutInfo.visibleItemsInfo.firstOrNull {
+                it.key == id && it.index == list.firstVisibleItemIndex
+            }?.size ?: 0
+        }.collect { height ->
+            val old = previous
+            previous = height
+            if (old > 0 && height > old && !list.isScrollInProgress) {
+                list.scrollBy((height - old).toFloat())
+            }
+        }
+    }
+}
+
 /**
  * Render either a primary conversation or a nested transcript. Never target the parent with child
  * actions. Read-only transcripts still support selection, inspect, and copying.
@@ -85,7 +106,12 @@ internal fun StreamMessage(
     Column(Modifier.fillMaxWidth()) {
         when (row.type) {
             "user_message" -> UserBubble(m, entry, mutable)
-            "assistant_message" -> Markdown(entry.text, m.font)
+            "assistant_message" -> key(m.active?.uid, m.agentId, entry.id) {
+                val streaming = connected && row.footer?.latest == true &&
+                    row.footer.status.isBlank() && (running ?: (!readOnly && m.agent?.busy == true))
+                if (streaming && listState != null) KeepReadingPosition(listState, row.id)
+                RichMarkdown(m, entry.text, m.font, entry.id, streaming)
+            }
             "tool_call" ->
                 StreamToolGroup(
                     row.entries,
@@ -192,10 +218,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                     )
                     .padding(15.dp, 11.dp)
             ) {
-                item.rows("images").forEach { image ->
-                    if (m.daemon == null) Hint(image.str("fileName", "图片") + " · 联网后查看")
-                    else UploadedImage(m, image)
-                }
+                RichUploadedImages(m, item.rows("images"))
                 if (entry.text.isNotEmpty())
                     SelectionContainer {
                         Text(

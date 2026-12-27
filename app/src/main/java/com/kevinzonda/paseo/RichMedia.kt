@@ -1,0 +1,219 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import java.net.URI
+import kotlinx.coroutines.CancellationException
+
+internal const val RICH_MEDIA_LIMIT = 16 * 1024 * 1024
+
+// Retain only an opaque ID here. An active row owns all bytes, codec handles and callbacks.
+private var activePreview by mutableStateOf<Any?>(null)
+
+internal fun richMediaOrigin(target: RichTarget): String =
+    when {
+        target.external ->
+            runCatching { URI(target.raw).host }.getOrNull()?.let { "外部链接 · $it" } ?: "外部链接"
+        target.outside -> "工作区外 · ${target.path.substringBefore('?')}"
+        else -> "主机文件"
+    }
+
+@Composable
+internal fun RichMedia(m: PaseoModel, target: RichTarget, label: String) {
+    val (name, icon) =
+        when (target.kind) {
+            RichKind.VIDEO -> "视频" to I.Movie
+            RichKind.AUDIO -> "音频" to I.GraphicEq
+            RichKind.PDF -> "PDF" to I.PictureAsPdf
+            else -> return
+        }
+    key(m.active?.uid, m.agentId, m.workspaceId, m.page, target) {
+        val token = remember { Any() }
+        val open = activePreview === token
+        fun close() {
+            if (activePreview === token) activePreview = null
+        }
+        val shape = RoundedCornerShape(18.dp)
+        val fileName =
+            target.path
+                .substringBefore('?')
+                .substringBefore('#')
+                .substringAfterLast('/')
+                .substringAfterLast('\\')
+        val title = label.ifBlank { fileName.ifBlank { name } }.take(180)
+        val source = remember(target) { richMediaOrigin(target) }
+        Column(
+            Modifier.fillMaxWidth()
+                .padding(vertical = 5.dp)
+                .clip(shape)
+                .background(muted.copy(alpha = .065f))
+                .border(1.dp, muted.copy(alpha = .14f), shape)
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (open) Modifier else Modifier.tactile { activePreview = token })
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier.size(40.dp).background(accent.copy(alpha = .12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(icon, name, Modifier.size(22.dp), colorFilter = ColorFilter.tint(accent))
+                }
+                Column(Modifier.weight(1f)) {
+                    MediaText(title, strong = true)
+                    MediaText(
+                        if (open) "$name · $source" else "点击加载$name · $source",
+                        color = muted,
+                        lines = 2,
+                    )
+                }
+                if (open) Action(I.Close, "关闭预览") { close() }
+                else
+                    Image(
+                        I.Download,
+                        "下载到内存",
+                        Modifier.size(30.dp).padding(4.dp),
+                        colorFilter = ColorFilter.tint(muted),
+                    )
+            }
+            if (open) {
+                DisposableEffect(token) { onDispose { close() } }
+                LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
+                MediaContent(m, target, title)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaContent(m: PaseoModel, target: RichTarget, title: String) {
+    var attempt by remember { mutableIntStateOf(0) }
+    key(attempt) {
+        var bytes by remember { mutableStateOf<ByteArray?>(null) }
+        var error by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) {
+            try {
+                val data =
+                    loadRichResource(
+                        m,
+                        target,
+                        allowExternal = target.external || target.outside,
+                        maxBytes = RICH_MEDIA_LIMIT,
+                    )
+                require(data.bytes.isNotEmpty()) { "文件为空" }
+                require(data.bytes.size <= RICH_MEDIA_LIMIT) { "文件超过 16 MiB 预览上限" }
+                bytes = data.bytes
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                error = e.message?.takeIf { it.isNotBlank() }?.take(160) ?: "加载失败"
+            }
+        }
+        val content = bytes
+        when {
+            error != null ->
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MediaText(error.orEmpty(), Modifier.weight(1f), color = muted, lines = 3)
+                    Action(I.Refresh, "重试") { attempt++ }
+                }
+            content == null -> MediaText("正在加载到内存…", Modifier.padding(14.dp), color = muted)
+            target.kind == RichKind.PDF -> RichMediaPdf(content, title) { error = it }
+            else -> RichMediaPlayer(content, title, target.kind == RichKind.VIDEO) { error = it }
+        }
+    }
+}
+
+@Composable
+internal fun MediaText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = ink,
+    strong: Boolean = false,
+    lines: Int = 1,
+) {
+    BasicText(
+        text,
+        modifier,
+        TextStyle(
+            color = color,
+            fontSize = if (strong) 15.sp else 13.sp,
+            lineHeight = if (strong) 22.sp else 19.sp,
+            fontWeight = if (strong) FontWeight.Medium else FontWeight.Normal,
+        ),
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+// Ownership stays above this switch. Changing presentation never recreates the decoder.
+@Composable
+internal fun MediaViewport(
+    title: String,
+    fullscreen: Boolean,
+    setFullscreen: (Boolean) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Keep the chat row at its previous height so a LazyColumn doesn't recycle its
+    // owner while the preview is in a separate window.
+    var inlineHeight by remember { mutableIntStateOf(0) }
+    if (fullscreen) {
+        Spacer(Modifier.height(with(LocalDensity.current) { inlineHeight.toDp() }))
+        Dialog(
+            onDismissRequest = { setFullscreen(false) },
+            properties =
+                DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Column(
+                Modifier.fillMaxSize()
+                    .background(if (LocalDark.current) Color(0xff171717) else Color(0xfffafafa))
+                    .safeDrawingPadding()
+            ) {
+                Row(
+                    Modifier.padding(start = 18.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MediaText(title, Modifier.weight(1f), strong = true)
+                    Action(I.FullscreenExit, "退出全屏") { setFullscreen(false) }
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                    content = content,
+                )
+            }
+        }
+    } else
+        Column(
+            Modifier.fillMaxWidth().onSizeChanged { inlineHeight = it.height },
+            content = content,
+        )
+}

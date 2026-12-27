@@ -31,5 +31,6 @@ for (const [i,[title,text]] of messages.entries()) {
   await host.agent({workspace,provider:i%2?"codex":"claude",title,script:{prompt:i===3?"帮我把 Android 聊天页的玻璃效果再优化一下。":title,steps,keepRunning:i===2}});
 }
 await scenes?.stageDemo(host,base,workspace);
+if(process.env.PN_RICH === "1") await (await import("./rich-scenes.mts")).stageRich(host, workspace);
 console.log("Fixture ready",cwd);
 setInterval(()=>{},60000);

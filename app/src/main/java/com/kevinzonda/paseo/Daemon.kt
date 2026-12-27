@@ -18,6 +18,7 @@ class Daemon(
     private val event: (String, Json) -> Unit,
     private val terminal: (Int, ByteArray, Boolean) -> Unit = { _, _, _ -> },
 ) : WebSocketListener() {
+    internal val richTransfers = RichTransfers(::send)
     private val endpoint = host.endpoint
     private val connected = CompletableDeferred<Json>()
     val closed = CompletableDeferred<Throwable>()
@@ -275,6 +276,8 @@ class Daemon(
     private fun receive(frame: Pair<Boolean, ByteArray>) {
         val b = frame.second
         if (!frame.first) message(Json(b.decodeToString()))
+        else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in 0x10..0x12)
+            richTransfers.frame(b)
         else if (connected.isCompleted && b.size >= 2 && b[0].toInt() in listOf(1, 5)) {
             terminal(b[1].toInt() and 255, b.copyOfRange(2, b.size), b[0].toInt() == 5)
         }
@@ -298,6 +301,7 @@ class Daemon(
                 // Keep agent-specific account data out of the global usage strip. Even
                 // an update after cancellation must never escape to the shared listener.
                 val requestId = p.str("requestId")
+                if (richTransfers.response(requestId, p)) return
                 if (requestId.startsWith("agent-usage-")) {
                     val reports = scopedUsage[requestId] ?: return
                     if (type == "usage.list_reports.update") {
@@ -326,6 +330,7 @@ class Daemon(
 
     fun close(error: Throwable = IOException("已断开")) {
         if (!stopped.compareAndSet(false, true)) return
+        richTransfers.close()
         worker.cancel()
         connected.completeExceptionally(error)
         pending.values.forEach { it.completeExceptionally(error) }

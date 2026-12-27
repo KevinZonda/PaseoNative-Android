@@ -1,0 +1,15 @@
+Paseo Native Android • offline rich content
+
+AndroidMath v1.1.0 (MIT) https://github.com/gregcockroft/AndroidMath/tree/v1.1.0
+See LICENSE-AndroidMath.txt. Font licenses and credits in assets/fonts:
+GUST-FONT-LICENSE.txt, OFL.txt, README-Latin-Modern-Math.txt,
+README-TeX-Gyre-Termes-Math.txt.
+Portions of this software are copyright © 2024 The FreeType Project
+(www.freetype.org). All rights reserved. See LICENSE-FreeType.txt.
+Android NDK libc++ runtime, see LICENSE-libcxx.txt.
+
+Mermaid 13.0.0 (MIT) https://www.npmjs.com/package/mermaid/v/13.0.0
+See LICENSE-Mermaid.txt and the bundled third-party notices in mermaid.min.js.
+
+jsoup 1.24.1 (MIT) https://jsoup.org/
+See LICENSE-jsoup.txt.

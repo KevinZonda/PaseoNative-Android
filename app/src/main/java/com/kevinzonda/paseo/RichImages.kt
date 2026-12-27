@@ -1,0 +1,303 @@
+package com.kevinzonda.paseo
+
+import android.content.Context
+import androidx.core.net.toUri
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.gif.AnimatedImageDecoder
+import coil3.request.*
+import coil3.svg.SvgDecoder
+import com.itos.coui.shape.CouiShape
+import kotlinx.coroutines.*
+
+private data class ImageSource(val target: RichTarget, val label: String)
+
+@Composable
+internal fun RichImage(m: PaseoModel, target: RichTarget, label: String) {
+    RichImageGrid(m, listOf(ImageSource(target, label)))
+}
+
+@Composable
+internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
+    if (images.isEmpty()) return
+    val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
+    val sources =
+        remember(cwd, images) {
+            val seen = mutableSetOf<String>()
+            images.mapNotNull { image ->
+                val path = image.str("path").ifBlank { image.str("url") }
+                if (path.isNotBlank() && !seen.add(path)) return@mapNotNull null
+                val raw = path.ifBlank {
+                    val data = image.str("data")
+                    val mime = image.str("mimeType")
+                    when {
+                        data.isEmpty() || data.length > RICH_IMAGE_LIMIT * 4 / 3 + 256 -> ""
+                        data.startsWith("data:image/", true) -> data
+                        mime.startsWith("image/") -> "data:" + mime + ";base64," + data
+                        else -> ""
+                    }
+                }
+                ImageSource(resolveRichTarget(raw, cwd), image.str("fileName", "图片"))
+            }
+        }
+    RichImageGrid(m, sources)
+}
+
+private const val TILE_LIMIT = 4
+
+@Composable
+private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
+    if (sources.isEmpty()) return
+    key(m.active?.uid, m.workspaceId, m.agentId, sources) {
+        val tiles = remember { sources.map { ImageTile(it.target, it.label) } }
+        var selected by remember { mutableIntStateOf(-1) }
+        val count = minOf(tiles.size, TILE_LIMIT)
+        var visible by remember { mutableStateOf(false) }
+        Column(
+            Modifier.widthIn(max = 540.dp)
+                .fillMaxWidth()
+                .padding(vertical = 5.dp)
+                .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat((count + 1) / 2) { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (index in row * 2 until minOf(count, row * 2 + 2)) {
+                        val single = count == 1
+                        val tile = tiles[index]
+                        val shape = CouiShape(if (single) 16.dp else 10.dp)
+                        Box(
+                            Modifier.weight(1f)
+                                .height(if (single) 216.dp else 132.dp)
+                                .clip(shape)
+                                .background(ink.copy(alpha = .06f))
+                                .border(.5.dp, ink.copy(alpha = .09f), shape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // One Markdown message can contain many images in a single lazy row.
+                            // Defer off-screen rows and keep only their fixed-size placeholders.
+                            if (!visible && selected < 0) return@Box
+                            DisposableEffect(tile) { onDispose { tile.release() } }
+                            tile.Fetch(m)
+                            RichImageContent(
+                                tile,
+                                full = false,
+                                modifier =
+                                    Modifier.fillMaxSize().clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "全屏查看图片",
+                                    ) {
+                                        selected = index
+                                    },
+                                crop = !single,
+                            )
+                            if (index == TILE_LIMIT - 1 && tiles.size > TILE_LIMIT) {
+                                BasicText(
+                                    "+" + (tiles.size - TILE_LIMIT),
+                                    Modifier.align(Alignment.BottomEnd)
+                                        .padding(6.dp)
+                                        .background(
+                                            Color.Black.copy(alpha = .65f),
+                                            CouiShape(20.dp),
+                                        )
+                                        .clickable(onClickLabel = "查看其余图片") {
+                                            selected = TILE_LIMIT
+                                        }
+                                        .padding(14.dp, 9.dp),
+                                    style = TextStyle(color = Color.White, fontSize = 15.sp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (selected >= 0) RichImageViewer(m, tiles, selected) { selected = -1 }
+    }
+}
+
+@Stable
+internal class ImageTile(val target: RichTarget, val label: String) {
+    val blocked = target.raw.isBlank() || target.kind == RichKind.BLOCKED
+    private val confirm = target.external || target.outside
+    var granted by mutableStateOf(false)
+        private set
+
+    var file by mutableStateOf<RichImageFile?>(null)
+        private set
+
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    var decoded by mutableStateOf(false)
+    var revision by mutableIntStateOf(0)
+        private set
+
+    val pending
+        get() = confirm && !granted
+
+    val title
+        get() = label.take(160).ifBlank { file?.name ?: "图片" }
+
+    fun request() {
+        granted = true
+        error = null
+        decoded = false
+        revision++
+    }
+
+    fun release() {
+        file = null
+        granted = false
+        decoded = false
+        error = null
+    }
+
+    // Only one fetch owns the bytes at a time. The viewer borrows grid tiles, so opening an
+    // HTTP image does not issue a second request. Later pages are released as they leave.
+    @Composable
+    fun Fetch(m: PaseoModel) {
+        LaunchedEffect(m.daemon, revision) {
+            if (blocked || pending || file != null) return@LaunchedEffect
+            error = null
+            try {
+                val data = loadRichResource(m, target, granted, RICH_IMAGE_LIMIT)
+                file = withContext(Dispatchers.Default) { inspectRichImage(data) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error =
+                    when {
+                        e is IllegalArgumentException &&
+                            e.message in listOf("图片尺寸过大", "图片为空或超过 12 MB", "不支持的图片格式") -> e.message
+                        m.daemon == null &&
+                            !target.external &&
+                            !target.raw.startsWith("data:", true) -> "离线，未缓存此图片"
+                        else -> "图片加载失败"
+                    }
+            }
+        }
+    }
+
+    @Composable
+    fun FetchViewerPage(m: PaseoModel, index: Int) {
+        if (index >= TILE_LIMIT) {
+            Fetch(m)
+            DisposableEffect(Unit) { onDispose { release() } }
+        }
+    }
+}
+
+private object RichImageDecoder {
+    @Volatile private var loader: ImageLoader? = null
+
+    fun get(context: Context): ImageLoader =
+        loader
+            ?: synchronized(this) {
+                loader
+                    ?: ImageLoader.Builder(context.applicationContext)
+                        .components {
+                            add(AnimatedImageDecoder.Factory())
+                            add(SvgDecoder.Factory())
+                        }
+                        .diskCache(null)
+                        .memoryCache(null)
+                        .build()
+                        .also { loader = it }
+            }
+}
+
+@Composable
+internal fun RichImageContent(
+    tile: ImageTile,
+    full: Boolean,
+    modifier: Modifier,
+    crop: Boolean = false,
+    onRatio: (Float) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val file = tile.file
+    var state by remember(tile.revision, file) { mutableStateOf("loading") }
+    val failed = state == "error" || tile.error != null
+    if (file != null && !failed) {
+        val request =
+            remember(file, tile.revision) {
+                ImageRequest.Builder(context)
+                    .data(file.bytes)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .build()
+            }
+        AsyncImage(
+            model = request,
+            imageLoader = RichImageDecoder.get(context),
+            contentDescription = tile.title,
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            modifier = modifier,
+            onSuccess = { result ->
+                val bitmap = result.result.image
+                if (bitmap.height > 0 && bitmap.width > 0)
+                    onRatio(bitmap.width.toFloat() / bitmap.height)
+                state = "ready"
+                tile.decoded = true
+            },
+            onError = { state = "error" },
+        )
+    }
+    if (state != "ready" || failed) {
+        val tint = if (full) Color.White else if (tile.pending || failed) accent else muted
+        val actionable = (tile.pending || failed) && !tile.blocked
+        val caption =
+            when {
+                tile.blocked -> "无法预览图片"
+                failed -> (tile.error ?: "图片解码失败") + " · 点按重试"
+                tile.target.external && tile.pending -> {
+                    val uri = tile.target.raw.toUri()
+                    "加载外部图片\n" + uri.scheme.orEmpty() + "://" + uri.host.orEmpty()
+                }
+                tile.pending -> "加载工作区外图片\n" + tile.target.path.takeLast(80)
+                else -> "加载图片…"
+            }
+        Column(
+            Modifier.fillMaxSize()
+                .then(
+                    if (actionable) Modifier.clickable(role = Role.Button) { tile.request() }
+                    else Modifier
+                )
+                .padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Image(
+                if (failed || tile.blocked) I.BrokenImage
+                else if (actionable) I.CloudDownload else I.Image,
+                tile.title,
+                Modifier.size(22.dp),
+                colorFilter = ColorFilter.tint(tint),
+            )
+            Spacer(Modifier.height(5.dp))
+            BasicText(
+                caption,
+                style = TextStyle(color = tint, fontSize = 13.sp, textAlign = TextAlign.Center),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

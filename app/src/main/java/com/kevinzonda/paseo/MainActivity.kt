@@ -143,6 +143,7 @@ fun NativeApp(m: PaseoModel) {
                     Page.Usage -> Usage(m)
                 }
             }
+            RichLinkHost(m)
             Notice(
                 m,
                 Modifier.align(Alignment.BottomCenter)

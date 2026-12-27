@@ -34,8 +34,9 @@ class LiveTest {
                             json("scope" to "active", "subscribe" to Json()),
                         )
                         .rows("entries")
-                        .first()
-                        .obj("agent")
+                        .map { it.obj("agent") }
+                        // The subagent probe can receive a new row between the two reads.
+                        .first { it.title == "优化 Android 玻璃材质" }
                 val list =
                     daemon.rpc(
                         "agent.timeline.set_subscription.request",

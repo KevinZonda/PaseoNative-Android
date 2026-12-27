@@ -4,3 +4,5 @@ gradlew text eol=lf
 *.jar binary
 app/src/main/assets/xterm* -text
 app/src/main/assets/addon-fit* -text
+*.aar binary
+app/src/main/assets/rich-math/mermaid.min.js -text

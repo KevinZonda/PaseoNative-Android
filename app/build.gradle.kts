@@ -11,8 +11,8 @@ android {
         applicationId = "com.kevinzonda.paseo"
         minSdk = 34
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->
@@ -30,7 +30,7 @@ android {
             signingConfig = localSigning
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
@@ -52,9 +52,14 @@ dependencies {
     implementation("com.google.crypto.tink:tink-android:1.18.0")
     implementation("org.signal.forks:noise-java:0.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("io.noties.markwon:core:4.6.2")
-    implementation("io.noties.markwon:ext-tables:4.6.2")
-    implementation("io.noties.markwon:ext-strikethrough:4.6.2")
+    implementation("org.jetbrains:markdown:0.7.17")
+    implementation("dev.snipme:highlights:1.0.0")
+    implementation("io.coil-kt.coil3:coil-compose-core:3.7.0")
+    implementation("io.coil-kt.coil3:coil-gif:3.7.0")
+    implementation("io.coil-kt.coil3:coil-svg:3.7.0")
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("org.jsoup:jsoup:1.24.1")
+    implementation(files("libs/AndroidMath-v1.1.0.aar"))
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

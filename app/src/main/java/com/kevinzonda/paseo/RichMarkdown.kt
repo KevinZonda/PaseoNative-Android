@@ -1,0 +1,258 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+
+private data class MdInput(val text: String, val streaming: Boolean)
+
+@Composable
+internal fun RichMarkdown(
+    m: PaseoModel,
+    text: String,
+    size: Float,
+    messageId: String,
+    streaming: Boolean,
+    modifier: Modifier = Modifier,
+) = key(messageId) {
+    val input by rememberUpdatedState(MdInput(text, streaming))
+    var page by remember { mutableStateOf<MdPage?>(null, referentialEqualityPolicy()) }
+    LaunchedEffect(Unit) {
+        var activeParser: RichMarkdownParser? = null
+        snapshotFlow { input }.conflate().collect { next ->
+            val parser = activeParser ?: RichMarkdownParser { ensureActive() }
+            // Finished history rows need the immutable projection only. Release the AST and
+            // streaming text buffer as soon as the final snapshot arrives.
+            activeParser = parser.takeIf { next.streaming }
+            val updated = withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
+            // Keep up during a burst of deltas, but never flash a discarded draft on retry.
+            if (input.text.startsWith(next.text)) page = updated
+            if (next.streaming) delay(if (next.text.length > 24_000) 90L else 40L)
+        }
+    }
+    val blocks = page?.blocks
+    if (blocks == null) {
+        // A nonzero first measurement prevents the LazyColumn from composing the whole history
+        // while waiting for its first parse. Don't briefly expose raw markup or destination URLs.
+        // Never clamp a saved deep reading position to the small first-pass placeholder.
+        val restorePx = remember(messageId) { m.restoreSpot?.takeIf { it.row == messageId }?.offset ?: 0 }
+        val line = size * 1.54f
+        val height = with(LocalDensity.current) {
+            maxOf((line * (1 + text.length / 45).coerceAtMost(12)).dp, restorePx.toDp() + line.dp)
+        }
+        val tint = muted.copy(alpha = .10f)
+        Spacer(
+            modifier.fillMaxWidth().height(height).drawBehind {
+                val step = line.dp.toPx()
+                val radius = CornerRadius(5.dp.toPx())
+                val lines = (this.size.height / step).toInt().coerceIn(1, 32)
+                repeat(lines) { i ->
+                    val width = if (i == lines - 1) .5f else if (i % 3 == 0) .87f else .96f
+                    drawRoundRect(tint, Offset(0f, i * step + step * .25f),
+                        Size(this.size.width * width, step * .5f), radius)
+                }
+            }
+        )
+    } else {
+        SelectionContainer(modifier) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                blocks.forEachIndexed { index, block -> key(index) { MarkdownBlock(m, block, size) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float) {
+    when (block) {
+        MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .23f)))
+        is MdBlock.Table -> RichTable(m, block.source, size)
+        is MdBlock.Fence -> when (block.language) {
+            "math", "latex", "mermaid", "html" -> RichSpecial(block.code, block.language, size, block.open)
+            "tex" -> RichSpecial(block.code, "latex", size, block.open)
+            else -> RichCodeBlock(block.code, block.language, block.open, size)
+        }
+        is MdBlock.Group -> {
+            val edge = muted.copy(alpha = .42f)
+            val inset = if (!block.quote) Modifier else Modifier.drawBehind {
+                drawRoundRect(edge, size = Size(3.dp.toPx(), this.size.height), cornerRadius = CornerRadius(2.dp.toPx()))
+            }.padding(start = 12.dp)
+            Row(inset.fillMaxWidth()) {
+                if (block.marker != null) {
+                    BasicText(
+                        block.marker, Modifier.widthIn(min = 20.dp).padding(end = 5.dp),
+                        style = TextStyle(if (block.marker == "☑") green else muted, size.sp, lineHeight = (size * 1.54f).sp),
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    block.children.forEach { MarkdownBlock(m, it, size) }
+                }
+            }
+        }
+        is MdBlock.Body -> {
+            val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
+            val pieces = remember(cwd, block) { mdPieces(block.runs, cwd) }
+            val font = size * when (block.heading) {
+                1 -> 1.35f
+                2 -> 1.22f
+                3 -> 1.12f
+                else -> 1f
+            }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                pieces.forEach { piece ->
+                    when (piece) {
+                        is MdPiece.Line -> MarkdownLine(m, piece, font, block.heading > 0)
+                        is MdPiece.Formula -> RichSpecial(piece.tex, "math", font, false)
+                        is MdPiece.Preview -> key(piece.target) {
+                            if (piece.target.kind == RichKind.IMAGE) RichImage(m, piece.target, piece.label)
+                            else RichMedia(m, piece.target, piece.label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+internal sealed interface MdPiece {
+    data class Line(val parts: List<Pair<MdRun, RichTarget?>>) : MdPiece
+    data class Formula(val tex: String) : MdPiece
+    data class Preview(val target: RichTarget, val label: String) : MdPiece
+}
+
+internal fun mdPieces(runs: List<MdRun>, cwd: String, cell: Boolean = false): List<MdPiece> = buildList {
+    val parts = mutableListOf<Pair<MdRun, RichTarget?>>()
+    fun flush() {
+        if (parts.any { it.first.text.isNotBlank() }) add(MdPiece.Line(parts.toList()))
+        parts.clear()
+    }
+    var index = 0
+    while (index < runs.size) {
+        val run = runs[index++]
+        val target = run.url?.let { resolveRichTarget(it, cwd, run.explicit) }
+            ?.takeUnless { it.kind == RichKind.BLOCKED }
+        val media = when (target?.kind) {
+            RichKind.IMAGE, RichKind.VIDEO, RichKind.AUDIO, RichKind.PDF -> target
+            RichKind.FILE, RichKind.WEB -> if (run.image) target.copy(kind = RichKind.IMAGE) else null
+            else -> null
+        }
+        when {
+            !cell && run.display -> {
+                flush()
+                add(MdPiece.Formula(run.text))
+            }
+            !cell && media != null && !run.code && run.explicit -> {
+                flush()
+                // A single link label can contain multiple emphasis spans. Render its preview once.
+                val label = buildString {
+                    append(run.text)
+                    while (run.linkStart >= 0 && index < runs.size &&
+                        runs[index].linkStart == run.linkStart && runs[index].url == run.url
+                    ) append(runs[index++].text)
+                }
+                add(MdPiece.Preview(media, label))
+            }
+            else -> parts.add(run to target)
+        }
+    }
+    flush()
+}
+
+@Composable
+internal fun RichInline(m: PaseoModel, text: String, size: Float) {
+    val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
+    val line = remember(text, cwd) { mdPieces(mdCell(text), cwd, cell = true).firstOrNull() as? MdPiece.Line }
+    if (line != null) MarkdownLine(m, line, size, false, LocalRichCellAlignment.current)
+}
+
+@Composable
+private fun MarkdownLine(
+    m: PaseoModel,
+    line: MdPiece.Line,
+    size: Float,
+    title: Boolean,
+    alignment: TextAlign = TextAlign.Start,
+) {
+    val foreground = ink
+    val linkColor = accent
+    val inline = mutableMapOf<String, InlineTextContent>()
+    line.parts.forEachIndexed { index, (run, _) ->
+        if (run.math) key(index, run.text) {
+            richInlineMath(run.text, size)?.let { inline[index.toString()] = it }
+        }
+    }
+    val value = remember(m, line, size, foreground, linkColor, inline.keys) {
+        buildAnnotatedString {
+            line.parts.forEachIndexed { index, (run, target) ->
+                val style = SpanStyle(
+                    fontWeight = if (run.bold) FontWeight.Bold else null,
+                    fontStyle = if (run.italic) FontStyle.Italic else null,
+                    fontFamily = if (run.code) FontFamily.Monospace else null,
+                    fontSize = (if (run.code) size * .91f else size).sp,
+                    textDecoration = if (run.strike) TextDecoration.LineThrough else null,
+                    background = when {
+                        run.code -> foreground.copy(alpha = .085f)
+                        run.mark -> linkColor.copy(alpha = .19f)
+                        else -> Color.Unspecified
+                    },
+                )
+                withStyle(style) {
+                    val id = index.toString()
+                    when {
+                        id in inline -> appendInlineContent(id, run.text)
+                        target == null -> append(run.text)
+                        else -> withLink(
+                            LinkAnnotation.Clickable(
+                                tag = id,
+                                styles = TextLinkStyles(
+                                    style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                                    pressedStyle = SpanStyle(background = linkColor.copy(alpha = .17f)),
+                                ),
+                                linkInteractionListener = { openRichLink(m, target) },
+                            )
+                        ) { append(run.text) }
+                    }
+                }
+            }
+        }
+    }
+    BasicText(
+        text = value,
+        modifier = Modifier.fillMaxWidth().then(if (title) Modifier.semantics { heading() } else Modifier),
+        inlineContent = inline,
+        style = TextStyle(
+            color = foreground,
+            fontSize = size.sp,
+            lineHeight = (size * if (title) 1.36f else 1.54f).sp,
+            fontWeight = if (title) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = alignment,
+        ),
+    )
+}

@@ -24,11 +24,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import androidx.compose.ui.viewinterop.AndroidView
 import com.itos.coui.backdrop.*
-import io.noties.markwon.Markwon
-import io.noties.markwon.ext.strikethrough.StrikethroughPlugin
-import io.noties.markwon.ext.tables.TablePlugin
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
@@ -458,109 +454,6 @@ private fun QueueSheet(m: PaseoModel, id: String, close: () -> Unit) {
             }
         }
     }
-}
-
-@Composable
-internal fun UploadedImage(m: PaseoModel, image: Json) {
-    var expanded by remember(image) { mutableStateOf(false) }
-    val path = image.str("path").replace('\\', '/')
-    val name = image.str("fileName", "图片")
-    if (m.daemon == null) {
-        Hint("$name · 联网查看图片")
-        return
-    }
-    Row(
-        Modifier.clickable { expanded = !expanded }.padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(I.Image, null, Modifier.size(18.dp), tint = accent)
-        Text(
-            name,
-            Modifier.padding(start = 6.dp),
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    if (expanded) {
-        Request(
-            m,
-            path,
-            load = { c ->
-                c.rpc(
-                        "file_explorer_request",
-                        json(
-                            "cwd" to path.substringBeforeLast('/') + "/",
-                            "path" to path.substringAfterLast('/'),
-                            "mode" to "file",
-                            "acceptBinary" to false,
-                            "maxBytes" to 6291456,
-                        ),
-                    )
-                    .getJSONObject("file")
-            },
-        ) { data ->
-            val img = remember(data) { decodePreview(data) }
-            if (img == null) Hint("无法预览图片")
-            else Image(img, name, Modifier.fillMaxWidth().heightIn(max = 320.dp))
-        }
-    }
-}
-
-@Composable
-fun Markdown(text: String, size: Float) {
-    val context = LocalContext.current
-    val markdown =
-        remember(context) {
-            Markwon.builder(context)
-                .usePlugin(
-                    object : io.noties.markwon.AbstractMarkwonPlugin() {
-                        override fun configureConfiguration(
-                            builder: io.noties.markwon.MarkwonConfiguration.Builder
-                        ) {
-                            builder.linkResolver { view, link ->
-                                val uri = android.net.Uri.parse(link)
-                                if (
-                                    uri.scheme in listOf("https", "http") &&
-                                        !uri.host.isNullOrEmpty()
-                                )
-                                    runCatching {
-                                        view.context.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                uri,
-                                            )
-                                        )
-                                    }
-                            }
-                        }
-                    }
-                )
-                .usePlugin(TablePlugin.create(context))
-                .usePlugin(StrikethroughPlugin.create())
-                .build()
-        }
-    val color = ink.toArgb()
-    val link = accent.toArgb()
-    AndroidView(
-        factory = { ctx ->
-            android.widget.TextView(ctx).apply {
-                setTextIsSelectable(true)
-                setLineSpacing(0f, 1.24f)
-                includeFontPadding = false
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-        update = { view ->
-            view.textSize = size
-            view.setTextColor(color)
-            view.setLinkTextColor(link)
-            if (view.tag != text) {
-                markdown.setMarkdown(view, text)
-                view.tag = text
-            }
-        },
-    )
 }
 
 @Composable

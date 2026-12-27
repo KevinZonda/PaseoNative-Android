@@ -39,6 +39,7 @@ val Json.busy
 
 class PaseoModel(app: Application) : AndroidViewModel(app) {
     val storage = Storage(app)
+    internal val rich = RichResources(app, storage)
     val prefs = storage.prefs
     var error by mutableStateOf("")
     var hosts by
@@ -224,8 +225,11 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun purge(uid: String) {
+        rich.cache.invalidate()
+        if (rich.link?.uid == uid) rich.link = null
         cacheWrites.launch {
-            val success = runCatching { cache.clear(uid) }.isSuccess
+            val filesCleared = runCatching { rich.cache.clear(uid) }.isSuccess
+            val success = runCatching { cache.clear(uid) }.isSuccess && filesCleared
             withContext(Dispatchers.Main.immediate) {
                 if (!success) error = "无法清除缓存，请检查设备存储"
             }
@@ -336,6 +340,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     fun client() = daemon ?: throw IOException("尚未连接到主机")
 
     private fun reset() {
+        rich.link = null
+        rich.refused = false
         if (pendingDirectory != null) saveDirectory()
         pendingDirectory?.cancel()
         pendingDirectory = null
@@ -422,6 +428,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     subscription = null
                     c.subscribeSession()
                     refresh(c, true)
+                    rich.refused = false
                     daemon = c
                     saveDirectory()
                     retry = 0
@@ -433,6 +440,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: Throwable) {
                     currentCoroutineContext().ensureActive()
                     status = if (e is Refused) "连接被拒绝" else "连接中断"
+                    if (e is Refused) rich.refused = true
                     if (e is Refused || (target.uid !in hosts.map { it.uid } && retry == 0)) {
                         error =
                             if (e is TimeoutCancellationException) "连接超时" else e.message ?: "无法连接"

@@ -1,0 +1,149 @@
+package com.kevinzonda.paseo
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class RichMarkdownTest {
+    private fun parse(text: String) = RichMarkdownParser().update(text, false).blocks
+    private fun runs(text: String) = (parse(text).single() as MdBlock.Body).runs
+    private fun String.plain() = runs(this).joinToString("") { it.text }
+
+    @Test fun cumulativeSnapshotsAreIdempotentAndReplacementsResetTheParser() {
+        val p = RichMarkdownParser()
+        val first = p.update("a\n\nb", true)
+        assertSame(first, p.update("a\n\nb", true))
+        val next = p.update("a\n\nb\n\nc", true)
+        assertSame(first.blocks.first(), next.blocks.first())
+        assertEquals(3, next.blocks.size)
+        assertEquals(parse("a\n\nnew"), p.update("a\n\nnew", true).blocks)
+        assertEquals(parse("x"), p.update("x", true).blocks)
+        assertTrue(p.update("", true).blocks.isEmpty())
+        assertEquals(parse("x"), p.update("x", false).blocks)
+    }
+
+    @Test fun largeStablePrefixKeepsIdentityWhenTailChanges() {
+        val p = RichMarkdownParser()
+        val prefix = (0 until 300).joinToString("") { "Paragraph $it and **bold**.\n\n" }
+        val a = p.update(prefix + "a", true)
+        val b = p.update(prefix + "abcd", true)
+        assertEquals(301, b.blocks.size)
+        for (i in 0 until 300) assertSame(a.blocks[i], b.blocks[i])
+        assertNotEquals(a.blocks.last(), b.blocks.last())
+    }
+
+    @Test fun partialFenceGetsFinalContentWithoutReinterpretingMarkupInside() {
+        val parser = RichMarkdownParser()
+        val raw = "```kotlin extra\n  **code**\n\n"
+        val open = parser.update(raw, true).blocks.single() as MdBlock.Fence
+        assertTrue(open.open)
+        assertEquals("kotlin", open.language)
+        assertEquals("  **code**\n\n", open.code)
+        val closed = parser.update(raw + "```", true).blocks.single() as MdBlock.Fence
+        assertFalse(closed.open)
+        assertEquals("  **code**\n", closed.code)
+        val quote = parse("> ~~~json\n> hello\n> ~~~").single() as MdBlock.Group
+        assertEquals(MdBlock.Fence("hello", "json", false), quote.children.single())
+        assertEquals(MdBlock.Fence("x\ny", "", false), parse("    x\n    y").single())
+    }
+
+    @Test fun characterByCharacterAppendMatchesColdParseAfterFinish() {
+        val source = "# 🇨🇳\n\n- [x] step\n  - second\n\n> ok\n\n```js\nx\n```\n\n**end** [here](src/f.kt:8)"
+        val p = RichMarkdownParser()
+        source.indices.forEach { p.update(source.substring(0, it + 1), true) }
+        assertEquals(parse(source), p.update(source, false).blocks)
+    }
+
+    @Test fun nestedListsTasksAndQuotesHaveNativeStructure() {
+        val group = parse("> - [x] first\n>   - [ ] second").single() as MdBlock.Group
+        assertTrue(group.quote)
+        val top = (group.children.single() as MdBlock.Group).children.single() as MdBlock.Group
+        assertEquals("☑", top.marker)
+        val nested = (top.children.last() as MdBlock.Group).children.single() as MdBlock.Group
+        assertEquals("☐", nested.marker)
+        assertEquals("7.", ((parse("7. order").first() as MdBlock.Group).children.first() as MdBlock.Group).marker)
+    }
+
+    @Test fun paragraphIncludesFormattingAndEscapedEntities() {
+        val body = parse("# **strong** *word* ~~old~~ `x`").single() as MdBlock.Body
+        assertEquals(1, body.heading)
+        assertEquals("strong", body.runs.first { it.bold }.text)
+        assertEquals("word", body.runs.first { it.italic }.text)
+        assertEquals("old", body.runs.first { it.strike }.text)
+        assertEquals("x", body.runs.first { it.code }.text)
+        assertEquals("A & B * 🌱", "A &amp; B \\* &#x1F331;".plain())
+        assertSame(MdBlock.Rule, parse("---").single())
+        assertEquals(2, (parse("Title\n---").single() as MdBlock.Body).heading)
+    }
+
+    @Test fun tableStaysIntactAndCellMarkupIsInlineOnly() {
+        val source = "| h | value |\n| :- | -: |\n| `x` | a\\|b |"
+        assertEquals(MdBlock.Table(source), parse(source).single())
+        val cell = mdCell("**Hi** [file](src/app.kt:8) `code`")
+        assertTrue(cell.any { it.bold && it.text == "Hi" })
+        assertTrue(cell.any { it.code && it.text == "code" })
+        assertTrue(cell.any { it.url == "src/app.kt:8" })
+        assertTrue(mdPieces(mdCell("![x](v.jpg)"), "", cell = true).single() is MdPiece.Line)
+    }
+
+    @Test fun incompleteLinksDontNavigateAndReferencesReprojectAfterDefinition() {
+        val parser = RichMarkdownParser()
+        val partial = parser.update("[foo](https://unfinished", true).blocks.single() as MdBlock.Body
+        assertEquals(listOf(MdRun("foo")), partial.runs)
+        parser.update("[click][ref]\n\n", true)
+        val done = parser.update("[click][ref]\n\n[ref]: https://example.org", false)
+        assertEquals("https://example.org", (done.blocks.single() as MdBlock.Body).runs.single().url)
+    }
+
+    @Test fun linksAndLocationsRespectTheSharedResolver() {
+        val parts = mdPieces(
+            runs("https://example.org `src/F.kt:46` C:\\tmp\\x.kt:3 [go](dir/A.java#L2-L7)"),
+            "C:/tmp",
+        ).single() as MdPiece.Line
+        val targets = parts.parts.mapNotNull { it.second }
+        assertEquals(4, targets.size)
+        assertEquals(RichKind.WEB, targets[0].kind)
+        assertEquals(46, targets[1].lineStart)
+        assertEquals(3, targets[2].lineStart)
+        assertEquals(7, targets[3].lineEnd)
+        val bad = mdPieces(runs("[no](javascript:alert)"), "").single() as MdPiece.Line
+        assertNull(bad.parts.single().second)
+    }
+
+    @Test fun explicitMediaArePreviewsAndCodeStaysLiteral() {
+        val parts = mdPieces(
+            runs("![image](a.png) [clip](video.mp4) [voice](a.ogg) [doc](file.pdf) `video.mp4`"),
+            "/project",
+        )
+        assertEquals(
+            listOf(RichKind.IMAGE, RichKind.VIDEO, RichKind.AUDIO, RichKind.PDF),
+            parts.filterIsInstance<MdPiece.Preview>().map { it.target.kind },
+        )
+        assertTrue(parts.last() is MdPiece.Line)
+    }
+
+    @Test fun formulasSkipCodeAndPrices() {
+        val inline = runs("中文\$x^2\$和\\(y\\) `\$z\$`, \$5 and \$10")
+        assertEquals(listOf("x^2", "y"), inline.filter { it.math }.map { it.text })
+        assertEquals(MdPiece.Formula("a+b"), mdPieces(runs("\\[\na+b\n\\]"), "").single())
+        assertEquals(MdPiece.Formula("x"), mdPieces(runs("$$\nx\n$$"), "").single())
+        assertTrue(runs("cost \$5 and \$10").none { it.math })
+        assertEquals("mermaid", (parse("```mermaid\ngraph LR\n```").single() as MdBlock.Fence).language)
+        assertEquals("html", (parse("<div>title</div>").single() as MdBlock.Fence).language)
+    }
+
+    @Test fun oneStyledLabelProducesExactlyOnePreview() {
+        val piece = mdPieces(runs("[**doc** v2](assets/file.pdf)"), "").single() as MdPiece.Preview
+        assertEquals("doc v2", piece.label)
+        assertEquals(RichKind.PDF, piece.target.kind)
+    }
+
+    @Test fun neverResolveAnUnfinishedAutolinkOrBareLocation() {
+        val parser = RichMarkdownParser()
+        val first = parser.update("see https://example.org", true).blocks.single() as MdBlock.Body
+        assertTrue(first.runs.none { it.url != null })
+        val second = parser.update("see https://example.org and src/main.kt", true).blocks.single() as MdBlock.Body
+        assertEquals(listOf("https://example.org"), second.runs.mapNotNull { it.url })
+        val done = parser.update("see https://example.org and src/main.kt", false).blocks.single() as MdBlock.Body
+        assertEquals(listOf("https://example.org", "src/main.kt"), done.runs.mapNotNull { it.url })
+    }
+}
