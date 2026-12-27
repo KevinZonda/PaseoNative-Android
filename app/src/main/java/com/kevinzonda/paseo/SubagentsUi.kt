@@ -330,12 +330,14 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
     LaunchedEffect(rows.firstOrNull()?.id) {
         if (following && !list.isScrollInProgress && rows.isNotEmpty()) list.requestScrollToItem(0)
     }
-    Box(modifier.fillMaxWidth()) {
+    val pin = rememberTranscriptPin(list) { following = !list.canScrollBackward }
+    val tailAnchor = log.cursor == null && rows.lastOrNull()?.hasDisclosure == true
+    TranscriptBox(modifier.fillMaxWidth()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,
             reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+            contentPadding = PaddingValues(18.dp, if (tailAnchor) 0.dp else 10.dp, 18.dp, 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
         ) {
             items(rows, key = { it.id }, contentType = { it.type }) { row ->
@@ -346,8 +348,10 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                     onSubagent = state::openLaunch,
                     running = client != null && child?.runningChild == true,
                     listState = list,
+                    pin = pin,
                 )
             }
+            if (tailAnchor) item { Spacer(Modifier.height(0.dp)) }
             if (log.cursor != null)
                 item("older") {
                     LinkButton(

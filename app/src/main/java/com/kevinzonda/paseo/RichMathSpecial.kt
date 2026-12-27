@@ -4,7 +4,6 @@ import android.content.ClipData
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,7 +30,7 @@ private fun SpecialAction(label: String, click: () -> Unit) {
 
 @Composable
 internal fun RichSourceText(source: String, size: Float) {
-    SelectionContainer {
+    TranscriptSelection {
         BasicText(
             if (source.length <= 8192) source else source.take(8192) + "…",
             style = TextStyle(color = ink, fontSize = (size * .9f).sp, lineHeight = (size * 1.36f).sp,

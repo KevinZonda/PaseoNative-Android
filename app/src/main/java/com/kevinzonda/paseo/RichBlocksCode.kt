@@ -4,7 +4,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -138,7 +137,7 @@ internal fun RichCodeBlock(
             val layout =
                 if (wrap) Modifier.fillMaxWidth()
                 else Modifier.keepPanelStill().horizontalScroll(scroll).width(maxOf(viewport, width))
-            SelectionContainer {
+            TranscriptSelection {
                 if (full) {
                     LazyColumn(
                         layout.fillMaxHeight(),

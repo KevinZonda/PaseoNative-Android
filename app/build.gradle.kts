@@ -11,8 +11,8 @@ android {
         applicationId = "com.kevinzonda.paseo"
         minSdk = 34
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.23.0"
+        versionCode = 24
+        versionName = "0.24.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val localSigning = providers.gradleProperty("signingFile").orNull?.let { path ->
@@ -65,6 +65,8 @@ dependencies {
     implementation(files("libs/AndroidMath-v1.1.0.aar"))
     implementation("io.github.zxing-cpp:android:3.2.2")
     implementation("com.google.zxing:core:3.5.3")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.13.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.13.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

@@ -1,23 +1,21 @@
 package com.kevinzonda.paseo
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.SpanStyle
@@ -201,6 +199,19 @@ internal fun StreamToolGroup(
     }
     val group = entries.first().id
     var expanded by rememberSaveable(group) { mutableStateOf(false) }
+    var shown by remember(group) { mutableStateOf(expanded) }
+    val opacity = remember(group) { Animatable(if (expanded) 1f else 0f) }
+    val motion = LocalMotion.current
+    val anchor by rememberUpdatedState(pin)
+    LaunchedEffect(expanded, motion) {
+        if (expanded) shown = true
+        if (!shown) return@LaunchedEffect
+        opacity.animateTo(if (expanded) 1f else 0f, tween(if (motion) 150 else 0))
+        if (!expanded) {
+            anchor()
+            shown = false
+        }
+    }
     var visible by rememberSaveable(group) { mutableIntStateOf(24) }
     // A search hit inside a collapsed group opens the right child, even when it was beyond
     // the display limit. Only the matching row appears first for precise search positioning.
@@ -229,9 +240,9 @@ internal fun StreamToolGroup(
             remember(entries) { toolSummary(entries) },
             expanded,
             {
-                pin()
+                if (!shown) pin()
+                if (!expanded) focus = ""
                 expanded = !expanded
-                focus = ""
             },
             detail = detail,
             tint = if (failures > 0) palette.error else muted,
@@ -239,13 +250,9 @@ internal fun StreamToolGroup(
             if (active != null) ToolStatus("running", connected)
             else if (failures > 0) ToolStatus("failed", connected)
         }
-        val duration = if (LocalMotion.current) 150 else 0
-        AnimatedVisibility(
-            expanded,
-            enter = fadeIn(tween(duration)),
-            exit = fadeOut(tween(duration)),
-        ) {
-            Column(Modifier.padding(start = 11.dp)) {
+        // Insert immediately in the same remeasure as pin(). Only delay removal for fade-out.
+        if (expanded || shown) {
+            Column(Modifier.padding(start = 11.dp).graphicsLayer { alpha = opacity.value }) {
                 val hit = entries.firstOrNull { it.id == focus }
                 if (hit != null) {
                     key(hit.id) { ToolEntry(hit, connected, true, onSubagent, pin) }
@@ -344,7 +351,7 @@ private fun ToolEntry(
                     Column {
                         Hint(section.title)
                         val text = section.text
-                        SelectionContainer {
+                        TranscriptSelection {
                             if (section.diff) DiffText(text)
                             else
                                 Text(

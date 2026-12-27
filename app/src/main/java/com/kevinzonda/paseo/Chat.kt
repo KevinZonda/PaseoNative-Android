@@ -126,6 +126,9 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
             }
         }
     val rows = remember(m.entries) { streamRows(m.entries).asReversed() }
+    val tailAnchor = !m.older && rows.lastOrNull()?.hasDisclosure == true
+    val spacing = 14.dp
+    val topPadding = top + 82.dp - (if (tailAnchor) spacing else 0.dp)
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
     val running = connected && a.busy && approvals.isEmpty() && !compacting
@@ -150,6 +153,18 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
         }
         if (m.restoreSpot == spot) m.restoreSpot = null
     }
+    fun saveReadingPosition(atEnd: Boolean) {
+        if (m.page != Page.Chat || origin != m.active?.uid || m.restoreSpot != null) return
+        val id = list.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == list.firstVisibleItemIndex }?.key as? String
+        if (atEnd) m.savePosition(a.id, null)
+        else if (id != null && m.entries.any { it.id == id })
+            m.savePosition(a.id, ReadingSpot(id, list.firstVisibleItemScrollOffset))
+    }
+    val pin = rememberTranscriptPin(list) {
+        following = bottom
+        saveReadingPosition(bottom)
+    }
     LaunchedEffect(list) {
         var moved = false
         snapshotFlow { list.isScrollInProgress to bottom }
@@ -159,13 +174,7 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
                 if (moved) following = atEnd
                 if (!moving && moved && m.page == Page.Chat) {
                     moved = false
-                    val id =
-                        list.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.index == list.firstVisibleItemIndex }
-                            ?.key as? String
-                    if (atEnd) m.savePosition(a.id, null)
-                    else if (id != null && m.entries.any { it.id == id })
-                        m.savePosition(a.id, ReadingSpot(id, list.firstVisibleItemScrollOffset))
+                    saveReadingPosition(atEnd)
                 }
             }
     }
@@ -186,7 +195,7 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
             m.jumpTo = ""
         }
     }
-    Box(
+    TranscriptBox(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -201,8 +210,8 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
                     state = list,
                     reverseLayout = true,
                     contentPadding =
-                        PaddingValues(18.dp, top + 82.dp, 18.dp, dockDp + chipDp + 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Top),
+                        PaddingValues(18.dp, topPadding, 18.dp, dockDp + chipDp + 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Top),
                 ) {
                     approvals.filterNot { it.id == review }.forEach { req ->
                         item("permission:" + req.id) { Approval(m, req) }
@@ -225,6 +234,7 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
                                 onSubagent = { row -> m.subagents.openLaunch(row) },
                                 highlight = streamTarget,
                                 listState = list,
+                                pin = pin,
                             )
                             if (connected && changesRow != null && it.containsId(changesRow)) {
                                 Row(
@@ -241,6 +251,7 @@ private fun Conversation(m: PaseoModel, a: Json, drawer: SidePanelState) {
                             }
                         }
                     }
+                    if (tailAnchor) item { Spacer(Modifier.height(0.dp)) }
                     if (m.older)
                         item("more") {
                             LinkButton(

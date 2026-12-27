@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -16,39 +15,35 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * Both transcripts use reverseLayout, so a growing item normally pushes its header upward. Capture
- * the same parent item for nested rows. Compensate just once on its next size change, including a
- * delayed fade-out, and never compete with a manual drag.
- */
+// A zero-height neighbor gives even the oldest disclosure an anchor.
+internal val StreamRow.hasDisclosure get() = type == "tool_call" || type == "reasoning"
+
+// Both transcripts use reverseLayout. Anchor the item just above the changing row
+// at its existing bottom edge. The next measure walks backwards through the NEW
+// height, so no frame can draw with the old scroll offset and the new row size.
 @Composable
-private fun rememberPinHeader(list: LazyListState?, id: String): () -> Unit {
+internal fun rememberTranscriptPin(list: LazyListState, onPlaced: () -> Unit): (String) -> Unit {
     val scope = rememberCoroutineScope()
-    return remember(list, id) {
-        var pending: Job? = null
-        val pin: () -> Unit = pin@{
-            pending?.cancel()
-            if (list == null || list.isScrollInProgress) return@pin
-            fun item() = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }
-            val before = item() ?: return@pin
-            pending = scope.launch {
-                val after =
-                    withTimeoutOrNull(500) {
-                        snapshotFlow { item() }.first { it == null || it.size != before.size }
-                    } ?: return@launch
-                if (!list.isScrollInProgress) {
-                    val delta = after.offset + after.size - before.offset - before.size
-                    if (delta != 0) list.scrollBy(delta.toFloat())
-                }
+    val placed by rememberUpdatedState(onPlaced)
+    return remember(list) {
+        pin@{ id: String ->
+            if (list.isScrollInProgress) return@pin
+            val info = list.layoutInfo
+            val row = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return@pin
+            val above = row.index + 1
+            if (above >= info.totalItemsCount) return@pin
+            list.requestScrollToItem(above, -(row.offset + row.size + info.mainAxisItemSpacing))
+            // A layout request doesn't report isScrollInProgress. Update follow mode
+            // only once the temporary anchor has resolved to a real reading position.
+            scope.launch {
+                snapshotFlow { list.layoutInfo }.first { it !== info }
+                if (!list.isScrollInProgress) placed()
             }
         }
-        pin
     }
 }
 
@@ -91,6 +86,7 @@ internal fun StreamMessage(
     highlight: String = "",
     running: Boolean? = null,
     listState: LazyListState? = null,
+    pin: (String) -> Unit = {},
 ) {
     val entry = row.entries.first()
     val item = entry.item
@@ -117,7 +113,7 @@ internal fun StreamMessage(
                     connected,
                     highlight,
                     onSubagent,
-                    rememberPinHeader(listState, row.id),
+                    { pin(row.id) },
                 )
             "todo" -> {
                 item.rows("items").forEach { task ->
@@ -146,18 +142,17 @@ internal fun StreamMessage(
             }
             "reasoning" -> {
                 var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
-                val pin = rememberPinHeader(listState, row.id)
                 StreamDisclosure(
                     I.Psychology,
                     ui("思考过程"),
                     expanded,
                     {
-                        pin()
+                        pin(row.id)
                         expanded = !expanded
                     },
                 )
                 if (expanded)
-                    SelectionContainer {
+                    TranscriptSelection {
                         Text(
                             entry.text,
                             Modifier.padding(start = 13.dp),
@@ -169,7 +164,7 @@ internal fun StreamMessage(
             }
             "notification",
             "error" ->
-                SelectionContainer {
+                TranscriptSelection {
                     Text(
                         item.str("message"),
                         color =
@@ -224,7 +219,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean) {
                 RichUploadedImages(m, item.rows("images"))
                 UploadedDocuments(m, entry)
                 if (entry.text.isNotEmpty())
-                    SelectionContainer {
+                    TranscriptSelection {
                         Text(
                             entry.text,
                             color = ink,
