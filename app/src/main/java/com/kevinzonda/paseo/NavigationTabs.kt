@@ -109,7 +109,7 @@ fun NavigationTabs(
                         (m.page != Page.Terminal || m.tabs.terminalId.isNotEmpty())
                 val title = tabTitle(tab, agent, group)
                 Row(
-                    Modifier.fillMaxWidth()
+                    Modifier.navigationRow(this).fillMaxWidth()
                         .clip(CouiShape(17.dp))
                         .clickable {
                             guard {

@@ -4,6 +4,7 @@ package com.kevinzonda.paseo
 internal fun englishText(source: String): String = english[source] ?: source
 
 private val english = buildMap {
+    put("已排队 · 第 {0} 条", "Queued · #{0}")
     put("主机不支持追加", "Steer unavailable")
     put("追加到当前任务？", "Steer the current turn?")
     put("尝试追加", "Try steering")

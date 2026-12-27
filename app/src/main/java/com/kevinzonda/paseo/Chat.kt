@@ -162,6 +162,25 @@ private fun Conversation(
         )
     }
     val pendingSpot = m.restoreSpot
+    // One tail insertion after hydration. No replay for history, re-entry of a lazy
+    // item, or a streamed delta that reuses its row ID. Never animate item placement
+    // here: the transcript pins the header of each expanding command separately.
+    val tail = rows.firstOrNull()?.id.orEmpty()
+    val ready = connected && !m.loading && pendingSpot == null && LocalPageActive.current
+    val previous = remember(m.daemon) { object { var tail: String? = null } }
+    var arrival by remember(tail, previous, ready, motion) {
+        val appended = previous.tail != null && rows.getOrNull(1)?.id.orEmpty() == previous.tail
+        mutableStateOf(
+            if (motion && ready && following && appended && tail.isNotEmpty() &&
+                !list.isScrollInProgress && m.jumpTo.isEmpty()) Animatable(0f)
+            else null
+        )
+    }
+    SideEffect { previous.tail = if (ready) tail else null }
+    LaunchedEffect(arrival) {
+        arrival?.animateTo(1f, tween(PaseoMotion.Move))
+        arrival = null
+    }
     LaunchedEffect(pendingSpot, rows.size, approvals.size, running) {
         val spot = pendingSpot ?: return@LaunchedEffect
         if (rows.isEmpty()) return@LaunchedEffect
@@ -250,7 +269,12 @@ private fun Conversation(
                             }
                         }
                     items(rows, key = { it.id }, contentType = { it.type }) {
-                        Column {
+                        val enter = if (it.id == tail) arrival else null
+                        Column(if (enter == null) Modifier else Modifier.graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = .3f + .7f * enter.value
+                            translationY = (1f - enter.value) * 7.dp.toPx()
+                        }) {
                             StreamMessage(
                                 m,
                                 it,
@@ -333,7 +357,7 @@ private fun Conversation(
             // Leave the middle of the dock free for horizontally scrolling task chips.
             val arrowBias by animateFloatAsState(
                 if (chipHeight > 0) 1f else 0f,
-                tween(if (motion) 160 else 0),
+                tween(if (motion) PaseoMotion.Move else 0),
                 label = "Scroll button position",
             )
             AnimatedVisibility(
@@ -377,6 +401,7 @@ private fun Conversation(
             }
             Composer(
                 m,
+                queue,
                 a,
                 backdrop,
                 Modifier.align(Alignment.BottomCenter).keepPanelStill().onSizeChanged { dockHeight = it.height },

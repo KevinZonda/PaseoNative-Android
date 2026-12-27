@@ -32,8 +32,9 @@ import com.itos.coui.motion.rememberCouiPressMotion
 import kotlinx.coroutines.*
 
 @Composable
-fun Composer(
+internal fun Composer(
     m: PaseoModel,
+    queue: LiveQueue,
     a: Json,
     backdrop: CouiBackdrop,
     modifier: Modifier,
@@ -236,31 +237,41 @@ fun Composer(
             else null
         val suggestionHeight =
             if (token != null) (room - 40.dp).coerceIn(0.dp, if (short) 42.dp else 126.dp) else 0.dp
-        val maxInput =
-            (room - suggestionHeight)
-                .coerceAtLeast(30.dp)
-                .coerceAtMost(if (expanded) 420.dp else if (short) 58.dp else 138.dp)
+        val available = (room - suggestionHeight).coerceAtLeast(30.dp)
+        val compactInput = available.coerceAtMost(if (short) 58.dp else 138.dp)
+        val fullInput = available.coerceAtMost(420.dp)
+        // A multi-line draft can exceed the compact editor. Move its upper
+        // constraint with the gesture too, or it snaps down only on commit.
+        val maxInput = when {
+            !expanded -> compactInput
+            filesOpen -> fullInput
+            else -> fullInput - (fullInput - compactInput) * collapse.progress
+        }
         val minInput = when {
             !expanded -> 30.dp
             filesOpen -> maxInput
-            else -> maxInput - (maxInput - 30.dp) * collapse.progress
+            else -> fullInput - (fullInput - 30.dp) * collapse.progress
         }
-        val motion =
-            if (LocalMotion.current && collapse.progress == 0f)
-                Modifier.animateContentSize(tween(180), alignment = Alignment.BottomStart)
-            else Modifier
+        // Animate each changing section once. A single bottom-aligned clip over the
+        // expanded editor can hide its first line and caret until the very last frame.
+        val resize = if (LocalMotion.current && collapse.progress == 0f)
+            Modifier.animateContentSize(tween(PaseoMotion.Resize), alignment = Alignment.TopStart)
+        else Modifier
         Column(
             Modifier.fillMaxWidth()
                 .glass(backdrop, if (short) 23.dp else 28.dp, m.glass)
-                .then(motion)
                 .padding(
                     horizontal = if (compact) 7.dp else 9.dp,
                     vertical = if (short) 4.dp else 7.dp,
                 )
         ) {
-            DeliveryBubble(m, delivery, !waiting && matches && online, ::send)
-            if (banner)
-                QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
+            Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
+                DeliveryBubble(m, queue, delivery, !waiting && matches && online, ::send)
+            }
+            Box(resize) {
+                if (banner)
+                    QueueDraftBanner(state, config.providerLabel, a.busy, waiting) { m.error = it }
+            }
             ComposerFiles(
                 files,
                 m.uploading,
@@ -273,13 +284,15 @@ fun Composer(
                 files.remove(it)
                 if (files.isEmpty()) filesOpen = false
             }
-            if (token != null && suggestionHeight >= 33.dp)
-                ComposerSuggestions(m, a, token, suggestionHeight) { choice ->
-                    val (value, caret) = token.replace(editor.text, choice)
-                    editor = TextFieldValue(value, TextRange(caret))
-                }
+            Box(resize) {
+                if (token != null && suggestionHeight >= 33.dp)
+                    ComposerSuggestions(m, a, token, suggestionHeight) { choice ->
+                        val (value, caret) = token.replace(editor.text, choice)
+                        editor = TextFieldValue(value, TextRange(caret))
+                    }
+            }
             Row(
-                Modifier.fillMaxWidth()
+                Modifier.fillMaxWidth().then(resize)
                     .padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -526,7 +539,7 @@ private fun ComposerSendControls(
 @Composable
 private fun ComposerSendButton(action: ComposerAction, size: Dp, choose: (() -> Unit)?, send: () -> Unit) {
     val enabled = action != ComposerAction.BUSY && action != ComposerAction.EMPTY
-    val ms = if (LocalMotion.current) 165 else 0
+    val ms = if (LocalMotion.current) PaseoMotion.Fade else 0
     val bg by
         animateColorAsState(
             when (action) {

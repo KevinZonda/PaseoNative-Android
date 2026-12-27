@@ -52,7 +52,7 @@ internal class ComposerDelivery {
 }
 
 @Composable
-internal fun DeliveryBubble(m: PaseoModel, delivery: ComposerDelivery, canRetry: Boolean, send: (ComposerAction) -> Unit) {
+internal fun DeliveryBubble(m: PaseoModel, queue: LiveQueue, delivery: ComposerDelivery, canRetry: Boolean, send: (ComposerAction) -> Unit) {
     val attempt = delivery.attempt ?: return
     val receipt = delivery.receipt
     val failed = delivery.failed
@@ -70,7 +70,11 @@ internal fun DeliveryBubble(m: PaseoModel, delivery: ComposerDelivery, canRetry:
     }
     if (!delivery.visible) return
     val pending = !failed && receipt == null
+    val position = if (receipt?.queued == true && queue.error.isEmpty())
+        queue.items.indexOfFirst { it.id == attempt.id && it.str("state") == "queued" } + 1
+    else 0
     val label = when {
+        position > 0 -> ui("已排队 · 第 {0} 条", displayCount(position))
         failed -> ui("发送未确认")
         observed != null -> observed.label
         else -> ui("正在发送")

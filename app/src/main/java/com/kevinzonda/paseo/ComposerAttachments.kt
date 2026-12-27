@@ -87,15 +87,65 @@ internal fun ComposerFiles(
     backProgress: Float = 0f,
     remove: (PendingFile) -> Unit,
 ) {
-    if (files.isEmpty() && !loading) return
+    val visible = files.isNotEmpty() || loading
+    val motion = LocalMotion.current
+    AnimatedVisibility(
+        visible,
+        enter = if (motion) expandVertically(tween(PaseoMotion.Resize), expandFrom = Alignment.Bottom) +
+            fadeIn(tween(PaseoMotion.Fade)) else EnterTransition.None,
+        exit = if (motion) shrinkVertically(tween(PaseoMotion.Resize), shrinkTowards = Alignment.Bottom) +
+            fadeOut(tween(PaseoMotion.Fade)) else ExitTransition.None,
+    ) {
+        // Snapshot only for the exit. The live list is cleared immediately on send.
+        // Don't leave a stale thumbnail actionable while the dock is closing.
+        var previous by remember { mutableStateOf(emptyList<PendingFile>()) }
+        var wasExpanded by remember { mutableStateOf(false) }
+        if (visible) {
+            val snapshot = files.toList()
+            SideEffect {
+                previous = snapshot
+                wasExpanded = expanded
+            }
+        }
+        AttachmentStrip(
+            if (visible) files else previous,
+            loading, if (visible) expanded else wasExpanded, short, locked,
+            visible, toggle, backProgress, remove,
+        )
+    }
+}
+
+@Composable
+private fun AttachmentStrip(
+    files: List<PendingFile>,
+    loading: Boolean,
+    expanded: Boolean,
+    short: Boolean,
+    locked: Boolean,
+    enabled: Boolean,
+    toggle: () -> Unit,
+    backProgress: Float,
+    remove: (PendingFile) -> Unit,
+) {
     var selected by remember { mutableStateOf<PendingFile?>(null) }
     val images = files.count { it is PendingFile.Photo }
+    val motion = LocalMotion.current
+    // Let the gesture own the reveal completely. The timed animation remounts
+    // at its final value on commit or cancellation, without a second collapse.
+    val reveal = when {
+        short -> 0f
+        backProgress > 0f -> 1f - backProgress
+        !motion -> if (expanded) 1f else 0f
+        else -> animateFloatAsState(
+            if (expanded) 1f else 0f, tween(PaseoMotion.Resize), label = "attachment tray",
+        ).value
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         Row(
             Modifier.clip(RoundedCornerShape(14.dp))
                 .background(palette.surface.copy(alpha = .52f))
                 .border(.7.dp, muted.copy(alpha = .24f), RoundedCornerShape(14.dp))
-                .clickable(enabled = files.isNotEmpty(), onClick = toggle)
+                .clickable(enabled = enabled && files.isNotEmpty(), onClick = toggle)
                 .padding(horizontal = 9.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -111,21 +161,15 @@ internal fun ComposerFiles(
             if (images > 0 && !loading)
                 Text(ui("{0} 张图片", images), fontSize = 13.sp, color = muted, maxLines = 1)
             if (files.isNotEmpty()) {
-                val angle by
-                    animateFloatAsState(
-                        if (expanded && !short) 180f else 0f,
-                        tween(if (LocalMotion.current) 180 else 0),
-                        label = "attachment disclosure",
-                    )
                 Icon(
                     I.ExpandLess,
                     if (expanded) ui("收起附件") else ui("管理附件"),
-                    Modifier.size(17.dp).rotate(angle),
+                    Modifier.size(17.dp).rotate(180f * reveal),
                     tint = muted,
                 )
             }
         }
-        if (expanded && short)
+        if (enabled && expanded && short)
             Sheet(ui("附件"), toggle) {
                 files.forEach { file ->
                     Row(
@@ -148,20 +192,28 @@ internal fun ComposerFiles(
                     }
                 }
             }
-        else if (expanded) {
+        else if (reveal > 0f) {
             LazyRow(
-                Modifier.fillMaxWidth().height(63.dp * (1f - backProgress)).padding(top = 7.dp),
+                Modifier.fillMaxWidth().height(63.dp * reveal).clipToBounds()
+                    .wrapContentHeight(Alignment.Top, unbounded = true).height(63.dp)
+                    .graphicsLayer { alpha = reveal }.padding(top = 7.dp),
+                userScrollEnabled = enabled && expanded,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(files) { file ->
+                items(files, key = { it.previewKey }) { file ->
+                    val movement = if (motion) Modifier.animateItem(
+                        fadeInSpec = tween(PaseoMotion.Fade),
+                        placementSpec = tween(PaseoMotion.Move),
+                        fadeOutSpec = tween(PaseoMotion.Fade),
+                    ) else Modifier
                     Row(
-                        Modifier.height(56.dp)
+                        movement.height(56.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .background(palette.surface.copy(alpha = .70f)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.clickable { selected = file }
+                            Modifier.clickable(enabled = enabled && expanded) { selected = file }
                                 .padding(start = 6.dp, end = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -177,7 +229,7 @@ internal fun ComposerFiles(
                         }
                         if (!locked)
                             Action(I.Close, ui("移除 ") + file.name, Modifier.size(40.dp), muted) {
-                                remove(file)
+                                if (enabled && expanded) remove(file)
                             }
                     }
                 }
@@ -185,7 +237,7 @@ internal fun ComposerFiles(
         }
     }
     selected
-        ?.takeIf { it in files }
+        ?.takeIf { enabled && it in files }
         ?.let { file ->
             Dialog(onDismissRequest = { selected = null }) {
                 Box(

@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo
 
-import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -90,31 +89,28 @@ fun SubagentDock(
         }
     val maxWidth = (LocalConfiguration.current.screenWidthDp / 2 - 48).coerceAtLeast(96).dp
     val motion = LocalMotion.current
-    AnimatedVisibility(
-        children.isNotEmpty() || managed.isNotEmpty(),
-        modifier = modifier,
-        enter = if (motion) fadeIn() + scaleIn(initialScale = .9f) else EnterTransition.None,
-        exit = if (motion) fadeOut() else ExitTransition.None,
-    ) {
+    val show = children.isNotEmpty() || managed.isNotEmpty()
+    TaskDockSlot(if (show) signal to label else null, modifier) { (shownSignal, shownLabel) ->
         Row(
             Modifier.widthIn(max = maxWidth)
                 .heightIn(min = 38.dp)
                 .glass(backdrop, 22.dp, m.glass)
-                .runningGlow(22.dp, signal == "running" && motion)
-                .tactile { state.showList() }
+                .runningGlow(22.dp, shownSignal == "running" && motion)
+                .tactile { if (show) state.showList() }
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    stateDescription = ui("子代理，{0}", label)
+                    stateDescription = ui("子代理，{0}", shownLabel)
                 }
+                .taskLabelSize()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (signal == "completed") Icon(I.CheckCircle, null, Modifier.size(15.dp), tint = green)
-            else if (signal == "idle") Icon(I.AccountTree, null, Modifier.size(15.dp), tint = muted)
-            else StatusDot(signal, size = 14.dp)
+            if (shownSignal == "completed") Icon(I.CheckCircle, null, Modifier.size(15.dp), tint = green)
+            else if (shownSignal == "idle") Icon(I.AccountTree, null, Modifier.size(15.dp), tint = muted)
+            else StatusDot(shownSignal, size = 14.dp)
             Text(
-                label,
+                shownLabel,
                 Modifier.weight(1f, false),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -131,7 +131,7 @@ private fun ProjectOptions(
         Hint(ui("当前设备无权读取项目或模型"))
         return
     }
-    Request(m, m.daemon, load = { it.rpc("project.list.request") }) { data ->
+    Request(m, m.daemon, resultSpacing = 10.dp, load = { it.rpc("project.list.request") }) { data ->
         val roots = scheduleRoots(data.rows("projects"))
         val options = roots.map {
             val path = it.str("projectRootPath").trim()
@@ -150,7 +150,7 @@ private fun ProjectOptions(
                 change(project.copy(worktree = it == 1))
             }
         var revision by remember(cwd) { mutableIntStateOf(0) }
-        Request(m, m.daemon, cwd, revision, load = {
+        Request(m, m.daemon, cwd, revision, resultSpacing = 10.dp, load = {
             it.rpc("get_providers_snapshot_request", json("cwd" to cwd))
         }) { snapshot ->
             val providers = snapshot.rows("entries").filter {

@@ -69,7 +69,7 @@ internal fun ReviewFiles(
             val path = file.str("path")
             val lines = expanded[file]
             item("file:$path") {
-                Panel(Modifier.padding(top = 7.dp)) {
+                Panel(Modifier.navigationRow(this).padding(top = 7.dp)) {
                     Line(
                         if (lines != null) I.ExpandMore else I.ChevronRight,
                         path,
@@ -207,7 +207,7 @@ internal fun ReviewFiles(
 }
 
 @Composable
-private fun ReviewRow(line: ReviewLine, comment: ReviewComment?, enabled: Boolean, edit: () -> Unit) {
+private fun LazyItemScope.ReviewRow(line: ReviewLine, comment: ReviewComment?, enabled: Boolean, edit: () -> Unit) {
     val (marker, tint) = when (line.type) {
         "add" -> "+" to green
         "remove" -> "−" to palette.error
@@ -217,7 +217,7 @@ private fun ReviewRow(line: ReviewLine, comment: ReviewComment?, enabled: Boolea
     val number = line.number
     val bg = if (line.type == "context") palette.surface else tint.copy(alpha = .08f)
     Column(
-        Modifier.fillMaxWidth().background(bg)
+        Modifier.navigationRow(this).fillMaxWidth().background(bg)
             .clickable(enabled && number != null, onClickLabel = ui("评论此行"), onClick = edit)
             .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {

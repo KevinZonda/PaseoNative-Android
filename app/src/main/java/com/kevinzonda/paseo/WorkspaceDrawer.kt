@@ -295,7 +295,7 @@ private fun ExplorerFiles(
                             if (entry.directory) state.toggle(entry.path) else open(entry)
                         }
                     }
-                    is TreeRow.Status -> {
+                    is TreeRow.Status -> Box(Modifier.navigationRow(this)) {
                         if (row.retry) Line(I.Refresh, ui("重试"), row.message) { revision++ }
                         else
                             Hint(
@@ -362,7 +362,7 @@ private fun SearchFiles(
 }
 
 @Composable
-private fun ExplorerLine(
+private fun LazyItemScope.ExplorerLine(
     entry: ExplorerEntry,
     depth: Int,
     expanded: Boolean,
@@ -372,6 +372,10 @@ private fun ExplorerLine(
     open: () -> Unit,
 ) {
     val color = if (selected) accent else ink
+    val surface = if (selected) accent.copy(alpha = .09f) else accent.copy(alpha = 0f)
+    val highlight = if (entry.directory && LocalMotion.current) {
+        animateColorAsState(surface, tween(PaseoMotion.Fade), label = "Selected folder").value
+    } else surface
     val (icon, tint) =
         if (entry.directory) {
             (if (expanded) I.FolderOpen else I.Folder) to accent
@@ -425,10 +429,10 @@ private fun ExplorerLine(
                 else -> I.InsertDriveFile to muted
             }
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.navigationRow(this).fillMaxWidth()
             .padding(horizontal = 8.dp)
             .clip(CouiShape(14.dp))
-            .background(if (selected) accent.copy(alpha = .09f) else Color.Transparent)
+            .background(highlight)
             .combinedClickable(onClick = open, onLongClick = more, onLongClickLabel = ui("文件操作"))
             .padding(start = (depth.coerceAtMost(8) * 16 + 6).dp, end = 2.dp)
             .heightIn(min = 45.dp),
@@ -438,7 +442,7 @@ private fun ExplorerLine(
             val angle by
                 animateFloatAsState(
                     if (expanded) 90f else 0f,
-                    if (LocalMotion.current) tween(170) else snap(),
+                    if (LocalMotion.current) tween(PaseoMotion.Move) else snap(),
                     label = "directory",
                 )
             Icon(

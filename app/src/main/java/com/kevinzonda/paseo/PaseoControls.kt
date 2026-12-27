@@ -221,8 +221,11 @@ internal fun PaseoSheet(
         CouiSheetButton(onClick = { visible.value = false }, label = closeLabel)
     else sheetAction(I.Close, closeLabel) { visible.value = false }
     val backMotion = remember { BackMotion() }
+    val nested = back?.enabled == true
     BottomSheet(
-        modifier = Modifier.graphicsLayer { translationY = size.height * .32f * backMotion.progress },
+        modifier = Modifier.graphicsLayer {
+            translationY = if (nested) 0f else size.height * .32f * backMotion.progress
+        },
         backdrop = backdrop,
         material = if (glass) CouiSheetDefaults.material(LocalDark.current) else null,
         colors = com.itos.coui.dialog.CouiDialogDefaults.themeColors(LocalDark.current)
@@ -242,16 +245,30 @@ internal fun PaseoSheet(
         },
     ) {
         // This handler must live in the dialog window. COUI owns the rest of the exit.
-        backMotion.HandleBack(visible.value) { visible.value = false }
+        backMotion.HandleBack(visible.value) {
+            if (back?.enabled == true) {
+                backMotion.reset()
+                back.onClick()
+            } else visible.value = false
+        }
         // Keep the dialog mounted until COUI finishes the drag/back exit transition.
         DisposableEffect(Unit) { onDispose { if (!visible.value) dismiss() } }
         // Only the outer shell samples the window. Text and controls sit on an
         // opaque surface, including lazy lists that own their scrolling.
-        Column(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
-                .clip(CouiShape(22.dp)).background(palette.surface).padding(vertical = 4.dp),
-            content = content,
-        )
+        CompositionLocalProvider(LocalSheetBack provides backMotion) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
+                    .clip(CouiShape(22.dp)).background(palette.surface)
+                    .sheetBodyHeight(backMotion, visible.value)
+                    .graphicsLayer {
+                        val p = if (nested) backMotion.progress else 0f
+                        translationX = 24.dp.toPx() * p * backMotion.direction
+                        alpha = 1f - .3f * p
+                    }
+                    .padding(vertical = 4.dp),
+                content = content,
+            )
+        }
     }
 }
 

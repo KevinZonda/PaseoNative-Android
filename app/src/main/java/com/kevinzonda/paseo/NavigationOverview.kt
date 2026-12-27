@@ -134,14 +134,19 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
                     }
                 }
             }
+            val angle by animateFloatAsState(
+                if (expanded) 180f else 0f,
+                if (LocalMotion.current) tween(PaseoMotion.Move) else snap(),
+                label = "Usage details",
+            )
             Icon(
-                if (expanded) I.ExpandLess else I.ExpandMore,
+                I.ExpandMore,
                 ui("用量明细"),
-                Modifier.padding(start = 4.dp).size(19.dp),
+                Modifier.padding(start = 4.dp).size(19.dp).rotate(angle),
                 tint = muted,
             )
         }
-        AnimatedVisibility(expanded) {
+        NavigationDetails(expanded) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
                 accounts.forEach { account ->
                     Text(

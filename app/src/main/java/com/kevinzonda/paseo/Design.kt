@@ -377,6 +377,7 @@ fun Request(
     m: PaseoModel,
     vararg keys: Any?,
     hold: Boolean = false,
+    resultSpacing: Dp = 0.dp,
     load: suspend (Daemon) -> Json,
     body: @Composable (Json) -> Unit,
 ) {
@@ -400,6 +401,6 @@ fun Request(
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 Spinner(Modifier.size(26.dp), strokeWidth = 2.dp)
             }
-        else -> body(value!!)
+        else -> LoadedResult(resultSpacing) { body(value!!) }
     }
 }

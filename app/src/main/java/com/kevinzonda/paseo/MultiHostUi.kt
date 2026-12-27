@@ -46,15 +46,17 @@ internal fun LazyListScope.otherHosts(
         val host = owner.host
         val prefix = "host/${host.uid}"
         item(prefix) {
-            Line(
-                if (owner.daemon != null) I.Dns else I.CloudOff,
-                host.name,
-                owner.summary(),
-                color = accent,
-            ) {
-                guard {
-                    close()
-                    m.connect(host)
+            Box(Modifier.navigationRow(this)) {
+                Line(
+                    if (owner.daemon != null) I.Dns else I.CloudOff,
+                    host.name,
+                    owner.summary(),
+                    color = accent,
+                ) {
+                    guard {
+                        close()
+                        m.connect(host)
+                    }
                 }
             }
         }
@@ -62,14 +64,16 @@ internal fun LazyListScope.otherHosts(
             val w = section.workspace
             if (w.id.isNotBlank()) item("$prefix/workspace/${w.id}") {
                 val name = if (project.nested) "${project.name} · ${w.title}" else project.name
-                Line(I.FolderOpen, name, end = { Hint(section.agents.size.toString()) }) {
-                    guard {
-                        close()
-                        if (m.openOnHost(host, w.id)) {
-                            if (m.tabs.size(w.id) > 0) m.tabs.resume(w.id)
-                            else if (section.agents.isNotEmpty())
-                                m.openOnHost(host, w.id, section.agents.first().id)
-                            else if (owner.daemon != null) m.navigate(Page.NewChat)
+                Box(Modifier.navigationRow(this)) {
+                    Line(I.FolderOpen, name, end = { Hint(displayCount(section.agents.size)) }) {
+                        guard {
+                            close()
+                            if (m.openOnHost(host, w.id)) {
+                                if (m.tabs.size(w.id) > 0) m.tabs.resume(w.id)
+                                else if (section.agents.isNotEmpty())
+                                    m.openOnHost(host, w.id, section.agents.first().id)
+                                else if (owner.daemon != null) m.navigate(Page.NewChat)
+                            }
                         }
                     }
                 }
@@ -144,12 +148,14 @@ private fun ScheduleSummary(m: PaseoModel, owner: HostSession) {
         }) {
             if (rows.isNotEmpty()) expanded = !expanded
         }
-        if (expanded) rows.forEach { schedule ->
-            Line(
-                I.Schedule,
-                schedule.str("name", schedule.str("prompt", ui("计划任务"))),
-                listOf(schedule.str("status"), schedule.str("nextRunAt")).filter { it.isNotBlank() }.joinToString(" · "),
-            ) { manage() }
+        NavigationDetails(expanded) {
+            rows.forEach { schedule ->
+                Line(
+                    I.Schedule,
+                    schedule.str("name", schedule.str("prompt", ui("计划任务"))),
+                    listOf(schedule.str("status"), schedule.str("nextRunAt")).filter { it.isNotBlank() }.joinToString(" · "),
+                ) { manage() }
+            }
         }
     }
 }

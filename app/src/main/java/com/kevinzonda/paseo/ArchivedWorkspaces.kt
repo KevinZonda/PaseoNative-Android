@@ -148,7 +148,7 @@ internal fun RestoreWorkspaceDialog(m: PaseoModel, archived: Json, dismiss: () -
                 !m.info.workspaceAllows("workspace.manage", hub = true) -> Hint(ui("当前账号没有恢复工作区的权限"))
                 busy -> Hint(ui("正在恢复…"))
                 problem.isNotBlank() -> Text(problem, color = palette.error)
-                else -> Request(m, c, id, load = {
+                else -> Request(m, c, id, resultSpacing = 12.dp, load = {
                     val state = it.rpc("workspace.recovery.inspect.request", json("workspaceId" to id)).obj("state")
                     json("message" to workspaceRecoveryDescription(state, id))
                 }) { result ->

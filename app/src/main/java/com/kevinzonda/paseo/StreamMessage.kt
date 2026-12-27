@@ -71,7 +71,7 @@ internal fun TranscriptDetails(
         if (reveal.value != target) {
             mounted = true
             if (motion) {
-                reveal.animateTo(target, tween(210)) { anchor(value == target) }
+                reveal.animateTo(target, tween(PaseoMotion.Resize)) { anchor(value == target) }
             } else {
                 anchor(true)
                 reveal.snapTo(target)

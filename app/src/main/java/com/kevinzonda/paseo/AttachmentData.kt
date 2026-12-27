@@ -59,6 +59,10 @@ internal fun addSelections(
 }
 
 internal sealed class PendingFile(val name: String, val mime: String) {
+    // Filenames can repeat. Keep a small, saveable identity for each thumbnail
+    // so removing one doesn't restart every image decoder after it.
+    val previewKey = uuid()
+
     class Photo(name: String, mime: String, val data: String) : PendingFile(name, mime)
 
     // Already on this host. Preserve the full attachment, including image role and review context.

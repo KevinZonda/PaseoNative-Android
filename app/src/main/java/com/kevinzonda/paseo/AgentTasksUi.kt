@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
@@ -21,14 +23,45 @@ private fun localTime(value: String): String = runCatching {
 private val Json.trackTitle get() =
     str("name", str("prompt", str("description", str("command", str("kind", id)))))
 
+// Keep the last non-empty label while closing. Animate the occupied width, so
+// the other controls on the same horizontally scrolling row also move with it.
+@Composable
+internal fun <T : Any> TaskDockSlot(
+    item: T?,
+    modifier: Modifier = Modifier,
+    content: @Composable (T) -> Unit,
+) {
+    val motion = LocalMotion.current
+    AnimatedVisibility(
+        item != null,
+        modifier,
+        enter = if (motion) fadeIn(tween(PaseoMotion.Fade)) +
+            expandIn(tween(PaseoMotion.Move), expandFrom = Alignment.BottomStart)
+        else EnterTransition.None,
+        exit = if (motion) fadeOut(tween(PaseoMotion.Fade)) +
+            shrinkOut(tween(PaseoMotion.Move), shrinkTowards = Alignment.BottomStart)
+        else ExitTransition.None,
+    ) {
+        var previous by remember { mutableStateOf(item) }
+        if (item != null) SideEffect { previous = item }
+        (item ?: previous)?.let { content(it) }
+    }
+}
+
+@Composable
+internal fun Modifier.taskLabelSize(): Modifier = if (LocalMotion.current)
+    animateContentSize(tween(PaseoMotion.Move), alignment = Alignment.CenterStart)
+else this
+
 @Composable
 internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, menu: MutableState<String>) {
     val client = m.daemon ?: return
     val access = TrackAccess(m.info)
     key(client, a.id, a.str("workspaceId")) {
         val parent = a.parentOn(m.info.str("serverId"))
-        m.agents.find { parent.isNotBlank() && it.id == parent }?.let {
-            TaskChip(I.AccountTree, ui("父会话"), m, backdrop) { m.open(it) }
+        val session = m.agents.find { parent.isNotBlank() && it.id == parent }
+        TaskDockSlot(session) {
+            TaskChip(I.AccountTree, ui("父会话"), m, backdrop) { if (session != null) m.open(session) }
         }
         if (access.canListBackgroundWork(a)) TaskTrack(m, client, a, access, backdrop, menu, false)
         if (access.schedules) TaskTrack(m, client, a, access, backdrop, menu, true)
@@ -39,6 +72,7 @@ internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, men
 private fun TaskChip(icon: ImageVector, label: String, m: PaseoModel, backdrop: CouiBackdrop, open: () -> Unit) {
     Row(
         Modifier.heightIn(min = 38.dp).glass(backdrop, 22.dp, m.glass).tactile(open)
+            .taskLabelSize()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -103,13 +137,15 @@ private fun TaskTrack(
     val count = if (rows.isNotEmpty() || (!loading && error.isEmpty())) rows.size
         else if (heartbeat) summary.optInt("heartbeatCount", 0)
         else (summary.optInt("count", 0) - summary.optInt("heartbeatCount", 0)).coerceAtLeast(0)
-    if (count > 0) {
+    val chip = if (count > 0) {
         val next = rows.firstOrNull { it.str("status") == "active" }?.str("nextRunAt").orEmpty()
         val time = if (rows.isNotEmpty() && rows.all { it.str("status") == "paused" }) ui("已暂停")
             else localTime(next)
-        val label = if (heartbeat) ui("定时 · {0}", count) + if (time.isEmpty() || error.isNotEmpty()) "" else " · $time"
+        if (heartbeat) ui("定时 · {0}", count) + if (time.isEmpty() || error.isNotEmpty()) "" else " · $time"
             else ui("后台 · {0}", count)
-        TaskChip(icon, label, m, backdrop) { menu.value = name }
+    } else null
+    TaskDockSlot(chip) { label ->
+        TaskChip(icon, label, m, backdrop) { if (chip != null) menu.value = name }
     }
     if (!visible) return
     val scope = rememberCoroutineScope()

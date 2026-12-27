@@ -468,9 +468,9 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                     ) {
                         val commits = result.rows("commits")
                         if (commits.isEmpty()) item { Empty(I.History, ui("没有提交记录")) }
-                        items(commits) { commit ->
+                        items(commits, key = { it.str("sha") }) { commit ->
                             var expanded by remember(commit) { mutableStateOf(false) }
-                            Panel {
+                            Panel(Modifier.navigationRow(this)) {
                                 Line(
                                     I.Commit,
                                     commit.str("subject"),
@@ -478,7 +478,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                                 ) {
                                     expanded = !expanded
                                 }
-                                if (expanded)
+                                NavigationDetails(expanded) {
                                     commit.rows("files").forEach { f ->
                                         Line(
                                             I.Description,
@@ -486,6 +486,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                                             gitLineCounts(f),
                                         )
                                     }
+                                }
                             }
                         }
                     }

@@ -43,6 +43,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     val tabletWarning = split && remember(m.reports) {
         navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
     }
+    // A previously offscreen project can enter at its final position as soon as
+    // the preceding rows leave the lazy list. Fade those rows before removing them.
+    val fades = remember(host.uid, LocalMotion.current) {
+        mutableStateMapOf<String, AnimationState<Float, AnimationVector1D>>()
+    }
+    val foldScope = rememberCoroutineScope()
+    val foldMotion = LocalMotion.current
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
     var menu by remember(m.daemon) { mutableStateOf("") }
     var target by remember(m.daemon) { mutableStateOf<Json?>(null) }
@@ -77,6 +84,15 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     fun toggle(key: String) {
         folded = if (key in folded) folded - key else folded + key
         saveNavigationFolds(m, host.uid, folded)
+        if (key !in folded) fades.remove(key)
+        else if (foldMotion) {
+            val fade = AnimationState(1f)
+            fades[key] = fade
+            foldScope.launch {
+                fade.animateTo(0f, tween(PaseoMotion.Fade / 2))
+                if (fades[key] === fade) fades.remove(key)
+            }
+        }
     }
     fun open(a: Json) {
         if (m.agentId == a.id && drawer) end()
@@ -236,7 +252,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     item("project/" + project.key) {
                         val single = project.workspaces.size == 1
                         Row(
-                            Modifier.fillMaxWidth()
+                            Modifier.navigationRow(this).fillMaxWidth()
                                 .padding(start = 6.dp)
                                 .heightIn(min = 48.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -244,7 +260,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             val angle by
                                 animateFloatAsState(
                                     if (collapsed) -90f else 0f,
-                                    animationSpec = tween(if (LocalMotion.current) 185 else 0),
+                                    animationSpec = if (LocalMotion.current) tween(PaseoMotion.Move) else snap(),
                                     label = "collapse",
                                 )
                             Row(
@@ -272,7 +288,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         Modifier.size(17.dp).rotate(angle),
                                         tint = muted,
                                     )
-                                if (collapsed) Hint("  " + project.count)
+                                val animate = LocalMotion.current
+                                AnimatedVisibility(
+                                    collapsed,
+                                    enter = if (animate) expandHorizontally(tween(PaseoMotion.Move)) +
+                                        fadeIn(tween(PaseoMotion.Fade)) else EnterTransition.None,
+                                    exit = if (animate) shrinkHorizontally(tween(PaseoMotion.Move)) +
+                                        fadeOut(tween(PaseoMotion.Fade)) else ExitTransition.None,
+                                ) { Hint("  " + displayCount(project.count)) }
                             }
                             if (!project.nested && m.tabs.size(project.first.id) > 0) {
                                 TabCount(m.tabs.size(project.first.id), ui("恢复工作区标签")) {
@@ -293,13 +316,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             }
                         }
                     }
-                    if (!collapsed)
+                    val closing = if (collapsed) fades[project.key] else null
+                    if (!collapsed || closing != null)
                         project.workspaces.forEach { section ->
                             val w = section.workspace
                             if (project.nested)
                                 item("workspace/" + w.id) {
                                     Row(
-                                        Modifier.fillMaxWidth()
+                                        Modifier.navigationRow(this, closing).fillMaxWidth()
                                             .padding(start = 14.dp)
                                             .heightIn(min = 36.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -345,7 +369,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             if (w.values("labels").isNotEmpty())
                                 item("labels/" + w.id) {
                                     Row(
-                                        Modifier.horizontalScroll(rememberScrollState())
+                                        Modifier.navigationRow(this, closing).horizontalScroll(rememberScrollState())
                                             .padding(start = 14.dp, bottom = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
@@ -353,24 +377,23 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     }
                                 }
                             items(section.agents, key = { "agent/" + it.id }) { a ->
-                                Row(if (LocalMotion.current) Modifier.animateItem() else Modifier) {
-                                    NavigationSession(
-                                        a,
-                                        a.id == current,
-                                        online,
-                                        a.id in m.cachedIds,
-                                        open = { open(a) },
-                                        more = {
-                                            target = a
-                                            menu = "agent"
-                                        },
-                                    )
-                                }
+                                NavigationSession(
+                                    a,
+                                    a.id == current,
+                                    online,
+                                    a.id in m.cachedIds,
+                                    closing = closing,
+                                    open = { open(a) },
+                                    more = {
+                                        target = a
+                                        menu = "agent"
+                                    },
+                                )
                             }
                             if (section.agents.isEmpty() && online && w.id.isNotBlank())
                                 item("empty/" + w.id) {
                                     Row(
-                                        Modifier.fillMaxWidth()
+                                        Modifier.navigationRow(this, closing).fillMaxWidth()
                                             .clickable { enterWorkspace(w, Page.NewChat) }
                                             .padding(horizontal = 12.dp, vertical = 11.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -438,19 +461,20 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
 }
 
 @Composable
-internal fun NavigationSession(
+internal fun LazyItemScope.NavigationSession(
     a: Json,
     selected: Boolean,
     online: Boolean,
     cached: Boolean,
     open: () -> Unit,
     more: (() -> Unit)? = null,
+    closing: AnimationState<Float, AnimationVector1D>? = null,
 ) {
     val status = navigationStatus(a, online)
     val label = navigationStatusLabel(status, cached)
     val split = LocalWorkspaceLayout.current.split
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.navigationRow(this, closing).fillMaxWidth()
             .clip(com.itos.coui.shape.CouiShape(10.dp))
             .background(if (selected) ink.copy(.075f) else Color.Transparent)
             .clickable(onClick = open)
