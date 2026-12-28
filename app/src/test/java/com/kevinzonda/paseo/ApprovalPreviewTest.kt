@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.chat.ApprovalAnswer
+import com.kevinzonda.paseo.feature.chat.approvalExcerpt
+import com.kevinzonda.paseo.feature.chat.approvalPreview
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

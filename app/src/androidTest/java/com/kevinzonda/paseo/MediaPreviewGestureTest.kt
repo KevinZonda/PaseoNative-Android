@@ -9,6 +9,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.kevinzonda.paseo.feature.media.PdfPageDialog
+import com.kevinzonda.paseo.feature.media.ZoomableImage
+import com.kevinzonda.paseo.feature.media.pdfPageSwipe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

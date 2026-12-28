@@ -3,6 +3,7 @@ package com.kevinzonda.paseo
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorPath
+import com.kevinzonda.paseo.design.I
 import org.junit.Assert.*
 import org.junit.Test
 

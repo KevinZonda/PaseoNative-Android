@@ -1,5 +1,11 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.b64
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.feature.composer.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test

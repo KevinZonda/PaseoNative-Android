@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.kevinzonda.paseo.feature.tools.Diagnostics
 import java.util.Locale
 
 internal enum class AppLanguage(val tag: String) {
@@ -49,8 +50,9 @@ class PaseoApplication : Application() {
         // preference where available. The isolated PDF process can only read its configuration.
         val manager = if (Process.isIsolated()) null else getSystemService(LocaleManager::class.java)
         val preferred = manager?.applicationLocales?.get(0) ?: manager?.systemLocales?.get(0)
-        uiLocale = if (AppLanguage.selection(preferred ?: config.locales[0]) == AppLanguage.Chinese)
-            Locale.CHINA else Locale.ENGLISH
+        val language = AppLanguage.selection(preferred ?: config.locales[0])
+        if (language != AppLanguage.Chinese && catalog == null) catalog = loadUiCatalog()
+        uiLocale = if (language == AppLanguage.Chinese) Locale.CHINA else Locale.ENGLISH
     }
 }
 
@@ -59,8 +61,10 @@ class PaseoApplication : Application() {
 internal var uiLocale: Locale = Locale.CHINA
     private set
 
+private var catalog: UiCatalog? = null
+
 internal fun ui(source: String): String =
-    if (uiLocale == Locale.ENGLISH) englishText(source) else source
+    if (uiLocale == Locale.ENGLISH) catalog?.englishText(source) ?: source else source
 
 // Android's ICU regex engine requires both literal braces to be escaped.
 private val slot = Regex("""\{(\d+)\}""")

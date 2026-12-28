@@ -3,6 +3,8 @@ package com.kevinzonda.paseo
 import android.app.NotificationManager.IMPORTANCE_DEFAULT
 import android.app.NotificationManager.IMPORTANCE_HIGH
 import android.app.NotificationManager.IMPORTANCE_NONE
+import com.kevinzonda.paseo.feature.notifications.NotificationAccess
+import com.kevinzonda.paseo.feature.notifications.notificationAccess
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

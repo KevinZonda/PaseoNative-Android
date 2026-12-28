@@ -11,6 +11,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
+import com.kevinzonda.paseo.navigation.NavigationFilter
+import com.kevinzonda.paseo.navigation.SessionFilters
+import com.kevinzonda.paseo.navigation.WorkspaceLayout
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule

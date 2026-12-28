@@ -1,5 +1,8 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.feature.composer.LiveQueue
+import com.kevinzonda.paseo.feature.composer.LiveQueueEvents
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import okhttp3.Protocol

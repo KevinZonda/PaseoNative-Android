@@ -3,6 +3,11 @@ package com.kevinzonda.paseo
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.storage.Conversation
+import com.kevinzonda.paseo.feature.composer.ComposerAction
+import com.kevinzonda.paseo.feature.files.FileDraft
+import com.kevinzonda.paseo.feature.files.WorkspaceKey
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

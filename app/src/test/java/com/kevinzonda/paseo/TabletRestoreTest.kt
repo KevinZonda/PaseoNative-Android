@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.chat.ToolInspector
+import com.kevinzonda.paseo.navigation.TabletPage
+import com.kevinzonda.paseo.navigation.TabletPaneKind
+import com.kevinzonda.paseo.navigation.TabletPanels
+import com.kevinzonda.paseo.navigation.TabletVisit
 import org.junit.Assert.*
 import org.junit.Test
 

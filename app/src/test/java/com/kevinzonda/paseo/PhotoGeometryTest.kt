@@ -2,6 +2,7 @@ package com.kevinzonda.paseo
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import com.kevinzonda.paseo.feature.composer.*
 import org.junit.Assert.*
 import org.junit.Test
 

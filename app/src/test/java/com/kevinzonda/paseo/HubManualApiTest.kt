@@ -1,5 +1,8 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.*
 import okio.Buffer
 import org.json.JSONArray
 import org.junit.Assert.*

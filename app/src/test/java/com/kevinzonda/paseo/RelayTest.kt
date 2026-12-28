@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.*

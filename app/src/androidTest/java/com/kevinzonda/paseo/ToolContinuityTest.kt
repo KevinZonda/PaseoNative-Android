@@ -7,6 +7,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.obj
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.chat.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

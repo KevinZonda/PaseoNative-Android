@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.*
 import java.time.Instant
 import kotlinx.coroutines.*
 import org.json.JSONArray

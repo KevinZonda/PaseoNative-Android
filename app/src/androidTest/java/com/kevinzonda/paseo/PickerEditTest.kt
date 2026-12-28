@@ -3,6 +3,9 @@ package com.kevinzonda.paseo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.b64
+import com.kevinzonda.paseo.core.network.uuid
+import com.kevinzonda.paseo.feature.composer.*
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*

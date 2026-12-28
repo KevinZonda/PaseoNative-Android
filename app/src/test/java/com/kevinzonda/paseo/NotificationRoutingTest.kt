@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.notifications.*
 import org.junit.Assert.*
 import org.junit.Test
 

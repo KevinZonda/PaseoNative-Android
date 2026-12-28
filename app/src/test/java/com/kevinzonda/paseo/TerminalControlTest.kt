@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.terminal.TerminalControl
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

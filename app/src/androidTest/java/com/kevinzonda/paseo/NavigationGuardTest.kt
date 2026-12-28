@@ -14,8 +14,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.*
+import com.kevinzonda.paseo.core.network.Endpoint
+import com.kevinzonda.paseo.core.network.Host
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.uuid
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.feature.chat.ChildDirectory
+import com.kevinzonda.paseo.navigation.LocalSessionFilter
+import com.kevinzonda.paseo.navigation.NavigationFilter
+import com.kevinzonda.paseo.navigation.NavigationHeading
+import com.kevinzonda.paseo.navigation.NavigationPanel
 import org.junit.After
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
@@ -75,7 +86,7 @@ class NavigationGuardTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val model = compose.runOnIdle {
             PaseoModel(app).apply {
-                page = Page.Chat
+                navigate(Page.Chat)
                 agentId = "parent"
                 uploading = true
             }
@@ -107,7 +118,7 @@ class NavigationGuardTest {
         val model = compose.runOnIdle {
             PaseoModel(app).apply {
                 tabs.attach(host.uid)
-                page = Page.Chat
+                navigate(Page.Chat)
                 agentId = "uploading"
                 workspaceId = "work"
                 uploading = true

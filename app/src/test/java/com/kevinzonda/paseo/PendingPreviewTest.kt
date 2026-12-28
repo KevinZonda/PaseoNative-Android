@@ -2,6 +2,11 @@ package com.kevinzonda.paseo
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.composer.PendingFile
+import com.kevinzonda.paseo.feature.composer.PendingPreview
+import com.kevinzonda.paseo.feature.composer.previewKind
+import com.kevinzonda.paseo.feature.media.RichZoom
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

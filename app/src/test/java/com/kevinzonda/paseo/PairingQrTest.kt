@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.b64
+import com.kevinzonda.paseo.feature.host.PairingQr
+import com.kevinzonda.paseo.feature.host.pairingQr
+import com.kevinzonda.paseo.feature.host.qrPhotoSize
 import java.net.URLEncoder
 import java.util.Base64
 import org.junit.Assert.*

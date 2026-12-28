@@ -15,6 +15,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.chat.ChatViewport
+import com.kevinzonda.paseo.feature.chat.JumpToLatestButton
+import com.kevinzonda.paseo.feature.composer.ComposerSurface
+import com.kevinzonda.paseo.feature.composer.rememberComposerInput
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.*

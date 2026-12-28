@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import com.kevinzonda.paseo.feature.media.RichImageFile
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.UUID

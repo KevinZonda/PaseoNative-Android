@@ -3,6 +3,9 @@ package com.kevinzonda.paseo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.VectorPath
+import com.kevinzonda.paseo.design.accent
+import com.kevinzonda.paseo.design.paseoColors
+import com.kevinzonda.paseo.feature.provider.providerVector
 import org.junit.Assert.*
 import org.junit.Test
 

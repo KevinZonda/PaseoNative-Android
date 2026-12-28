@@ -9,6 +9,10 @@ import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.kevinzonda.paseo.core.network.b64
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.host.PairingQr
+import com.kevinzonda.paseo.feature.host.readPairingPhoto
 import java.io.File
 import java.util.Base64
 import org.junit.Assert.assertEquals

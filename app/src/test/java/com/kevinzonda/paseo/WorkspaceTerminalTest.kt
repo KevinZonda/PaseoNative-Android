@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue

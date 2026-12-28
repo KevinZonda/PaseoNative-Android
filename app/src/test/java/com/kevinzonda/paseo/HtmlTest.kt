@@ -1,10 +1,17 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.htmlFileChanged
+import com.kevinzonda.paseo.core.protocol.observeHtmlFile
+import com.kevinzonda.paseo.feature.files.FILE_PREVIEW_LIMIT
+import com.kevinzonda.paseo.feature.files.htmlFits
+import com.kevinzonda.paseo.feature.files.isHtmlDocument
+import com.kevinzonda.paseo.feature.media.*
+import java.io.File
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
 
 class HtmlTest {
     @Test fun detectDocumentsWithoutChangingLinkConsentOrLineTargets() {

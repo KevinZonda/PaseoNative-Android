@@ -1,5 +1,8 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.terminal.TerminalSlot
+import com.kevinzonda.paseo.feature.terminal.handleTerminalExit
 import org.junit.Assert.*
 import org.junit.Test
 

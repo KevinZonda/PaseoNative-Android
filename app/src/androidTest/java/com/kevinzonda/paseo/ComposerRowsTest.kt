@@ -17,6 +17,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.chat.ChatSurface
+import com.kevinzonda.paseo.feature.chat.ChatViewport
+import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.feature.chat.chatEntries
+import com.kevinzonda.paseo.feature.composer.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame

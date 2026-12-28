@@ -1,6 +1,10 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.ui.unit.IntRect
+import com.kevinzonda.paseo.navigation.WorkspaceHinge
+import com.kevinzonda.paseo.navigation.fileWidth
+import com.kevinzonda.paseo.navigation.workspaceLayout
+import com.kevinzonda.paseo.navigation.workspaceRegion
 import org.junit.Assert.*
 import org.junit.Test
 

@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.canRestoreChat
+import com.kevinzonda.paseo.core.protocol.sameDeleteTarget
+import com.kevinzonda.paseo.core.protocol.workspaceAllows
+import com.kevinzonda.paseo.feature.provider.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

@@ -16,6 +16,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.storage.Storage
+import com.kevinzonda.paseo.feature.chat.LocalBeforeTurnReflow
+import com.kevinzonda.paseo.feature.chat.rememberStreamFade
+import com.kevinzonda.paseo.feature.media.LocalTranscriptMarkdown
+import com.kevinzonda.paseo.feature.media.RichMarkdown
+import com.kevinzonda.paseo.feature.media.TranscriptMarkdownCache
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

@@ -5,6 +5,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.uuid
+import com.kevinzonda.paseo.feature.composer.*
+import com.kevinzonda.paseo.navigation.WorkspaceWindow
 import org.junit.*
 
 class NewChatScreenTest {

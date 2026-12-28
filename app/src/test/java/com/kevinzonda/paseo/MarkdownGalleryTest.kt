@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.media.ImageTile
+import com.kevinzonda.paseo.feature.media.RichMarkdownParser
+import com.kevinzonda.paseo.feature.media.markdownImagePages
+import com.kevinzonda.paseo.feature.media.resolveRichTarget
 import org.junit.Assert.*
 import org.junit.Test
 

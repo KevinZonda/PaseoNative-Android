@@ -14,6 +14,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.design.FloatingAction
+import com.kevinzonda.paseo.design.FloatingVisibility
+import com.kevinzonda.paseo.design.I
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.files.DownloadStatus
+import com.kevinzonda.paseo.feature.files.FileDownload
+import com.kevinzonda.paseo.feature.media.MediaPreviewHeader
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import org.junit.After

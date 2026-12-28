@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.feature.chat.TimelineMatches
 import org.junit.Assert.*
 import org.junit.Test
 

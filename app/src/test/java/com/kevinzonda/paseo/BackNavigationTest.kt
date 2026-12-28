@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.navigation.BackMotion
+import com.kevinzonda.paseo.navigation.pageStack
 import org.junit.Assert.*
 import org.junit.Test
 

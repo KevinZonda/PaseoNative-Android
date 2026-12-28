@@ -7,6 +7,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.theme.CouiTheme
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.feature.chat.Chat
+import com.kevinzonda.paseo.navigation.*
+import com.kevinzonda.paseo.ui.PanelSide
+import com.kevinzonda.paseo.ui.SidePanel
+import com.kevinzonda.paseo.ui.SidePanelState
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

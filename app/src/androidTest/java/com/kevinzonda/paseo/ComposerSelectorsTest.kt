@@ -8,6 +8,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.composer.ComposerModel
+import com.kevinzonda.paseo.feature.composer.ComposerSelectors
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule

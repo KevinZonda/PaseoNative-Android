@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.workspace.PlacementPages
 import org.junit.Assert.*
 import org.junit.Test
 

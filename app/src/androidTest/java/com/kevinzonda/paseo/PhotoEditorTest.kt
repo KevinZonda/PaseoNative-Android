@@ -1,10 +1,10 @@
 package com.kevinzonda.paseo
 
 import android.content.ContentValues
-import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.provider.MediaStore
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,6 +12,11 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.b64
+import com.kevinzonda.paseo.core.network.bytes64
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.uuid
+import com.kevinzonda.paseo.feature.composer.*
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.After

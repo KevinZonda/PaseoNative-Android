@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.feature.chat.*
 import org.junit.Assert.*
 import org.junit.Test
 

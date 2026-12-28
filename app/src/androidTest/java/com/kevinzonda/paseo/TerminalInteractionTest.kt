@@ -6,6 +6,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.TerminalCapturePage
+import com.kevinzonda.paseo.feature.terminal.TerminalCaptureText
+import com.kevinzonda.paseo.feature.terminal.TerminalChoices
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

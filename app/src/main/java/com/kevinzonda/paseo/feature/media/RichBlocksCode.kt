@@ -1,0 +1,183 @@
+package com.kevinzonda.paseo.feature.media
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.*
+import com.kevinzonda.paseo.design.*
+import com.kevinzonda.paseo.displayCount
+import com.kevinzonda.paseo.feature.chat.TranscriptSelection
+import com.kevinzonda.paseo.ui
+import com.kevinzonda.paseo.ui.keepPanelStill
+import kotlinx.coroutines.*
+
+private const val CODE_PREVIEW = 14
+private const val CODE_INLINE = 60
+
+@Composable
+internal fun RichCodeBlock(
+    code: String,
+    language: String,
+    streaming: Boolean,
+    fontSize: Float = 16f,
+    title: String? = null,
+    initialWrap: Boolean = false,
+    error: Boolean = false,
+    copyPending: Boolean = streaming,
+    inlinePreview: (@Composable () -> Unit)? = null,
+) {
+    val id = remember(language) { blockLanguage(language) }
+    val diff = id == "diff" || id == "patch" || id == "udiff" || id == "diffs"
+    val dark = LocalDark.current
+    val copy = rememberBlockCopy(code)
+    val canCopy = remember(code, copyPending) { !copyPending && code.isNotBlank() }
+    var wrap by rememberSaveable { mutableStateOf(initialWrap) }
+    var numbers by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val preview = remember(code) { BlockLines(code, CODE_INLINE, splitLong = true) }
+    val size = (fontSize * .86f).coerceIn(11f, 24f)
+    val highlighted by
+        produceState<AnnotatedString?>(null, code, id, dark, streaming) {
+            value = null
+            if (id.isEmpty() || code.length > 16384 || syntaxForBlock(id) == null) return@produceState
+            // Coalesce streaming updates. Render raw source immediately, even while the worker is
+            // busy.
+            delay(if (streaming) 210 else 40)
+            value =
+                withContext(blockWorkers) {
+                    buildAnnotatedString {
+                        append(code)
+                        for (span in blockHighlights(code, id, dark)) {
+                            addStyle(
+                                SpanStyle(color = Color(span.rgb or 0xff000000.toInt())),
+                                span.location.start,
+                                span.location.end,
+                            )
+                        }
+                    }
+                }
+        }
+    BlockPanel(
+        title ?: id.ifBlank { ui("代码") },
+        actions = { full ->
+            if (full || inlinePreview == null) {
+                BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
+                BlockButton(BlockGlyph.Wrap, wrap) { wrap = !wrap }
+            }
+            BlockButton(BlockGlyph.Copy, enabled = canCopy) { copy(BlockCopyFormat.Markdown) }
+        },
+    ) { full, open ->
+        if (!full && inlinePreview != null) {
+            inlinePreview()
+            return@BlockPanel
+        }
+        val lines =
+            if (full && preview.more) {
+                val all by
+                    produceState(preview, code) {
+                        value = withContext(blockWorkers) { BlockLines(code, splitLong = true) }
+                    }
+                all
+            } else preview
+        val shown = if (expanded || full) lines.count else minOf(CODE_PREVIEW, lines.count)
+        // One stable range across recycled lazy rows. Cap very wide text to Android Layout's safe
+        // size.
+        val wide = lines.widest
+        val digits = lines.count.toString().length
+        val width =
+            with(LocalDensity.current) {
+                (size * (wide + if (numbers) digits + 2 else 0) * .63f)
+                    .sp
+                    .toDp()
+                    .coerceAtMost(1400.dp) + 28.dp
+            }
+        val style =
+            TextStyle(
+                color = if (error) palette.error else ink,
+                fontFamily = FontFamily.Monospace,
+                fontSize = size.sp,
+                lineHeight = (size * 1.55f).sp,
+                textDirection = TextDirection.Ltr,
+            )
+        val source = highlighted?.takeIf { it.text == lines.source }
+        @Composable
+        fun Line(index: Int) {
+            val raw = remember(lines, index) { lines.text(index) }
+            val text =
+                remember(lines, index, source) {
+                    val start = lines.start(index)
+                    source?.subSequence(start, start + raw.length) ?: AnnotatedString(raw)
+                }
+            val color =
+                when (if (diff) diffLine(raw) else DiffLine.Body) {
+                    DiffLine.Insert -> if (dark) Color(0xff8de3b7) else Color(0xff10643c)
+                    DiffLine.Delete -> if (dark) Color(0xffffaaa2) else Color(0xffab3031)
+                    DiffLine.Meta -> if (dark) Color(0xff99c8ff) else Color(0xff305792)
+                    DiffLine.Body -> Color.Unspecified
+                }
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (color.isSpecified) Modifier.background(color.copy(alpha = .105f))
+                        else Modifier
+                    )
+                    .padding(horizontal = 12.dp)
+            ) {
+                if (numbers)
+                    BasicText(
+                        (lines.lineNumber(index)?.toString() ?: "").padStart(digits) + "  ",
+                        Modifier.clearAndSetSemantics {},
+                        style.copy(color = muted),
+                    )
+                BasicText(
+                    text,
+                    Modifier.weight(1f),
+                    if (color.isSpecified) style.copy(color = color) else style,
+                )
+            }
+        }
+        val scroll = rememberScrollState()
+        BoxWithConstraints(
+            if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()
+        ) {
+            val viewport = maxWidth
+            val layout =
+                if (wrap) Modifier.fillMaxWidth()
+                else Modifier.keepPanelStill().horizontalScroll(scroll).width(maxOf(viewport, width))
+            TranscriptSelection {
+                if (full) {
+                    LazyColumn(
+                        layout.fillMaxHeight(),
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                    ) {
+                        items(shown) { Line(it) }
+                    }
+                } else
+                    Column(layout.padding(vertical = 10.dp)) {
+                        repeat(shown) { Line(it) }
+                    }
+            }
+        }
+        if (!full && (lines.count > CODE_PREVIEW || lines.more)) {
+            BlockFooter(
+                when {
+                    lines.more -> if (title == null) ui("全屏查看完整代码") else ui("全屏阅读")
+                    expanded -> if (title == null) ui("收起代码") else ui("收起")
+                    else -> ui("展开全部 {0} 行", displayCount(lines.count))
+                }
+            ) {
+                if (lines.more) open() else expanded = !expanded
+            }
+        }
+    }
+}

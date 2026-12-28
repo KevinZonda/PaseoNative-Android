@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.feature.chat.Timeline
+import com.kevinzonda.paseo.feature.chat.streamRows
+import com.kevinzonda.paseo.feature.media.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue

@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.ui.unit.IntSize
+import com.kevinzonda.paseo.feature.media.previewDecodeSize
 import org.junit.Assert.*
 import org.junit.Test
 

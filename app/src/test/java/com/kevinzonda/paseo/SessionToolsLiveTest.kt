@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.TrackAccess
+import com.kevinzonda.paseo.core.protocol.importProviders
+import com.kevinzonda.paseo.core.protocol.recentSessionFields
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue

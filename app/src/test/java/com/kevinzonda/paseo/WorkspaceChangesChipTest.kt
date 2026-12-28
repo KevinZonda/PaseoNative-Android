@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.feature.files.ExplorerChanges
+import com.kevinzonda.paseo.feature.git.WorkspaceChangeSummary
+import com.kevinzonda.paseo.feature.git.changeSummary
+import com.kevinzonda.paseo.feature.git.workspaceLineSummary
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

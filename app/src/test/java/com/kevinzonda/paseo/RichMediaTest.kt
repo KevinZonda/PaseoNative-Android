@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.files.FILE_PREVIEW_LIMIT
+import com.kevinzonda.paseo.feature.media.*
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test

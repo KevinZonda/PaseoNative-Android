@@ -16,6 +16,12 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.green
+import com.kevinzonda.paseo.feature.composer.AttachmentGrid
+import com.kevinzonda.paseo.feature.composer.GalleryAccess
+import com.kevinzonda.paseo.feature.composer.GalleryItem
+import com.kevinzonda.paseo.feature.composer.localGalleryLoader
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule

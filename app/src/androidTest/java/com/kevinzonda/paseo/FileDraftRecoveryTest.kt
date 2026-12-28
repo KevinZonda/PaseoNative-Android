@@ -15,6 +15,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.writeRequest
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.files.*
+import com.kevinzonda.paseo.feature.media.BLOCK_CLIP_LIMIT
+import com.kevinzonda.paseo.ui.PanelSide
+import com.kevinzonda.paseo.ui.SidePanel
+import com.kevinzonda.paseo.ui.SidePanelState
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule

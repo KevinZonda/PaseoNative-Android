@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Endpoint
+import com.kevinzonda.paseo.core.network.Host
+import com.kevinzonda.paseo.feature.host.ConnectionPhase
+import com.kevinzonda.paseo.feature.host.HostSession
+import com.kevinzonda.paseo.feature.host.phaseAt
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

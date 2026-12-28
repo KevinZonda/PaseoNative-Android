@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.design.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule

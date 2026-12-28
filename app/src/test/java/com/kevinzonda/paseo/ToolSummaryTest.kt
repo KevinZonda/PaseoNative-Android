@@ -1,5 +1,11 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.obj
+import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.feature.chat.toolDetails
+import com.kevinzonda.paseo.feature.chat.toolStatus
+import com.kevinzonda.paseo.feature.chat.toolSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

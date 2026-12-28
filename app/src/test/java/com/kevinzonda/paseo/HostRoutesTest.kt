@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.feature.host.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -12,6 +14,28 @@ class HostRoutesTest {
     private val host = Host("uid", "Desk", direct, "private", "public")
 
     private fun info(name: Any?) = json("serverId" to "desk", "hostname" to name)
+
+    @Test fun displayChangesNeverMaskAChangedRouteOrCredential() {
+        val linked = host.withRoute(relay)
+        val renamed = linked.copy(alias = "Studio", hostname = "Work")
+        assertTrue(linked.sameConnection(renamed))
+        assertFalse(linked.sameSettings(renamed))
+        assertTrue(linked.sameSettings(linked.copy(hostname = "Work")))
+        for (changed in listOf(
+            renamed.copy(uid = "other"),
+            renamed.copy(privateKey = "another-key"),
+            renamed.copy(publicKey = "another-key"),
+            renamed.copy(daemonKey = "another-key"),
+            renamed.copy(endpoint = relay.copy(id = "another-host")),
+            renamed.copy(endpoint = relay.copy(invite = "ticket")),
+            renamed.copy(endpoint = relay.copy(password = "new")),
+            renamed.copy(alternatives = listOf(direct.copy(password = "new"))),
+            renamed.withRoute(direct),
+        )) {
+            assertFalse(linked.sameConnection(changed))
+            assertFalse(linked.sameSettings(changed.copy(alias = linked.alias)))
+        }
+    }
 
     @Test fun automaticNamesFollowTheMachineAndSurviveOfflineAndRouteChanges() {
         val paired = Host.create("  ", relay)

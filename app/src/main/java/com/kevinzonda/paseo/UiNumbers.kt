@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Json
 import java.text.NumberFormat
 import java.util.Locale
 

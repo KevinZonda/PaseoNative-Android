@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.navigation.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

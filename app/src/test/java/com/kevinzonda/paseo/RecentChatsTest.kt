@@ -1,5 +1,12 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.storage.Conversation
+import com.kevinzonda.paseo.core.storage.ReadingSpot
+import com.kevinzonda.paseo.core.storage.RecentChats
+import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.feature.chat.Timeline
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

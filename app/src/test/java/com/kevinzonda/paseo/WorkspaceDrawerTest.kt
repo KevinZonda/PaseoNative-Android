@@ -1,5 +1,11 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.findWorkspaceFiles
+import com.kevinzonda.paseo.feature.files.*
+import com.kevinzonda.paseo.feature.git.changeSummary
+import com.kevinzonda.paseo.ui.PanelSide
+import com.kevinzonda.paseo.ui.panelDestination
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.junit.Assert.*

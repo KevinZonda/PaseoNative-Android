@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.preference.ChatDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

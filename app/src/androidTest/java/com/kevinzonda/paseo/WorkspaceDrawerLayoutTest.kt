@@ -11,6 +11,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.design.LocalGlassLevel
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.SearchField
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.feature.files.ExplorerPosition
+import com.kevinzonda.paseo.feature.files.TreeRow
+import com.kevinzonda.paseo.navigation.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule

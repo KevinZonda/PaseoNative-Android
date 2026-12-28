@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.feature.files.ExplorerHistory
+import com.kevinzonda.paseo.feature.files.WorkspaceKey
+import com.kevinzonda.paseo.feature.git.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

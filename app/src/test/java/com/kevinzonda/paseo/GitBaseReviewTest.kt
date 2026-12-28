@@ -1,5 +1,13 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.values
+import com.kevinzonda.paseo.feature.chat.sameBaseCheckout
+import com.kevinzonda.paseo.feature.chat.validBaseChange
+import com.kevinzonda.paseo.feature.files.ExplorerHistory
+import com.kevinzonda.paseo.feature.files.WorkspaceKey
+import com.kevinzonda.paseo.feature.git.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

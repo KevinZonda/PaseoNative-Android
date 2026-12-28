@@ -6,11 +6,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.viewinterop.AndroidView
+import com.kevinzonda.paseo.feature.files.HTML_ADDRESS
+import com.kevinzonda.paseo.feature.files.htmlWebView
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 
 class HtmlPreviewTest {
     @get:Rule val compose = createComposeRule()

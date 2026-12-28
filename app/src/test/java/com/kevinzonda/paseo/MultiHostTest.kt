@@ -1,9 +1,18 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.feature.host.HostSession
+import com.kevinzonda.paseo.feature.host.foregroundAgents
+import com.kevinzonda.paseo.feature.host.startupHosts
+import com.kevinzonda.paseo.feature.host.withServerInfo
+import com.kevinzonda.paseo.feature.notifications.AlertRoute
+import com.kevinzonda.paseo.feature.notifications.AttentionFocus
+import com.kevinzonda.paseo.feature.workspace.TabBook
+import com.kevinzonda.paseo.navigation.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -218,6 +227,51 @@ class MultiHostTest {
             assertFalse(live.canReuseLoop(live.host, explicit = true))
             Socket(live)
             assertTrue(live.canReuseLoop(live.host, explicit = true))
+        } finally {
+            live.stop()
+        }
+    }
+
+    @Test fun labelEditsReuseTheSocketAndPreserveTheReportedName() {
+        val live = session("first")
+        val active = Socket(live)
+        live.loop = Job()
+        live.host = active.client.host
+        try {
+            val info = json("status" to "server_info", "serverId" to "first", "hostname" to "Studio")
+            val renamed = live.host.copy(alias = "Desk")
+            active.receive("status", info)
+            live.host = live.host.withServerInfo(info)
+            assertTrue(live.canReuseLoop(renamed, explicit = true))
+            live.applyAlias(renamed)
+            assertSame(active.client, live.daemon)
+            assertEquals("Desk", active.client.host.name)
+            assertEquals(live.host, active.client.host)
+            live.applyAlias(live.host.copy(alias = ""))
+            assertEquals("Studio", active.client.host.name)
+            assertEquals(live.host, active.client.host)
+            val edited = live.host.copy(endpoint = live.host.endpoint.copy(password = "new"))
+            assertFalse(live.canReuseLoop(edited, explicit = true))
+            assertThrows(IllegalArgumentException::class.java) { live.applyAlias(edited) }
+        } finally {
+            live.stop()
+        }
+    }
+
+    @Test fun liveHostnameUpdatesDoNotInvalidateATrialOrOverrideItsVerifiedName() {
+        val live = session("first")
+        live.host = Socket(live).client.host
+        val original = live.host
+        val trial = live.testRoute(original.copy(endpoint = original.endpoint.copy(url = "ws://localhost:2")))
+        val attempted = Socket(trial)
+        try {
+            live.host = original.copy(hostname = "Latest")
+            assertTrue(live.acceptsCandidate(trial, original))
+            assertEquals("Latest", attempted.client.updateLabels(cachedHostname = live.host.hostname).hostname)
+            attempted.receive("status", json("status" to "server_info", "serverId" to "first", "hostname" to "New"))
+            assertEquals("New", attempted.client.updateLabels(cachedHostname = live.host.hostname).hostname)
+            live.host = live.host.copy(endpoint = live.host.endpoint.copy(password = "new"))
+            assertFalse(live.acceptsCandidate(trial, original))
         } finally {
             live.stop()
         }

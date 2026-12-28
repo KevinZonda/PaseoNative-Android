@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.composer.safeAttachmentName
+import com.kevinzonda.paseo.feature.files.stageDocument
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel

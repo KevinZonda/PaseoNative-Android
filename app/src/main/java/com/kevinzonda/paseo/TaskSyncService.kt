@@ -6,6 +6,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.kevinzonda.paseo.feature.tools.Diagnostics
+import com.kevinzonda.paseo.feature.tools.LogStep
 
 internal const val SYNC_CHANNEL = "progress"
 private const val SYNC_ID = 105

@@ -1,5 +1,13 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.obj
+import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.*
+import com.kevinzonda.paseo.feature.terminal.canWriteTerminal
+import com.kevinzonda.paseo.feature.terminal.terminalDirectory
+import com.kevinzonda.paseo.feature.terminal.terminalRestoreOptions
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

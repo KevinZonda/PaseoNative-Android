@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.ui.text.style.TextAlign
+import com.kevinzonda.paseo.feature.media.*
 import dev.snipme.highlights.model.SyntaxLanguage
 import org.junit.Assert.*
 import org.junit.Test

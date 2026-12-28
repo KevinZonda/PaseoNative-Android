@@ -10,6 +10,14 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.design.tactile
+import com.kevinzonda.paseo.feature.composer.AttachmentGrid
+import com.kevinzonda.paseo.feature.composer.GalleryAccess
+import com.kevinzonda.paseo.feature.composer.GalleryItem
+import com.kevinzonda.paseo.feature.composer.localGalleryLoader
+import com.kevinzonda.paseo.feature.media.MediaPreviewHeader
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule

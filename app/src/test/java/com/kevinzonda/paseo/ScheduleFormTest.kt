@@ -1,8 +1,13 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.obj
+import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.feature.tools.*
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
-import org.json.JSONArray
 
 class ScheduleFormTest {
     private val agent = "84e2d6c3-d46a-457b-8579-b9ce497cf7e9"

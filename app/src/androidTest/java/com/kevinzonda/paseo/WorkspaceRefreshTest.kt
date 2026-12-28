@@ -3,6 +3,13 @@ package com.kevinzonda.paseo
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.kevinzonda.paseo.core.network.Endpoint
+import com.kevinzonda.paseo.core.network.Host
+import com.kevinzonda.paseo.core.network.uuid
+import com.kevinzonda.paseo.design.PaseoSheet
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.design.workspaceRefreshAction
+import com.kevinzonda.paseo.feature.host.HostSession
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule

@@ -1,5 +1,13 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.AccessChange
+import com.kevinzonda.paseo.core.protocol.AccessGrant
+import com.kevinzonda.paseo.core.protocol.AccessOperation
+import com.kevinzonda.paseo.core.protocol.hostAccess
+import com.kevinzonda.paseo.feature.host.DeviceInvite
+import com.kevinzonda.paseo.feature.host.inviteAddress
+import com.kevinzonda.paseo.feature.host.offeredInviteAddress
 import java.time.Instant
 import org.json.JSONArray
 import org.junit.Assert.*

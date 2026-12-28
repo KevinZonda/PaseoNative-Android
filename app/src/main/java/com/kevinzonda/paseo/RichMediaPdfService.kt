@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.Bitmap
-import androidx.core.graphics.createBitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.Handler
@@ -19,6 +18,8 @@ import android.os.ParcelFileDescriptor
 import android.os.RemoteException
 import android.system.Os
 import android.system.OsConstants
+import androidx.core.graphics.createBitmap
+import com.kevinzonda.paseo.core.network.obj
 import java.io.IOException
 import java.util.UUID
 import kotlin.math.min

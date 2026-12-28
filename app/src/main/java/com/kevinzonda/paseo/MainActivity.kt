@@ -28,6 +28,19 @@ import androidx.compose.ui.unit.*
 import androidx.core.view.WindowCompat
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.theme.CouiTheme
+import com.kevinzonda.paseo.design.*
+import com.kevinzonda.paseo.feature.chat.Chat
+import com.kevinzonda.paseo.feature.chat.Search
+import com.kevinzonda.paseo.feature.composer.NewChat
+import com.kevinzonda.paseo.feature.files.DownloadStatus
+import com.kevinzonda.paseo.feature.files.FilesScreen
+import com.kevinzonda.paseo.feature.git.GitScreen
+import com.kevinzonda.paseo.feature.host.PairingLinkHost
+import com.kevinzonda.paseo.feature.media.RichLinkHost
+import com.kevinzonda.paseo.feature.terminal.TerminalScreen
+import com.kevinzonda.paseo.feature.tools.*
+import com.kevinzonda.paseo.navigation.*
+import com.kevinzonda.paseo.ui.Notice
 import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {

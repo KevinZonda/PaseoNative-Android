@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.files.FileReadingPositions
+import com.kevinzonda.paseo.feature.files.PanelPosition
+import com.kevinzonda.paseo.feature.files.WorkspaceKey
+import com.kevinzonda.paseo.feature.files.rowForOffset
+import com.kevinzonda.paseo.feature.media.*
 import org.junit.Assert.*
 import org.junit.Test
 

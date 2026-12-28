@@ -1,5 +1,13 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.storage.Conversation
+import com.kevinzonda.paseo.feature.host.HostSession
+import com.kevinzonda.paseo.feature.provider.providerVector
+import com.kevinzonda.paseo.feature.workspace.TabBook
+import com.kevinzonda.paseo.feature.workspace.TabKind
+import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
+import com.kevinzonda.paseo.navigation.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

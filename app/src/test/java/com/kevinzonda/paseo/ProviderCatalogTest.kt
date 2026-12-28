@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.design.I
+import com.kevinzonda.paseo.feature.composer.ComposerModel
+import com.kevinzonda.paseo.feature.provider.ProviderCatalog
 import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test

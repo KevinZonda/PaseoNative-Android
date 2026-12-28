@@ -1,4 +1,5 @@
 import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     id("com.android.application")
@@ -45,6 +46,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets.getByName("test").resources.srcDir("src/main/res")
     buildFeatures { compose = true; buildConfig = true }
     packaging.resources.excludes += setOf("META-INF/versions/9/OSGI-INF/MANIFEST.MF","META-INF/INDEX.LIST")
 }
@@ -87,4 +89,40 @@ tasks.withType<Test>().configureEach {
     inputs.property("demoScenes", providers.environmentVariable("PN_DEMO").orElse(""))
     inputs.property("liveRelay", providers.environmentVariable("PN_RELAY").orElse(""))
     outputs.upToDateWhen { System.getenv("PN_FIXTURE") != "1" && System.getenv("PN_RELAY") != "1" }
+}
+
+// Keep the legacy ui("…") lookup independent of XML order. Static resource references
+// allow the Android resource shrinker to follow the same index as the runtime.
+abstract class GenerateUiCatalog : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val strings: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val parser = DocumentBuilderFactory.newInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        }.newDocumentBuilder()
+        val nodes = parser.parse(strings.get().asFile).getElementsByTagName("string")
+        val file = output.file("values/ui_catalog.xml").get().asFile
+        file.parentFile.mkdirs()
+        file.bufferedWriter().use { writer ->
+            writer.appendLine("""<resources><string-array name="ui_catalog" translatable="false">""")
+            for (i in 0 until nodes.length) {
+                val name = nodes.item(i).attributes.getNamedItem("name").nodeValue
+                if (name.startsWith("ui_")) writer.appendLine("    <item>@string/$name</item>")
+            }
+            writer.appendLine("</string-array></resources>")
+        }
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val index = tasks.register<GenerateUiCatalog>("generate${variant.name.replaceFirstChar { it.uppercase() }}UiCatalog") {
+        strings.set(layout.projectDirectory.file("src/main/res/values/strings.xml"))
+    }
+    variant.sources.res?.addGeneratedSourceDirectory(index, GenerateUiCatalog::output)
 }

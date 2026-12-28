@@ -1,5 +1,10 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.downloadSize
+import com.kevinzonda.paseo.feature.media.LinkAction
+import com.kevinzonda.paseo.feature.media.linkAction
+import com.kevinzonda.paseo.feature.media.resolveRichTarget
 import org.junit.Assert.*
 import org.junit.Test
 

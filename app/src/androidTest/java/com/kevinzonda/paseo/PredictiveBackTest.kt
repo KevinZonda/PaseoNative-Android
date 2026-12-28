@@ -16,6 +16,11 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.design.Form
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.host.setting
+import com.kevinzonda.paseo.feature.tools.Diagnostics
+import com.kevinzonda.paseo.navigation.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test

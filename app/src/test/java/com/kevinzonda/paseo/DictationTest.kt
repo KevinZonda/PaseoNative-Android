@@ -3,6 +3,14 @@ package com.kevinzonda.paseo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
+import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.bytes64
+import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.feature.composer.DictationEvents
+import com.kevinzonda.paseo.feature.composer.DictationTake
+import com.kevinzonda.paseo.feature.composer.allowsDictation
+import com.kevinzonda.paseo.feature.composer.insertDictation
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow

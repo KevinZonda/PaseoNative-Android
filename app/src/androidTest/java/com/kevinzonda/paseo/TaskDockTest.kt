@@ -14,6 +14,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.navigation.TaskDockButton
+import com.kevinzonda.paseo.navigation.TaskDockRow
+import com.kevinzonda.paseo.navigation.TaskDockSlot
 import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.*

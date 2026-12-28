@@ -1,5 +1,8 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.feature.media.mediaClock
+import com.kevinzonda.paseo.feature.media.mediaSeek
+import com.kevinzonda.paseo.feature.media.mediaSkip
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

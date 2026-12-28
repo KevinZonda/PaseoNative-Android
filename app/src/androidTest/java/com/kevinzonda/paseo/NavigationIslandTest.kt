@@ -10,11 +10,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.kevinzonda.paseo.design.I
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.navigation.IslandAction
+import com.kevinzonda.paseo.navigation.NavigationIsland
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import kotlin.math.abs
 
 class NavigationIslandTest {
     @get:Rule val compose = createComposeRule()

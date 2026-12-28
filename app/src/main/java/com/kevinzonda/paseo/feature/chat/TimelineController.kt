@@ -1,0 +1,290 @@
+package com.kevinzonda.paseo.feature.chat
+
+import androidx.compose.runtime.*
+import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.TimelinePage
+import com.kevinzonda.paseo.core.protocol.subscribeTimeline
+import com.kevinzonda.paseo.core.protocol.timelinePage
+import com.kevinzonda.paseo.core.storage.CacheCoordinator
+import com.kevinzonda.paseo.core.storage.Conversation
+import com.kevinzonda.paseo.core.storage.ReadingSpot
+import com.kevinzonda.paseo.id
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
+
+internal class TimelineController(private val model: PaseoModel, private val cache: CacheCoordinator) {
+    var entries by mutableStateOf(listOf<Entry>())
+    var older by mutableStateOf(false)
+    var loading by mutableStateOf(false)
+    var paging by mutableStateOf(false)
+    private var selection: Job? = null
+    private var timeline = Timeline()
+    internal var timelineEpoch by mutableStateOf("")
+    internal var timelineRevision by mutableIntStateOf(0)
+    internal val timelineBefore get() = timeline.cursor?.optLong("seq")
+    private var subscription: String? = null
+    private var publishJob: Job? = null
+    private var pendingHistory: Job? = null
+    var openedKey: Conversation? = null
+        private set
+    var messageTime by mutableLongStateOf(0L)
+        private set
+    internal var restoreSpot by mutableStateOf<ReadingSpot?>(null)
+    private var lastSpot: ReadingSpot? = null
+
+    fun flush() {
+        if (pendingHistory != null) saveHistory()
+    }
+
+    fun resetCache() {
+        pendingHistory?.cancel()
+        pendingHistory = null
+        messageTime = 0
+    }
+
+    fun clear() {
+        // A stream delta can be waiting for the next render batch.
+        if (pendingHistory != null || publishJob?.isActive == true) saveHistory()
+        openedKey = null
+        messageTime = 0
+        lastSpot = null
+        restoreSpot = null
+        selection?.cancel()
+        publishJob?.cancel()
+        entries = emptyList()
+        older = false
+        loading = false
+        paging = false
+        timeline = Timeline()
+        timelineEpoch = ""
+    }
+
+    fun disconnected() {
+        flush()
+        subscription = null
+    }
+
+    fun detach() {
+        model.daemon?.release(subscription)
+        subscription = null
+    }
+
+    fun release() { model.act { subscribe("") } }
+
+    private fun saveHistory() {
+        pendingHistory?.cancel()
+        pendingHistory = null
+        val key = openedKey ?: return
+        val history = model.sentDocuments.cached(timeline.history() ?: return)
+        if (model.active?.uid != key.host || model.agent?.id != key.agent || model.workspaceId != key.workspace) return
+        messageTime = history.savedAt
+        cache.storeHistory(key, history, lastSpot)
+    }
+
+    fun scheduleSave() {
+        if (pendingHistory != null) return
+        pendingHistory = model.scope.launch {
+            delay(700)
+            pendingHistory = null
+            saveHistory()
+        }
+    }
+
+    internal fun readingSpot(id: String) = lastSpot.takeIf { openedKey?.agent == id }
+
+    internal fun savePosition(id: String, spot: ReadingSpot?) {
+        val key = openedKey ?: return
+        if (key.agent != id || entries.isEmpty() || spot == lastSpot) return
+        lastSpot = spot
+        cache.storeSpot(key, spot)
+    }
+
+    fun onEvent(type: String, p: Json, id: String) {
+        when (type) {
+            "agent.timeline.replacement" -> if (id == model.agentId && model.daemon != null) watch(id, true)
+            "agent.timeline.rewind" -> if (id == model.agentId && model.daemon != null) {
+                if (!timeline.rewind(p)) watch(id, true)
+                else {
+                    timelineRevision++
+                    if (!loading) publish(true)
+                }
+            }
+            "agent_stream" ->
+                if (id == model.agentId && model.daemon != null) {
+                    if (!timeline.delta(p)) {
+                        watch(id)
+                        return
+                    }
+                    if (!loading && publishJob?.isActive != true)
+                        publishJob = model.act {
+                            delay(40)
+                            publish()
+                        }
+                    if (
+                        p.obj("event").str("type") in
+                            listOf("turn_completed", "turn_failed", "turn_canceled")
+                    )
+                        model.reloadAgent(id)
+                }
+        }
+    }
+
+    private fun publish(immediate: Boolean = false) {
+        timelineEpoch = timeline.currentEpoch
+        entries = timeline.snapshot()
+        older = timeline.cursor != null
+        if (immediate) saveHistory() else scheduleSave()
+    }
+
+    private suspend fun subscribe(id: String) {
+        val c = model.daemon ?: return
+        c.timelineLock.withLock {
+            if (model.daemon !== c || model.agentId != id) return@withLock
+            val old = subscription
+            val created = withContext(NonCancellable) { c.subscribeTimeline(id) }
+            if (c !== model.daemon || !currentCoroutineContext().isActive) {
+                c.release(created)
+                return@withLock
+            }
+            subscription = created
+            if (old != created) c.release(old)
+        }
+    }
+
+    private suspend fun catchUp(
+        c: Daemon,
+        id: String,
+        history: History,
+        target: Timeline,
+    ): Boolean {
+        var current = history.checkpoint
+        val pages = mutableListOf<Json>()
+        do {
+            val cursor = json("epoch" to history.epoch, "seq" to current)
+            val page = c.timelinePage(id, TimelinePage.After, cursor)
+            if (
+                page.optBoolean("reset") ||
+                    page.optBoolean("gap") ||
+                    page.optBoolean("staleCursor") ||
+                    page.str("epoch") != history.epoch
+            )
+                return false
+            pages.add(page)
+            if (!page.optBoolean("hasNewer")) break
+            val next = page.obj("endCursor").optLong("seq")
+            if (next <= current || pages.size >= 20) return false
+            current = next
+        } while (true)
+        return target.catchUp(history, pages)
+    }
+
+    fun watch(id: String, fresh: Boolean = false) {
+        val uid = model.active?.uid ?: return
+        if (id.isBlank() || id != model.agentId) return
+        val key = Conversation(uid, model.workspaceId, id)
+        val first = openedKey != key
+        if (first && openedKey != null) {
+            model.sentDocuments.clear()
+            restoreSpot = null
+            lastSpot = null
+            timelineEpoch = ""
+            entries = emptyList()
+            messageTime = 0
+            older = false
+        }
+        if (pendingHistory != null) saveHistory()
+        val prior = if (first) null else timeline.history()
+        val warm = if (prior == null) cache.recentChats[key] else null
+        openedKey = key
+        selection?.cancel()
+        publishJob?.cancel()
+        val target = Timeline()
+        timeline = target
+        loading = true
+        paging = false
+        val token = model.selected?.cacheGeneration
+        val c = model.daemon
+        // Paint the correct conversation before queuing any disk or network work. Keep
+        // the live Timeline empty until catch-up has merged events racing the subscription.
+        fun show(history: History, spot: ReadingSpot?) {
+            model.sentDocuments.restore(history)
+            timelineEpoch = history.epoch
+            entries = history.entries
+            messageTime = history.savedAt
+            older = history.older != null
+            if (first) {
+                restoreSpot = spot
+                lastSpot = spot
+            }
+        }
+        if (warm != null) show(warm.history, warm.spot)
+        selection = model.act {
+            var saved = prior ?: warm?.history
+            var committed = false
+            try {
+                if (saved == null) {
+                    val read = runCatching {
+                        cache.readHistory(key, first)
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if (target !== timeline) return@act
+                    if (token == model.selected?.cacheGeneration) {
+                        val pair = read.onFailure { model.selected?.cacheError = true }.getOrNull()
+                        saved = pair?.first
+                        if (saved != null) {
+                            show(saved, pair?.second)
+                            cache.recentChats.save(key, saved, lastSpot)
+                        }
+                    }
+                }
+                if (c == null || model.daemon !== c || target !== timeline) return@act
+                subscribe(id)
+                if (model.daemon !== c || target !== timeline) return@act
+                // Keep stale rows rendered until the complete response and racing deltas agree.
+                val caught =
+                    !fresh &&
+                        saved != null &&
+                        saved.epoch.isNotEmpty() &&
+                        catchUp(c, id, saved, target)
+                if (!caught) {
+                    val result = c.timelinePage(id, TimelinePage.Tail)
+                    if (target !== timeline || model.daemon !== c) return@act
+                    if (!target.replace(result)) {
+                        watch(id, true)
+                        return@act
+                    }
+                }
+                if (model.daemon === c && target === timeline) {
+                    committed = true
+                    publish(true)
+                }
+            } finally {
+                if (target === timeline) {
+                    if (!committed) {
+                        val known = saved
+                        if (known != null) target.restore(known) else timeline = Timeline()
+                    }
+                    loading = false
+                }
+            }
+        }
+    }
+
+    fun more() {
+        val cursor = timeline.cursor ?: return
+        if (paging || loading || model.daemon == null) return
+        paging = true
+        val target = timeline
+        model.act {
+            try {
+                val result = model.client().timelinePage(model.agentId, TimelinePage.Before, cursor)
+                if (target === timeline) {
+                    if (target.prepend(result)) publish(true) else watch(model.agentId, true)
+                }
+            } finally {
+                if (target === timeline) paging = false
+            }
+        }
+    }
+}

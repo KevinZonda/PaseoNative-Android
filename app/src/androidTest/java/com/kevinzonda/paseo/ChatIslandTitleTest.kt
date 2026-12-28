@@ -9,6 +9,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.core.network.Endpoint
+import com.kevinzonda.paseo.core.network.Host
+import com.kevinzonda.paseo.core.network.uuid
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.host.HostSession
+import com.kevinzonda.paseo.feature.host.connectionClock
+import com.kevinzonda.paseo.navigation.ChatIslandTitle
 import org.junit.*
 import org.junit.Assert.assertEquals
 
