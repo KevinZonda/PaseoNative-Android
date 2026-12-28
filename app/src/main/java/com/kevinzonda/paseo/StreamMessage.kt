@@ -172,8 +172,8 @@ internal fun StreamMessage(
                     connected,
                     highlight,
                     onSubagent,
-                    { settled -> pin(row.id, settled) },
-                )
+                    turnActive = active,
+                ) { settled -> pin(row.id, settled) }
             "todo" -> {
                 item.rows("items").forEach { task ->
                     val done = task.optBoolean("completed") || task.str("status") == "completed"

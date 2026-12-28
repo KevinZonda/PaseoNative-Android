@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 internal enum class ToolKind(private val source: String) {
     Command("执行命令"),
@@ -153,18 +154,40 @@ internal fun toolSummary(tools: List<Entry>): String {
         .joinToString(ui("，"))
 }
 
+private const val ToolGapMs = 300L
+
+// The list key and this clock both belong to the first call, even when the row becomes a group.
+// Only bridge an observed completion. Old history must never start a new sweep.
 @Composable
-private fun Modifier.commandShimmer(text: String, detail: String): Modifier {
-    // Match Paseo's label speed and 30 steps per second, including its short-label adjustment.
-    val length = text.trim().length + detail.trim().length
-    val baseMs = if (length <= 12) 1000 else 1250
-    val durationMs = (baseMs + length * 8).coerceAtMost(2300)
-    val steps = (durationMs * 30f / 1000).roundToInt()
-    val phase = rememberInfiniteTransition(label = "Command").animateValue(
-        0, steps, Int.VectorConverter,
-        infiniteRepeatable(tween((steps * 1000f / 30).roundToInt(), easing = LinearEasing)),
-        label = "Command sweep",
+internal fun rememberToolSweep(
+    running: Boolean,
+    enabled: Boolean,
+    bridge: Boolean,
+    labelLength: () -> Int,
+): State<Float>? {
+    if (!enabled || (!running && !bridge)) return null
+    var retained by remember { mutableStateOf(running) }
+    if (!running && !retained) return null
+    LaunchedEffect(running) {
+        if (!running) delay(ToolGapMs)
+        retained = running
+    }
+    // Freeze the cadence for this run. Updating the animation target when the title grows
+    // would restart the pass, even when its composition survives.
+    val steps = remember {
+        val length = labelLength()
+        val duration = ((if (length <= 12) 1000 else 1250) + length * 8).coerceAtMost(2300)
+        (duration * 30f / 1000).roundToInt()
+    }
+    val cadence = remember(steps) { Easing { (it * steps).toInt().toFloat() / steps } }
+    return rememberInfiniteTransition(label = "Tool").animateFloat(
+        0f, 1f, infiniteRepeatable(tween((steps * 1000f / 30).roundToInt(), easing = cadence)),
+        label = "Tool sweep",
     )
+}
+
+@Composable
+private fun Modifier.toolShimmer(phase: State<Float>): Modifier {
     val peak = ink
     // Only the two text lines form the mask. Keep the gradient cached and read phase at draw time.
     return wrapContentWidth(Alignment.Start)
@@ -176,7 +199,7 @@ private fun Modifier.commandShimmer(text: String, detail: String): Modifier {
             val band = Size(width, size.height)
             onDrawWithContent {
                 drawContent()
-                val x = (size.width + 2 * width) * phase.value / steps - width
+                val x = (size.width + 2 * width) * phase.value - width
                 translate(left = x) {
                     drawRect(brush, size = band, blendMode = BlendMode.SrcAtop)
                 }
@@ -185,16 +208,9 @@ private fun Modifier.commandShimmer(text: String, detail: String): Modifier {
 }
 
 @Composable
-private fun ToolStatus(status: String, connected: Boolean) {
+private fun ToolStatus(status: String) {
     when (status) {
-        "running" ->
-            if (connected && LocalMotion.current)
-                Spinner(
-                    Modifier.size(14.dp).semantics { contentDescription = ui("运行中") },
-                    strokeWidth = 1.8.dp,
-                    color = accent,
-                )
-            else Icon(I.Schedule, ui("运行中"), Modifier.size(15.dp), tint = accent)
+        "running" -> Icon(I.Schedule, ui("运行中"), Modifier.size(15.dp), tint = accent)
         "failed" -> Icon(I.ErrorOutline, ui("失败"), Modifier.size(16.dp), tint = palette.error)
         "canceled" -> Icon(I.Block, ui("已取消"), Modifier.size(15.dp), tint = muted)
         "completed" -> Icon(I.Check, ui("完成"), Modifier.size(15.dp), tint = green)
@@ -210,8 +226,10 @@ internal fun StreamDisclosure(
     click: () -> Unit,
     tint: Color = muted,
     detail: String = "",
+    reserveDetail: Boolean = false,
     leaf: Boolean = false,
-    shimmer: Boolean = false,
+    sweep: State<Float>? = null,
+    running: Boolean = false,
     showChevron: Boolean = true,
     end: @Composable () -> Unit = {},
 ) {
@@ -221,8 +239,8 @@ internal fun StreamDisclosure(
             .semantics {
                 if (!leaf) {
                     val disclosure = if (expanded) ui("已展开") else ui("已收起")
-                    stateDescription = if (shimmer) ui("运行中") + ui("，") + disclosure else disclosure
-                } else if (shimmer) stateDescription = ui("运行中")
+                    stateDescription = if (running) ui("运行中") + ui("，") + disclosure else disclosure
+                } else if (running) stateDescription = ui("运行中")
             }
             .clickable(onClick = click)
             .padding(vertical = 5.dp),
@@ -231,7 +249,7 @@ internal fun StreamDisclosure(
     ) {
         Icon(icon, null, Modifier.size(17.dp), tint = tint)
         val labels = Modifier.weight(1f)
-        Column(if (shimmer) labels.commandShimmer(text, detail) else labels) {
+        Column(if (sweep != null) labels.toolShimmer(sweep) else labels) {
             Text(
                 text,
                 color = tint,
@@ -240,7 +258,7 @@ internal fun StreamDisclosure(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (detail.isNotBlank())
+            if (detail.isNotBlank() || reserveDetail)
                 Text(
                     detail,
                     color = muted,
@@ -268,17 +286,28 @@ internal fun StreamToolGroup(
     connected: Boolean,
     highlight: String,
     onSubagent: ((Entry) -> Unit)?,
+    turnActive: Boolean = true,
     pin: (settled: Boolean) -> Unit,
 ) {
     val inspector = LocalToolInspector.current
+    val first = entries.first()
+    val group = first.id
+    val active = entries.lastOrNull { it.toolStatus == "running" }
+    val sweep = key(group) {
+        rememberToolSweep(
+            running = active != null,
+            enabled = connected && LocalMotion.current,
+            bridge = turnActive && entries.last().toolStatus == "completed",
+        ) {
+            val kind = toolKind(first)
+            kind.label.length + toolSubject(first, kind).trim().length
+        }
+    }
     if (entries.size == 1) {
-        val entry = entries.first()
-        ToolEntry(entry, connected, entry.id == highlight, onSubagent, pin, inspector = inspector)
+        ToolEntry(first, connected, first.id == highlight, onSubagent, pin, inspector = inspector, groupSweep = sweep)
         return
     }
-    val group = entries.first().id
     var expanded by rememberSaveable(group) { mutableStateOf(false) }
-    val motion = LocalMotion.current
     var visible by rememberSaveable(group) { mutableIntStateOf(24) }
     // A search hit inside a collapsed group opens the right child, even when it was beyond
     // the display limit. Only the matching row appears first for precise search positioning.
@@ -289,9 +318,6 @@ internal fun StreamToolGroup(
             focus = highlight
         }
     }
-    val active = entries.lastOrNull { it.toolStatus == "running" }
-    val shimmer = active != null && connected && motion &&
-        entries.any { it.toolStatus == "running" && toolKind(it) == ToolKind.Command }
     val detail = if (active == null) "" else {
         val kind = toolKind(active)
         (ui("正在") + kind.label + " " + toolSubject(active, kind)).trimEnd()
@@ -309,11 +335,14 @@ internal fun StreamToolGroup(
                 }
             },
             detail = detail,
-            shimmer = shimmer,
+            // Leave a blank line during handoff rather than moving the transcript twice.
+            reserveDetail = active == null && sweep != null,
+            sweep = sweep,
+            running = active != null && sweep != null,
             showChevron = false,
             leaf = inspector != null,
         ) {
-            if (active != null && !shimmer) ToolStatus("running", connected)
+            if (active != null && sweep == null) ToolStatus("running")
         }
         if (inspector == null) TranscriptDetails(expanded, pin) {
             Column(Modifier.padding(start = 11.dp)) {
@@ -356,6 +385,7 @@ internal fun ToolEntry(
     pin: (settled: Boolean) -> Unit,
     inspector: ToolInspector? = null,
     inDetails: Boolean = false,
+    groupSweep: State<Float>? = null,
     onToggle: () -> Unit = {},
 ) {
     var expanded by rememberSaveable(row.id) { mutableStateOf(highlighted && inspector == null) }
@@ -367,7 +397,11 @@ internal fun ToolEntry(
     val kind = toolKind(row)
     val subject = toolSubject(row, kind)
     val status = row.toolStatus
-    val shimmer = kind == ToolKind.Command && status == "running" && connected && LocalMotion.current
+    val sweep = if (inDetails) {
+        rememberToolSweep(status == "running", connected && LocalMotion.current, bridge = false) {
+            kind.label.length + subject.trim().length
+        }
+    } else groupSweep
     val launch =
         kind == ToolKind.Agent &&
             onSubagent != null &&
@@ -379,7 +413,7 @@ internal fun ToolEntry(
         when {
             inspecting && status == "canceled" -> ui("已取消")
             kind == ToolKind.Agent && status == "completed" -> ui("已启动")
-            status == "running" && !shimmer -> ui("运行中")
+            status == "running" && sweep == null -> ui("运行中")
             else -> ""
         }
     Column {
@@ -399,11 +433,13 @@ internal fun ToolEntry(
             tint = if (launch) accent else muted,
             detail = if (kind == ToolKind.Command) subject else "",
             leaf = launch || inspector != null,
-            shimmer = shimmer,
+            sweep = sweep,
+            running = status == "running" && sweep != null,
             showChevron = inDetails || launch,
         ) {
             if (label.isNotEmpty()) Text(label, color = muted, fontSize = 12.sp)
-            if (inspecting || (!shimmer && status == "running")) ToolStatus(status, connected)
+            val showStatus = if (status == "running") sweep == null else inspecting
+            if (showStatus) ToolStatus(status)
         }
         if (inspector == null) TranscriptDetails(expanded && !launch, pin) {
             val chunks = remember(row.item) { toolDetails(row.item) }

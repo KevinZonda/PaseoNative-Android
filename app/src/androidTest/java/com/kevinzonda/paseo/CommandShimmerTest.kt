@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,7 +53,7 @@ class CommandShimmerTest {
             var total = 0f
             for (y in 0 until base.height) for (x in 0 until base.width) {
                 if (base[x, y] == frame[x, y]) continue
-                assertTrue("Sweep leaked onto the background", base[x, y] != Color.White)
+                assertTrue("Sweep leaked at ($x, $y): ${frame[x, y]}", base[x, y] != Color.White)
                 count++
                 total += x
             }
@@ -101,7 +103,7 @@ class CommandShimmerTest {
         compose.onNodeWithContentDescription(ui("已取消")).assertDoesNotExist()
     }
 
-    @Test fun mixedGroupShimmersWhileAnyCommandRuns() {
+    @Test fun mixedGroupShimmersWhileAnyToolRuns() {
         val read = tool(2, "running", "read")
         entries.value = listOf(tool(1, "executing"), read)
         showTools()
@@ -109,7 +111,82 @@ class CommandShimmerTest {
         summary.assert(hasStateDescription(ui("运行中") + ui("，") + ui("已收起")))
         compose.onNodeWithContentDescription(ui("运行中")).assertDoesNotExist()
         compose.runOnIdle { entries.value = listOf(tool(1, "completed"), read) }
+        summary.assert(hasStateDescription(ui("运行中") + ui("，") + ui("已收起")))
+        compose.onNodeWithContentDescription(ui("运行中")).assertDoesNotExist()
+        compose.runOnIdle { entries.value = listOf(tool(1, "completed"), tool(2, "completed", "read")) }
         summary.assert(hasStateDescription(ui("已收起")))
-        compose.onNodeWithContentDescription(ui("运行中")).assertIsDisplayed()
+    }
+
+    @Test fun everyToolKindUsesTheLabelRatherThanASpinner() {
+        showTools()
+        val running = ui("运行中") + ui("，") + ui("已收起")
+        for (kind in listOf("read", "search", "write", "edit", "fetch", "worktree_setup", "plan", "sub_agent", "other")) {
+            compose.runOnIdle { entries.value = listOf(tool(1, "executing", kind)) }
+            compose.onNode(hasStateDescription(running)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(ui("运行中")).assertDoesNotExist()
+        }
+    }
+
+    @Test fun gapReservesTheGroupDetailLineWithoutReportingActivity() {
+        compose.mainClock.autoAdvance = false
+        val first = tool(1, "completed")
+        entries.value = listOf(first, tool(2, "running", "read"))
+        showTools()
+        val header = compose.onNodeWithText(toolSummary(entries.value))
+        compose.mainClock.advanceTimeBy(128)
+        val height = header.fetchSemanticsNode().boundsInRoot.height
+        entries.value = listOf(first, tool(2, "completed", "read"))
+        compose.mainClock.advanceTimeBy(160)
+        header.assert(hasStateDescription(ui("已收起")))
+        assertTrue(header.fetchSemanticsNode().boundsInRoot.height == height)
+        compose.mainClock.advanceTimeBy(240)
+        assertTrue(header.fetchSemanticsNode().boundsInRoot.height < height)
+    }
+
+    @Test fun shortGapContinuesTheSamePassButIdleHistoryDoesNotAnimate() {
+        compose.mainClock.autoAdvance = false
+        var phase: State<Float>? = null
+        entries.value = listOf(tool(1, "completed"))
+        compose.setContent {
+            val rows = entries.value
+            val sweep = rememberToolSweep(rows.any { it.toolStatus == "running" },
+                connected.value, rows.last().toolStatus == "completed") { rows.size * 12 }
+            SideEffect { phase = sweep }
+        }
+        fun advance(ms: Long) {
+            compose.mainClock.advanceTimeBy(ms)
+            compose.waitForIdle()
+        }
+        advance(48)
+        assertTrue(phase == null)
+        entries.value = listOf(tool(1, "running"))
+        advance(320)
+        val clock = checkNotNull(phase)
+        val first = clock.value
+        assertTrue(first > 0f)
+        entries.value = listOf(tool(1, "completed"))
+        advance(192)
+        assertTrue(phase === clock && clock.value > first)
+        val middle = clock.value
+        entries.value = entries.value + tool(2, "running", "read")
+        advance(160)
+        assertTrue(phase === clock && clock.value > middle)
+        entries.value = listOf(tool(1, "completed"), tool(2, "completed", "read"))
+        advance(384)
+        assertTrue(phase == null)
+        entries.value = entries.value + tool(3, "running")
+        advance(80)
+        assertTrue(phase != null && phase !== clock)
+        entries.value = listOf(tool(3, "failed"))
+        advance(32)
+        assertTrue(phase == null)
+        entries.value = listOf(tool(4, "running"))
+        advance(64)
+        entries.value = listOf(tool(4, "completed"))
+        advance(64)
+        assertTrue(phase != null)
+        connected.value = false
+        advance(32)
+        assertTrue(phase == null)
     }
 }
