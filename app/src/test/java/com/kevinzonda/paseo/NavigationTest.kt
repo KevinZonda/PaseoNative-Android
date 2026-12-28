@@ -91,6 +91,34 @@ class NavigationTest {
     }
 
     @Test
+    fun sidebarCountsKeepStatusExclusiveAndCountOverlappingForegroundFlags() {
+        val host = HostSession(Host("a", "Desk", Endpoint("ws://localhost:1"), "", "")).apply {
+            spaces = listOf(
+                space("main"),
+                space("hidden").put("internal", true),
+                space("bg").put("background", true),
+            )
+            agents = listOf(
+                agent("1", "main", "starting").put("requiresAttention", true),
+                agent("2", "main", "initializing"),
+                agent("3", "main", "running").put("attentionReason", "permission").put("requiresAttention", true),
+                agent("4", "main", "waiting"),
+                agent("5", "hidden", "running").put("requiresAttention", true),
+                agent("6", "bg", "running").put("requiresAttention", true),
+            )
+            cachedIds = setOf("1", "3", "5", "6")
+        }
+        assertEquals(
+            mapOf(
+                NavigationFilter.All to 4, NavigationFilter.Active to 2, NavigationFilter.Approval to 1,
+                NavigationFilter.Waiting to 1, NavigationFilter.Attention to 2, NavigationFilter.Cached to 2,
+                NavigationFilter.Background to 1,
+            ),
+            navigationCounts(listOf(host)).toMap(),
+        )
+    }
+
+    @Test
     fun offlineShortcutsFollowConnectivityAndCacheRatherThanZeroCounts() {
         val offline = HostSession(Host("a", "Desk", Endpoint("ws://localhost:1"), "", ""))
         val hosts = listOf(offline)

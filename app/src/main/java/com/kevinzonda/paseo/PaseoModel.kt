@@ -60,7 +60,10 @@ val Json.title
 val Json.cwd
     get() = str("workspaceDirectory", str("cwd"))
 val Json.busy
-    get() = str("status") in listOf("running", "initializing", "starting")
+    get() = when (str("status")) {
+        "running", "initializing", "starting" -> true
+        else -> false
+    }
 
 internal data class AppNotice(
     val text: String,

@@ -35,18 +35,29 @@ internal enum class NavigationFilter(private val source: String) {
     val label get() = ui(source)
 
     fun accepts(a: Json, cached: Set<String>, workspace: Json? = null): Boolean {
-        if (a.optBoolean("internal") || workspace?.optBoolean("internal") == true) return false
-        val background = a.optBoolean("background") || workspace?.optBoolean("background") == true
-        if (background != (this == Background)) return false
+        val scope = a.navigationScope(workspace) ?: return false
+        if (scope == Background) return this == Background
         return when (this) {
-            All, Background -> true
+            All -> true
+            Background -> false
             Cached -> a.id in cached
-            Active -> navigationStatus(a) == "running"
-            Waiting -> navigationStatus(a) == "waiting"
-            Approval -> navigationStatus(a) == "approval"
+            Active, Waiting, Approval -> a.statusFilter() == this
             Attention -> a.optBoolean("requiresAttention")
         }
     }
+}
+
+private fun Json.navigationScope(workspace: Json?): NavigationFilter? = when {
+    optBoolean("internal") || workspace?.optBoolean("internal") == true -> null
+    optBoolean("background") || workspace?.optBoolean("background") == true -> NavigationFilter.Background
+    else -> NavigationFilter.All
+}
+
+private fun Json.statusFilter(): NavigationFilter? = when (navigationStatus(this)) {
+    "running" -> NavigationFilter.Active
+    "waiting" -> NavigationFilter.Waiting
+    "approval" -> NavigationFilter.Approval
+    else -> null
 }
 
 internal fun navigationShortcuts(hosts: List<HostSession>, filter: NavigationFilter): List<NavigationFilter> {
@@ -78,14 +89,19 @@ internal fun navigationCounts(hosts: List<HostSession>, query: String = ""): Lis
             val id = agent.str("workspaceId")
             if (id in hidden) continue
             val workspace = spaces[id]
+            val scope = agent.navigationScope(workspace) ?: continue
             if (needle.isNotEmpty()) {
                 val matched = matchingSpaces.getOrPut(id) {
                     workspace?.matchesNavigationSpace(needle) ?: ui("其他会话").contains(needle, true)
                 }
                 if (!matched && !agent.matchesNavigationAgent(needle)) continue
             }
-            for (option in options)
-                if (option.accepts(agent, cached, workspace)) totals[option.ordinal]++
+            totals[scope.ordinal]++
+            if (scope == NavigationFilter.Background) continue
+            // Status buckets are exclusive. Attention and offline access can overlap any of them.
+            agent.statusFilter()?.let { totals[it.ordinal]++ }
+            if (agent.optBoolean("requiresAttention")) totals[NavigationFilter.Attention.ordinal]++
+            if (agent.id in cached) totals[NavigationFilter.Cached.ordinal]++
         }
     }
     return options.map { it to totals[it.ordinal] }
