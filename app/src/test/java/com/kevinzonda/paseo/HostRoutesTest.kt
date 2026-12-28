@@ -11,6 +11,62 @@ class HostRoutesTest {
     private val tail = parseEndpoint("machine.tail.ts.net").copy(tailscale = true)
     private val host = Host("uid", "Desk", direct, "private", "public")
 
+    private fun info(name: Any?) = json("serverId" to "desk", "hostname" to name)
+
+    @Test fun automaticNamesFollowTheMachineAndSurviveOfflineAndRouteChanges() {
+        val paired = Host.create("  ", relay)
+        assertEquals("desk", paired.name)
+        val linked = paired.withRoute(direct).withRoute(relay)
+        assertEquals("studio.local", linked.name)
+        val online = linked.withServerInfo(info("  Work PC  "))
+        assertEquals("Work PC", online.name)
+        assertEquals("", RouteForm(online, relay).name)
+        val offline = Host.read(Json(online.encode().toString()))
+        assertEquals("Work PC", offline.name)
+        assertEquals("Work PC", offline.withoutRoute(relay).name)
+        assertEquals("新电脑", offline.withServerInfo(info("新电脑")).name)
+    }
+
+    @Test fun missingInvalidOrForeignMetadataCannotReplaceTheCachedName() {
+        val saved = Host.create("", direct).withServerInfo(info("Work PC"))
+        for (invalid in listOf(null, "  ", 42, Json(), "a\nb", "x".repeat(256)))
+            assertSame(saved, saved.withServerInfo(info(invalid)))
+        assertSame(saved, saved.withServerInfo(info("Other").put("serverId", "unknown")))
+        assertSame(saved, saved.withServerInfo(info("Work PC")))
+        assertSame(saved, saved.withServerInfo(json("serverId" to "desk")))
+    }
+
+    @Test fun explicitNamesStayExplicitEvenWhenEqualToAnAutomaticFallback() {
+        for (label in listOf("My server", "desk", "studio.local", "srv_personal")) {
+            val paired = Host.create(" $label ", direct).withServerInfo(info("Work PC"))
+            val saved = Host.read(paired.encode()).withServerInfo(info("New PC"))
+            assertEquals(label, saved.name)
+            assertEquals(label, RouteForm(saved, direct).name)
+            assertEquals("New PC", saved.copy(alias = "").name)
+        }
+    }
+
+    @Test fun legacyDefaultsAreRecognizedByExactIdentityOrDirectAddressOnly() {
+        fun legacy(name: String, endpoint: Endpoint): Host {
+            val record = Host.create(name, endpoint).encode().apply {
+                remove("alias")
+                remove("hostname")
+            }
+            return Host.read(record)
+        }
+        val old = relay.copy(id = "srv_abc")
+        val payload = info("Work PC").put("serverId", old.id)
+        assertEquals("Work PC", legacy("srv_abc", old).withServerInfo(payload).name)
+        assertEquals("srv_home", legacy("srv_home", old).withServerInfo(payload).name)
+        assertEquals("Work PC", legacy("studio.local", direct).withServerInfo(info("Work PC")).name)
+        assertEquals("Desk", legacy("Desk", direct).withServerInfo(info("Work PC")).name)
+        val multi = host.withRoute(relay).encode().apply {
+            remove("alias")
+            put("name", "studio.local")
+        }
+        assertEquals("Work PC", Host.read(multi).withServerInfo(info("Work PC")).name)
+    }
+
     @Test fun oldRecordsStillLoadAndUpgradesKeepTheDeviceAndSecretsSeparate() {
         val legacy = host.encode().apply {
             remove("alternatives")

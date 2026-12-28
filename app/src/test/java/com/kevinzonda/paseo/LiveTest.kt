@@ -22,6 +22,9 @@ class LiveTest {
                 val info = daemon.connect()
                 daemon.subscribeSession()
                 assertTrue(info.str("serverId").isNotBlank())
+                assertTrue(info.str("hostname").isNotBlank())
+                assertEquals(info.str("hostname").trim(), daemon.host.hostname)
+                assertEquals("test", daemon.host.name)
                 val w =
                     daemon
                         .rpc("fetch_workspaces_request", json("subscribe" to Json()))

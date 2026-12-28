@@ -19,10 +19,12 @@ class RelayTest {
         require(endpoint.host == "127.0.0.1")
         for (framed in listOf(false, true)) {
             val target = if (framed) endpoint.copy(url = endpoint.url + "&frames=1") else endpoint
-            val c = Daemon(Host.create("relay", target), { _, _ -> })
+            val c = Daemon(Host.create("", target), { _, _ -> })
             runBlocking {
                 try {
                     assertEquals("fixture", c.connect().str("serverId"))
+                    assertEquals(if (framed) "Studio PC" else "fixture", c.host.name)
+                    assertEquals(c.host.name, Host.read(c.host.encode()).name)
                     // Enough entropy to require multiple chunks even after raw DEFLATE.
                     val value = if (framed) kotlin.random.Random(9).nextBytes(1200000).b64()
                         else "多字节 ✓ ".repeat(25000)

@@ -46,7 +46,8 @@ server.on("connection",async (socket,req)=>{
         proved=verify(null,Buffer.from(["paseo-device-auth/1","fixture",key,nonce].join("\0")),pub,Buffer.from(j.signatureB64,"base64"));
         if(!proved)return socket.close();
         const features=negotiate ? {binaryChunkingV1:true,frameCodecs:["deflate-raw"]} : undefined;
-        channel.send(JSON.stringify({type:"session",message:{type:"status",payload:{status:"server_info",serverId:"fixture",features}}}));
+        const hostname=negotiate ? "Studio PC" : undefined;
+        channel.send(JSON.stringify({type:"session",message:{type:"status",payload:{status:"server_info",serverId:"fixture",hostname,features}}}));
         if(negotiate){
           frames.enabled=true;
           frames.codec=createNodeDeflateRawCodec();

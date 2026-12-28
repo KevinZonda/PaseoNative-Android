@@ -149,19 +149,30 @@ fun parseEndpoint(input: String): Endpoint {
 
 data class Host(
     val uid: String,
-    val name: String,
+    val alias: String,
     val endpoint: Endpoint,
     val privateKey: String,
     val publicKey: String,
     val alternatives: List<Endpoint> = emptyList(),
     val daemonKey: String = endpoint.key,
+    val hostname: String = "",
 ) {
+    // A relay's DNS name identifies the transport, not the paired computer.
+    val name: String = alias.ifBlank {
+        hostname.ifBlank {
+            val direct = if (!endpoint.relay) endpoint else alternatives.firstOrNull { !it.relay }
+            direct?.host.orEmpty().ifBlank { endpoint.id }
+        }
+    }
+
     override fun toString() = name
 
     fun encode() =
         json(
             "uid" to uid,
             "name" to name,
+            "alias" to alias,
+            "hostname" to hostname,
             "url" to endpoint.url,
             "id" to endpoint.id,
             "key" to endpoint.key,
@@ -176,10 +187,10 @@ data class Host(
         )
 
     companion object {
-        fun read(j: Json) =
-            Host(
+        fun read(j: Json): Host {
+            val host = Host(
                 j.getString("uid"),
-                j.getString("name"),
+                if (j.has("alias")) j.str("alias") else j.str("name"),
                 Endpoint(
                     j.getString("url"),
                     j.str("id"),
@@ -194,13 +205,20 @@ data class Host(
                         password = it.str("password"), tailscale = it.optBoolean("tailscale"))
                 },
                 j.str("daemonKey", j.str("key")),
+                j.str("hostname"),
             )
+            // Older builds saved the default ID/address in the same field as an alias.
+            if (!j.has("alias") && (host.alias == host.endpoint.id ||
+                    host.routes.any { !it.relay && it.host == host.alias }))
+                return host.copy(alias = "")
+            return host
+        }
 
         fun create(name: String, endpoint: Endpoint): Host {
             val pair = com.google.crypto.tink.subtle.Ed25519Sign.KeyPair.newKeyPair()
             return Host(
                 uuid(),
-                name.trim().ifBlank { endpoint.host },
+                name.trim(),
                 endpoint,
                 pair.privateKey.b64(),
                 pair.publicKey.b64(),

@@ -13,7 +13,7 @@ import java.security.MessageDigest
 internal class RouteForm(host: Host? = null, val original: Endpoint? = null) {
     val hostId = host?.uid
     var kind by mutableStateOf(original?.kind ?: RouteKind.Relay)
-    var name by mutableStateOf(host?.name.orEmpty())
+    var name by mutableStateOf(host?.alias.orEmpty())
     var address by mutableStateOf(original?.takeUnless { it.relay }?.url.orEmpty())
     var password by mutableStateOf(original?.password.orEmpty())
     var manual by mutableStateOf(false)
@@ -172,8 +172,10 @@ internal fun RouteEditor(
                 else ui("配对链接或主机地址无效")
         } else model.act {
             val target = if (existing != null) {
-                existing.withRoute(parsed, form.original).copy(name = form.name.trim().ifBlank { existing.name })
-            } else Host.create(form.name.ifBlank { parsed.id }, parsed)
+                // Attaching a route via matchingHost must not erase an existing alias.
+                val alias = form.name.trim().ifBlank { if (form.original == null) existing.alias else "" }
+                existing.withRoute(parsed, form.original).copy(alias = alias)
+            } else Host.create(form.name, parsed)
             submit(target)
         }
     }

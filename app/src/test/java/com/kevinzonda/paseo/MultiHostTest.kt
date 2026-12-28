@@ -251,7 +251,7 @@ class MultiHostTest {
             live.releaseCandidate(previous)
             assertTrue(live.acceptsCandidate(trial, original))
             assertFalse(live.acceptsCandidate(previous, original))
-            live.host = original.copy(name = "renamed")
+            live.host = original.copy(alias = "renamed")
             assertFalse(live.acceptsCandidate(trial, original))
             live.releaseCandidate(trial)
             editor.cancel()

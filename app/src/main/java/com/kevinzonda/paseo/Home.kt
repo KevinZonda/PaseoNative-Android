@@ -511,7 +511,7 @@ fun Settings(m: PaseoModel) {
                 if (m.info.has("version"))
                     Line(
                         I.Computer,
-                        m.info.str("hostname", "Paseo"),
+                        m.active?.name ?: m.info.str("hostname", "Paseo"),
                         "Daemon " + m.info.str("version"),
                     )
             }

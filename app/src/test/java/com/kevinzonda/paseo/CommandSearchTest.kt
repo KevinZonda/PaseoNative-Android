@@ -42,7 +42,7 @@ class CommandSearchTest {
 
     @Test
     fun identicalIdsOnOtherHostsDoNotLeak() {
-        val other = host.copy(uid = "two", name = "Lab")
+        val other = host.copy(uid = "two", alias = "Lab")
         val words = commandWords("Lab drawer")
         assertTrue(matches("Lab drawer").isEmpty())
         val found = commandWorkspaces(other, listOf(work), listOf(chat), false, emptySet(), words)

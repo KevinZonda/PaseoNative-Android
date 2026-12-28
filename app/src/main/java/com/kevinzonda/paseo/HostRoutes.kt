@@ -42,6 +42,15 @@ internal fun manualRelay(
 
 internal val Host.routes: List<Endpoint> get() = listOf(endpoint) + alternatives
 
+// Older hosts can omit hostname. Keep the last known name for the same verified server.
+internal fun Host.withServerInfo(info: Json): Host {
+    if (endpoint.id.isBlank() || info.str("serverId") != endpoint.id) return this
+    val reported = (info.opt("hostname") as? String)?.trim() ?: return this
+    if (reported.isEmpty() || reported == hostname || reported.length > 255 ||
+        reported.any { it.isISOControl() }) return this
+    return copy(hostname = reported)
+}
+
 // The current address is for display and device invitations. New connections try direct
 // paths first, even when the last successful session used the relay.
 internal fun Host.dialOrder(first: Endpoint? = null): List<Endpoint> =

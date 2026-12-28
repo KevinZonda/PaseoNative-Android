@@ -14,10 +14,13 @@ class Refused(message: String) : IOException(message)
 
 /** One socket generation. Never forward a pending command to a replacement connection. */
 class Daemon(
-    val host: Host,
+    host: Host,
     private val event: (String, Json) -> Unit,
     private val terminal: (Int, ByteArray, Int) -> Unit = { _, _, _ -> },
 ) : WebSocketListener() {
+    @Volatile var host = host
+        private set
+
     internal val richTransfers = RichTransfers(::send)
     internal val projects = ProjectEvents()
     internal val archiveEvents = ArchiveEvents()
@@ -435,6 +438,7 @@ class Daemon(
                     if (type == "status" && p.str("status") == "server_info") {
                         verifyIdentity(p.str("serverId"))
                         frames.negotiate(p.obj("features"))
+                        host = host.authenticated(p.str("serverId"), verifiedKey).withServerInfo(p)
                         connected.complete(p)
                     }
                     return
@@ -459,7 +463,10 @@ class Daemon(
                         return authEvents.emit(type, p)
                     "mcp_server.status.changed", "mcp_server.access.changed" -> return mcpEvents.emit(type, p)
                     "tunnel.exposure.changed" -> return tunnelEvents.accept(p)
-                    "status" -> if (p.str("status") == "server_info") frames.negotiate(p.obj("features"))
+                    "status" -> if (p.str("status") == "server_info") {
+                        frames.negotiate(p.obj("features"))
+                        host = host.withServerInfo(p)
+                    }
                 }
                 voice.accept(type, p)
                 if (type.startsWith("dictation_stream_")) {

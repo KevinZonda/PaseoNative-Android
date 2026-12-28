@@ -68,7 +68,7 @@ class NavigationTest {
             )
             cachedIds = setOf("1", "3")
         }
-        val second = HostSession(first.host.copy(uid = "b", name = "Laptop")).apply {
+        val second = HostSession(first.host.copy(uid = "b", alias = "Laptop")).apply {
             spaces = listOf(space("main").put("labels", JSONArray().put("priority")))
             agents = listOf(agent("1", "main").put("attentionReason", "permission"))
         }

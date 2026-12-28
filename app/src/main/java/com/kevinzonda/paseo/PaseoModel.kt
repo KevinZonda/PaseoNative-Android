@@ -673,7 +673,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                             withTimeout(5000) { c.connect() }
                         else c.connect()
                     }
-                    val saved = target.authenticated(hello.str("serverId"), c.verifiedKey)
+                    val saved = c.host
                     val live = testing
                     if (live != null) {
                         // Do not publish a trial socket or consume another invitation on a second dial.
@@ -912,7 +912,18 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             "agent.background_work.update", "heartbeat.live.update" -> owner.daemon?.tracks?.accept(type, p)
             "status" -> if (p.str("status") == "server_info" &&
                 p.str("serverId").isNotBlank() && p.str("serverId") == owner.info.str("serverId")
-            ) owner.info = p
+            ) {
+                owner.info = p
+                val current = owner.host
+                val updated = current.withServerInfo(p)
+                if (updated != current && current in hosts) {
+                    val next = hosts.map { if (it == current) updated else it }
+                    if (runCatching { storage.store(next) }.isSuccess) {
+                        hosts = next
+                        owner.host = updated
+                    }
+                }
+            }
             "access.accounts.changed" -> if (selected === owner) accessRevision++
             "agent_update" ->
                 if (p.str("kind") == "remove") removeAgent(id, owner)

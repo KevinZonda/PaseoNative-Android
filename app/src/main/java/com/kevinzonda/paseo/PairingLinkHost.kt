@@ -38,8 +38,8 @@ internal fun PairingLinkHost(m: PaseoModel) {
                 if (!m.sending && !m.uploading && !m.tabs.submitting && review.consume(endpoint)) {
                     val target = endpoint.copy(password = password.ifEmpty { endpoint.password })
                     m.act {
-                        val host = existing?.withRoute(target)?.copy(name = name.ifBlank { existing.name })
-                            ?: Host.create(name.ifBlank { endpoint.id }, target)
+                        val host = existing?.withRoute(target)?.copy(alias = name.trim().ifBlank { existing.alias })
+                            ?: Host.create(name, target)
                         m.connect(host, explicit = true)
                     }
                 }
