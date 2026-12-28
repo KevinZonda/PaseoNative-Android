@@ -48,13 +48,17 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
         entered = true
         if (animating) reveal.animateTo(1f, tween(300)) else reveal.snapTo(1f)
     }
-    // Cancelling the loop retains its exact phase so the stack never snaps open on completion.
-    val phase = remember(row.id) { Animatable(0f) }
-    LaunchedEffect(animating) {
-        if (animating) {
-            phase.snapTo(0f)
-            phase.animateTo(1f, infiniteRepeatable(tween(1650, easing = LinearEasing)))
-        } else if (!completed) phase.snapTo(0f)
+    // Finish folding from the last live frame, even while other rows keep ticking.
+    val stopped = remember(row.id) { mutableFloatStateOf(0f) }
+    val phase = if (animating) {
+        val live = activityPhase(ActivityCycle.Running)
+        DisposableEffect(live, stopped) {
+            onDispose { stopped.floatValue = live.value }
+        }
+        live
+    } else {
+        if (!completed) SideEffect { stopped.floatValue = 0f }
+        stopped
     }
     val settled = animateFloatAsState(
         if (completed) 1f else 0f,
@@ -126,7 +130,7 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
                 },
                 label = "Compaction status",
             ) { text ->
-                val shimmer = if (animating) Modifier.textSweep(phase.asState(), palette.sweepPeak, wide = true)
+                val shimmer = if (animating) Modifier.textSweep(phase, palette.sweepPeak, wide = true)
                     else Modifier
                 Text(text, shimmer, color = if (animating) palette.sweepBase else muted,
                     fontSize = 13.sp, lineHeight = 19.sp,

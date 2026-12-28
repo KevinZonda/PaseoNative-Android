@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo.navigation
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
@@ -19,18 +18,6 @@ import com.kevinzonda.paseo.ui
 
 private val activityBlue
     @Composable get() = if (LocalDark.current) Color(0xff64b7ff) else Color(0xff1765d5)
-
-@Composable
-private fun phase(animate: Boolean, duration: Int): State<Float> {
-    if (!animate || !LocalMotion.current) return remember { mutableFloatStateOf(0.5f) }
-    return rememberInfiniteTransition(label = "Activity")
-        .animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing)),
-            label = "Activity phase",
-        )
-}
 
 /** Distinct silhouettes also convey state without relying on colour. */
 @Composable
@@ -59,7 +46,10 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
             "offline" -> muted
             else -> muted.copy(alpha = 0.35f)
         }
-    val p = phase(animate && (running || approval), if (running) 1550 else 2100)
+    val p = activityPhase(
+        if (running) ActivityCycle.Running else ActivityCycle.Approval,
+        enabled = animate && (running || approval), still = .5f,
+    )
     Canvas(modifier.size(size).semantics { stateDescription = name }) {
         val d = this.size.minDimension
         val r = d * .5f
@@ -112,7 +102,7 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
 internal fun Modifier.runningGlow(active: Boolean): Modifier {
     if (!active || !LocalMotion.current) return this
     val light = activityBlue
-    val p = phase(true, 4000)
+    val p = activityPhase(ActivityCycle.Reflection)
     return drawWithCache {
         val span = size.width * .78f
         val gleam =

@@ -16,10 +16,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.design.LocalActivityClock
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.LocalPaseoPalette
 import com.kevinzonda.paseo.design.paseoColors
+import com.kevinzonda.paseo.design.rememberActivityClock
 import com.kevinzonda.paseo.feature.chat.*
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,7 +44,7 @@ class CommandShimmerTest {
 
     private fun showTools() {
         compose.setContent {
-            CompositionLocalProvider(LocalMotion provides motion.value) {
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock(), LocalMotion provides motion.value) {
                 Box(Modifier.width(260.dp).background(Color.White)) {
                     StreamToolGroup(entries.value, connected.value, "", null) {}
                 }
@@ -80,10 +82,13 @@ class CommandShimmerTest {
             json("type" to "compaction", "status" to "loading"), "turn", 2)))
         val mounted = mutableStateOf(true)
         compose.setContent {
+            val clock = rememberActivityClock()
             if (mounted.value) Column {
                 for (tone in -1..2) {
                     val colors = paseoColors(tone >= 0, tone)
-                    CompositionLocalProvider(LocalDark provides (tone >= 0), LocalPaseoPalette provides colors) {
+                    CompositionLocalProvider(
+                        LocalActivityClock provides clock, LocalDark provides (tone >= 0), LocalPaseoPalette provides colors,
+                    ) {
                         Column(Modifier.width(260.dp).background(colors.background).testTag("theme$tone")) {
                             StreamToolGroup(entries.value, true, "", null) {}
                             CompactionMarker(marker, active = true)
@@ -190,7 +195,8 @@ class CommandShimmerTest {
         entries.value = listOf(first, tool(2, "completed", "read"))
         compose.mainClock.advanceTimeBy(160)
         header.assert(hasStateDescription(ui("已收起")))
-        assertTrue(header.fetchSemanticsNode().boundsInRoot.height == height)
+        val duringGap = header.fetchSemanticsNode().boundsInRoot.height
+        assertTrue("Group height changed from $height to $duringGap during handoff", duringGap == height)
         compose.mainClock.advanceTimeBy(240)
         assertTrue(header.fetchSemanticsNode().boundsInRoot.height < height)
     }
@@ -200,10 +206,12 @@ class CommandShimmerTest {
         var phase: State<Float>? = null
         entries.value = listOf(tool(1, "completed"))
         compose.setContent {
-            val rows = entries.value
-            val sweep = rememberToolSweep(rows.any { it.toolStatus == "running" },
-                connected.value, rows.last().toolStatus == "completed") { rows.size * 12 }
-            SideEffect { phase = sweep }
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
+                val rows = entries.value
+                val sweep = rememberToolSweep(rows.any { it.toolStatus == "running" },
+                    connected.value, rows.last().toolStatus == "completed")
+                SideEffect { phase = sweep }
+            }
         }
         fun advance(ms: Long) {
             compose.mainClock.advanceTimeBy(ms)
@@ -228,7 +236,7 @@ class CommandShimmerTest {
         assertTrue(phase == null)
         entries.value = entries.value + tool(3, "running")
         advance(80)
-        assertTrue(phase != null && phase !== clock)
+        assertTrue(phase === clock)
         entries.value = listOf(tool(3, "failed"))
         advance(32)
         assertTrue(phase == null)

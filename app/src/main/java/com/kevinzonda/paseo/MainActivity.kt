@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             val colors = paseoColors(dark, m.darkTone)
             CompositionLocalProvider(
                 LocalDark provides dark,
+                LocalActivityClock provides rememberActivityClock(),
                 LocalMotion provides motionAllowed(m.motion),
                 LocalGlassLevel provides m.glass,
                 com.itos.coui.effect.LocalCouiContourGlowEnabled provides (m.glass == 2),

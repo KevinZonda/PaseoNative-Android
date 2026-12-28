@@ -25,7 +25,7 @@ import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.RichCodeBlock
-import kotlin.math.roundToInt
+import com.kevinzonda.paseo.navigation.StatusDot
 import kotlinx.coroutines.delay
 
 internal enum class ToolKind(private val source: String) {
@@ -170,7 +170,6 @@ internal fun rememberToolSweep(
     running: Boolean,
     enabled: Boolean,
     bridge: Boolean,
-    labelLength: () -> Int,
 ): State<Float>? {
     if (!enabled || (!running && !bridge)) return null
     var retained by remember { mutableStateOf(running) }
@@ -179,18 +178,7 @@ internal fun rememberToolSweep(
         if (!running) delay(ToolGapMs)
         retained = running
     }
-    // Freeze the cadence for this run. Updating the animation target when the title grows
-    // would restart the pass, even when its composition survives.
-    val steps = remember {
-        val length = labelLength()
-        val duration = ((if (length <= 12) 1000 else 1250) + length * 8).coerceAtMost(2300)
-        (duration * 30f / 1000).roundToInt()
-    }
-    val cadence = remember(steps) { Easing { (it * steps).toInt().toFloat() / steps } }
-    return rememberInfiniteTransition(label = "Tool").animateFloat(
-        0f, 1f, infiniteRepeatable(tween((steps * 1000f / 30).roundToInt(), easing = cadence)),
-        label = "Tool sweep",
-    )
+    return activityPhase(ActivityCycle.Running)
 }
 
 @Composable
@@ -231,7 +219,7 @@ private fun SubagentStatusIcon(status: String?) {
 private fun SubagentGlyph(status: String) {
     val size = Modifier.size(16.dp)
     when (status) {
-        "running" -> Spinner(size, strokeWidth = 2.dp)
+        "running" -> StatusDot("running", size = 16.dp)
         "completed" -> Icon(I.Check, null, size, tint = green)
         "failed" -> Icon(I.CircleX, null, size, tint = palette.error)
         "canceled" -> Icon(I.RemoveCircleOutline, null, size, tint = muted)
@@ -285,15 +273,21 @@ internal fun StreamDisclosure(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (detail.isNotBlank() || reserveDetail)
+            if (detail.isNotBlank() || reserveDetail) {
+                // Empty text can measure shorter than a line with fallback fonts. Keep
+                // the previous glyph metrics through the gap, without showing or announcing it.
+                val lastDetail = remember { mutableStateOf(detail) }
+                if (!reserveDetail) SideEffect { lastDetail.value = detail }
                 Text(
-                    detail,
-                    color = base ?: muted,
+                    if (reserveDetail) lastDetail.value else detail,
+                    modifier = if (reserveDetail) Modifier.clearAndSetSemantics {} else Modifier,
+                    color = if (reserveDetail) Color.Transparent else base ?: muted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
         }
         end()
         if (showChevron) {
@@ -326,10 +320,7 @@ internal fun StreamToolGroup(
             enabled = connected && LocalMotion.current,
             // Parallel calls keep their start position when a newer completion arrives.
             bridge = active == null && turnActive && entries.maxBy { it.seqEnd }.toolStatus == "completed",
-        ) {
-            val kind = toolKind(first)
-            kind.label.length + toolSubject(first, kind).trim().length
-        }
+        )
     }
     val single = entries.size == 1
     if (single && inspector != null) {
@@ -455,9 +446,7 @@ internal fun ToolEntry(
     // Sweep the launch itself until a child is known, then follow the child independently.
     val running = (childStatus ?: status) == "running"
     val sweep = if (inDetails || agent) {
-        rememberToolSweep(running, connected && LocalMotion.current, bridge = false) {
-            kind.label.length + subject.trim().length
-        }
+        rememberToolSweep(running, connected && LocalMotion.current, bridge = false)
     } else groupSweep
     val launch =
         agent &&

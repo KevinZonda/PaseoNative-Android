@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo.design
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -190,16 +189,7 @@ internal fun UsageBar(
 }
 
 @Composable
-internal fun busyPhase(): State<Float> {
-    if (!LocalMotion.current) return remember { mutableFloatStateOf(0f) }
-    return rememberInfiniteTransition(label = "Busy")
-        .animateFloat(
-            0f,
-            1f,
-            infiniteRepeatable(tween(950, easing = LinearEasing)),
-            label = "Phase",
-        )
-}
+internal fun busyPhase(): State<Float> = activityPhase(ActivityCycle.Loading)
 
 @Composable
 internal fun Spinner(
