@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 
 internal class RichResources(app: Application, storage: Storage) {
     val cache = RichResourceCache(File(app.cacheDir, "rich-v1"), storage.cipher)
+    val imageDecoder = RichImageDecoder(app)
     val missingImages = MissingImageHistory()
     val readingPositions = FileReadingPositions()
     var link by mutableStateOf<RichLink?>(null)

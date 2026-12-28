@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo.feature.media
 
-import android.content.Context
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
@@ -22,11 +21,7 @@ import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import coil3.gif.AnimatedImageDecoder
-import coil3.request.*
-import coil3.svg.SvgDecoder
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
@@ -34,6 +29,7 @@ import com.kevinzonda.paseo.core.network.bytes64
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
 import com.kevinzonda.paseo.core.protocol.HostFileMissing
+import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.files.mediaDownload
 import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
@@ -302,8 +298,9 @@ internal class ImageTile(
     var granted by mutableStateOf(false)
         private set
 
-    var file by mutableStateOf<RichImageFile?>(null)
+    var input by mutableStateOf<RichImageInput?>(null)
         private set
+    val file get() = input?.file
 
     var oversized by mutableStateOf(false)
         private set
@@ -350,14 +347,14 @@ internal class ImageTile(
     fun request() {
         granted = true
         showPrompt = false
-        file = null
+        input = null
         clearFailure()
         decoded = false
         revision++
     }
 
     fun release() {
-        file = null
+        input = null
         granted = false
         showPrompt = false
         decoded = false
@@ -382,6 +379,9 @@ internal class ImageTile(
             showPrompt = !message && pending
             if (showPrompt) return@LaunchedEffect
             clearFailure()
+            val generation = m.rich.cache.generation
+            val owner = if (message && !viewerOnly && !confirm && revision == 0)
+                m.active?.let { Conversation(it.uid, m.workspaceId, m.agentId) } else null
             try {
                 val data = if (local != null) {
                     withContext(Dispatchers.Default) {
@@ -401,7 +401,12 @@ internal class ImageTile(
                     showPrompt = true
                     return@LaunchedEffect
                 }
-                file = withContext(Dispatchers.Default) { data.image }
+                // Resolve and validate the bytes before consulting the decoded thumbnail cache.
+                val next = withContext(Dispatchers.Default) {
+                    RichImageInput(data.image, m.rich.imageDecoder, owner, generation)
+                }
+                check(m.rich.cache.generation == generation) { ui("会话或连接已变更，请重试") }
+                input = next
                 clearFailure()
                 compact = false
             } catch (e: CancellationException) {
@@ -433,25 +438,6 @@ internal fun ImageTile.oversizedAction(m: PaseoModel, closeViewer: () -> Unit = 
         else -> null
     }
 
-private object RichImageDecoder {
-    @Volatile private var loader: ImageLoader? = null
-
-    fun get(context: Context): ImageLoader =
-        loader
-            ?: synchronized(this) {
-                loader
-                    ?: ImageLoader.Builder(context.applicationContext)
-                        .components {
-                            add(AnimatedImageDecoder.Factory())
-                            add(SvgDecoder.Factory())
-                        }
-                        .diskCache(null)
-                        .memoryCache(null)
-                        .build()
-                        .also { loader = it }
-            }
-}
-
 @Composable
 internal fun RichImageContent(
     tile: ImageTile,
@@ -465,32 +451,14 @@ internal fun RichImageContent(
     // The placeholder owns long presses. The sheet is in a separate window and
     // must not register its text with the enclosing message's selection container.
     val context = LocalContext.current
-    val file = tile.file
-    var state by remember(tile.revision, file) { mutableStateOf("loading") }
+    val input = tile.input
+    var state by remember(tile.revision, input) { mutableStateOf("loading") }
     val failed = state == "error" || tile.error != null
-    if (file != null && !failed) {
-        val request =
-            remember(file, tile.revision, full) {
-                ImageRequest.Builder(context)
-                    .data(file.bytes)
-                    .apply {
-                        // Share the original bytes, not the small grid decode. Keep animation and
-                        // vector sizing with Coil rather than allocating a large bitmap per frame.
-                        if (full && file.width > 0 && file.height > 0 &&
-                            file.mime in listOf("image/jpeg", "image/png", "image/bmp", "image/heic", "image/heif")
-                        ) {
-                            val size = previewDecodeSize(file.width, file.height)
-                            size(size.width, size.height)
-                            precision(coil3.size.Precision.EXACT)
-                        }
-                    }
-                    .memoryCachePolicy(CachePolicy.DISABLED)
-                    .diskCachePolicy(CachePolicy.DISABLED)
-                    .build()
-            }
+    if (input != null && !failed) {
+        val request = remember(context, input, full, crop) { input.request(context, full, crop) }
         AsyncImage(
             model = request,
-            imageLoader = RichImageDecoder.get(context),
+            imageLoader = input.decoder.loader,
             contentDescription = tile.title,
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
             modifier = modifier,
@@ -582,7 +550,8 @@ internal fun RichImageContent(
                 if (fallback != null) icon
                 else if (failed || tile.blocked) I.BrokenImage
                 else if (actionable) I.CloudDownload else I.Image,
-                tile.title,
+                // The placeholder overlaps AsyncImage while its first frame is decoding.
+                if (input == null || failed) tile.title else null,
                 Modifier.size(22.dp),
                 colorFilter = ColorFilter.tint(tint),
             )

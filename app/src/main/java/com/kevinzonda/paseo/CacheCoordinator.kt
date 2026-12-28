@@ -95,6 +95,7 @@ internal class CacheCoordinator(private val model: PaseoModel, app: android.app.
         recentChats.forget(uid)
         model.explorer.clearSnapshots(uid)
         model.rich.cache.invalidate()
+        model.rich.imageDecoder.clear()
         model.rich.missingImages.clear(uid)
         if (model.rich.link?.uid == uid) model.rich.link = null
         cacheWrites.launch {
