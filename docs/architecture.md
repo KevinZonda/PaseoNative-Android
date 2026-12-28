@@ -25,6 +25,18 @@
 
 例如，聊天查找从 [TimelineSearch](../app/src/main/java/com/kevinzonda/paseo/feature/chat/TimelineSearch.kt) 进入 [TimelineApi](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TimelineApi.kt)。空查询请求提示列表，有文字时请求匹配位置。翻页时 [TimelineController](../app/src/main/java/com/kevinzonda/paseo/feature/chat/TimelineController.kt) 复用当前会话的游标与时间线版本。
 
+## 启动配置
+
+[baselineProfiles](../app/src/main/baselineProfiles) 来自 Android 36.1 模拟器上未配对用户冷启动到欢迎页的 ART 记录。更新时使用干净的测试设备安装 Debug 包，冷启动 MainActivity，等首屏稳定后运行以下命令。
+
+```sh
+adb shell am broadcast -a androidx.profileinstaller.action.SAVE_PROFILE -n com.kevinzonda.paseo.debug/androidx.profileinstaller.ProfileInstallReceiver
+adb shell pm dump-profiles --dump-classes-and-methods com.kevinzonda.paseo.debug
+adb shell cat /data/misc/profman/com.kevinzonda.paseo.debug-primary.prof.txt
+```
+
+在 `baseline-prof.txt` 中保留本应用带启动标志 S 的方法和对应的类规则，排除构建生成的 R、BuildConfig 及含 `$` 的合成或嵌套名称。`startup-prof.txt` 只保留对应的类规则，用于 DEX 布局。构建 Release 后检查 APK 中的 `assets/dexopt/baseline.prof` 和 `baseline.profm`。
+
 ## 修改文案
 
 英文资源位于 [values/strings.xml](../app/src/main/res/values/strings.xml)，中文资源位于 [values-zh/strings.xml](../app/src/main/res/values-zh/strings.xml)。两边使用相同的 `ui_` 资源名，构建时自动生成资源索引。现有 `ui()` 调用仍以中文模板查找译文，修改中文模板时同步更新调用点，并保留编号占位符。主机返回的内容通过参数传入。
