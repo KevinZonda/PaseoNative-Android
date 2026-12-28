@@ -60,7 +60,7 @@ internal fun ChildDirectory(
     LazyColumn(
         if (pane) Modifier.fillMaxSize()
         else Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .62f).dp),
-        contentPadding = PaddingValues(bottom = 16.dp),
+        contentPadding = PaddingValues(bottom = if (pane) 16.dp else 0.dp),
     ) {
         items(managed, key = { "managed/${it.id}" }) { child ->
             val status = navigationStatusLabel(navigationStatus(child), child)

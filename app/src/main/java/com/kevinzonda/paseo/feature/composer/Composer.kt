@@ -407,8 +407,11 @@ internal fun ComposerSurface(
                     }
             }
             // Starting or finishing a turn must not resize a one-line editor.
+            val fieldTop = if (short) 0.dp else 5.dp
+            val textTop = if (singleRow) 0.dp else 5.dp
+            val lineHeight = 23.sp
             val fieldModifier = resize
-                .padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
+                .padding(top = fieldTop, bottom = if (short) 0.dp else 4.dp)
                 .heightIn(min = if (agentId.isNotEmpty()) 44.dp else 0.dp)
             ComposerRows(singleRow, fieldModifier, editor = {
                 if (singleRow) {
@@ -427,11 +430,11 @@ internal fun ComposerSurface(
                     { m.notices.input(); change(it) },
                     Modifier.weight(1f)
                         .focusRequester(focus)
-                        .padding(start = if (singleRow) 3.dp else 9.dp, top = if (singleRow) 0.dp else 5.dp, end = 4.dp)
+                        .padding(start = if (singleRow) 3.dp else 9.dp, top = textTop, end = 4.dp)
                         .then(if (singleRow) Modifier.heightIn(max = iconSize)
                             else Modifier.heightIn(min = minInput, max = maxInput)),
                     readOnly = !editable,
-                    textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = 23.sp),
+                    textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = lineHeight),
                     cursorBrush = SolidColor(accent),
                     // Keep the multiline IME session and its composing range
                     // intact while showing only the line containing the caret.
@@ -446,7 +449,7 @@ internal fun ComposerSurface(
                                     },
                                     color = muted,
                                     fontSize = 16.sp,
-                                    lineHeight = 23.sp,
+                                    lineHeight = lineHeight,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -455,13 +458,22 @@ internal fun ComposerSurface(
                     },
                 )
                 if (!singleRow && (!short || expanded)) {
-                    Action(
-                        if (expanded) I.CloseFullscreen else I.OpenInFull,
-                        if (expanded) ui("收起输入框") else ui("展开输入框"),
-                        Modifier.size(44.dp),
-                        muted,
+                    // Move only the glyph. The animated row clips any hit area beyond its edge.
+                    val target = 44.dp
+                    val firstLineCenter = textTop + with(LocalDensity.current) { lineHeight.toDp() } / 2
+                    Box(
+                        Modifier.size(target).tactile { expanded = !expanded }.semantics { role = Role.Button },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        expanded = !expanded
+                        Icon(
+                            if (expanded) I.CloseFullscreen else I.OpenInFull,
+                            if (expanded) ui("收起输入框") else ui("展开输入框"),
+                            Modifier.offset(
+                                x = (target - iconSize) / 2,
+                                y = (firstLineCenter - target / 2).coerceIn(-fieldTop, 0.dp),
+                            ).size(22.dp),
+                            tint = muted,
+                        )
                     }
                 }
             }, controls = {

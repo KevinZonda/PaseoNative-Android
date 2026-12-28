@@ -200,6 +200,38 @@ class ComposerRowsTest {
         assertTrue(!input.justSent)
     }
 
+    @Test fun expandKeepsFullTargetAlignedToSendAndFirstLineAcrossWidths() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        var width by mutableStateOf(340.dp)
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                ComposerSurface(
+                    model, rememberCouiBackdrop(), Modifier.width(width), rememberComposerInput("chat"),
+                    TextFieldValue(), {}, remember { mutableStateListOf() }, "", "",
+                    online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
+                    viewport = ChatViewport(600.dp, 0.dp, 60.dp, keyboard = false), agentId = "chat",
+                ) { size, narrow, _ -> Controls(ComposerAction.SEND, size, narrow) }
+            }
+        }
+        val expand = compose.onNodeWithContentDescription(ui("展开输入框"))
+        val collapse = compose.onNodeWithContentDescription(ui("收起输入框"))
+        val hint = compose.onNodeWithText(ui("输入消息，@文件，/命令"), useUnmergedTree = true)
+        val send = compose.onNodeWithContentDescription(ComposerAction.SEND.label)
+        for (size in listOf(340.dp, 412.dp)) {
+            compose.runOnIdle { width = size }
+            val button = expand.fetchSemanticsNode().boundsInRoot
+            assertEquals(44f, button.width, 0f)
+            assertEquals(44f, button.height, 0f)
+            val icon = compose.onNodeWithContentDescription(ui("展开输入框"), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(send.fetchSemanticsNode().boundsInRoot.center.x, icon.center.x, 1f)
+            assertEquals(hint.fetchSemanticsNode().boundsInRoot.center.y, icon.center.y, 2f)
+            expand.performTouchInput { click() }
+            collapse.assertIsDisplayed().performClick()
+        }
+    }
+
     @Test fun stopReplacesSendAfterReceiptAndIgnoresDoubleTaps() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val model = compose.runOnIdle { PaseoModel(app) }
