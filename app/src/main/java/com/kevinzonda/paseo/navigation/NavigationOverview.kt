@@ -12,12 +12,15 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.itos.coui.floatingactionbutton.Fab
+import com.itos.coui.theme.LocalCouiTextStyle
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Host
@@ -243,54 +246,79 @@ internal fun SessionFilters(
     compactCreate: (() -> Unit)?,
     change: (NavigationFilter) -> Unit,
 ) {
+    fun label(option: NavigationFilter) = when (option) {
+        NavigationFilter.All -> ui("全部")
+        NavigationFilter.Active -> ui("运行中")
+        NavigationFilter.Approval -> ui("待批准")
+        else -> option.label
+    } + " " + (counts[option] ?: 0)
+
     @Composable
-    fun RowScope.chips(minWidth: Dp? = null) {
+    fun RowScope.chips(symbols: Boolean = false, stacked: Boolean = false) {
         choices.forEach { option ->
             val chosen = option == filter
-            val label = when (option) {
-                NavigationFilter.All -> ui("全部")
-                NavigationFilter.Active -> ui("运行中")
-                NavigationFilter.Approval -> ui("待批准")
-                else -> option.label
-            }
             val fill by animateColorAsState(
                 if (chosen) accent.copy(.14f) else palette.surface,
                 tween(if (LocalMotion.current) 170 else 0), label = "session filter",
             )
-            val size = if (minWidth == null) Modifier.weight(1f) else Modifier.widthIn(min = minWidth)
-            Box(size.heightIn(min = 48.dp)
+            Box(Modifier.weight(1f).heightIn(min = 48.dp)
                 .semantics { selected = chosen }.tactile { change(option) },
                 contentAlignment = Alignment.Center) {
-                val surface = if (minWidth == null) Modifier.fillMaxWidth() else Modifier.widthIn(min = minWidth)
-                Box(surface.heightIn(min = 38.dp).background(fill, CircleShape)
-                    .padding(horizontal = 3.dp, vertical = 6.dp),
+                Box(Modifier.fillMaxWidth().heightIn(min = 38.dp).background(fill, CircleShape)
+                    .padding(horizontal = 3.dp, vertical = if (symbols) 2.dp else 6.dp),
                     contentAlignment = Alignment.Center) {
-                    Text("$label ${counts[option] ?: 0}",
-                        fontSize = 13.sp, lineHeight = 17.sp, color = if (chosen) accent else muted,
+                    val tint = if (chosen) accent else muted
+                    if (symbols) {
+                        val icon = when (option) {
+                            NavigationFilter.Active -> I.PlayArrow
+                            NavigationFilter.Approval -> I.ShieldQuestion
+                            NavigationFilter.Cached -> I.CloudOff
+                            else -> I.ChatBubbleOutline
+                        }
+                        val count = counts[option] ?: 0
+                        val content: @Composable () -> Unit = {
+                            Icon(icon, null, Modifier.size(15.dp), tint)
+                            Text(if (count > 99) "99+" else count.toString(), color = tint,
+                                fontSize = 12.sp, lineHeight = 15.sp, maxLines = 1)
+                        }
+                        val description = label(option)
+                        val modifier = Modifier.clearAndSetSemantics { contentDescription = description }
+                        if (stacked) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) { content() }
+                        else Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically) { content() }
+                    } else Text(label(option),
+                        fontSize = 13.sp, lineHeight = 17.sp, color = tint,
                         fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = if (minWidth == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
     }
-    val gap = 5.dp
+    val gap = if (compactCreate != null) 2.dp else 5.dp
     Row(
         Modifier.fillMaxWidth().padding(start = gap, bottom = gap),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         if (LocalWorkspaceLayout.current.split) {
-            // Keep the menu pinned. Long translations and large counts can scroll as a unit.
+            // Measure after the fixed actions, including the IME-only create button.
             BoxWithConstraints(Modifier.weight(1f)) {
-                val slot = ((maxWidth - gap * (choices.size - 1)) / choices.size).coerceAtLeast(48.dp)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    chips(slot)
+                val slot = (maxWidth - gap * (choices.size - 1)) / choices.size - 6.dp
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val style = LocalCouiTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                val symbols = choices.any {
+                    measurer.measure(label(it), style, maxLines = 1).size.width > with(density) { slot.toPx() }
+                }
+                val stacked = slot < 18.dp + with(density) { 12.sp.toDp() * 2 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    chips(symbols, stacked)
                 }
             }
         } else chips()
         SessionFilterButton(counts, filter, change)
         if (compactCreate != null)
-            Action(I.Add, ui("新建会话"), Modifier.size(48.dp), accent, compactCreate)
+            Action(I.Add, ui("新建会话"), Modifier.size(44.dp, 48.dp), accent, compactCreate)
     }
 }
 

@@ -15,7 +15,8 @@ import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.palette
-import com.kevinzonda.paseo.navigation.DEFAULT_CHAT_WIDTH
+import com.kevinzonda.paseo.navigation.LocalChatWidth
+import com.kevinzonda.paseo.navigation.LocalComposerWidth
 import com.kevinzonda.paseo.navigation.LocalTabletSizing
 import com.kevinzonda.paseo.ui.keepPanelStill
 
@@ -26,15 +27,21 @@ internal fun ChatSurface(
     composer: @Composable (ChatViewport, Modifier) -> Unit,
     content: @Composable BoxScope.(ChatViewport, Dp) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.widthIn(max = LocalTabletSizing.current?.chatLimit ?: DEFAULT_CHAT_WIDTH.dp).fillMaxSize().imePadding()) {
+    val readingWidth = (LocalTabletSizing.current?.chatLimit ?: Dp.Infinity) - 36.dp
+    val composerWidth = LocalComposerWidth.current
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val viewport = chatViewport(maxHeight)
         SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
             val dock = subcompose("composer") {
-                Box(Modifier.fillMaxWidth()) { composer(viewport, Modifier.keepPanelStill()) }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    composer(viewport, Modifier.widthIn(max = composerWidth).keepPanelStill())
+                }
             }.single().measure(constraints.copy(minHeight = 0))
             val inset = viewport.dock(dock.height.toDp())
             val transcript = subcompose("transcript") {
-                Box(Modifier.fillMaxSize()) { content(viewport, inset) }
+                Box(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalChatWidth provides readingWidth) { content(viewport, inset) }
+                }
             }.single().measure(constraints)
             layout(transcript.width, transcript.height) {
                 transcript.placeRelative(0, 0)
@@ -46,11 +53,11 @@ internal fun ChatSurface(
 
 @Composable
 internal fun ChatSurface(content: @Composable BoxScope.(ChatViewport, Dp, Modifier) -> Unit) {
-    BoxWithConstraints(Modifier.widthIn(max = LocalTabletSizing.current?.chatLimit ?: DEFAULT_CHAT_WIDTH.dp).fillMaxSize().imePadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
         val viewport = chatViewport(maxHeight)
         var dockHeight by remember(viewport.singleRow) { mutableIntStateOf(0) }
         val dock = viewport.dock(with(LocalDensity.current) { dockHeight.toDp() })
-        val composer = Modifier.align(Alignment.BottomCenter).keepPanelStill()
+        val composer = Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).keepPanelStill()
             .onSizeChanged { dockHeight = it.height }
         content(viewport, dock, composer)
     }

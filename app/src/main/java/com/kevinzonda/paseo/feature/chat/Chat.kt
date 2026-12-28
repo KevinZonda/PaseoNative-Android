@@ -211,7 +211,8 @@ private fun Conversation(
             val insets = viewport.transcriptInsets(dockDp, chipDp, pendingSend, panels != null)
             SideEffect { outsideInset.value = insets.outside }
             val padding = viewport.transcriptPadding(insets.inside, if (tailAnchor) spacing else 0.dp)
-            ChatTranscript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
+            val navigation = viewport.keyboardNavigation(dockDp, LocalWideWindow.current)
+            navigation.Transcript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
                 LazyColumn(
                     if (insets.outside > 0.dp) Modifier.fillMaxSize().padding(bottom = insets.outside).clipToBounds()
                     else Modifier.fillMaxSize(),
@@ -222,13 +223,13 @@ private fun Conversation(
                 ) {
                     inlineApprovals.forEach { req ->
                         item("permission:" + req.id) {
-                            Column(Modifier.padding(top = spacing)) { ChatApproval(m, req, drafts.getValue(req.id)) }
+                            Column(Modifier.chatColumn().padding(top = spacing)) { ChatApproval(m, req, drafts.getValue(req.id)) }
                         }
                     }
                     if (running)
                         item("running") {
                             if (!singleRow) Row(
-                                Modifier.padding(top = spacing).heightIn(min = ReplyActionHeight - spacing),
+                                Modifier.chatColumn().padding(top = spacing).heightIn(min = ReplyActionHeight - spacing),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 StatusDot("running", size = 15.dp, animate = connected)
@@ -237,7 +238,9 @@ private fun Conversation(
                         }
                     turnItems(rows, turns, spacing) {
                         val enter = if (it.id == tail) arrival else null
-                        Column(Modifier.messageArrival(enter)) {
+                        val column = if (it.type == "assistant_message" && it.turnSummary == null)
+                            Modifier else Modifier.chatColumn()
+                        Column(column.messageArrival(enter)) {
                             CompositionLocalProvider(LocalStreamReading provides scroll.reading) {
                                 StreamMessage(
                                     m,
@@ -257,7 +260,7 @@ private fun Conversation(
                             if (!singleRow && !m.rich.refused && changesRow != null && !it.nested &&
                                 (it.containsId(changesRow) || it.turnSummary?.tools?.any { tool -> tool.id == changesRow } == true)
                             ) {
-                                WorkspaceChangesChip(summary.value, ::reviewChanges)
+                                Box(Modifier.chatColumn()) { WorkspaceChangesChip(summary.value, ::reviewChanges) }
                             }
                         }
                     }
@@ -292,15 +295,13 @@ private fun Conversation(
                         if (singleRow) Hint(title) else Empty(I.ChatBubbleOutline, title)
                     }
             }
-            NavigationTabs(m) { count, openTabs ->
-                if (!singleRow) ChatIsland(
-                    m, a, backdrop, progress,
-                    { scope.launch { drawer.open() } }, openTabs, count,
-                    onConnection = { menu.value = "connection" },
-                ) {
-                    ChatFilesAction(drawer, scope)
-                    Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
-                }
+            navigation.ChatHeader(
+                m, a, viewport, backdrop, progress,
+                onDrawer = { scope.launch { drawer.open() } },
+                onConnection = { menu.value = "connection" },
+            ) {
+                ChatFilesAction(drawer, scope)
+                Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
             }
             // Leave the middle of the dock free for horizontally scrolling task chips.
             var jumpWidth by remember { mutableIntStateOf(0) }
@@ -314,7 +315,7 @@ private fun Conversation(
             if (!singleRow) JumpToLatestButton(
                 onClick = if (bottom) null else ::jumpToBottom,
                 pendingCount = inlineApprovals.size,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
                     .wrapContentWidth(BiasAlignment.Horizontal(arrowBias))
                     .onSizeChanged { jumpWidth = it.width },
@@ -323,7 +324,7 @@ private fun Conversation(
             )
             // Keep task subscriptions and their sheets mounted while typing.
             Row(
-                Modifier.align(Alignment.BottomStart)
+                Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
                     .then(if (singleRow) Modifier.height(0.dp).clipToBounds().clearAndSetSemantics {}
                         else Modifier)
                     .padding(end = jumpInset, bottom = dockDp + 12.dp)

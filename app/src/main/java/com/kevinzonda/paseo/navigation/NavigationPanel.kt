@@ -185,7 +185,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             /* Hosts without usage support keep a plain sidebar. */
         }
     }
-    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        // The user may resize this pane independently of the window and of the other panes.
+        val narrow = split && maxWidth < 280.dp
         Column(
             Modifier.fillMaxSize()
                 .couiBackdrop(backdrop)
@@ -306,6 +308,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         NavigationHeading(
                             Modifier.navigationRow(this).fillMaxWidth()
                                 .heightIn(min = 48.dp),
+                            narrow = narrow,
                             tabs = 0,
                             resume = {},
                             actions = single && project.first.id.isNotEmpty(),
@@ -336,7 +339,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         fontSize = 15.sp,
                                         color = ink.copy(alpha = .84f),
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
+                                        maxLines = if (narrow) 1 else 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     if (!project.nested)
@@ -371,6 +374,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 if (summary != null) {
                                     workspaceRows(
                                         section, summary, grouped = project.workspaces.size > 1,
+                                        narrow = narrow,
                                         expanded = w.id in expandedSpaces,
                                         selected = w.id == m.workspaceId && drawer,
                                         online = online, closing = closing,
@@ -400,6 +404,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     NavigationHeading(
                                         Modifier.navigationRow(this, closing).fillMaxWidth()
                                             .heightIn(min = 36.dp),
+                                        narrow = narrow,
                                         tabs = if (filtered) 0 else m.tabs.size(w.id),
                                         resume = {
                                             guard {
@@ -527,6 +532,7 @@ internal fun NavigationHeading(
     actions: Boolean,
     more: () -> Unit,
     create: () -> Unit,
+    narrow: Boolean = false,
     title: @Composable RowScope.() -> Unit,
 ) {
     val controls: @Composable RowScope.() -> Unit = {
@@ -540,7 +546,8 @@ internal fun NavigationHeading(
         val buttons = (if (actions) NavigationActionWidth * 2 else 0.dp) + (if (tabs > 0) 40.dp else 0.dp)
         // Allow space for the logo, disclosure and at least five title characters.
         val minTitle = 64.dp + with(LocalDensity.current) { 15.sp.toDp() * 5 }
-        if (buttons > 0.dp && maxWidth - buttons < minTitle) {
+        val compactHeading = narrow && tabs == 0 && LocalDensity.current.fontScale <= 1.35f
+        if (!compactHeading && buttons > 0.dp && maxWidth - buttons < minTitle) {
             Column {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = title)
                 Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically, content = controls)

@@ -40,8 +40,20 @@ internal data class WorkspaceSummaryRow(
     val attention: Json?,
 ) {
     val expandable get() = group.tabs.size > 1 || history.isNotEmpty()
-    val historyAttention get() = attention?.takeIf { group.tabs.size <= 1 && it.id != currentAgent?.id }
     val currentAgent get() = group.current?.let { if (it.kind == TabKind.Agent) agents[it.id] else null } ?: recent
+    // A collapsed row titled after a conversation must not borrow the status of its siblings.
+    fun indicator(workspaceTitle: Boolean, expanded: Boolean): Json? = when {
+        !workspaceTitle -> currentAgent
+        expanded -> null
+        else -> attention ?: currentAgent
+    }
+    val otherAttention get() = attention?.takeIf { it.id != currentAgent?.id }
+}
+
+internal fun workspaceIdentity(workspace: Json): String {
+    val title = workspace.title
+    val branch = workspace.str("branch")
+    return if (title == workspace.str("projectDisplayName", title) && branch.isNotBlank()) branch else title
 }
 
 // The host lists conversations, while the local tab book records what is open.
@@ -81,6 +93,7 @@ internal fun LazyListScope.workspaceRows(
     open: (Json) -> Unit,
     more: (Json?) -> Unit,
     create: () -> Unit,
+    narrow: Boolean = false,
 ) {
     val workspace = section.workspace
     val prefix = "workspace/" + workspace.id
@@ -91,18 +104,16 @@ internal fun LazyListScope.workspaceRows(
     item(prefix) {
         val active = selected && !(showing && multi)
         val agent = summary.currentAgent
+        val split = LocalWorkspaceLayout.current.split
+        val namedWorkspace = multi && (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title))
+        val workspaceTitle = namedWorkspace || (multi && showing)
         val label = when {
-            multi && (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title)) -> workspace.title
+            namedWorkspace -> if (split && grouped) workspaceIdentity(workspace) else workspace.title
             showing && multi -> ui("工作区标签")
             current != null -> tabTitle(current, agent, group)
             else -> agent?.title ?: workspace.title
         }
-        // Only a workspace title can represent status from another conversation.
-        val indicator = when {
-            !multi -> agent
-            showing -> null
-            else -> summary.attention ?: agent
-        }
+        val indicator = summary.indicator(workspaceTitle, showing)
         val status = indicator?.let(::navigationStatus)
         val state = if (status != null) navigationStatusLabel(status, indicator) else ""
         Row(
@@ -131,16 +142,19 @@ internal fun LazyListScope.workspaceRows(
             }
             Column(Modifier.weight(1f).padding(end = 3.dp, top = 6.dp, bottom = 6.dp)) {
                 Text(
-                    label, fontSize = if (LocalWorkspaceLayout.current.split) 14.sp else 16.sp,
+                    label, fontSize = if (split) 14.sp else 16.sp,
+                    lineHeight = if (split) 18.sp else TextUnit.Unspecified,
                     fontWeight = if (active || status == "unread") FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink,
                 )
                 val details = listOfNotNull(
                     state.takeIf { status == "approval" || status == "waiting" || status == "error" }
                         ?: workspace.workspaceWaitingLabel(),
+                    if (split && grouped && !multi) workspaceIdentity(workspace).takeIf { it != label && it.isNotBlank() } else null,
                     workspace.values("labels").takeIf { it.isNotEmpty() }?.joinToString(" · "),
                 )
                 if (details.isNotEmpty()) Text(details.joinToString(" · "), fontSize = 12.sp,
+                    lineHeight = if (split) 16.sp else TextUnit.Unspecified,
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (summary.expandable) {
@@ -163,7 +177,7 @@ internal fun LazyListScope.workspaceRows(
                         Modifier.background(accent.copy(.1f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
                         color = accent, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
                     )
-                    if (!showing) summary.historyAttention?.let { other ->
+                    if (!showing && !workspaceTitle) summary.otherAttention?.let { other ->
                         val otherStatus = navigationStatus(other)
                         StatusDot(otherStatus, Modifier.semantics {
                             stateDescription = navigationStatusLabel(otherStatus, other)
@@ -177,7 +191,9 @@ internal fun LazyListScope.workspaceRows(
             } else if (grouped) {
                 Action(I.MoreVert, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted) { more(null) }
             } else Spacer(Modifier.width(8.dp))
-            if (grouped) Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
+            // When offline the workspace menu leads to connection settings, so keep the direct action.
+            if (grouped && (!narrow || !online))
+                Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
     if (!showing) return
@@ -242,13 +258,19 @@ private fun TabMark(tab: WorkspaceTab, agent: Json?, online: Boolean) {
 }
 
 @Composable
-internal fun WorkspaceTabStrip(m: PaseoModel, modifier: Modifier = Modifier) {
+internal fun WorkspaceTabStrip(
+    m: PaseoModel,
+    modifier: Modifier = Modifier,
+    workspaceLabel: String = m.space?.title.orEmpty(),
+) {
     val group = m.tabs.group
     val guard = navigationGuard(m)
+    val host = m.activeSession?.host?.name.orEmpty()
+    val showContext = !LocalSessionsShown.current && (workspaceLabel.isNotBlank() || host.isNotBlank())
     val selected = group.tabs.indexOfFirst { it.key == group.selected }.coerceAtLeast(0)
     val state = rememberLazyListState(selected)
     val agents = remember(m.agents) { m.agents.associateBy { it.id } }
-    LaunchedEffect(group.selected, selected, state.layoutInfo.viewportSize.width) {
+    LaunchedEffect(group.selected, selected, showContext, state.layoutInfo.viewportSize.width) {
         val layout = state.layoutInfo
         val item = layout.visibleItemsInfo.find { it.index == selected }
         if (item == null || item.offset < layout.viewportStartOffset ||
@@ -260,21 +282,27 @@ internal fun WorkspaceTabStrip(m: PaseoModel, modifier: Modifier = Modifier) {
     ) {
         items(group.tabs, key = { it.key }) { tab ->
             val active = tab.key == group.selected && (m.page != Page.Terminal || m.tabs.terminalId.isNotEmpty())
+            val withContext = active && showContext
             val agent = if (tab.kind == TabKind.Agent) agents[tab.id] else null
             Row(
                 Modifier.clip(CircleShape).background(if (active) accent.copy(.115f) else Color.Transparent)
                     .clickable(role = Role.Tab) { guard { m.tabs.switch(tab) } }
                     .semantics { this.selected = active }
-                    .heightIn(min = 42.dp).widthIn(max = 194.dp).padding(horizontal = 12.dp),
+                    .heightIn(min = 42.dp).widthIn(max = if (withContext) 226.dp else 194.dp)
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TabMark(tab, agent, m.daemon != null)
-                Text(
-                    tabTitle(tab, agent, group), fontSize = 14.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) accent else muted,
-                )
+                Column {
+                    Text(
+                        tabTitle(tab, agent, group), fontSize = 14.sp, maxLines = 1,
+                        lineHeight = if (withContext) 17.sp else TextUnit.Unspecified,
+                        overflow = TextOverflow.Ellipsis, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (active) accent else muted,
+                    )
+                    if (withContext) WorkspaceCaption(workspaceLabel, host)
+                }
             }
         }
     }

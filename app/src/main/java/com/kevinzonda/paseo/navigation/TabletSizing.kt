@@ -13,11 +13,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.itos.coui.shape.CouiShape
 import com.itos.coui.slider.Slider
 import com.kevinzonda.paseo.SelectRow
 import com.kevinzonda.paseo.design.*
@@ -25,12 +30,13 @@ import com.kevinzonda.paseo.ui
 import kotlin.math.roundToInt
 
 internal enum class TabletColumn(val range: IntRange) {
-    Left(240..420), Right(280..520), Chat(640..1200);
+    Left(240..420), Right(280..520), Chat(640..1200), Composer(480..1200);
 
     val label get() = when (this) {
         Left -> ui("左侧栏宽度")
         Right -> ui("右侧栏宽度")
         Chat -> ui("聊天内容最大宽度")
+        Composer -> ui("输入框最大宽度")
     }
 
     fun key(landscape: Boolean) = "width.${if (landscape) "land" else "port"}.$name"
@@ -48,6 +54,7 @@ internal fun inspectorRange(width: Int, navigation: Int, extra: Int): IntRange {
 }
 
 internal const val DEFAULT_CHAT_WIDTH = 726
+internal const val DEFAULT_COMPOSER_WIDTH = 880
 private const val AUTO = 0
 private const val FILL = -1
 internal val LocalTabletSizing = compositionLocalOf<TabletSizing?> { null }
@@ -58,9 +65,12 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
         mutableIntStateOf(prefs.getInt(column.key(landscape), AUTO))
     }
     var dragging by mutableStateOf<TabletColumn?>(null)
-    val chatLimit get() = when (val value = get(TabletColumn.Chat)) {
+    val chatLimit get() = limit(TabletColumn.Chat, DEFAULT_CHAT_WIDTH)
+    val composerLimit get() = limit(TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH)
+
+    private fun limit(column: TabletColumn, automatic: Int) = when (val value = get(column)) {
         FILL -> Dp.Infinity
-        AUTO -> DEFAULT_CHAT_WIDTH.dp
+        AUTO -> automatic.dp
         else -> value.dp
     }
 
@@ -69,16 +79,27 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
     fun width(column: TabletColumn, automatic: Int, range: IntRange) =
         (get(column).takeIf { it > 0 } ?: automatic).coerceIn(range)
 
+    fun customWidth(column: TabletColumn, automatic: Int): Int =
+        (get(column).takeIf { it > 0 } ?: prefs.getInt("${column.key(landscape)}.custom", automatic))
+            .coerceIn(column.range)
+
     fun update(column: TabletColumn, value: Int, save: Boolean = true) {
+        val previous = get(column)
         values.getValue(column).intValue = value
-        if (save) prefs.edit().putInt(column.key(landscape), value).apply()
+        if (!save) return
+        val key = column.key(landscape)
+        val editor = prefs.edit().putInt(key, value)
+        // Save the last custom width when leaving that mode, including pre-existing preferences.
+        if (value <= 0 && previous > 0) editor.putInt("$key.custom", previous)
+        editor.apply()
     }
 
     fun reset() {
         val editor = prefs.edit()
         for (column in TabletColumn.entries) {
             update(column, AUTO, save = false)
-            editor.remove(column.key(landscape))
+            val key = column.key(landscape)
+            editor.remove(key).remove("$key.custom")
         }
         editor.apply()
     }
@@ -86,12 +107,13 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
 
 @Composable
 internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, width: Dp, range: IntRange) {
+    if (range.first >= range.last) return
     val left = column == TabletColumn.Left
     val direction = if (left == (LocalLayoutDirection.current == LayoutDirection.Ltr)) 1 else -1
     val currentWidth by rememberUpdatedState(width.value)
     val bounds by rememberUpdatedState(range)
     val active = sizing.dragging == column
-    val opacity by animateFloatAsState(
+    val highlight by animateFloatAsState(
         if (active) 1f else 0f, if (LocalMotion.current) tween(if (active) 70 else 180) else snap(),
         label = "Resize handle",
     )
@@ -100,26 +122,35 @@ internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, wid
         Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
             .offset(x = if (left) width - 10.dp else 10.dp - width)
             .width(20.dp).fillMaxHeight()
+            .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
             .semantics {
                 contentDescription = column.label
                 onClick(ui("恢复自动宽度")) { reset(); true }
                 val limits = range.first.toFloat()..range.last.toFloat()
                 progressBarRangeInfo = ProgressBarRangeInfo(width.value.coerceIn(limits), limits)
-                setProgress { sizing.update(column, it.roundToInt().coerceIn(range)); true }
+                setProgress {
+                    val target = it.roundToInt().coerceIn(range)
+                    if (target == width.value.roundToInt()) false
+                    else { sizing.update(column, target); true }
+                }
             }
             .pointerInput(sizing, column) { detectTapGestures(onDoubleTap = { reset() }) }
             .pointerInput(sizing, column, direction) {
                 var position = 0f
+                var initialWidth = 0
                 var original = AUTO
                 try {
                     detectHorizontalDragGestures(
                         onDragStart = {
                             position = currentWidth
+                            initialWidth = position.roundToInt()
                             original = sizing[column]
                             sizing.dragging = column
                         },
                         onDragEnd = {
-                            sizing.update(column, sizing[column])
+                            // A clamped pane can start narrower than its saved width.
+                            if (position.roundToInt() == initialWidth) sizing.update(column, original, save = false)
+                            else sizing.update(column, position.roundToInt())
                             sizing.dragging = null
                         },
                         onDragCancel = {
@@ -140,7 +171,7 @@ internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, wid
             },
         contentAlignment = Alignment.Center,
     ) {
-        Spacer(Modifier.size(5.dp, 52.dp).alpha(opacity).background(accent, CircleShape))
+        Spacer(Modifier.size(4.dp, 36.dp).background(lerp(muted.copy(alpha = .52f), accent, highlight), CircleShape))
     }
 }
 
@@ -153,11 +184,20 @@ internal fun TabletLayoutPreference() {
     if (!open) return
     val layout = LocalWorkspaceLayout.current
     PaseoSheet({ open = false }, ui("平板布局"), scrollable = true) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Hint(ui("当前为{0}，横竖屏分别保存。拖动分隔线调整宽度，双击恢复自动。空间不足时会暂时缩窄侧栏。", orientation))
-            WidthControl(sizing, TabletColumn.Left, layout.navigation)
-            WidthControl(sizing, TabletColumn.Right, layout.fileWidth(sizing.windowWidth, false))
-            WidthControl(sizing, TabletColumn.Chat, DEFAULT_CHAT_WIDTH)
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val chat = rememberWidth(sizing, TabletColumn.Chat, DEFAULT_CHAT_WIDTH)
+            val composer = rememberWidth(sizing, TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH)
+            if (layout.split) {
+                Hint(ui("当前为{0}，横竖屏分别保存。拖动分隔线调整宽度，双击恢复自动。空间不足时会暂时缩窄侧栏。", orientation))
+                val fileWidth = layout.fileWidth(sizing.windowWidth, false)
+                val left = rememberWidth(sizing, TabletColumn.Left, layout.navigation)
+                val right = rememberWidth(sizing, TabletColumn.Right, fileWidth)
+                PanePreview(sizing.windowWidth, layout.inspector > 0, left, right, chat, composer)
+                WidthControl(sizing, TabletColumn.Left, layout.navigation, left)
+                WidthControl(sizing, TabletColumn.Right, fileWidth, right)
+            } else Hint(ui("当前为{0}，横竖屏分别保存。", orientation))
+            WidthControl(sizing, TabletColumn.Chat, DEFAULT_CHAT_WIDTH, chat)
+            WidthControl(sizing, TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH, composer)
             LinkButton({ sizing.reset() }, Modifier.align(Alignment.CenterHorizontally)) {
                 Text(ui("恢复默认布局"))
             }
@@ -166,35 +206,95 @@ internal fun TabletLayoutPreference() {
 }
 
 @Composable
-private fun WidthControl(sizing: TabletSizing, column: TabletColumn, automatic: Int) {
+private fun PanePreview(
+    width: Int, three: Boolean, left: FloatState, right: FloatState, chat: FloatState, composer: FloatState,
+) {
+    val extra = fontAllowance(LocalDensity.current.fontScale)
+    val start = left.floatValue.roundToInt().coerceIn(navigationRange(width, three, extra))
+    val end = right.floatValue.roundToInt().coerceIn(inspectorRange(width, if (three) start else 0, extra))
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Hint(ui("分栏预览（dp）"))
+        // Below the three-pane breakpoint, opening Files replaces the session list.
+        if (!three) PaneStrip(start, width - start, 0, chat.floatValue, composer.floatValue)
+        val navigation = if (three) start else 0
+        PaneStrip(navigation, width - navigation - end, end, chat.floatValue, composer.floatValue)
+    }
+}
+
+@Composable
+private fun PaneStrip(left: Int, center: Int, right: Int, chat: Float, composer: Float) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (left > 0) PreviewPane(ui("会话"), left)
+        PreviewPane(ui("消息"), center, chat, composer)
+        if (right > 0) PreviewPane(ui("文件"), right)
+    }
+}
+
+@Composable
+private fun RowScope.PreviewPane(label: String, width: Int, chat: Float? = null, composer: Float? = null) {
+    val color = if (chat != null) accent else muted
+    Column(
+        Modifier.weight(width.toFloat()).heightIn(min = 42.dp)
+            .background(color.copy(alpha = .11f), CouiShape(10.dp))
+            .clearAndSetSemantics { contentDescription = "$label $width dp" }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f, fill = false), color = ink, fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(" $width", color = ink, fontSize = 12.sp, maxLines = 1)
+        }
+        if (chat != null && composer != null) {
+            for (limit in listOf(chat, composer)) {
+                val fraction = if (limit < 0f) 1f else (limit / width).coerceAtMost(1f)
+                Spacer(Modifier.padding(top = 3.dp).fillMaxWidth(fraction).height(3.dp)
+                    .background(accent.copy(alpha = .65f), CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberWidth(sizing: TabletSizing, column: TabletColumn, automatic: Int): MutableFloatState {
+    val value = sizing[column]
+    // COUI treats a rounded value fed back mid-drag as an external change and cancels the gesture.
+    return remember(value, automatic, sizing) {
+        mutableFloatStateOf((if (value == AUTO) automatic else value).toFloat())
+    }
+}
+
+@Composable
+private fun WidthControl(sizing: TabletSizing, column: TabletColumn, automatic: Int, preview: MutableFloatState) {
     val value = sizing[column]
     val range = column.range
-    val labels = listOf(ui("自动"), ui("自定义")) + if (column == TabletColumn.Chat) listOf(ui("铺满")) else emptyList()
+    val fill = column == TabletColumn.Chat || column == TabletColumn.Composer
+    val labels = listOf(ui("自动"), ui("自定义")) + if (fill) listOf(ui("铺满")) else emptyList()
     val mode = when (value) {
         AUTO -> 0
         FILL -> 2
         else -> 1
     }
-    // COUI treats a rounded value fed back mid-drag as an external change and cancels the gesture.
-    var preview by remember(value, automatic, sizing) {
-        mutableFloatStateOf((if (value == AUTO) automatic else value).toFloat())
-    }
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(column.label, Modifier.weight(1f), color = ink, fontSize = 16.sp)
-            if (value != FILL) Text("${preview.roundToInt()} dp", color = muted, fontSize = 14.sp)
+            if (value != FILL) Text("${preview.floatValue.roundToInt()} dp", color = muted, fontSize = 14.sp)
         }
         SelectRow("", labels, mode, inset = 0.dp) { index ->
             sizing.update(column, when (index) {
                 0 -> AUTO
                 2 -> FILL
-                else -> automatic.coerceIn(range)
+                else -> sizing.customWidth(column, automatic)
             })
         }
         if (value != FILL) Slider(
-            value = preview,
-            onValueChange = { preview = it },
-            onValueChangeFinished = { sizing.update(column, preview.roundToInt().coerceIn(range)) },
+            value = preview.floatValue,
+            onValueChange = { preview.floatValue = it },
+            onValueChangeFinished = {
+                val target = preview.floatValue.roundToInt().coerceIn(range)
+                if (target != sizing.width(column, automatic, range)) sizing.update(column, target)
+            },
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = column.label },
             valueRange = range.first.toFloat()..range.last.toFloat(),
         )

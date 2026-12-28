@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import com.kevinzonda.paseo.navigation.chatColumn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -133,7 +134,7 @@ internal fun RichMarkdown(
         val height = maxOf(line * estimatedLines, with(LocalDensity.current) { restorePx.toDp() } + line)
         val tint = muted.copy(alpha = .10f)
         Spacer(
-            modifier.fillMaxWidth().height(height).drawBehind {
+            modifier.chatColumn().fillMaxWidth().height(height).drawBehind {
                 val step = line.toPx()
                 val radius = CornerRadius(5.dp.toPx())
                 val lines = (this.size.height / step).toInt().coerceIn(1, 32)
@@ -159,8 +160,13 @@ internal fun RichMarkdown(
                 }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     blocks.forEachIndexed { index, block ->
                         key(index) {
-                            if (starts == null) MarkdownBlock(m, block, size, fadeMs, index >= baseline)
-                            else Box(Modifier.onPlaced { starts[index] = it.positionInParent().y.toInt() }) {
+                            // Only standalone wide blocks break out. Lists and quotes keep
+                            // their indentation and text selection within the prose column.
+                            val width = if (block is MdBlock.Table || block is MdBlock.Fence)
+                                Modifier else Modifier.chatColumn()
+                            Box(if (starts == null) width else width.onPlaced {
+                                starts[index] = it.positionInParent().y.toInt()
+                            }) {
                                 MarkdownBlock(m, block, size, fadeMs, index >= baseline)
                             }
                         }

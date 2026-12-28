@@ -2552,4 +2552,9 @@
     <string name="ui_tablet_layout_hint">"{0} · Each orientation has its own settings. Drag a divider to resize or double-tap for automatic width. Sidebars narrow temporarily when space is limited."</string>
     <string name="ui_tablet_layout_reset">"Restore default layout"</string>
     <string name="ui_tablet_layout_fill">"Fill"</string>
+    <string name="ui_tablet_file_or_folder">"New file or folder"</string>
+    <string name="ui_tablet_sort_view">"Sort and view"</string>
+    <string name="ui_tablet_composer_limit">"Maximum composer width"</string>
+    <string name="ui_tablet_preview">"Pane preview (dp)"</string>
+    <string name="ui_tablet_orientation_hint">"Currently {0}. Landscape and portrait settings are saved separately."</string>
 </resources>

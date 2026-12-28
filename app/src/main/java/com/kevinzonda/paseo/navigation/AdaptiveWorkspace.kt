@@ -12,7 +12,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,7 +27,11 @@ import com.kevinzonda.paseo.feature.host.foregroundAgents
 import kotlinx.coroutines.flow.map
 
 // Widths are measured inside horizontal system insets. Never infer tablet mode from orientation.
-internal data class WorkspaceLayout(val navigation: Int = 0, val inspector: Int = 0) {
+internal data class WorkspaceLayout(
+    val navigation: Int = 0,
+    val inspector: Int = 0,
+    val hingeGap: Int? = null,
+) {
     val split get() = navigation > 0
     fun sessionsWidth(files: Boolean) = if (files && inspector == 0) 0 else navigation
 }
@@ -55,6 +61,21 @@ internal fun WorkspaceLayout.fileWidth(width: Int, expanded: Boolean): Int = whe
 }
 
 internal val LocalWorkspaceLayout = compositionLocalOf { WorkspaceLayout() }
+internal val LocalWideWindow = compositionLocalOf { false }
+internal val LocalComposerWidth = compositionLocalOf { Dp.Infinity }
+// Only the main transcript provides a finite text measure. Nested inspectors, previews
+// and non-chat Markdown must keep their own constraints.
+internal val LocalChatWidth = compositionLocalOf { Dp.Infinity }
+
+@Composable
+internal fun Modifier.chatColumn(): Modifier {
+    val limit = LocalChatWidth.current
+    return if (limit == Dp.Infinity) this else fillMaxWidth().wrapContentWidth().widthIn(max = limit).fillMaxWidth()
+}
+
+// In a short, wide desktop window the sidebar can disappear without resetting reading preferences.
+internal fun wideWorkspace(width: Int, height: Int, split: Boolean) =
+    split || width >= 960 || minOf(width, height) >= 600 && width >= 760
 // A dialog owns a separate window and cannot inherit the pane's layout modifiers.
 internal val LocalWorkspaceInsets = compositionLocalOf { WindowInsets(0, 0, 0, 0) }
 internal val LocalSessionFilter = staticCompositionLocalOf<MutableState<NavigationFilter>> {
@@ -65,6 +86,21 @@ internal val LocalExpandPanel = compositionLocalOf<MutableState<Boolean>?> { nul
 internal val LocalInsertReview = compositionLocalOf<((String) -> Unit)?> { null }
 
 internal data class WorkspaceHinge(val vertical: Boolean, val bounds: IntRect)
+
+// A single vertical hinge can separate navigation from the conversation. Keep the chat
+// on the same display when Files temporarily replaces navigation on the leading display.
+internal fun bookLayout(
+    window: IntRect, hinges: List<WorkspaceHinge>, density: Float, fontScale: Float, rtl: Boolean,
+): WorkspaceLayout? {
+    val hinge = hinges.singleOrNull()?.takeIf { it.vertical }?.bounds ?: return null
+    if (hinge.top > window.top || hinge.bottom < window.bottom || window.height / density < 480) return null
+    val start = if (rtl) window.right - hinge.right else hinge.left - window.left
+    val end = if (rtl) hinge.left - window.left else window.right - hinge.right
+    if (start / density < 280 || end / density < 360 + fontAllowance(fontScale)) return null
+    val navigation = (start / density).toInt()
+    val contentStart = kotlin.math.ceil((start + hinge.width) / density).toInt()
+    return WorkspaceLayout(navigation, hingeGap = contentStart - navigation)
+}
 
 @Composable
 private fun workspaceHinges(): List<WorkspaceHinge> {
@@ -118,20 +154,28 @@ internal fun WorkspaceWindow(m: PaseoModel, content: @Composable BoxScope.() -> 
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val window = IntRect(safe.getLeft(density, direction), 0, width - safe.getRight(density, direction), height)
-        val region = workspaceRegion(window, hinges)
+        val book = when (m.page) {
+            Page.Home, Page.Chat, Page.NewChat -> if (m.active != null)
+                bookLayout(window, hinges, density.density, density.fontScale, direction == LayoutDirection.Rtl)
+                else null
+            else -> null
+        }
+        val region = if (book != null) window else workspaceRegion(window, hinges)
         val separated = region != window
         val widthDp = with(density) { region.width.toDp().value.toInt() }
-        val layout = if (separated) WorkspaceLayout() else with(density) {
-            workspaceLayout(widthDp, region.height.toDp().value.toInt(), fontScale)
-        }
+        val heightDp = with(density) { region.height.toDp().value.toInt() }
+        val layout = book ?: workspaceLayout(widthDp, heightDp, density.fontScale)
+        val wide = wideWorkspace(widthDp, heightDp, layout.split)
         // Consume the excluded space so child IME and navigation padding apply only
         // where they actually overlap the selected pane.
         val padding = WindowInsets(region.left, region.top, width - region.right, height - region.bottom)
         val landscape = region.width > region.height
-        val sizing = if (layout.split) remember(m, landscape, widthDp) {
+        val sizing = if (wide) remember(m, landscape, widthDp) {
             m.tabletWorkspace.sizing(landscape, widthDp)
         } else null
         CompositionLocalProvider(
+            LocalWideWindow provides wide,
+            LocalComposerWidth provides (sizing?.composerLimit ?: Dp.Infinity),
             LocalTabletSizing provides sizing,
             LocalWorkspaceLayout provides layout,
             LocalWorkspaceInsets provides padding,

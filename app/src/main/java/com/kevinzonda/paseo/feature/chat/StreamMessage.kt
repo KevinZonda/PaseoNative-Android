@@ -36,6 +36,8 @@ import com.kevinzonda.paseo.feature.media.RichUploadedImages
 import com.kevinzonda.paseo.feature.media.rememberBlockCopy
 import com.kevinzonda.paseo.feature.tools.PluginTimelineRow
 import com.kevinzonda.paseo.navigation.LocalPageActive
+import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
+import com.kevinzonda.paseo.navigation.chatColumn
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -304,8 +306,9 @@ private fun ReasoningText(text: String, font: Float, hit: ReasoningHit?, list: L
 
 @Composable
 internal fun UserMessageBubble(compact: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val tablet = LocalWorkspaceLayout.current.split
     Column(
-        Modifier.widthIn(max = 590.dp).fillMaxWidth(.9f),
+        Modifier.widthIn(max = if (tablet) 840.dp else 590.dp).fillMaxWidth(.9f),
         horizontalAlignment = Alignment.End,
     ) {
         Column(
@@ -331,7 +334,7 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean, compact: B
     val item = entry.item
     var rewind by remember(entry.id) { mutableStateOf(false) }
     val time = remember(entry) { streamTime(entry) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    Column(Modifier.chatColumn().fillMaxWidth(), horizontalAlignment = Alignment.End) {
         UserMessageBubble(compact) {
             RichUploadedImages(m, item.rows("images"))
             UploadedDocuments(m, entry)
@@ -470,7 +473,7 @@ private fun ReplyActions(
         return
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = ReplyActionHeight),
+        Modifier.chatColumn().fillMaxWidth().heightIn(min = ReplyActionHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {

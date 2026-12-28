@@ -285,7 +285,8 @@ internal fun SidePanel(
         val wide = layout.split
         val modal = !wide && drawerState.isOpen
         val files = drawerState.side == PanelSide.Files
-        val expanded = files && wide && enlarged.value
+        val fixed = layout.hingeGap != null
+        val expanded = files && wide && !fixed && enlarged.value
         // When resizing across the three-pane breakpoint, wait for the new width
         // to settle before bringing the navigation column back into view.
         var three by remember { mutableStateOf(layout.inspector > 0) }
@@ -294,18 +295,21 @@ internal fun SidePanel(
             three = layout.inspector > 0
         }
         val panes = if (three || layout.inspector == 0) layout else layout.copy(inspector = 0)
-        val sizing = LocalTabletSizing.current
+        val sizing = LocalTabletSizing.current.takeIf { wide && !fixed }
         val width = maxWidth.value.toInt()
         val extra = fontAllowance(LocalDensity.current.fontScale)
         val leftRange = navigationRange(width, files && panes.inspector > 0, extra)
         val navigation = sizing?.width(TabletColumn.Left, panes.navigation, leftRange) ?: panes.navigation
-        val targetStart = if (expanded || (tablet && workspace.collapsed) || panes.sessionsWidth(files) == 0)
-            0.dp else navigation.dp
+        val targetStart = when {
+            fixed -> if (files) 0.dp else navigation.dp
+            expanded || (tablet && workspace.collapsed) || panes.sessionsWidth(files) == 0 -> 0.dp
+            else -> navigation.dp
+        }
         val rightRange = inspectorRange(width, targetStart.value.toInt(), extra)
-        val automatic = panes.fileWidth(width, expanded)
+        val automatic = if (fixed) navigation else panes.fileWidth(width, expanded)
         val targetRight = if (expanded || sizing == null) automatic.dp
             else sizing.width(TabletColumn.Right, automatic, rightRange).dp
-        val animate = wide && drawerState.motion && sizing?.dragging == null
+        val animate = wide && !fixed && drawerState.motion && sizing?.dragging == null
         val widthSpec: FiniteAnimationSpec<Dp> = if (animate) tween(190) else snap()
         val right by animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
         val start by animateDpAsState(targetStart, widthSpec, label = "Session pane")
@@ -315,7 +319,8 @@ internal fun SidePanel(
                 else if (workspace.filesOwner == owner) workspace.filesOwner = null
             }
         }
-        val end = if (files && wide) right * abs(drawerState.offset) else 0.dp
+        val chatStart = layout.hingeGap?.let { (navigation + it).dp } ?: start
+        val end = if (files && wide && !fixed) right * abs(drawerState.offset) else 0.dp
         val density = LocalDensity.current
         val leftPx = with(density) { left.toPx() }
         val rightPx = with(density) { right.toPx() }
@@ -329,10 +334,11 @@ internal fun SidePanel(
         CompositionLocalProvider(LocalPanelExclusion provides exclusion) {
             Box(Modifier.fillMaxSize().then(gesture)) {
                 Box(
-                    Modifier.fillMaxSize().padding(start = start, end = end)
+                    Modifier.fillMaxSize().padding(start = chatStart, end = end)
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
-                    val toggle: (() -> Unit)? = if (wide && workspace != null) ({
+                    val toggle: (() -> Unit)? = if (fixed) close.takeIf { files }
+                    else if (wide && workspace != null) ({
                         if (targetStart > 0.dp) workspace.collapse(true)
                         else {
                             workspace.collapse(false)
@@ -378,7 +384,7 @@ internal fun SidePanel(
                             )
                     )
                 }
-                if (wide && start > 0.dp || modal && !files) {
+                if (wide && start > 0.dp && !(fixed && files) || modal && !files) {
                     val position = if (wide) Modifier.width(start).align(Alignment.CenterStart).clipToBounds()
                     else Modifier.width(left).align(AbsoluteAlignment.CenterLeft)
                         .absoluteOffset { IntOffset(((drawerState.offset - 1) * leftPx).roundToInt(), 0) }
@@ -405,7 +411,8 @@ internal fun SidePanel(
                         .clearAndSetSemantics {}
                 )
                 if (files) {
-                    val position = if (wide) Modifier.align(Alignment.CenterEnd)
+                    val position = if (fixed) Modifier.align(Alignment.CenterStart)
+                    else if (wide) Modifier.align(Alignment.CenterEnd)
                         .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
                     else Modifier.align(AbsoluteAlignment.CenterRight)
                         .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
@@ -413,7 +420,7 @@ internal fun SidePanel(
                             shape = CouiShape(if (right == this@BoxWithConstraints.maxWidth) 0.dp else 26.dp)
                             clip = true
                         }
-                    Box(position.width(right).fillMaxHeight().semantics {
+                    Box(position.width(if (fixed) navigation.dp else right).fillMaxHeight().semantics {
                         paneTitle = ui("文件与改动")
                         if (!locked) dismiss { close(); true }
                     }) {
@@ -424,7 +431,7 @@ internal fun SidePanel(
                             if (tablet) TabletPaneBody(panels, enlarged, locked, close, filesContent)
                             else filesContent()
                         }
-                        if (wide) PaneRule(Modifier.align(Alignment.CenterStart))
+                        if (wide) PaneRule(Modifier.align(if (fixed) Alignment.CenterEnd else Alignment.CenterStart))
                     }
                 }
                 if (sizing != null && !locked && !expanded) {

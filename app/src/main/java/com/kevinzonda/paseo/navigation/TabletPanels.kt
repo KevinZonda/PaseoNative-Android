@@ -142,7 +142,7 @@ internal fun TabletPaneBody(
                 },
                 tabs.indexOf(panels.selected), Modifier.weight(1f),
             ) { panels.show(tabs[it]) }
-            Action(if (enlarged.value) I.CloseFullscreen else I.OpenInFull,
+            if (LocalWorkspaceLayout.current.hingeGap == null) Action(if (enlarged.value) I.CloseFullscreen else I.OpenInFull,
                 if (enlarged.value) ui("还原侧栏") else ui("加宽侧栏"), tint = muted,
             ) { enlarged.value = !enlarged.value }
             Action(I.Close, ui("关闭侧栏"), tint = muted, click = close)

@@ -19,7 +19,7 @@ internal data class ChatViewport(
     val keyboard: Boolean,
 ) {
     val usable = (height - status).coerceAtLeast(0.dp)
-    // Keep the full UI reachable by dismissing the IME, even in split screen.
+    // Short windows use a single-row editor. Wide windows can still fit navigation.
     val singleRow = keyboard && usable < island + 184.dp
     val header = if (singleRow) status else status + island + 22.dp
     val keyboardGap = 6.dp
@@ -30,6 +30,24 @@ internal data class ChatViewport(
         singleRow -> measured.coerceIn(editorHeight, editorHeight + extraHeight)
         measured > 0.dp -> measured
         else -> 142.dp
+    }
+}
+
+internal val KeyboardActionSize = 48.dp
+
+internal enum class KeyboardNavigation(val top: Dp = 0.dp, val side: Dp = 0.dp) {
+    Hidden, Header(top = KeyboardActionSize), Edges(side = KeyboardActionSize * 2),
+}
+
+// Budget after measuring the editor, including suggestions and attachment notices.
+// At the edges the four actions share the height of the transcript without covering it.
+internal fun ChatViewport.keyboardNavigation(dock: Dp, wide: Boolean): KeyboardNavigation {
+    if (!wide || !singleRow) return KeyboardNavigation.Hidden
+    val room = usable - dock
+    return when {
+        room >= KeyboardActionSize + 56.dp -> KeyboardNavigation.Header
+        room >= KeyboardActionSize -> KeyboardNavigation.Edges
+        else -> KeyboardNavigation.Hidden
     }
 }
 

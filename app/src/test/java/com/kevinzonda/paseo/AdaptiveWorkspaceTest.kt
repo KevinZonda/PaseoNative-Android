@@ -1,6 +1,8 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.ui.unit.IntRect
+import com.kevinzonda.paseo.navigation.bookLayout
+import com.kevinzonda.paseo.navigation.wideWorkspace
 import com.kevinzonda.paseo.navigation.fontAllowance
 import com.kevinzonda.paseo.navigation.inspectorRange
 import com.kevinzonda.paseo.navigation.navigationRange
@@ -12,6 +14,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdaptiveWorkspaceTest {
+    @Test fun shortWideWindowsKeepTheReadingPreferences() {
+        for (height in listOf(479, 480)) {
+            val layout = workspaceLayout(1280, height, 1f)
+            assertTrue(wideWorkspace(1280, height, layout.split))
+        }
+        assertFalse(wideWorkspace(844, 390, false))
+    }
+
+    @Test fun bookModeKeepsBothPanesClearOfTheHinge() {
+        val window = IntRect(20, 0, 2070, 1600)
+        val hinge = WorkspaceHinge(true, IntRect(931, 0, 968, 1600))
+        for (rtl in listOf(true, false)) {
+            val layout = bookLayout(window, listOf(hinge), 2f, 1f, rtl)!!
+            assertEquals(if (rtl) 551 else 455, layout.navigation)
+            assertEquals(if (rtl) 570 else 474, layout.navigation + layout.hingeGap!!)
+        }
+        assertNull(bookLayout(window, listOf(hinge.copy(vertical = false)), 2f, 1f, false))
+        assertNull(bookLayout(window, listOf(hinge, hinge), 2f, 1f, false))
+        assertNull(bookLayout(window, listOf(hinge), 3f, 1f, true))
+    }
+
     @Test fun customSizesNeverSqueezeTheConversationOrChangeBreakpoints() {
         for (scale in listOf(1f, 1.5f, 2f)) {
             val extra = fontAllowance(scale)

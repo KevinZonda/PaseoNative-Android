@@ -143,17 +143,31 @@ class TabletNavigationTest {
         }
         val add = compose.onNodeWithContentDescription(ui("新建会话"))
         add.assertDoesNotExist()
-        val approval = compose.onNodeWithText(ui("待批准") + " 27")
-        val results = mutableListOf<TextLayoutResult>()
-        approval.performScrollTo().assertIsDisplayed()
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-        assertEquals(1, results.single().lineCount)
-        assertFalse(results.single().isLineEllipsized(0))
+        // Compact icon counters stay visible together. Their spoken labels retain exact counts.
+        val approval = compose.onNodeWithContentDescription(ui("待批准") + " 27")
+        fun checkCounts() {
+            val bounds = counts.keys.map { option ->
+                val name = when (option) {
+                    NavigationFilter.All -> ui("全部")
+                    NavigationFilter.Active -> ui("运行中")
+                    else -> ui("待批准")
+                }
+                compose.onNodeWithContentDescription("$name ${counts[option]}")
+                    .assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+            }
+            bounds.zipWithNext().forEach { (a, b) -> assertTrue(a.right <= b.left || b.right <= a.left) }
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText("27", useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            assertEquals(1, results.single().lineCount)
+            assertFalse(results.single().isLineEllipsized(0))
+        }
+        checkCounts()
         compose.runOnIdle { compact = true }
         val menu = compose.onNodeWithContentDescription(ui("筛选会话"))
         val pinned = menu.fetchSemanticsNode().boundsInRoot
-        compose.onNodeWithText(ui("全部") + " 12345").performScrollTo()
-        approval.performScrollTo().performClick()
+        checkCounts()
+        approval.performClick()
         compose.runOnIdle { assertEquals(NavigationFilter.Approval, selected) }
         assertEquals(pinned, menu.fetchSemanticsNode().boundsInRoot)
         add.assertIsDisplayed().performClick()

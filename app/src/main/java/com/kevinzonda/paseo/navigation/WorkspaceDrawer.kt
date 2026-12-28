@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.itos.coui.segmentbutton.SegmentedControl
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
@@ -35,7 +36,7 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun FilePanelWidthAction() {
-    if (LocalTabletPaneTabs.current) return
+    if (LocalTabletPaneTabs.current || LocalWorkspaceLayout.current.hingeGap != null) return
     val expanded = LocalExpandPanel.current ?: return
     Action(
         if (expanded.value) I.CloseFullscreen else I.OpenInFull,
@@ -99,25 +100,33 @@ internal fun WorkspaceDrawer(
                         }
                     }
                     val focus = LocalFocusManager.current
+                    val tablet = LocalWorkspaceLayout.current.split
                     if (!compact) Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = if (tablet) 4.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val count = changes.files?.size ?: 0
-                        FilterTabs(
-                            listOf(ui("文件"), ui("改动") + if (count > 0) " ${displayCount(count)}" else ""),
-                            position.tab.ordinal,
-                            Modifier.weight(1f),
-                        ) {
+                        val labels = listOf(ui("文件"), ui("改动") + if (count > 0) " ${displayCount(count)}" else "")
+                        val select: (Int) -> Unit = {
                             focus.clearFocus()
                             position.tab = ExplorerTab.entries[it]
                         }
+                        if (tablet) SegmentedControl(
+                            modifier = Modifier.weight(1f).padding(end = if (LocalTabletPaneTabs.current) 0.dp else 6.dp),
+                            labels = labels,
+                            selectedIndex = position.tab.ordinal,
+                            onSelected = select,
+                            commitOnRelease = true,
+                            small = true,
+                            containerColor = palette.surfaceVariant,
+                            indicatorColor = if (LocalDark.current) palette.outlineVariant else palette.surface,
+                        ) else FilterTabs(labels, position.tab.ordinal, Modifier.weight(1f), select)
                         if (!LocalTabletPaneTabs.current) {
                             FilePanelWidthAction()
                             Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                         }
                     }
-                    if (!compact) Box(
+                    if (!compact && !tablet) Box(
                         Modifier.fillMaxWidth()
                             .height(1.dp)
                             .background(palette.outlineVariant.copy(alpha = .45f))
@@ -224,6 +233,7 @@ private fun ExplorerFiles(
     var revision by remember { mutableIntStateOf(0) }
     val tree = remember(client, revision) { WorkspaceTree(client, cwd, snapshot) }
     var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var creating by remember(client) { mutableStateOf("") }
     var target by remember(client) { mutableStateOf<ExplorerEntry?>(null) }
     var oversized by remember(client) { mutableStateOf<String?>(null) }
@@ -253,13 +263,25 @@ private fun ExplorerFiles(
             })
             state.selected = "."
     }
-    if (!compact) Row(
+    val tablet = LocalWorkspaceLayout.current.split
+    val writable = m.info.workspaceAllows("workspace.write")
+    val canCreate = writable && client != null && tree.canCreateAt(state.selected)
+    if (tablet) {
+        TabletFileToolbar(
+            cwd, state, compact, writable, canCreate, client == null,
+            query = query,
+            searching = searching || query.isNotEmpty(),
+            showSearch = { searching = it },
+            change = { query = it },
+            create = { creating = it },
+            refresh = ::refresh,
+        )
+    } else if (!compact) Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ExplorerSortMenu(state, Modifier.weight(1f))
-        if (m.info.workspaceAllows("workspace.write")) {
-            val canCreate = client != null && tree.canCreateAt(state.selected)
+        if (writable) {
             Action(I.NoteAdd, ui("新建文件"), tint = muted, enabled = canCreate) {
                 creating = "file"
             }
@@ -276,13 +298,17 @@ private fun ExplorerFiles(
         }
         Action(I.Refresh, if (client == null) ui("重新连接") else ui("刷新文件"), tint = muted, click = ::refresh)
     }
-    ExplorerSearch(query, cwd, state, compact) { query = it }
+    if (!tablet) ExplorerSearch(query, cwd, state, compact) {
+        query = it
+        searching = it.isNotEmpty()
+    }
     if (query.isNotBlank()) {
         SearchFiles(client, cwd, tree, query.trim(), revision, state.hidden, ::more) {
             if (it.directory) {
                 state.reveal(it.path)
                 reveal = it.path
                 query = ""
+                searching = false
                 focus.clearFocus()
             } else open(it)
         }
@@ -328,6 +354,7 @@ private fun ExplorerFiles(
         val parent = remember { state.selected }
         CreateEntry(m, cwd, parent, creating, { creating = "" }) {
             query = ""
+            searching = false
             revision++
         }
     }
@@ -351,9 +378,14 @@ internal fun ExplorerSearch(
     )
     if (compact) return
     Spacer(Modifier.height(8.dp))
+    ExplorerLocation(query, cwd, state, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+}
+
+@Composable
+internal fun ExplorerLocation(query: String, cwd: String, state: ExplorerPosition, modifier: Modifier) {
     val rootName = cwd.replace('\\', '/').trimEnd('/').substringAfterLast('/').ifBlank { cwd }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 36.dp),
+        modifier.heightIn(min = 36.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (query.isNotBlank()) {

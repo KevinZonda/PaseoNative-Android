@@ -11,8 +11,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.*
@@ -32,6 +34,7 @@ import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.files.mediaDownload
+import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
@@ -116,6 +119,15 @@ internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: Imag
     return if (opened.target in pages) pages.values.toList() else listOf(opened)
 }
 
+// Reserve the same space before and after decoding. Fit preserves the original
+// aspect ratio without reflowing a reverse-layout transcript as images arrive.
+internal fun tabletImageHeight(width: Dp, windowHeight: Dp, single: Boolean): Dp {
+    val budget = minOf(420.dp, windowHeight * .45f)
+    val preferred = width * (9f / 16f)
+    return minOf(preferred, if (single) budget else (budget - 4.dp) / 2)
+        .coerceAtLeast(100.dp)
+}
+
 @Composable
 private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
     if (sources.isEmpty()) return
@@ -129,9 +141,20 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
         val gallery = LocalMarkdownImages.current
         var selected by remember { mutableIntStateOf(-1) }
         val count = minOf(tiles.size, TILE_LIMIT)
+        val tablet = LocalWorkspaceLayout.current.split
+        val single = count == 1
+        val frame = if (tablet) {
+            val windowHeight = LocalWindowInfo.current.containerSize.height
+            Modifier.layout { measurable, constraints ->
+                val height = tabletImageHeight(constraints.maxWidth.toDp(), windowHeight.toDp(), single)
+                val px = constraints.constrainHeight(height.roundToPx())
+                val child = measurable.measure(constraints.copy(minHeight = px, maxHeight = px))
+                layout(child.width, child.height) { child.place(0, 0) }
+            }
+        } else Modifier.height(if (single) 216.dp else 132.dp)
         var visible by remember { mutableStateOf(false) }
         Column(
-            Modifier.widthIn(max = 540.dp)
+            Modifier.widthIn(max = if (tablet) Dp.Infinity else 540.dp)
                 .fillMaxWidth()
                 .padding(vertical = 5.dp)
                 .onGloballyPositioned { visible = !it.boundsInWindow().isEmpty },
@@ -140,12 +163,11 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
             repeat((count + 1) / 2) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (index in row * 2 until minOf(count, row * 2 + 2)) {
-                        val single = count == 1
                         val tile = tiles[index]
                         val shape = CouiShape(if (single) 16.dp else 10.dp)
                         Box(
                             Modifier.weight(1f)
-                                .height(if (single && tile.compact) 64.dp else if (single) 216.dp else 132.dp)
+                                .then(if (single && tile.compact) Modifier.height(64.dp) else frame)
                                 .clip(shape)
                                 .background(ink.copy(alpha = .06f))
                                 .border(.5.dp, ink.copy(alpha = .09f), shape),
@@ -170,7 +192,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
                                     ) {
                                         selected = index
                                     },
-                                crop = !single,
+                                crop = !single && !tablet,
                                 onOversized = tile.oversizedAction(m),
                             )
                             if (index == TILE_LIMIT - 1 && tiles.size > TILE_LIMIT) {

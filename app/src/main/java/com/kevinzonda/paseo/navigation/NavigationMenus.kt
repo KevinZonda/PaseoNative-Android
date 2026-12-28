@@ -199,6 +199,8 @@ internal fun NavigationMenus(
                             enter(w, page)
                         }
                         val pinned = w.str("pinnedAt").isNotBlank()
+                        if (LocalWorkspaceLayout.current.split)
+                            Line(I.Add, ui("在此新建会话")) { show(Page.NewChat) }
                         Line(I.FolderOpen, ui("文件"), w.cwd) { show(Page.Files) }
                         Line(I.History, ui("导入历史会话")) { setMenu("importWorkspace") }
                         Line(I.Terminal, ui("终端")) { show(Page.Terminal) }
@@ -271,6 +273,13 @@ internal fun NavigationMenus(
                                 open(a)
                             }
                             if (online) {
+                                if (LocalWorkspaceLayout.current.split)
+                                    m.spaces.firstOrNull { it.id == a.str("workspaceId") }?.let { w ->
+                                        Line(I.Add, ui("在此新建会话"), w.title) {
+                                            dismiss()
+                                            enter(w, Page.NewChat)
+                                        }
+                                    }
                                 Line(I.Edit, ui("重命名会话")) { setMenu("renameAgent") }
                                 EntityDetailsEntry(m, a, agent = true)
                                 Line(I.Archive, ui("归档会话"), color = palette.error) {

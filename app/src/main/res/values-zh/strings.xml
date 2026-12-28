@@ -2552,4 +2552,9 @@
     <string name="ui_tablet_layout_hint">"当前为{0}，横竖屏分别保存。拖动分隔线调整宽度，双击恢复自动。空间不足时会暂时缩窄侧栏。"</string>
     <string name="ui_tablet_layout_reset">"恢复默认布局"</string>
     <string name="ui_tablet_layout_fill">"铺满"</string>
+    <string name="ui_tablet_file_or_folder">"新建文件或文件夹"</string>
+    <string name="ui_tablet_sort_view">"排序与显示"</string>
+    <string name="ui_tablet_composer_limit">"输入框最大宽度"</string>
+    <string name="ui_tablet_preview">"分栏预览（dp）"</string>
+    <string name="ui_tablet_orientation_hint">"当前为{0}，横竖屏分别保存。"</string>
 </resources>

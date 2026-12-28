@@ -146,9 +146,13 @@ fun ChatIsland(
             }
             val wide = LocalWorkspaceLayout.current.split
             BoxWithConstraints(Modifier.weight(1f)) {
+                val workspace = m.space
+                val project = if (a == null) draftProject
+                    else workspace?.let { it.str("projectDisplayName", it.title) }.orEmpty()
+                val label = if (tabCount > 1) workspace?.title?.ifBlank { project } ?: project else project
                 if (wide && tabCount > 1 && maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.35f) {
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                        WorkspaceTabStrip(m, Modifier.weight(1f))
+                        WorkspaceTabStrip(m, Modifier.weight(1f), workspaceLabel = label)
                         Box(
                             Modifier.size(44.dp).tactile(onTabs, ui("连接状态"), onConnection)
                                 .semantics { contentDescription = ui("{0}，{1} 个标签", ui("工作区标签"), tabCount) },
@@ -156,12 +160,9 @@ fun ChatIsland(
                         ) { Icon(I.ExpandMore, null, Modifier.size(20.dp), muted) }
                     }
                 } else {
-                    val workspace = m.space
-                    val project = if (a == null) draftProject
-                        else workspace?.let { it.str("projectDisplayName", it.title) }.orEmpty()
                     ChatIslandTitle(
                         title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
-                        project = if (tabCount > 1) workspace?.title?.ifBlank { project } ?: project else project,
+                        project = label,
                         owner = m.activeSession, tabCount = tabCount, onTabs = onTabs, onConnection = onConnection,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -227,7 +228,9 @@ internal fun ChatIslandTitle(
                 ConnectionIcon(owner)
                 Spacer(Modifier.width(4.dp))
             }
-            Text(
+            if (LocalWorkspaceLayout.current.split && tabCount > 1 && !LocalSessionsShown.current)
+                WorkspaceCaption(project, host, compact = false)
+            else Text(
                 listOf(project, host).filter(String::isNotBlank).distinct().joinToString("  "),
                 fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, color = muted,

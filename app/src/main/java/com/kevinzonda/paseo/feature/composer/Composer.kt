@@ -44,6 +44,7 @@ import com.kevinzonda.paseo.feature.tools.allowsVoice
 import com.kevinzonda.paseo.navigation.BackMotion
 import com.kevinzonda.paseo.navigation.HandleBack
 import com.kevinzonda.paseo.navigation.LocalPageActive
+import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import kotlinx.coroutines.*
 
 @Composable
@@ -500,8 +501,10 @@ internal fun ComposerSelectors(
     BoxWithConstraints(modifier) {
         // Reserve the two icons, chevrons and spacing, then scale the label budget with the font.
         val fontSize = if (compact) 14.sp else 15.sp
-        val split = config != null && config.modes.isNotEmpty() &&
-            maxWidth >= 104.dp + with(LocalDensity.current) { fontSize.toDp() } * 14
+        val labelsFit = maxWidth >= 104.dp + with(LocalDensity.current) { fontSize.toDp() } * 14
+        // In split view keep a separate permission target even when only two icons fit.
+        val showMode = config != null && config.modes.isNotEmpty() &&
+            (labelsFit || (LocalWorkspaceLayout.current.split && maxWidth >= iconSize * 2))
         val modeWidth = maxWidth * .48f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             @Composable
@@ -521,18 +524,32 @@ internal fun ComposerSelectors(
                     Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
                 }
             }
-            Selector("model", modelLabel, Modifier.weight(1f, fill = !split), ink) {
+            Selector("model", modelLabel, Modifier.weight(1f, fill = !(showMode && labelsFit)), ink) {
                 ProviderIcon(providerId, size = 20.dp, tint = muted)
             }
-            if (split) {
+            if (showMode) {
                 val mode = config.modes.find { it.id == config.mode }
-                val icon = mode?.let(config::modeIcon)?.takeUnless { it == I.SmartToy } ?: I.Shield
-                val elevated = mode?.optBoolean("isUnattended") == true || mode?.id == "full-access"
+                val label = mode?.str("label", mode.id) ?: config.mode.ifBlank { ui("权限") }
+                val elevated = mode?.optBoolean("isUnattended") == true || config.mode == "full-access"
                 val tint = if (!elevated) null else if (LocalDark.current) Color(0xffffb54a) else Color(0xffa55b08)
-                Spacer(Modifier.width(10.dp))
-                Selector("mode", mode?.str("label", mode.id) ?: ui("权限"),
-                    Modifier.widthIn(max = modeWidth), tint ?: ink) {
-                    Icon(icon, ui("权限"), Modifier.size(18.dp), tint = tint ?: muted)
+                if (labelsFit) {
+                    val icon = mode?.let(config::modeIcon)?.takeUnless { it == I.SmartToy } ?: I.Shield
+                    Spacer(Modifier.width(10.dp))
+                    Selector("mode", label, Modifier.widthIn(max = modeWidth), tint ?: ink) {
+                        Icon(icon, ui("权限"), Modifier.size(18.dp), tint = tint ?: muted)
+                    }
+                } else {
+                    val action = if (waiting) Modifier.semantics { disabled() } else Modifier.tactile { open("mode") }
+                    Box(
+                        Modifier.size(iconSize).then(action).semantics {
+                            contentDescription = ui("权限")
+                            stateDescription = label
+                            role = Role.Button
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(I.Shield, null, Modifier.size(20.dp), tint = tint ?: muted)
+                    }
                 }
             }
         }

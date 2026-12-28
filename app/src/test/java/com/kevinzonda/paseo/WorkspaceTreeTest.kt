@@ -21,7 +21,8 @@ class WorkspaceTreeTest {
         assertEquals(listOf(chat, terminal, draft), row.group.tabs)
         assertNull(row.currentAgent)
         assertSame(first, row.attention)
-        assertNull(row.historyAttention)
+        assertSame(first, row.otherAttention)
+        assertNull(row.indicator(workspaceTitle = false, expanded = false))
         assertEquals(listOf(last), row.history)
     }
 
@@ -29,12 +30,12 @@ class WorkspaceTreeTest {
         val row = workspaceSummary(space, WorkspaceGroup())!!
         assertTrue(row.group.tabs.isEmpty())
         assertSame(last, row.currentAgent)
-        assertSame(first, row.historyAttention)
+        assertSame(first, row.otherAttention)
         assertTrue(row.expandable)
         assertEquals(listOf(first), row.history)
         val opened = workspaceSummary(space, WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")))!!
         assertSame(first, opened.currentAgent)
-        assertNull(opened.historyAttention)
+        assertNull(opened.otherAttention)
         assertEquals(listOf(last), opened.history)
     }
 
@@ -48,5 +49,23 @@ class WorkspaceTreeTest {
         assertSame(first, row.currentAgent)
         assertNull(workspaceSummary(space.copy(agents = emptyList()), group))
         assertEquals(2, group.tabs.size)
+    }
+
+    @Test fun siblingApprovalOnlyBecomesTheMainStatusOnACollapsedWorkspaceTitle() {
+        val pending = json("id" to "a", "attentionReason" to "permission")
+        val tabs = WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")).select(WorkspaceTab(TabKind.Agent, "b"))
+        val row = workspaceSummary(space.copy(agents = listOf(pending, last)), tabs)!!
+        assertSame(last, row.indicator(workspaceTitle = false, expanded = false))
+        assertSame(pending, row.otherAttention)
+        assertSame(pending, row.indicator(workspaceTitle = true, expanded = false))
+        assertNull(row.indicator(workspaceTitle = true, expanded = true))
+    }
+
+    @Test fun workspaceIdentityDistinguishesSameNamedConversationsAcrossWorktrees() {
+        val main = json("projectDisplayName" to "App", "title" to "App", "branch" to "main")
+        val feature = json("projectDisplayName" to "App", "title" to "Android", "branch" to "main")
+        assertEquals("main", workspaceIdentity(main))
+        assertEquals("Android", workspaceIdentity(feature))
+        assertEquals("App", workspaceIdentity(json("title" to "App")))
     }
 }

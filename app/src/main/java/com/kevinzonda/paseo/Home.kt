@@ -67,12 +67,12 @@ fun Home(m: PaseoModel) {
         return
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val sizing = LocalTabletSizing.current
+        val sizing = LocalTabletSizing.current.takeIf { layout.hingeGap == null }
         val range = navigationRange(maxWidth.value.toInt(), extra = fontAllowance(LocalDensity.current.fontScale))
         val width = (sizing?.width(TabletColumn.Left, layout.navigation, range) ?: layout.navigation).dp
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(width)) { NavigationPanel(m, host, drawer = false) {} }
-            PaneRule()
+            if (layout.hingeGap == null) PaneRule() else Spacer(Modifier.width(layout.hingeGap.dp))
             SessionOverview(m, Modifier.weight(1f))
         }
         if (sizing != null) PaneHandle(sizing, TabletColumn.Left, width, range)

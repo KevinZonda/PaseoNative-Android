@@ -151,6 +151,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.TopCenter) {
             ChatSurface { viewport, dockDp, composer ->
                 val singleRow = viewport.singleRow
+                val navigation = viewport.keyboardNavigation(dockDp, LocalWideWindow.current && recovery == null)
                 val scroll = rememberScrollState()
                 val controls = !busy && !input.expanded && !singleRow
                 var controlsHeight by remember { mutableIntStateOf(0) }
@@ -162,7 +163,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         contentAlignment = Alignment.Center) {
                         CreationRecoveryPanel(m, tab, recovery, prompt)
                     }
-                } else ChatTranscript(backdrop, viewport, dockDp, singleRow && scroll.canScrollBackward) {
+                } else navigation.Transcript(backdrop, viewport, dockDp, singleRow && scroll.canScrollBackward) {
                     if (creating) {
                         val motion = LocalMotion.current
                         val enter = remember(motion) { if (motion) Animatable(0f) else null }
@@ -179,20 +180,19 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         }
                     }
                 }
-                NavigationTabs(m) { count, open ->
-                    // A draft has no scrolling transcript. Keep the island fully joined.
-                    if (!singleRow) ChatIsland(
-                        m, null, backdrop, progress = 1f,
-                        onDrawer = { scope.launch { drawer.open() } }, onTabs = open, tabCount = count,
-                        onConnection = { menu = "connection" }, draftTitle = title, draftProject = project,
-                    ) {
-                        if (canBrowse) ChatFilesAction(drawer, scope)
-                        Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) {
-                            if (!busy) menu = "more"
-                        }
+                // A draft has no scrolling transcript. Keep the island fully joined.
+                navigation.ChatHeader(
+                    m, null, viewport, backdrop, progress = 1f,
+                    onDrawer = { scope.launch { drawer.open() } },
+                    onConnection = { menu = "connection" }, draftTitle = title, draftProject = project,
+                ) {
+                    if (canBrowse) ChatFilesAction(drawer, scope)
+                    Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) {
+                        if (!busy) menu = "more"
                     }
                 }
-                FloatingVisibility(controls, Modifier.align(Alignment.BottomStart).padding(bottom = dockDp)) {
+                FloatingVisibility(controls, Modifier.align(Alignment.BottomCenter)
+                    .widthIn(max = LocalComposerWidth.current).padding(bottom = dockDp)) {
                     // Keep the button shadows inside the scroll clip on short screens.
                     Column(Modifier.fillMaxWidth().heightIn(max = room + 12.dp)
                         .verticalScroll(rememberScrollState(), reverseScrolling = true)
