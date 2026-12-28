@@ -272,9 +272,18 @@ fun Hosts(m: PaseoModel) {
                         Line(
                             I.Computer, h.name, m.hostStatus(h),
                             end = {
-                                if (m.connections.any { it.host.uid == h.uid })
-                                    Action(I.CloudOff, ui("断开 {0}", h.name), tint = muted) { m.disconnect(h) }
-                                LinkButton(onClick = { edit(RouteForm(h)) }) { Text(ui("管理")) }
+                                BoxWithConstraints {
+                                    // Let long action labels wrap as a pair without squeezing out the host name.
+                                    FlowRow(Modifier.widthIn(max = maxWidth * .55f), horizontalArrangement = Arrangement.End) {
+                                        if (m.connections.any { it.host.uid == h.uid }) {
+                                            LinkButton(
+                                                onClick = { m.disconnect(h) },
+                                                modifier = Modifier.semantics { contentDescription = ui("断开 {0}", h.name) },
+                                            ) { Text(ui("断开"), color = muted) }
+                                        }
+                                        LinkButton(onClick = { edit(RouteForm(h)) }) { Text(ui("管理")) }
+                                    }
+                                }
                             },
                         ) { m.connect(h) }
                     }

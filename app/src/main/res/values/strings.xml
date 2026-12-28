@@ -719,6 +719,7 @@
     <string name="ui_discard_unsent_draft">"Discard unsent draft"</string>
     <string name="ui_disconnect">"Disconnect {0}"</string>
     <string name="ui_disconnect_2">"Disconnect"</string>
+    <string name="ui_disconnect_short">"Disconnect"</string>
     <string name="ui_disconnect_account">"Disconnect account"</string>
     <string name="ui_disconnect_device_credentials_remain_valid_and_the_device">"Disconnect “{0}”. Device credentials remain valid and the device can reconnect."</string>
     <string name="ui_disconnect_from_and_request_revocation_of_its_access">"Disconnect from {0} and request revocation of its access."</string>
