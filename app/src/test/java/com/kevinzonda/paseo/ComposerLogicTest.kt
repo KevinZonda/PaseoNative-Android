@@ -41,7 +41,8 @@ class ComposerLogicTest {
         for (mode in listOf("queue", "steer", "interrupt")) {
             assertEquals(ComposerAction.EMPTY, composerAction(false, false, false, mode))
             assertEquals(ComposerAction.SEND, composerAction(false, false, true, mode))
-            assertEquals(ComposerAction.EMPTY, composerAction(false, true, false, mode))
+            assertEquals(ComposerAction.STOP, composerAction(false, true, false, mode))
+            assertEquals(ComposerAction.BUSY, composerAction(true, true, false, mode))
             assertEquals(ComposerAction.BUSY, composerAction(true, true, true, mode))
             assertEquals(mode, composerAction(false, true, true, mode).behavior)
         }

@@ -55,6 +55,7 @@ internal fun composerAction(
 ) =
     when {
         waiting -> ComposerAction.BUSY
+        running && !input -> ComposerAction.STOP
         !input -> ComposerAction.EMPTY
         !running -> ComposerAction.SEND
         switchProvider || restored -> ComposerAction.QUEUE

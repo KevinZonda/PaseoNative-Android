@@ -9,11 +9,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
@@ -33,6 +35,21 @@ import org.junit.Test
 class ComposerRowsTest {
     @get:Rule val compose = createComposeRule()
     private var mounted by mutableStateOf(true)
+
+    @Composable
+    private fun Controls(
+        action: ComposerAction, size: Dp, narrow: Boolean,
+        singleRow: Boolean = false, stopping: Boolean = false, guardStop: Boolean = false,
+        stop: () -> Unit = {}, send: (ComposerAction) -> Unit = {},
+        beforeSend: @Composable () -> Unit = {},
+    ) {
+        ComposerSendControls(
+            action, switchProvider = false, supportsQueue = true, supportsSteer = true,
+            size = size, send = send, stopTask = stop, stopping = stopping, guardStop = guardStop,
+            narrow = narrow, singleRow = singleRow, ready = { true }, unsupported = {},
+            beforeSend = beforeSend,
+        )
+    }
 
     @After fun dispose() {
         // Dispose COUI press springs on the UI thread even after an assertion failure.
@@ -55,10 +72,10 @@ class ComposerRowsTest {
                 rememberComposerInput("chat"), editor, { editor = it }, files, "codex", "",
                 online = false, waiting = waiting, current = { true }, openModel = {}, cwd = "",
                 viewport = ChatViewport(680.dp, 0.dp, 60.dp, keyboard = false),
-                agentId = "chat", stopTask = {}, uploading = uploading,
-            ) { size, _, _ ->
+                agentId = "chat", hasSendOptions = !waiting, uploading = uploading,
+            ) { size, narrow, _ ->
                 val action = composerAction(waiting, true, hasComposerInput(editor.text, files), "queue")
-                ComposerSendButton(action, size, null, singleRow = false) {}
+                Controls(action, size, narrow)
             }
         }
         val tray = compose.onNodeWithText(ui("{0} 个附件", 1))
@@ -76,6 +93,7 @@ class ComposerRowsTest {
             compose.runOnIdle { uploading = upload; waiting = true }
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithContentDescription(ComposerAction.BUSY.label).assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertDoesNotExist()
             compose.onAllNodes(spinner, useUnmergedTree = true).assertCountEquals(1)
             compose.onNodeWithText(ui("正在发送")).assertDoesNotExist()
             compose.onNodeWithText(ui("正在处理附件…")).assertDoesNotExist()
@@ -157,8 +175,10 @@ class ComposerRowsTest {
                     model, rememberCouiBackdrop(), modifier, input, editor, { editor = it },
                     remember { mutableStateListOf() }, "", "",
                     online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
-                    viewport = viewport, agentId = "chat", stopTask = if (running) ({}) else null,
-                ) { size, _, _ -> Spacer(Modifier.size(size)) }
+                    viewport = viewport, agentId = "chat",
+                ) { size, narrow, _ ->
+                    Controls(composerAction(false, running, editor.text.isNotBlank(), "queue"), size, narrow)
+                }
             }) { _, inset ->
                 if (editor.text.isEmpty()) {
                     Spacer(Modifier.height(inset).drawBehind { sentInsets.add(size.height.toInt()) })
@@ -180,25 +200,50 @@ class ComposerRowsTest {
         assertTrue(!input.justSent)
     }
 
-    @Test fun stopIsSeparatedFromExpandAndDisabledWhileStopping() {
+    @Test fun stopReplacesSendAfterReceiptAndIgnoresDoubleTaps() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val model = compose.runOnIdle { PaseoModel(app) }
         var mounted by mutableStateOf(true)
         var stopping by mutableStateOf(false)
+        var running by mutableStateOf(false)
+        var editor by mutableStateOf(TextFieldValue("draft"))
         var requests = 0
         compose.setContent {
-            if (mounted) ComposerSurface(
-                model, rememberCouiBackdrop(), Modifier.width(340.dp), rememberComposerInput("chat"),
-                TextFieldValue("draft"), {}, remember { mutableStateListOf() }, "", "",
+            if (!mounted) return@setContent
+            val input = rememberComposerInput("chat")
+            ComposerSurface(
+                model, rememberCouiBackdrop(), Modifier.width(340.dp), input,
+                editor, { editor = it }, remember { mutableStateListOf() }, "", "",
                 online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
                 viewport = ChatViewport(600.dp, 0.dp, 60.dp, keyboard = false),
-                stopTask = { requests++; stopping = true }, stopping = stopping,
-            ) { size, _, _ -> Spacer(Modifier.size(size)) }
+                agentId = "chat",
+            ) { size, narrow, _ ->
+                Controls(composerAction(false, running, editor.text.isNotBlank(), "queue"), size, narrow,
+                    stopping = stopping, guardStop = input.recentReceipt != null,
+                    stop = { requests++; stopping = true },
+                    send = { input.recentReceipt = "sent"; editor = TextFieldValue(); running = true })
+            }
         }
         val stop = compose.onNodeWithContentDescription(ComposerAction.STOP.label)
         val expand = compose.onNodeWithContentDescription(ui("展开输入框"))
-        val gap = expand.getUnclippedBoundsInRoot().left - stop.getUnclippedBoundsInRoot().right
-        assertTrue(gap >= 11.dp)
+        val send = compose.onNodeWithContentDescription(ComposerAction.SEND.label)
+        val target = send.getUnclippedBoundsInRoot()
+        val field = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        assertTrue(target.top >= expand.getUnclippedBoundsInRoot().bottom)
+        compose.mainClock.autoAdvance = false
+        try {
+            send.performClick()
+            compose.mainClock.advanceTimeBy(100)
+            send.assertDoesNotExist()
+            stop.assertIsNotEnabled().performTouchInput { click() }
+            assertEquals(target, stop.getUnclippedBoundsInRoot())
+            assertEquals(field, compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot())
+            compose.runOnIdle { assertEquals(0, requests) }
+            compose.mainClock.advanceTimeBy(400)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        stop.assertIsEnabled()
         stop.performClick()
         compose.onNodeWithContentDescription(ui("正在停止…")).assertIsNotEnabled()
             .performTouchInput { click() }
@@ -209,6 +254,43 @@ class ComposerRowsTest {
         stop.assertIsEnabled()
         compose.runOnIdle { mounted = false }
         compose.waitForIdle()
+    }
+
+    @Test fun narrowPhoneKeepsStopBesideQueueForTextOrJustAnAttachment() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val files = mutableStateListOf<PendingFile>()
+        var editor by mutableStateOf(TextFieldValue("draft"))
+        var sent: ComposerAction? = null
+        compose.setContent {
+            if (!mounted) return@setContent
+            val action = composerAction(false, true, hasComposerInput(editor.text, files), "queue")
+            ComposerSurface(
+                model, rememberCouiBackdrop(), Modifier.width(320.dp), rememberComposerInput("chat"),
+                editor, { editor = it }, files, "codex", "GPT", online = false, waiting = false,
+                current = { true }, openModel = {}, cwd = "", agentId = "chat",
+                viewport = ChatViewport(600.dp, 0.dp, 60.dp, keyboard = false),
+                hasSendOptions = action.behavior != null,
+            ) { size, narrow, _ ->
+                Controls(action, size, narrow, send = { sent = it }) { ComposerMeter(null, size) {} }
+            }
+        }
+        val queue = compose.onNodeWithContentDescription(ComposerAction.QUEUE.label)
+        val stop = compose.onNodeWithContentDescription(ComposerAction.STOP.label)
+        val end = queue.getUnclippedBoundsInRoot()
+        val secondary = stop.getUnclippedBoundsInRoot()
+        assertEquals(end.left, secondary.right)
+        assertEquals(end.top, secondary.top)
+        queue.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick))
+        compose.runOnIdle {
+            editor = TextFieldValue()
+            files.add(PendingFile.Photo("draft.png", "image/png", ""))
+        }
+        stop.assertIsDisplayed()
+        queue.assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(ComposerAction.QUEUE, sent); files.clear() }
+        queue.assertDoesNotExist()
+        assertEquals(end.left, stop.getUnclippedBoundsInRoot().left)
     }
 
     @Test fun landscapeEditorKeepsTypingSpaceWithEveryAction() {
@@ -223,14 +305,12 @@ class ComposerRowsTest {
                     TextFieldValue("draft"), {}, files, "", "",
                     online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
                     viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
-                    stopTask = {}, jump = {}, pendingCount = 2,
+                    hasSendOptions = true, jump = {}, pendingCount = 2,
                 ) { size, narrow, _ ->
-                    if (!narrow) {
-                        Spacer(Modifier.size(88.dp, size)) // send mode selector
-                        Spacer(Modifier.size(size)) // context meter
+                    Controls(ComposerAction.QUEUE, size, narrow, singleRow = true) {
+                        if (!narrow) Spacer(Modifier.size(size)) // context meter
+                        Spacer(Modifier.size(size)) // dictation
                     }
-                    Spacer(Modifier.size(size)) // dictation
-                    ComposerSendButton(ComposerAction.QUEUE, size, null, singleRow = true) {}
                 }
             }
         }
@@ -258,10 +338,10 @@ class ComposerRowsTest {
                 editor, { editor = it }, files, "", "",
                 online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
                 viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
-                stopTask = if (running) stop else null, jump = {}, pendingCount = 2,
-            ) { size, _, _ ->
+                hasSendOptions = running, jump = {}, pendingCount = 2,
+            ) { size, narrow, _ ->
                 val action = composerAction(false, running, hasComposerInput(editor.text, files), "queue")
-                ComposerSendButton(action, size, null, singleRow = true) { sent++ }
+                Controls(action, size, narrow, singleRow = true, stop = stop, send = { sent++ })
             }
         }
         compose.onNodeWithContentDescription(ComposerAction.QUEUE.label).assertIsDisplayed()

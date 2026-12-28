@@ -86,6 +86,7 @@ internal fun Composer(
     val files = state.files
     val online = m.composerReady
     val waiting = m.sending || m.uploading || state.withdrawing
+    val stopping = m.isStopping(route)
     val staged = state.staged
     val providerId = staged?.str("provider") ?: a.str("provider")
     val provider = m.providers.find { it.str("provider") == providerId }
@@ -128,12 +129,14 @@ internal fun Composer(
         if (attempt != null && delivery.failed && !matches) delivery.clear(attempt)
     }
     fun stopCurrentTask() {
-        if (current() && m.agent?.busy == true && !m.sending && !m.uploading &&
+        if (current() && input.recentReceipt == null && m.agent?.busy == true && !m.sending && !m.uploading &&
             !state.withdrawing && m.composerClient() != null)
             m.stopTask(route)
     }
     fun send(choice: ComposerAction) {
+        if (m.isStopping(route)) return
         controller.send(choice, config, resolver) { id, previousUser, shouldScroll ->
+            input.recentReceipt = id
             input.collapse()
             if (shouldScroll) {
                 input.justSent = true
@@ -148,8 +151,7 @@ internal fun Composer(
         current = { current() && !m.sending && !m.uploading },
         modeConfig = config,
         openModel = { tab -> if (m.composerClient() != null) menu = tab },
-        stopTask = if (a.busy) ::stopCurrentTask else null,
-        stopping = m.isStopping(route),
+        hasSendOptions = action.behavior != null,
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
         viewport = viewport, jump = jump, pendingCount = pendingCount,
         reserved = (if (delivery.failed) 38.dp else 0.dp) +
@@ -168,12 +170,13 @@ internal fun Composer(
             ComposerSendControls(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
                 iconSize, ::send,
+                stopTask = ::stopCurrentTask, stopping = stopping, guardStop = input.recentReceipt != null,
                 narrow = narrow,
                 singleRow = viewport.singleRow,
                 ready = { m.composerClient(sendingMessage = true) != null },
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
-                if (!narrow) ComposerMeter(meter, iconSize) { menu = "usage" }
+                if (!viewport.singleRow || !narrow) ComposerMeter(meter, iconSize) { menu = "usage" }
                 voiceInput()
             }
         }
@@ -199,6 +202,7 @@ internal class ComposerInput(
     var expanded by expanded
     var filesOpen by filesOpen
     var justSent by mutableStateOf(false)
+    var recentReceipt by mutableStateOf<String?>(null)
 
     fun collapse() {
         filesOpen = false
@@ -210,7 +214,14 @@ internal class ComposerInput(
 internal fun rememberComposerInput(key: String): ComposerInput {
     val expanded = rememberSaveable(key) { mutableStateOf(false) }
     val filesOpen = rememberSaveable(key) { mutableStateOf(false) }
-    return remember(key) { ComposerInput(FocusRequester(), expanded, filesOpen) }
+    val input = remember(key) { ComposerInput(FocusRequester(), expanded, filesOpen) }
+    // A second tap at Send must not cancel the turn that just started, even after queueing.
+    val receipt = input.recentReceipt
+    if (receipt != null) LaunchedEffect(input, receipt) {
+        delay(400)
+        if (input.recentReceipt == receipt) input.recentReceipt = null
+    }
+    return input
 }
 
 // Drafts and live chats share the editor and picker. Only a live chat owns a queue and agent commands.
@@ -234,8 +245,7 @@ internal fun ComposerSurface(
     modeConfig: ComposerModel? = null,
     jump: (() -> Unit)? = null,
     pendingCount: Int = 0,
-    stopTask: (() -> Unit)? = null,
-    stopping: Boolean = false,
+    hasSendOptions: Boolean = false,
     agentId: String = "",
     editable: Boolean = true,
     uploading: Boolean = false,
@@ -278,13 +288,22 @@ internal fun ComposerSurface(
         val compact = maxWidth < 340.dp
         val iconSize = if (compact && !singleRow) 38.dp else 44.dp
         val attachmentRow = (editable || uploading) && files.isNotEmpty()
+        val client = m.daemon
+        val showVoice = m.showVoiceInput && client != null && online && editable && !waiting &&
+            LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))
         // In landscape, reserve room for the caret before adding optional controls.
         // Budget the full menu width and jump inset even while the latter animates.
         val required = 96.dp + 12.dp + iconSize +
-            (if (attachmentRow) iconSize else 0.dp) + (if (stopTask != null) iconSize else 0.dp)
-        val narrow = singleRow && (maxWidth < 420.dp || maxWidth < required + 52.dp + 88.dp + iconSize * 3)
+            (if (attachmentRow) iconSize else 0.dp) + (if (hasSendOptions) iconSize else 0.dp)
+        // The send menu is also available by long press. Keep the model selector reachable.
+        val narrow = if (singleRow) {
+            maxWidth < 420.dp || maxWidth < required + 52.dp + 88.dp + iconSize * 3
+        } else {
+            val controls = iconSize * (if (showVoice) 5 else 4) // add, meter, voice, stop, send
+            hasSendOptions && maxWidth < 18.dp + 48.dp + 88.dp + controls
+        }
         val compactJump = maxWidth >= 420.dp || (pendingCount > 0 && maxWidth >= 280.dp)
-        val voiceFits = !narrow || maxWidth >= required + iconSize + (if (compactJump) 52.dp else 0.dp)
+        val voiceFits = !singleRow || !narrow || maxWidth >= required + iconSize + (if (compactJump) 52.dp else 0.dp)
         val attachmentHeight =
             when {
                 !attachmentRow -> 0.dp
@@ -388,10 +407,9 @@ internal fun ComposerSurface(
                     }
             }
             // Starting or finishing a turn must not resize a one-line editor.
-            val stopSize = 44.dp
             val fieldModifier = resize
                 .padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
-                .heightIn(min = if (agentId.isNotEmpty()) stopSize else 0.dp)
+                .heightIn(min = if (agentId.isNotEmpty()) 44.dp else 0.dp)
             ComposerRows(singleRow, fieldModifier, editor = {
                 if (singleRow) {
                     if (!narrow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
@@ -436,16 +454,7 @@ internal fun ComposerSurface(
                         }
                     },
                 )
-                // Keep Stop on the editor side of the dock even with a draft.
-                // The send target never turns into a cancel action after a receipt.
-                if (stopTask != null) {
-                    // Keep line breaks stable while a submission temporarily hides Stop.
-                    if (waiting && !stopping) Spacer(Modifier.size(stopSize))
-                    else ComposerSendButton(ComposerAction.STOP, stopSize,
-                        choose = null, singleRow = true, stopping = stopping, send = stopTask)
-                }
                 if (!singleRow && (!short || expanded)) {
-                    if (stopTask != null) Spacer(Modifier.width(12.dp))
                     Action(
                         if (expanded) I.CloseFullscreen else I.OpenInFull,
                         if (expanded) ui("收起输入框") else ui("展开输入框"),
@@ -462,9 +471,7 @@ internal fun ComposerSurface(
                     Modifier.weight(1f),
                 )
                 actions(iconSize, narrow) {
-                    val client = m.daemon
-                    if (m.showVoiceInput && client != null && online && editable && !waiting &&
-                        LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))) {
+                    if (showVoice) {
                         key(input, client, agentId) {
                             DictationButton(m, client, iconSize, editor, current, change, agentId, voiceFits)
                         }
@@ -593,20 +600,23 @@ internal fun ComposerRows(
 }
 
 @Composable
-private fun ComposerSendControls(
+internal fun ComposerSendControls(
     action: ComposerAction,
     switchProvider: Boolean,
     supportsQueue: Boolean,
     supportsSteer: Boolean,
     size: Dp,
     send: (ComposerAction) -> Unit,
+    stopTask: () -> Unit,
+    stopping: Boolean,
+    guardStop: Boolean,
     narrow: Boolean,
     singleRow: Boolean,
     ready: () -> Boolean,
     unsupported: () -> Unit,
     beforeSend: @Composable () -> Unit,
 ) {
-    val canChoose = !switchProvider && action.behavior != null
+    val canChoose = !stopping && !switchProvider && action.behavior != null
     val anchor = rememberCouiMenuAnchor(horizontalMargin = 12.dp)
     var expanded by remember(action, canChoose) { mutableStateOf(false) }
     var confirmedSteer by remember { mutableStateOf(false) }
@@ -657,7 +667,16 @@ private fun ComposerSendControls(
             }
         }
         beforeSend()
-        ComposerSendButton(action, size, choose.takeIf { canChoose }, singleRow) { submit(action) }
+        if (action.behavior != null) {
+            ComposerSendButton(ComposerAction.STOP, size, choose = null, singleRow = true,
+                stopping = stopping, blocked = guardStop, send = stopTask)
+        }
+        val primaryStop = action == ComposerAction.STOP
+        ComposerSendButton(action, size, choose.takeIf { canChoose }, singleRow,
+            stopping = primaryStop && stopping, blocked = if (primaryStop) guardStop else stopping,
+        ) {
+            if (primaryStop) stopTask() else submit(action)
+        }
         if (canChoose) {
             Menu(
                 modifier = Modifier.width(256.dp),
@@ -721,9 +740,9 @@ private fun ComposerSendControls(
 @Composable
 internal fun ComposerSendButton(
     action: ComposerAction, size: Dp, choose: (() -> Unit)?, singleRow: Boolean,
-    stopping: Boolean = false, send: () -> Unit,
+    stopping: Boolean = false, blocked: Boolean = false, send: () -> Unit,
 ) {
-    val enabled = !stopping && action != ComposerAction.BUSY && action != ComposerAction.EMPTY
+    val enabled = !blocked && !stopping && action != ComposerAction.BUSY && action != ComposerAction.EMPTY
     val ms = if (LocalMotion.current) PaseoMotion.Fade else 0
     val bg by
         animateColorAsState(
