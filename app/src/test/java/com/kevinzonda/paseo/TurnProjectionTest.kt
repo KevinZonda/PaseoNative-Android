@@ -65,6 +65,41 @@ class TurnProjectionTest {
     }
 
     @Test
+    fun pendingOrNewAgentTurnDoesNotReopenUnstampedHistory() {
+        val pending = json("status" to "running", "nextTurnPending" to true)
+        val next = json("status" to "running", "activeTurn" to json("turnId" to "b"))
+        for (agent in listOf(pending, next)) {
+            val running = agent.activeTurnMatches(answer, null)
+            assertFalse(running)
+            for (display in ChatDisplay.entries) {
+                val rows = streamRows(turn, display, running)
+                assertEquals(streamRows(turn, display), rows)
+                assertNotNull(rows.last().settledFooter(running))
+            }
+        }
+
+        val reply = row(7, "assistant_message", "b")
+        val running = next.activeTurnMatches(reply, answer.id)
+        assertTrue(running)
+        val rows = streamRows(turn + row(6, "user_message", "b") + reply, ChatDisplay.Turns, running)
+        assertEquals(answer.id, rows.single { it.turnSummary != null }.turnSummary!!.key)
+        assertNotNull(rows.single { it.id == answer.id }.settledFooter(running))
+        assertNull(rows.last().settledFooter(running))
+    }
+
+    @Test
+    fun missingTurnIdsPreserveIdleTailWithoutFreezingNewOrAlreadyLiveReplies() {
+        val legacy = json("status" to "running")
+        val next = json("activeTurn" to json("turnId" to "b"))
+        assertFalse(legacy.activeTurnMatches(null, null))
+        assertFalse(legacy.activeTurnMatches(answer, answer.id))
+        assertFalse(next.activeTurnMatches(answer.copy(turn = ""), answer.id))
+        assertTrue(legacy.activeTurnMatches(answer, null))
+        assertTrue(legacy.activeTurnMatches(row(7, "assistant_message", ""), answer.id))
+        assertTrue(next.activeTurnMatches(row(7, "assistant_message", ""), answer.id))
+    }
+
+    @Test
     fun steeringSplitsSharedTurnIdsAndAnOpenTailDoesNotUnfoldPreviousWork() {
         val second = listOf(row(6, "user_message"), call(7), row(8, "assistant_message"))
         val rows = streamRows(turn + second, ChatDisplay.Turns)

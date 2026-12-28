@@ -50,7 +50,7 @@ internal fun Composer(
     viewport: ChatViewport,
     jump: (() -> Unit)?,
     pendingCount: Int = 0,
-    scroll: () -> Unit,
+    scroll: (messageId: String, previousUser: String?) -> Unit,
 ) {
     val host = m.active?.uid
     val key = "draft/$host/${a.id}"
@@ -188,6 +188,7 @@ internal fun Composer(
                 check(choice != ComposerAction.SEND || m.agent?.busy != true) {
                     ui("任务已开始，请重新选择发送方式")
                 }
+                val previousUser = m.entries.lastOrNull { it.type == "user_message" }?.id
                 m.send(
                     snapshot,
                     images,
@@ -211,7 +212,10 @@ internal fun Composer(
                     if (current()) {
                         input.filesOpen = false
                         input.expanded = false
-                        if (!receipt.queued && choice != ComposerAction.QUEUE) scroll()
+                        if (!receipt.queued && choice != ComposerAction.QUEUE) {
+                            input.justSent = true
+                            scroll(outgoing.id, previousUser)
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -278,6 +282,7 @@ internal class ComposerInput(
 ) {
     var expanded by expanded
     var filesOpen by filesOpen
+    var justSent by mutableStateOf(false)
 }
 
 @Composable
@@ -374,7 +379,11 @@ internal fun ComposerSurface(
         val fullInput = available.coerceAtMost(420.dp)
         // A multi-line draft can exceed the compact editor. Move its upper
         // constraint with the gesture too, or it snaps down only on commit.
+        val justSent = input.justSent
         val maxInput = when {
+            // The text field can still report the previous paragraph's height
+            // during its first measure after clearing the value.
+            justSent && draft.isEmpty() && !expanded -> 30.dp
             !expanded -> compactInput
             filesOpen -> fullInput
             else -> fullInput - (fullInput - compactInput) * collapse.progress
@@ -386,7 +395,10 @@ internal fun ComposerSurface(
         }
         // Animate each changing section once. A single bottom-aligned clip over the
         // expanded editor can hide its first line and caret until the very last frame.
-        val resize = if (!singleRow && LocalMotion.current && collapse.progress == 0f)
+        // The new message takes up its full height immediately. Release the
+        // submitted draft's space in that same frame, then animate edits again.
+        if (justSent) SideEffect { input.justSent = false }
+        val resize = if (!justSent && !singleRow && LocalMotion.current && collapse.progress == 0f)
             Modifier.animateContentSize(tween(PaseoMotion.Resize), alignment = Alignment.TopStart)
         else Modifier
         // Keep the jump action outside the editor and the send target stationary.
@@ -428,7 +440,7 @@ internal fun ComposerSurface(
             // need to share a small scrollable area above the editor.
             Column(if (singleRow) Modifier.heightIn(max = viewport.extraHeight - suggestionHeight)
                 .verticalScroll(rememberScrollState()) else Modifier) { notices(resize) }
-            if (editable && !singleRow) ComposerFiles(
+            if (editable && !singleRow && (!justSent || attachmentRow)) ComposerFiles(
                 files,
                 uploading,
                 filesOpen,
@@ -453,7 +465,11 @@ internal fun ComposerSurface(
                         change(TextFieldValue(value, TextRange(caret)))
                     }
             }
-            val fieldModifier = resize.padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
+            // Starting or finishing a turn must not resize a one-line editor.
+            val stopSize = if (singleRow) iconSize else 38.dp
+            val fieldModifier = resize
+                .padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
+                .heightIn(min = if (agentId.isNotEmpty()) stopSize else 0.dp)
             ComposerRows(singleRow, fieldModifier, editor = {
                 if (singleRow) {
                     if (!narrow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
@@ -501,7 +517,7 @@ internal fun ComposerSurface(
                 // Keep Stop on the editor side of the dock even with a draft.
                 // The send target never turns into a cancel action after a receipt.
                 if (stopTask != null)
-                    ComposerSendButton(ComposerAction.STOP, if (singleRow) iconSize else 38.dp,
+                    ComposerSendButton(ComposerAction.STOP, stopSize,
                         choose = null, singleRow = true, send = stopTask)
                 if (!singleRow && (!short || expanded))
                     Action(

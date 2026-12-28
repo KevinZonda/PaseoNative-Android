@@ -151,6 +151,18 @@ internal data class StreamFooter(
     }
 }
 
+// Agent status can advance before the batched timeline. For hosts without turn IDs,
+// keep the last idle row settled until a new row arrives. Joining a legacy stream
+// already in progress has no such boundary, so retain its live rendering.
+internal fun Json.activeTurnMatches(tail: Entry?, idleTailId: String?): Boolean {
+    if (tail == null) return false
+    val active = optJSONObject("activeTurn")
+    if (active == null && optBoolean("nextTurnPending")) return false
+    val id = active?.str("turnId").orEmpty()
+    return if (id.isNotEmpty() && tail.turn.isNotBlank()) id == tail.turn
+    else tail.id != idleTailId
+}
+
 // Only the last visual row owns the turn actions. Old pages can lack completion events,
 // while a terminal event for the latest turn can arrive before the agent becomes idle.
 internal fun StreamRow.settledFooter(running: Boolean): StreamFooter? =

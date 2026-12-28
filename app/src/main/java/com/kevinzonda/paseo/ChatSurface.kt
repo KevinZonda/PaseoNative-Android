@@ -8,10 +8,36 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
+
+// The reverse list needs the new inset in the same measure pass as the sent
+// bubble. Feeding the editor height back through onSizeChanged is a frame late.
+@Composable
+internal fun ChatSurface(
+    composer: @Composable (ChatViewport, Modifier) -> Unit,
+    content: @Composable BoxScope.(ChatViewport, Dp) -> Unit,
+) {
+    BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
+        val viewport = chatViewport(maxHeight)
+        SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
+            val dock = subcompose("composer") {
+                Box(Modifier.fillMaxWidth()) { composer(viewport, Modifier.keepPanelStill()) }
+            }.single().measure(constraints.copy(minHeight = 0))
+            val inset = viewport.dock(dock.height.toDp())
+            val transcript = subcompose("transcript") {
+                Box(Modifier.fillMaxSize()) { content(viewport, inset) }
+            }.single().measure(constraints)
+            layout(transcript.width, transcript.height) {
+                transcript.placeRelative(0, 0)
+                dock.placeRelative(0, transcript.height - dock.height)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ChatSurface(content: @Composable BoxScope.(ChatViewport, Dp, Modifier) -> Unit) {

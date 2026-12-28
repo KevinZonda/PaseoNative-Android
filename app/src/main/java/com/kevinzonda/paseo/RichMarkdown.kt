@@ -32,6 +32,14 @@ import kotlinx.coroutines.withContext
 
 private data class MdInput(val text: String, val streaming: Boolean)
 
+// The first tokens often form an ordinary sentence. Give them their real wrapping and
+// font metrics immediately, without parsing markup or exposing link destinations.
+internal fun initialMarkdownPage(text: String): MdPage? {
+    if (text.length !in 1..256 || text.first() == ' ' || text.last() == ' ') return null
+    if (text.any { !it.isLetterOrDigit() && it !in " ,!?，。！？、：；" }) return null
+    return MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
+}
+
 @Composable
 internal fun RichMarkdown(
     m: PaseoModel,
@@ -45,7 +53,7 @@ internal fun RichMarkdown(
 ) = key(messageId) {
     val input by rememberUpdatedState(MdInput(text, streaming))
     val pin by rememberUpdatedState(beforeStreamReflow)
-    var page by remember { mutableStateOf<MdPage?>(null, referentialEqualityPolicy()) }
+    var page by remember { mutableStateOf(initialMarkdownPage(text), referentialEqualityPolicy()) }
     LaunchedEffect(Unit) {
         var activeParser: RichMarkdownParser? = null
         snapshotFlow { input }.conflate().collect { next ->
@@ -58,8 +66,10 @@ internal fun RichMarkdown(
             // Keep up during a burst of deltas, but never flash a discarded draft on retry.
             if (input.text.startsWith(next.text)) {
                 // Include the final render, which may resolve incomplete Markdown.
-                if (wasStreaming && page != null && page != updated) pin()
-                page = updated
+                if (page != updated) {
+                    if (wasStreaming && page != null) pin()
+                    page = updated
+                }
             }
             if (next.streaming) delay(if (next.text.length > 24_000) 90L else 40L)
         }
@@ -70,14 +80,20 @@ internal fun RichMarkdown(
         // while waiting for its first parse. Don't briefly expose raw markup or destination URLs.
         // Never clamp a saved deep reading position to the small first-pass placeholder.
         val restorePx = remember(messageId) { m.restoreSpot?.takeIf { it.row == messageId }?.offset ?: 0 }
-        val line = size * 1.54f
-        val height = with(LocalDensity.current) {
-            maxOf((line * (1 + text.length / 45).coerceAtMost(12)).dp, restorePx.toDp() + line.dp)
+        val estimatedLines = (1 + text.length / 45).coerceAtMost(12)
+        // Compose trims leading on single lines. The distance between baselines would
+        // reserve extra space and move every preceding row when the parser catches up.
+        val style = TextStyle(fontSize = size.sp, lineHeight = (size * 1.54f).sp)
+        val line = with(LocalDensity.current) {
+            if (estimatedLines == 1) rememberTextMeasurer(cacheSize = 1)
+                .measure(text, style, maxLines = 1).size.height.toDp()
+            else style.lineHeight.toDp()
         }
+        val height = maxOf(line * estimatedLines, with(LocalDensity.current) { restorePx.toDp() } + line)
         val tint = muted.copy(alpha = .10f)
         Spacer(
             modifier.fillMaxWidth().height(height).drawBehind {
-                val step = line.dp.toPx()
+                val step = line.toPx()
                 val radius = CornerRadius(5.dp.toPx())
                 val lines = (this.size.height / step).toInt().coerceIn(1, 32)
                 repeat(lines) { i ->

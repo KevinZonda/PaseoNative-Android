@@ -8,10 +8,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -112,6 +115,30 @@ class StreamReadingTest {
         compose.runOnIdle { hit = ReasoningHit(range) }
         compose.onNodeWithText(ui("思考过程")).performClick()
         compose.onNodeWithText(text).assertDoesNotExist()
+    }
+
+    @Test fun shortFirstReplyKeepsItsHeightWhenMarkdownResolves() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val samples = listOf("你好", "[Hi](https://example.org)")
+        val heights = samples.map { mutableListOf<Int>() }
+        compose.setContent {
+            if (!mounted) return@setContent
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                Column(Modifier.width(280.dp)) {
+                    samples.forEachIndexed { i, sample ->
+                        Box(Modifier.onSizeChanged { heights[i].add(it.height) }) {
+                            RichMarkdown(model, sample, 16f, "reply-$i", streaming = true)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Hi").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("你好").assertIsDisplayed()
+        compose.runOnIdle {
+            heights.forEach { assertEquals("First reply resized: $it", 1, it.distinct().size) }
+        }
     }
 
     @Test fun slightScrollWithRunningIndicatorVisible() = readAt(0)

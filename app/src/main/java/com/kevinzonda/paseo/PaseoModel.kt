@@ -122,7 +122,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var older by mutableStateOf(false)
     var loading by mutableStateOf(false)
     var paging by mutableStateOf(false)
-    var sending by mutableStateOf(false)
+    internal var sendingMessageId by mutableStateOf<String?>(null)
+        private set
+    val sending get() = sendingMessageId != null
     var page by mutableStateOf(Page.Home)
     var previous by mutableStateOf(Page.Home)
     val subagents = Subagents()
@@ -466,7 +468,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         daemon?.release(subscription)
         subscription = null
         terminalSink = null
-        sending = false
+        sendingMessageId = null
         clearSelection()
         tabs.detach()
         workspaceId = ""
@@ -1209,7 +1211,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val conversation = openedKey
         val c = daemon ?: return
         if (sending || id.isBlank() || loading) return
-        sending = true
+        sendingMessageId = messageKey
         act {
             val started = System.nanoTime()
             var acknowledged = false
@@ -1258,7 +1260,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                 if (e !is CancellationException) failed()
                 throw e
             } finally {
-                sending = false
+                if (sendingMessageId == messageKey) sendingMessageId = null
             }
         }
     }

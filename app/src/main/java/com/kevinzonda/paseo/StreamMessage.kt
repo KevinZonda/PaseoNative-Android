@@ -364,6 +364,8 @@ private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean, compact: B
         }
 }
 
+internal val ReplyActionHeight = 37.dp
+
 @Composable
 private fun SmallAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -371,7 +373,7 @@ private fun SmallAction(
     tint: androidx.compose.ui.graphics.Color = muted,
     click: () -> Unit,
 ) {
-    Box(Modifier.size(37.dp).tactile(click), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(ReplyActionHeight).tactile(click), contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(17.dp), tint = tint)
     }
 }
@@ -433,11 +435,12 @@ private fun ReplyActions(
     val fork = footer.takeUnless { readOnly }?.forkArgs(featureFlags)
     // A prepend may reveal an earlier part of this same turn. Never leave the previous
     // clipboard payload clickable while rechecking the new Markdown on a worker.
-    val response = key(footer.responses) {
-        produceState<String?>(null) {
-            value = withContext(Dispatchers.Default) { footer.replyCopyText() }
+    val copy = key(footer.responses) {
+        produceState<Result<String?>?>(null) {
+            value = Result.success(withContext(Dispatchers.Default) { footer.replyCopyText() })
         }.value
     }
+    val response = copy?.getOrNull()
     var busy by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     val elapsed = remember(footer) { footer.elapsedMillis?.let { streamDuration(it) } }
@@ -452,9 +455,12 @@ private fun ReplyActions(
     val stats = remember(footer, usage) { streamStats(usage, footer.metrics) }
     if (response == null && fork == null && stats.isEmpty() && elapsed == null &&
         footer.status != "turn_failed" && footer.status != "turn_canceled"
-    ) return
+    ) {
+        if (copy == null && footer.responses.isNotEmpty()) Spacer(Modifier.height(ReplyActionHeight))
+        return
+    }
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().heightIn(min = ReplyActionHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {

@@ -28,6 +28,39 @@ import com.itos.coui.backdrop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
+private val Entry.sentKey get() = item.str("clientMessageId").ifEmpty { item.str("messageId") }
+
+// The echo can beat its receipt by a frame. Keep that tail with the draft
+// until the editor can release its height. Never block a slow or lost receipt.
+@Composable
+internal fun chatEntries(entries: List<Entry>, sendingId: String?): List<Entry> {
+    if (sendingId == null) return entries
+    val index = entries.indexOfLast { it.type == "user_message" && it.sentKey == sendingId }
+    if (index < 0) return entries
+    var expired by remember(sendingId) { mutableStateOf(false) }
+    LaunchedEffect(sendingId) {
+        delay(200)
+        expired = true
+    }
+    return if (expired) entries else entries.subList(0, index)
+}
+
+// The receipt and the canonical timeline can arrive in either order. Older
+// hosts without a message key can still identify a new prompt by its row.
+internal data class SentMessage(val key: String, val previousUser: String?, val inset: Dp) {
+    fun visibleIn(entries: List<Entry>): Boolean {
+        for (i in entries.indices.reversed()) {
+            val entry = entries[i]
+            if (entry.type != "user_message") continue
+            val id = entry.sentKey
+            if (id == key) return true
+            if (entry.id == previousUser) return false
+            if (id.isEmpty()) return true
+        }
+        return false
+    }
+}
+
 @Composable
 fun Chat(m: PaseoModel) {
     val a = m.agent ?: return
@@ -154,9 +187,14 @@ private fun Conversation(
     val pendingQuestions = drafts.filterValues { it.simple }.keys
     val turns = rememberTurnExpansion(a.id)
     val inspector = rememberToolInspector(a.id)
-    val rows = remember(m.entries, pendingQuestions, m.chatDisplay, a.busy, turns.keys, m.older, inspector.visibleCallId) {
+    val entries = chatEntries(m.entries, m.sendingMessageId)
+    val lastEntry = entries.lastOrNull()
+    var idleTailId by remember(m.timelineEpoch) { mutableStateOf<String?>(null) }
+    if (!a.busy) SideEffect { idleTailId = lastEntry?.id }
+    val tailRunning = a.busy && a.activeTurnMatches(lastEntry, idleTailId)
+    val rows = remember(entries, pendingQuestions, m.chatDisplay, tailRunning, turns.keys, m.older, inspector.visibleCallId) {
         streamRows(
-            m.entries, m.chatDisplay, a.busy, turns.keys, m.older, setOfNotNull(inspector.visibleCallId),
+            entries, m.chatDisplay, tailRunning, turns.keys, m.older, setOfNotNull(inspector.visibleCallId),
         ).asReversed().let { all ->
             if (pendingQuestions.isEmpty()) all else all.filterNot { row ->
                 val entry = row.entries.first()
@@ -169,7 +207,10 @@ private fun Conversation(
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
     val loadingHistory = m.loading && rows.isEmpty() && approvals.isEmpty()
-    val running = !loadingHistory && a.busy && approvals.isEmpty() && !compacting
+    // The terminal packet can precede idle. Swap the indicator for the
+    // actions in one layout, even if the directory still reports busy.
+    val running = !loadingHistory && a.busy && approvals.isEmpty() && !compacting &&
+        rows.firstOrNull()?.settledFooter(tailRunning) == null
     val leadingItems = inlineApprovals.size + if (running) 1 else 0
     var streamTarget by remember { mutableStateOf("") }
     var reasoningHit by remember(m.page) { mutableStateOf<ReasoningHit?>(null) }
@@ -242,9 +283,26 @@ private fun Conversation(
                 }
             }
     }
-    LaunchedEffect(rows.firstOrNull()?.id, running, leadingItems) {
+    var sent by remember(m.daemon) { mutableStateOf<SentMessage?>(null) }
+    val pendingSend = sent
+    val received = pendingSend?.visibleIn(entries) == true
+    LaunchedEffect(tail, running, leadingItems) {
         if (following && m.restoreSpot == null && !list.isScrollInProgress && rows.isNotEmpty())
             list.requestScrollToItem(0)
+    }
+    LaunchedEffect(pendingSend, received) {
+        if (pendingSend == null) return@LaunchedEffect
+        if (received) {
+            sent = null
+            if (!following && !list.isScrollInProgress && m.restoreSpot == null && m.jumpTo.isEmpty()) {
+                following = true
+                list.requestScrollToItem(0)
+            }
+            return@LaunchedEffect
+        }
+        // Do not retain an inset on a lost echo, or pull a reader back after a drag.
+        withTimeoutOrNull(1000) { list.interactionSource.interactions.first { it is DragInteraction.Start } }
+        if (sent === pendingSend) sent = null
     }
     LaunchedEffect(m.jumpTo, turns.keys) {
         val target = m.jumpTo
@@ -262,17 +320,38 @@ private fun Conversation(
             m.jumpTo = ""
         }
     }
+    fun jumpToBottom() {
+        scope.launch {
+            if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
+        }
+    }
     ToolTranscriptBox(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
         rows, connected, inspector, m.subagents::openLaunch,
         contentAlignment = Alignment.TopCenter,
     ) {
-        ChatSurface { viewport, dockDp, composer ->
+        ChatSurface(composer = { viewport, composer ->
+            Composer(
+                m,
+                queue,
+                a,
+                backdrop,
+                composer,
+                viewport,
+                jump = if (viewport.singleRow && !bottom) ::jumpToBottom else null,
+                pendingCount = inlineApprovals.size,
+            ) { key, previousUser ->
+                val inset = with(density) { list.layoutInfo.beforeContentPadding.toDp() }
+                sent = SentMessage(key, previousUser, inset)
+            }
+        }) { viewport, dockDp ->
             val singleRow = viewport.singleRow
             val spacing = if (singleRow) 6.dp else 14.dp
             // In the keyboard strip, clip the list to the space between system
             // icons and the editor. Keep the same reverse list and reading anchor.
-            val padding = viewport.transcriptPadding(dockDp + chipDp, if (tailAnchor) spacing else 0.dp)
+            val held = if (!received && !singleRow && pendingSend != null)
+                pendingSend.inset - 12.dp else 0.dp
+            val padding = viewport.transcriptPadding(maxOf(dockDp + chipDp, held), if (tailAnchor) spacing else 0.dp)
             ChatTranscript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
                 LazyColumn(
                     Modifier.fillMaxSize(),
@@ -286,7 +365,10 @@ private fun Conversation(
                     }
                     if (running)
                         item("running") {
-                            if (!singleRow) Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!singleRow) Row(
+                                Modifier.heightIn(min = ReplyActionHeight - spacing),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 StatusDot("running", size = 15.dp, animate = connected)
                                 Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
@@ -300,6 +382,7 @@ private fun Conversation(
                                 onSubagent = { row -> m.subagents.openLaunch(row) },
                                 highlight = streamTarget,
                                 reasoningHit = if (it.id == streamTarget) reasoningHit else null,
+                                running = tailRunning,
                                 listState = list,
                                 pin = pin,
                                 compact = singleRow,
@@ -360,13 +443,6 @@ private fun Conversation(
                 tween(if (motion) PaseoMotion.Move else 0),
                 label = "Scroll button position",
             )
-            fun jumpToBottom() {
-                scope.launch {
-                    // The daemon sends requests in insertion order. The first inline
-                    // request is item 0 even with reverseLayout, ahead of all history.
-                    if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
-                }
-            }
             if (!singleRow) JumpToLatestButton(
                 onClick = if (bottom) null else ::jumpToBottom,
                 pendingCount = inlineApprovals.size,
@@ -391,19 +467,6 @@ private fun Conversation(
                     SubagentDock(m, a, backdrop)
                     AgentTaskTracks(m, a, backdrop, menu)
                 }
-            }
-            Composer(
-                m,
-                queue,
-                a,
-                backdrop,
-                composer,
-                viewport,
-                jump = if (singleRow && !bottom) ::jumpToBottom else null,
-                pendingCount = inlineApprovals.size,
-            ) {
-                following = true
-                scope.launch { list.scrollToItem(0) }
             }
         }
     }

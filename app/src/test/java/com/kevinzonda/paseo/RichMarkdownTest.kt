@@ -8,6 +8,19 @@ class RichMarkdownTest {
     private fun runs(text: String) = (parse(text).single() as MdBlock.Body).runs
     private fun String.plain() = runs(this).joinToString("") { it.text }
 
+    @Test fun initialPlainTextMatchesTheParserAndNeverRevealsMarkup() {
+        for (text in listOf("Hi", "Hello world!", "你好，我在看。", "第 2 次")) {
+            val page = requireNotNull(initialMarkdownPage(text))
+            for (streaming in listOf(true, false)) {
+                assertEquals(RichMarkdownParser().update(text, streaming), page)
+            }
+        }
+        for (text in listOf("", "    code", "1. list", "**strong**", "a\nb", "a&amp;b",
+            "[label](https://private", "www.example.org", "x".repeat(257))) {
+            assertNull(initialMarkdownPage(text))
+        }
+    }
+
     @Test fun cumulativeSnapshotsAreIdempotentAndReplacementsResetTheParser() {
         val p = RichMarkdownParser()
         val first = p.update("a\n\nb", true)
