@@ -91,9 +91,9 @@ internal fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue
                 }
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
                 Line(I.Cloud, ui("连接状态")) { menu.value = "connection" }
-                Line(I.Archive, ui("归档会话"), color = palette.error) { menu.value = "archive" }
+                Line(I.Archive, ui("归档会话"), dangerous = true) { menu.value = "archive" }
                 if (m.info.workspaceAllows("workspace.write"))
-                    Line(I.DeleteOutline, ui("永久删除会话"), color = palette.error) { menu.value = "permanent-delete" }
+                    Line(I.DeleteOutline, ui("永久删除会话"), dangerous = true) { menu.value = "permanent-delete" }
             }
         "queue" -> QueueSheet(m, a.id, queue, close)
         "rename" ->

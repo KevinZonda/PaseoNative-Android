@@ -237,7 +237,7 @@ internal fun ProfileEditor(writer: AgentSettingsWriter, original: Json?, back: (
             val copy = value.withSetting("id", uuid()).put("name", name.trim() + " 副本")
             writer.save { profilePatch(it, null, copy) }
         }
-        Line(I.DeleteOutline, ui("删除配置"), color = palette.error) { deleting = true }
+        Line(I.DeleteOutline, ui("删除配置"), dangerous = true) { deleting = true }
         if (deleting) Confirm(ui("删除配置？"), ui("从这台主机删除「{0}」，已创建的会话将保留。", original.str("name")),
             { deleting = false }, ui("删除")) { writer.save { profilePatch(it, original, null) } }
     }

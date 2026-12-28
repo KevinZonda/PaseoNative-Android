@@ -211,7 +211,7 @@ private fun ProjectEditor(m: PaseoModel, c: Daemon, project: Json, close: () -> 
             if (project.str("projectCustomIconRevision").isNotBlank())
                 Line(I.DeleteOutline, ui("移除自定义图标")) { prompt = "resetIcon" }
         }
-        if (access.remove) Line(I.DeleteOutline, ui("移除项目"), color = palette.error) {
+        if (access.remove) Line(I.DeleteOutline, ui("移除项目"), dangerous = true) {
             removal = ProjectRemoval(projectWorkspacePaths(m.spaces, id))
         }
     }
@@ -248,7 +248,7 @@ private fun ProjectRemovalSheet(
                 Text(path.ifBlank { id })
                 risk.warnings[id]?.warnings?.forEach { Text(it, color = palette.error) }
             }
-            Line(I.DeleteOutline, action, color = palette.error) { if (!busy) confirm = true }
+            Line(I.DeleteOutline, action, dangerous = true) { if (!busy) confirm = true }
             Line(I.Close, ui("取消"), click = close)
         }
     }

@@ -312,7 +312,7 @@ private fun McpCredentials(state: McpSheet, access: Json) {
             if (canGrant) Line(I.Check, ui("批准登录"), color = accent) {
                 state.grant = McpGrantForm(McpOperation.Decide, ui("批准登录"), item)
             }
-            Line(I.Lock, ui("拒绝登录"), color = palette.error) {
+            Line(I.Lock, ui("拒绝登录"), dangerous = true) {
                 state.pending = McpAction(ui("拒绝登录"), item.browser(), McpOperation.Decide,
                     mcpDecision(item.id, null), approval = item)
             }
@@ -341,7 +341,7 @@ private fun McpCredentials(state: McpSheet, access: Json) {
         ).joinToString("\n")
         Panel(Modifier.padding(top = 8.dp)) {
             Line(I.Lock, item.displayField("label"), summary, unlimitedSubtitle = true)
-            Line(I.DeleteOutline, ui("撤销凭据"), color = palette.error) {
+            Line(I.DeleteOutline, ui("撤销凭据"), dangerous = true) {
                 state.pending = McpAction(ui("撤销凭据"), item.displayField("label") + "\n" + summary, McpOperation.Revoke,
                     json("credentialId" to item.id))
             }

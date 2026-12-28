@@ -20,10 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.itos.coui.checkbox.Checkbox
+import com.itos.coui.checkbox.CouiCheckboxDefaults
 import com.itos.coui.motion.couiPressMotion
 import com.itos.coui.motion.rememberCouiPressMotion
+import com.itos.coui.radiobutton.CouiRadioButtonDefaults
+import com.itos.coui.radiobutton.RadioButton
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.text.CouiTextKind
+import com.itos.coui.theme.CouiTheme
 
 @Composable
 fun Modifier.tactile(click: () -> Unit): Modifier =
@@ -163,6 +168,7 @@ fun Line(
     end: (@Composable () -> Unit)? = null,
     unlimitedSubtitle: Boolean = false,
     modifier: Modifier = Modifier,
+    dangerous: Boolean = false,
     click: (() -> Unit)? = null,
 ) {
     val interaction = if (click == null) Modifier else {
@@ -171,7 +177,8 @@ fun Line(
             source, Modifier.clickable(source, indication = null, onClick = click), light = true,
         )
     }
-    LineContent(icon, label, subtitle, color, unlimitedSubtitle, modifier.then(interaction)) {
+    val tint = if (dangerous) palette.error else color
+    LineContent(icon, label, subtitle, tint, unlimitedSubtitle, modifier.then(interaction)) {
         if (end != null) end()
         else if (click != null) Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
     }
@@ -283,9 +290,18 @@ internal fun ChoiceRow(
             )
             if (subtitle.isNotBlank()) Hint(subtitle)
         }
-        if (dangerous) Icon(I.ErrorOutline, null, Modifier.size(18.dp), tint = tint)
-        if (multiple) com.itos.coui.checkbox.Checkbox(checked = selected)
-        else com.itos.coui.radiobutton.RadioButton(selected = selected)
+        if (dangerous) {
+            Icon(I.ErrorOutline, null, Modifier.size(18.dp), tint = tint)
+            if (multiple) Checkbox(
+                checked = selected,
+                colors = CouiCheckboxDefaults.colors(tint, CouiTheme.isDark).copy(checkmark = palette.onError),
+            ) else RadioButton(
+                selected = selected,
+                colors = CouiRadioButtonDefaults.colors(tint, CouiTheme.isDark)
+                    .copy(center = palette.onError, animatedCenter = palette.onError),
+            )
+        } else if (multiple) Checkbox(checked = selected)
+        else RadioButton(selected = selected)
     }
 }
 

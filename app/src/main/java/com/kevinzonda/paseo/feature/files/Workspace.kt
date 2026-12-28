@@ -387,7 +387,7 @@ internal fun FileOperations(
                     apply(EntryOperation.Duplicate)
                     close()
                 }
-                Line(I.DeleteOutline, ui("删除"), color = palette.error) { op = "delete" }
+                Line(I.DeleteOutline, ui("删除"), dangerous = true) { op = "delete" }
             }
     }
 }

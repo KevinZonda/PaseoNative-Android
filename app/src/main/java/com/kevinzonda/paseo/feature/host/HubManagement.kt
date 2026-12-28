@@ -185,11 +185,11 @@ private fun HubRelationship(info: Json, status: Json, busy: Boolean, ask: (HubAc
     }
     if (!busy && (active || state == "connecting")) {
         val title = ui("断开 Hub")
-        Line(I.CloudOff, title, color = palette.error) {
+        Line(I.CloudOff, title, dangerous = true) {
             ask(HubAction(title, ui("断开与 {0} 的连接并请求撤销授权。", origin), HubRequest.disconnect(), true))
         }
         val force = ui("仅移除本地关联")
-        Line(I.Warning, force, color = palette.error) {
+        Line(I.Warning, force, dangerous = true) {
             ask(HubAction(force, ui("不会通知 {0}，Hub 上的授权可能仍然有效。", origin), HubRequest.disconnect(true), true))
         }
     }
@@ -255,7 +255,7 @@ private fun HostDirectory(
                     ask(HubAction(title, name, HubRequest.enable(id, !enabled), enabled))
                 }
                 val remove = ui("移除主机连接")
-                Line(I.DeleteOutline, remove, color = palette.error) {
+                Line(I.DeleteOutline, remove, dangerous = true) {
                     ask(HubAction(remove, ui("移除 {0} 后，需要重新提供连接信息才能恢复。", name), HubRequest.remove(id), true))
                 }
             }

@@ -86,7 +86,7 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
         }
         if (problem.isNotBlank()) Text(problem, Modifier.padding(18.dp), color = palette.error)
         if (queue.error.isNotBlank()) {
-            Line(I.SyncProblem, ui("重试"), queue.error, color = palette.error) { queue.refresh() }
+            Line(I.SyncProblem, ui("重试"), queue.error) { queue.refresh() }
         } else if (queue.held) {
             Line(I.Pause, ui("队列暂停"), ui("发送新消息后继续"))
         }

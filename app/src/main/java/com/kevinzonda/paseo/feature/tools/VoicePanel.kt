@@ -102,6 +102,6 @@ internal fun VoicePanel(
             }
             Line(I.Stop, ui("打断回复"), ui("中断当前任务，继续语音对话")) { client.voice.interrupt() }
         }
-        Line(I.StopCircle, ui("结束语音对话"), color = palette.error, click = close)
+        Line(I.StopCircle, ui("结束语音对话"), dangerous = true, click = close)
     }
 }

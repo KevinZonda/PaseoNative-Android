@@ -215,7 +215,7 @@ private fun AccessContents(state: AccessSheetState) {
             })
         }
         if (state.address != null) person.pair?.let { Line(I.Add, it.op.title, color = accent) { ask(it) } }
-        person.remove?.let { Line(I.PersonRemove, it.op.title, color = palette.error) { ask(it) } }
+        person.remove?.let { Line(I.PersonRemove, it.op.title, dangerous = true) { ask(it) } }
     }
     if (!access.manager) return
     AccessSessions(state.sessions, access, state.m.spaces, ask)

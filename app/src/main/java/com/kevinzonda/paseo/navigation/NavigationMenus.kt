@@ -100,7 +100,7 @@ internal fun DraftActions(
             }
             val count = group.tabs.count(m.tabs::isEmptyDraft)
             if (count > 0) {
-                Line(I.DeleteOutline, ui("清理空白草稿"), ui("此工作区有 {0} 个空白草稿", count), color = palette.error) {
+                Line(I.DeleteOutline, ui("清理空白草稿"), ui("此工作区有 {0} 个空白草稿", count), dangerous = true) {
                     dismiss()
                     m.tabs.clearEmptyDrafts(workspace)
                 }
@@ -330,7 +330,7 @@ internal fun NavigationMenus(
                             if (online) {
                                 Line(I.Edit, ui("重命名会话")) { setMenu("renameAgent") }
                                 EntityDetailsEntry(m, a, agent = true)
-                                Line(I.Archive, ui("归档会话"), color = palette.error) {
+                                Line(I.Archive, ui("归档会话"), dangerous = true) {
                                     setMenu("archive")
                                 }
                             }

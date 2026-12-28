@@ -119,7 +119,7 @@ private fun ServiceLoginDialog(login: ServiceLogin, close: () -> Unit) {
                     if (observing) {
                         if (attempt == null && !login.lost) Hint(ui("正在恢复登录…"))
                         Line(I.Refresh, ui("检查登录进度")) { login.retry++ }
-                        if (login.pending in setOf("", "input")) Line(I.Close, ui("取消登录"), color = palette.error) {
+                        if (login.pending in setOf("", "input")) Line(I.Close, ui("取消登录"), dangerous = true) {
                             scope.launch { login.cancel() }
                         }
                         Hint(ui("关闭窗口后，主机仍会继续登录。"))
@@ -146,9 +146,9 @@ private class LoginChange(val source: Json, val revoke: Boolean)
 @Composable
 private fun DisconnectActions(login: ServiceLogin, source: Json, scope: CoroutineScope) {
     var pending by remember { mutableStateOf<LoginChange?>(null) }
-    Line(I.Close, ui("断开账号"), color = palette.error) { pending = LoginChange(source, false) }
+    Line(I.Close, ui("断开账号"), dangerous = true) { pending = LoginChange(source, false) }
     if (source.optBoolean("supportsRevoke"))
-        Line(I.Security, ui("撤销远程授权"), color = palette.error) { pending = LoginChange(source, true) }
+        Line(I.Security, ui("撤销远程授权"), dangerous = true) { pending = LoginChange(source, true) }
     pending?.let { action ->
         val explanation = if (action.revoke) ui("将撤销远程访问权限并断开账号。")
             else ui("将清除此服务保存的登录。运行中的会话可能仍持有已签发的凭据。")

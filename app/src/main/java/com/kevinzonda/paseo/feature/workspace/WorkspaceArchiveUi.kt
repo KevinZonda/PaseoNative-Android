@@ -50,11 +50,7 @@ internal fun WorkspaceArchiveAction(m: PaseoModel, w: Json, guard: (() -> Unit) 
     when {
         checking -> Line(I.Archive, ui("正在检查归档风险…"), color = muted)
         submitting -> Line(I.Archive, ui("正在归档…"), color = muted)
-        else -> Line(
-            if (problem.isBlank()) I.Archive else I.Refresh,
-            if (problem.isBlank()) ui("归档整个工作区") else ui("重新检查"),
-            problem, color = palette.error,
-        ) {
+        else -> WorkspaceArchiveLine(problem) {
             guard {
                 if (checking || submitting || review != null || m.daemon !== c) return@guard
                 checking = true
@@ -81,6 +77,18 @@ internal fun WorkspaceArchiveAction(m: PaseoModel, w: Json, guard: (() -> Unit) 
             guard { submit(checked) }
         }
     }
+}
+
+@Composable
+internal fun WorkspaceArchiveLine(problem: String, check: () -> Unit) {
+    val retry = problem.isNotBlank()
+    Line(
+        if (retry) I.Refresh else I.Archive,
+        if (retry) ui("重新检查") else ui("归档整个工作区"),
+        problem,
+        dangerous = !retry,
+        click = check,
+    )
 }
 
 internal fun archivePath(path: String): String {
@@ -121,7 +129,7 @@ internal fun ArchiveWorkspaceDialog(host: String, w: Json, review: ArchiveReview
     Dialog(
         onDismissRequest = close,
         title = if (finalStep) ui("仍要归档？") else ui("归档工作区？"),
-        confirmAction = confirmationAction(confirm, dangerous = true) {
+        confirmAction = confirmationAction(confirm, dangerous = !next) {
             if (next) finalStep = true else submit()
         },
         dismissAction = CouiDialogAction(ui("取消"), close),

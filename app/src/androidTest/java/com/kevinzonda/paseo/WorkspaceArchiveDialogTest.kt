@@ -1,9 +1,12 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.design.paseoColors
 import com.kevinzonda.paseo.feature.workspace.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,6 +38,23 @@ class WorkspaceArchiveDialogTest {
         compose.setContent {
             if (mounted) ArchiveWorkspaceDialog("KevinAMD", workspace, review, { mounted = false }) { submits++ }
         }
+    }
+
+    @Test fun archiveUsesDangerColorButRecheckingAFailedInspectionDoesNot() {
+        var problem by mutableStateOf("")
+        compose.setContent {
+            if (mounted) WorkspaceArchiveLine(problem) { problem = "offline" }
+        }
+        fun labelColor(label: String) = mutableListOf<TextLayoutResult>().also { layouts ->
+            compose.onNodeWithText(label, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        }.single().layoutInput.style.color
+
+        val colors = paseoColors(false, 0)
+        assertEquals(colors.error, labelColor(ui("归档整个工作区")))
+        compose.onNodeWithText(ui("归档整个工作区")).performClick()
+        compose.onNodeWithText("offline").assertIsDisplayed()
+        assertEquals(colors.onSurface, labelColor(ui("重新检查")))
     }
 
     @Test fun ordinaryChatsRequireOneConfirmation() {

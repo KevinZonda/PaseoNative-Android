@@ -190,7 +190,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
         Line(I.ContentCopy, ui("创建独立实例"), click = if (writer.busy) null else ({ creating = true }))
     if (writer.features.optBoolean("providerRemoval") && entry.str("source") == "custom" &&
         original?.str("extends").orEmpty().isNotBlank()) {
-        Line(I.DeleteOutline, ui("移除提供方"), color = palette.error) { deleting = true }
+        Line(I.DeleteOutline, ui("移除提供方"), dangerous = true) { deleting = true }
         if (deleting) Confirm(ui("移除「{0}」？", label), ui("将删除此主机上的实例及其托管目录和密钥。依赖它的配置将不可用。"),
             { deleting = false }, ui("移除")) {
             writer.save { latest ->

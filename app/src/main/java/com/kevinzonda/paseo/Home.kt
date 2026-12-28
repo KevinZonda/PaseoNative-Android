@@ -481,7 +481,7 @@ fun Settings(m: PaseoModel) {
                         h.name,
                         ui("已缓存 ") + m.cachedIds.size + ui(" 个会话  ") + cacheTime(m.directoryTime),
                     )
-                    Line(I.DeleteOutline, ui("清除离线会话"), ui("保留草稿和连接信息"), color = palette.error, end = {}) {
+                    Line(I.DeleteOutline, ui("清除离线会话"), ui("保留草稿和连接信息"), end = {}, dangerous = true) {
                         clear = true
                     }
                 }

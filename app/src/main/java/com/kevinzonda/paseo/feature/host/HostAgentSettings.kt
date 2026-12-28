@@ -182,7 +182,7 @@ internal fun HostAgentSettings(m: PaseoModel) {
                         !writer.writable -> Hint(ui("仅可查看，修改需要主机管理权限"), Modifier.padding(16.dp))
                     }
                     if (writer.problem.isNotEmpty())
-                        Line(I.Refresh, ui("重新加载并放弃本次修改"), writer.problem, color = palette.error) {
+                        Line(I.Refresh, ui("重新加载并放弃本次修改"), writer.problem, dangerous = true) {
                             revision++
                         }
                     when (selected) {

@@ -129,7 +129,7 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
     if (!m.info.obj("features").optBoolean("daemonStatusRpc"))
         PanelHint(ui("主机不支持验证进程状态，无法远程重启或更新。"))
     for (action in WorkerAction.entries.filter { it.supported(m.info) }) {
-        Line(if (action == WorkerAction.Stop) I.Stop else I.Refresh, action.title, color = palette.error) {
+        Line(if (action == WorkerAction.Stop) I.Stop else I.Refresh, action.title, dangerous = true) {
             pending = action
         }
     }

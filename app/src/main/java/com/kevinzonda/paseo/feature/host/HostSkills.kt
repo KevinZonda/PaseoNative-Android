@@ -60,7 +60,7 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
             }
         }
         if (state != "not-installed") {
-            Line(I.DeleteOutline, ui("卸载全部 Paseo Skills"), color = palette.error) {
+            Line(I.DeleteOutline, ui("卸载全部 Paseo Skills"), dangerous = true) {
                 confirm(ui("卸载全部 Paseo Skills？"), installed.joinToString() + ui("\n将删除整个技能目录及其中自行添加的文件。")) {
                     change(SkillAction.Uninstall)
                 }

@@ -161,7 +161,7 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
                 if (old.isEmpty()) assign(WorkspaceLabel(name, selectedColor), true)
                 else save { updateWorkspaceLabel(old, name, selectedColor) }
             }
-            if (old.isNotEmpty()) Line(I.DeleteOutline, ui("从主机删除此标签"), color = palette.error) {
+            if (old.isNotEmpty()) Line(I.DeleteOutline, ui("从主机删除此标签"), dangerous = true) {
                 deleting = true
             }
         }

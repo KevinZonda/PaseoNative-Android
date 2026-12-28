@@ -204,7 +204,7 @@ private fun ScheduleDetails(
                 Line(I.PlayArrow, ui("运行一次")) { page = SchedulePage.Confirm(ScheduleAction.RunOnce) }
                 if (s.str("status") == "active") Line(I.Pause, ui("暂停")) { page = SchedulePage.Confirm(ScheduleAction.Pause) }
                 if (s.str("status") == "paused") Line(I.PlayCircle, ui("继续")) { page = SchedulePage.Confirm(ScheduleAction.Resume) }
-                Line(I.DeleteOutline, ui("删除"), color = palette.error) { page = SchedulePage.Confirm(ScheduleAction.Delete) }
+                Line(I.DeleteOutline, ui("删除"), dangerous = true) { page = SchedulePage.Confirm(ScheduleAction.Delete) }
             }
         }
         is SchedulePage.Confirm -> {

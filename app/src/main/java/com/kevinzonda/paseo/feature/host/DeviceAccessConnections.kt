@@ -71,7 +71,7 @@ internal fun AccessSessions(
             click = if (!editable) null else ({ expanded = if (expanded == session) null else session }))
         if (editable && expanded == session) {
             val evict = AccessChange(AccessOperation.Evict, session.id, session = session)
-            Line(I.PersonRemove, evict.op.title, color = palette.error) { ask(evict) }
+            Line(I.PersonRemove, evict.op.title, dangerous = true) { ask(evict) }
             val action = evict.copy(op = AccessOperation.Scope)
             if (access.allows(action)) {
                 val targets = spaces.filter { it.id.isNotBlank() }
