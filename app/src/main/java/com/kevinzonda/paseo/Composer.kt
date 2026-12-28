@@ -229,7 +229,8 @@ internal fun Composer(
         m, backdrop, modifier, input, editor, { editor = it }, files,
         config.providerId, config.label, online, waiting,
         current = { current() && !m.sending && !m.uploading },
-        openModel = { if (m.composerClient() != null) menu = "model" },
+        modeConfig = config,
+        openModel = { tab -> if (m.composerClient() != null) menu = tab },
         stopTask = if (a.busy) ::stopCurrentTask else null,
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
         viewport = viewport, jump = jump, pendingCount = pendingCount,
@@ -304,9 +305,10 @@ internal fun ComposerSurface(
     online: Boolean,
     waiting: Boolean,
     current: () -> Boolean,
-    openModel: () -> Unit,
+    openModel: (String) -> Unit,
     cwd: String,
     viewport: ChatViewport,
+    modeConfig: ComposerModel? = null,
     jump: (() -> Unit)? = null,
     pendingCount: Int = 0,
     stopTask: (() -> Unit)? = null,
@@ -527,24 +529,10 @@ internal fun ComposerSurface(
                     }
             }, controls = {
                 if (!singleRow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
-                if (!singleRow) Row(
-                    Modifier.weight(1f)
-                        .tactile { if (!waiting) openModel() }
-                        .heightIn(min = iconSize)
-                        .padding(horizontal = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ProviderIcon(providerId, size = 20.dp, tint = muted)
-                    Text(
-                        modelLabel,
-                        Modifier.weight(1f, fill = false).padding(start = 5.dp),
-                        fontWeight = FontWeight.Medium,
-                        fontSize = if (compact) 14.sp else 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
-                }
+                if (!singleRow) ComposerSelectors(
+                    providerId, modelLabel, modeConfig, iconSize, compact, waiting, openModel,
+                    Modifier.weight(1f),
+                )
                 actions(iconSize, narrow) {
                     val client = m.daemon
                     if (m.showVoiceInput && client != null && online && editable && !waiting &&
@@ -571,6 +559,60 @@ internal fun ComposerSurface(
             }
             files.addAll(batch)
             filesOpen = true
+        }
+    }
+}
+
+// Measure the space left by attachments, usage, voice and send, including in split view.
+@Composable
+internal fun ComposerSelectors(
+    providerId: String,
+    modelLabel: String,
+    config: ComposerModel?,
+    iconSize: Dp,
+    compact: Boolean,
+    waiting: Boolean,
+    open: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        // Reserve the two icons, chevrons and spacing, then scale the label budget with the font.
+        val fontSize = if (compact) 14.sp else 15.sp
+        val split = config != null && config.modes.isNotEmpty() &&
+            maxWidth >= 104.dp + with(LocalDensity.current) { fontSize.toDp() } * 14
+        val modeWidth = maxWidth * .48f
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun Selector(tab: String, label: String, bounds: Modifier, tint: Color, icon: @Composable () -> Unit) {
+                val action = if (waiting) Modifier.semantics { disabled() } else Modifier.tactile { open(tab) }
+                Row(
+                    bounds.then(action).heightIn(min = iconSize).padding(horizontal = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    icon()
+                    Text(
+                        label,
+                        Modifier.weight(1f, fill = false).padding(start = 5.dp),
+                        color = tint, fontWeight = FontWeight.Medium, fontSize = fontSize,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
+                }
+            }
+            Selector("model", modelLabel, Modifier.weight(1f, fill = !split), ink) {
+                ProviderIcon(providerId, size = 20.dp, tint = muted)
+            }
+            if (split) {
+                val mode = config.modes.find { it.id == config.mode }
+                val icon = mode?.let(config::modeIcon)?.takeUnless { it == I.SmartToy } ?: I.Shield
+                val elevated = mode?.optBoolean("isUnattended") == true || mode?.id == "full-access"
+                val tint = if (!elevated) null else if (LocalDark.current) Color(0xffffb54a) else Color(0xffa55b08)
+                Spacer(Modifier.width(10.dp))
+                Selector("mode", mode?.str("label", mode.id) ?: ui("权限"),
+                    Modifier.widthIn(max = modeWidth), tint ?: ink) {
+                    Icon(icon, ui("权限"), Modifier.size(18.dp), tint = tint ?: muted)
+                }
+            }
         }
     }
 }

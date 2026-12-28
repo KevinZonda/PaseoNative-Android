@@ -306,7 +306,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     files, config.providerId,
                     if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
                     else config.label.ifBlank { ui("选择提供方") }, connected, busy,
-                    current = { current() }, openModel = { remoteMenu(settings) },
+                    current = { current() }, modeConfig = config,
+                    openModel = { remoteMenu(if (it == "mode") "mode" else settings) },
                     cwd = placement.cwd, editable = !busy, uploading = uploading, viewport = viewport,
                 ) { size, _, voiceInput ->
                     val action = composerAction(
