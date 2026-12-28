@@ -108,6 +108,32 @@ class RichMarkdownTest {
         assertEquals("https://example.org", (done.blocks.single() as MdBlock.Body).runs.single().url)
     }
 
+    @Test fun bracketedWindowsDestinationBecomesClickableOnlyWhenComplete() {
+        val root = "C:/Users/Kevin/Desktop/BetterPaseo"
+        val label = "打开 HTML 交互 Demo"
+        val source = "[$label](<$root/preview/image-send.html>)"
+        val parser = RichMarkdownParser()
+        val pending = parser.update(source.dropLast(1), true).blocks.single() as MdBlock.Body
+        assertEquals(listOf(MdRun(label)), pending.runs)
+        val complete = parser.update(source, true).blocks.single() as MdBlock.Body
+        assertEquals(complete, parser.update(source, false).blocks.single())
+        val (run, target) = (mdPieces(complete.runs, root).single() as MdPiece.Line).parts.single()
+        assertEquals(label, run.text)
+        assertEquals(RichKind.FILE, target?.kind)
+        assertEquals("preview/image-send.html", target?.path)
+    }
+
+    @Test fun bracketedUrlsKeepLabelsPreviewsAndSchemeChecks() {
+        val url = "https://example.org/page"
+        assertEquals(runs("[**site**]($url)"), runs("[**site**](<$url>)"))
+        assertEquals(url, runs("[site][id]\n\n[id]: <$url>").single().url)
+        val image = mdPieces(runs("![photo](<$url.jpg>)"), "").single() as MdPiece.Preview
+        assertEquals(RichKind.IMAGE, image.target.kind)
+        val blocked = mdPieces(runs("[no](<javascript:alert>)"), "").single() as MdPiece.Line
+        assertEquals("no", blocked.parts.single().first.text)
+        assertNull(blocked.parts.single().second)
+    }
+
     @Test fun linksAndLocationsRespectTheSharedResolver() {
         val parts = mdPieces(
             runs("https://example.org `src/F.kt:46` C:\\tmp\\x.kt:3 [go](dir/A.java#L2-L7)"),

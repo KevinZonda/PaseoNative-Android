@@ -143,8 +143,7 @@ internal fun mdInline(
                     val label = link.children.find { it.type == E.LINK_LABEL }
                     val visible = link.children.find { it.type == E.LINK_TEXT } ?: label
                     val ref = label?.raw(text)?.takeUnless { it == "[]" } ?: visible?.raw(text)
-                    val destination = link.children.find { it.type == E.LINK_DESTINATION }?.raw(text)
-                        ?: ref?.let { links[mdLabel(it)] }
+                    val destination = link.linkDestination(text) ?: ref?.let { links[mdLabel(it)] }
                     if (destination.isNullOrBlank() || visible == null) {
                         out.add(style.copy(text = raw))
                     } else {

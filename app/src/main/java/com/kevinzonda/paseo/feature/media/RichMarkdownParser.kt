@@ -118,11 +118,15 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
 internal fun ASTNode.raw(text: String) = text.substring(startOffset, endOffset)
 internal fun mdLabel(raw: String) = LinkMap.normalizeLabel(raw).toString()
 
+// The parser can classify <https://…> and <C:/…> as an autolink inside a link.
+internal fun ASTNode.linkDestination(source: String): String? =
+    children.find { it.type == E.LINK_DESTINATION || it.type == E.AUTOLINK }?.raw(source)
+
 private fun collectDefinitions(node: ASTNode, source: String, links: MutableMap<String, String>) {
     when (node.type) {
         E.LINK_DEFINITION -> {
             val label = node.children.find { it.type == E.LINK_LABEL }?.raw(source) ?: return
-            val target = node.children.find { it.type == E.LINK_DESTINATION }?.raw(source) ?: return
+            val target = node.linkDestination(source) ?: return
             links.putIfAbsent(mdLabel(label), target)
         }
         E.BLOCK_QUOTE, E.ORDERED_LIST, E.UNORDERED_LIST, E.LIST_ITEM ->
