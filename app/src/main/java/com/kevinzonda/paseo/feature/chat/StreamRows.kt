@@ -269,6 +269,59 @@ internal val Entry.isLaunch: Boolean
 private val Entry.groupable: Boolean
     get() = type == "tool_call" && !trigger && !isLaunch && !isQuestionCall
 
+private fun Entry.footerEnd(tail: Entry) = stamp?.str("ended").orEmpty().ifEmpty { tail.at }
+
+/**
+ * One projection per mounted conversation and display configuration. Timeline publishes
+ * immutable snapshots, replacing entries on edits. Only an in-place tail text delta can
+ * bypass grouping. Any change earlier in the list could alter async answers or compaction.
+ */
+internal class StreamProjection(
+    private val display: ChatDisplay,
+    private val running: Boolean,
+    private val expandedTurns: Set<String>,
+    private val hasOlder: Boolean,
+    private val unfoldedCallIds: Set<String>,
+) {
+    private var previous = emptyList<Entry>()
+    private var rows = emptyList<StreamRow>()
+
+    fun project(entries: List<Entry>): List<StreamRow> {
+        val result = updateTail(entries)
+            ?: streamRows(entries, display, running, expandedTurns, hasOlder, unfoldedCallIds)
+        previous = entries
+        rows = result
+        return result
+    }
+
+    private fun updateTail(entries: List<Entry>): List<StreamRow>? {
+        if (entries.isEmpty() || entries.size != previous.size) return null
+        val next = entries.last()
+        val old = previous.last()
+        if (next.type != "assistant_message" && next.type != "reasoning") return null
+        if (old.type != next.type || old.id != next.id || old.turn != next.turn || old.seq != next.seq) return null
+        val row = rows.lastOrNull() ?: return null
+        if (row.entries.singleOrNull() !== old) return null
+        // A settled answer can change which rows are folded, even without a turn ID change.
+        if (display == ChatDisplay.Turns && (!running || row.settledFooter(true) != null ||
+            next.stamp?.str("status").orEmpty().isNotBlank())) return null
+        for (index in 0 until entries.lastIndex) if (previous[index] !== entries[index]) return null
+
+        val footer = row.footer?.let {
+            // A reasoning delta can extend a turn whose copy/fork anchor is an earlier row.
+            if (it.entry !== old) it.copy(end = it.entry.footerEnd(next))
+            else it.copy(
+                entry = next,
+                end = next.footerEnd(next),
+                responses = it.responses.toMutableList().apply { this[lastIndex] = next.text },
+            )
+        }
+        return rows.toMutableList().apply {
+            this[lastIndex] = row.copy(entries = listOf(next), footer = footer)
+        }
+    }
+}
+
 /**
  * Chronological input and output. Rows retain canonical IDs for restore, live updates and search.
  * Group only contiguous tools inside one visual turn. Keep assistant text and agent launches apart.
@@ -408,7 +461,7 @@ private fun timelineRows(entries: List<Entry>, groupTools: Boolean): List<Stream
                 StreamFooter(
                     source,
                     first.at.takeIf { first.trigger }.orEmpty(),
-                    source.stamp?.str("ended").orEmpty().ifEmpty { entries[end - 1].at },
+                    source.footerEnd(entries[end - 1]),
                     end == entries.size,
                     entries.getOrNull(end)?.seq,
                     running,

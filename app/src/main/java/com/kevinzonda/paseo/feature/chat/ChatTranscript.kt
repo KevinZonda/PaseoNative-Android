@@ -38,15 +38,15 @@ internal fun rememberTranscript(
     var idleTailId by remember(epoch) { mutableStateOf<String?>(null) }
     if (!a.busy) SideEffect { idleTailId = lastEntry?.id }
     val tailRunning = a.busy && a.activeTurnMatches(lastEntry, idleTailId)
-    val allRows = remember(entries, pendingQuestions, display, tailRunning, turns.keys, older, inspectedCall) {
-        streamRows(
-            entries, display, tailRunning, turns.keys, older, setOfNotNull(inspectedCall),
-        ).asReversed().let { all ->
-            if (pendingQuestions.isEmpty()) all else all.filterNot { row ->
-                val entry = row.entries.first()
-                entry.isQuestionCall && ("permission-${entry.callId}" in pendingQuestions ||
-                    entry.callId in pendingQuestions)
-            }
+    val projection = remember(epoch, display, tailRunning, turns.keys, older, inspectedCall) {
+        StreamProjection(display, tailRunning, turns.keys, older, setOfNotNull(inspectedCall))
+    }
+    val grouped = remember(projection, entries) { projection.project(entries).asReversed() }
+    val allRows = remember(grouped, pendingQuestions) {
+        if (pendingQuestions.isEmpty()) grouped else grouped.filterNot { row ->
+            val entry = row.entries.first()
+            entry.isQuestionCall && ("permission-${entry.callId}" in pendingQuestions ||
+                entry.callId in pendingQuestions)
         }
     }
     val images = draft.imageSends
