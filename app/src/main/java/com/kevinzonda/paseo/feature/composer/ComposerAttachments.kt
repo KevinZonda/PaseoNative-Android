@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo.feature.composer
 
+import android.content.ContentResolver
 import android.graphics.ImageDecoder
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -41,61 +42,49 @@ private fun PendingFile.videoItem(): GalleryItem {
     return GalleryItem(uri, name, mime, -1)
 }
 
-@Composable
-internal fun PendingImage(
-    file: PendingFile,
-    modifier: Modifier,
-    full: Boolean = false,
-    onRatio: (Float) -> Unit = {},
-) {
-    val resolver = LocalContext.current.contentResolver
-    val result by produceState<Result<ImageBitmap>?>(null, file, full) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = when (file) {
-                    is PendingFile.Photo -> file.data.bytes64()
-                    // HEIC and other non-inline images may still be previewable by Android.
-                    is PendingFile.Document ->
-                        checkNotNull(resolver.openInputStream(file.uri.toUri()))
-                            .use { readAttachment(it, file.mime) }.also(file::verify)
-                    is PendingFile.Remote -> error("No local image")
-                }
-                val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    val size = previewDecodeSize(info.size.width, info.size.height, full)
-                    if (size.width != info.size.width || size.height != info.size.height)
-                        decoder.setTargetSize(size.width, size.height)
-                }.asImageBitmap()
-            }
-        }
+private fun ContentResolver.pendingBitmap(file: PendingFile, full: Boolean): ImageBitmap {
+    val bytes = when (file) {
+        is PendingFile.Photo -> file.data.bytes64()
+        // HEIC and other non-inline images may still be previewable by Android.
+        is PendingFile.Document ->
+            checkNotNull(openInputStream(file.uri.toUri()))
+                .use { readAttachment(it, file.mime) }.also(file::verify)
+        is PendingFile.Remote -> error("No local image")
     }
-    val image = result?.getOrNull()
-    when {
-        image != null -> {
-            if (full) SideEffect { onRatio(image.width.toFloat() / image.height) }
-            Image(
-                image,
-                file.name,
-                modifier,
-                contentScale = if (full) ContentScale.Fit else ContentScale.Crop,
-            )
-        }
-        !full -> Icon(I.Image, file.name, Modifier.size(18.dp), tint = muted)
-        result == null -> Spinner(color = Color.White)
-        else -> Text(ui("无法预览此图片"), color = Color.White)
-    }
+    val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+    return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val size = previewDecodeSize(info.size.width, info.size.height, full)
+        if (size.width != info.size.width || size.height != info.size.height)
+            decoder.setTargetSize(size.width, size.height)
+    }.asImageBitmap()
 }
 
 @Composable
-internal fun FilePreview(file: PendingFile, modifier: Modifier) {
+internal fun FilePreview(
+    file: PendingFile,
+    modifier: Modifier,
+    onThumbnail: ((ImageBitmap) -> Unit)? = null,
+) {
     key(file.previewKey) {
         Box(
             modifier.clip(RoundedCornerShape(7.dp)).background(palette.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             when (file.previewKind) {
-                PendingPreview.Image -> PendingImage(file, Modifier.fillMaxSize())
+                PendingPreview.Image -> {
+                    val resolver = LocalContext.current.contentResolver
+                    val thumbnail by produceState<ImageBitmap?>(null, file) {
+                        value = withContext(Dispatchers.IO) {
+                            runCatching { resolver.pendingBitmap(file, full = false) }.getOrNull()
+                        }
+                    }
+                    val image = thumbnail
+                    if (image == null) Icon(I.Image, file.name, Modifier.size(18.dp), tint = muted)
+                    else {
+                        SideEffect { onThumbnail?.invoke(image) }
+                        Image(image, file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                }
                 PendingPreview.Video -> {
                     LocalVideoArtwork(file.videoItem(), Modifier.fillMaxSize())
                     Icon(
@@ -164,6 +153,8 @@ private fun AttachmentStrip(
     remove: (PendingFile) -> Unit,
 ) {
     var selected by remember { mutableStateOf<PendingFile?>(null) }
+    // Reuse already verified strip thumbnails without opening a document twice on swipe.
+    val thumbnails = remember(files.toList()) { mutableStateMapOf<PendingFile, ImageBitmap>() }
     val images = files.count { it is PendingFile.Photo }
     val motion = LocalMotion.current
     // Let the gesture own the reveal completely. The timed animation remounts
@@ -215,7 +206,7 @@ private fun AttachmentStrip(
                             Modifier.weight(1f).tactile { selected = file },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FilePreview(file, Modifier.size(46.dp))
+                            FilePreview(file, Modifier.size(46.dp)) { thumbnails[file] = it }
                             Text(
                                 file.name,
                                 Modifier.padding(start = 12.dp),
@@ -252,7 +243,7 @@ private fun AttachmentStrip(
                                 .padding(start = 6.dp, end = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FilePreview(file, Modifier.size(44.dp))
+                            FilePreview(file, Modifier.size(44.dp)) { thumbnails[file] = it }
                             if (file !is PendingFile.Photo)
                                 Text(
                                     file.name,
@@ -278,6 +269,7 @@ private fun AttachmentStrip(
                 PendingMediaViewer(
                     files,
                     file,
+                    thumbnails,
                     locked,
                     close = { selected = null },
                     replace = replace?.let { update ->
@@ -321,6 +313,7 @@ private fun AttachmentStrip(
 private fun PendingMediaViewer(
     files: List<PendingFile>,
     start: PendingFile,
+    thumbnails: Map<PendingFile, ImageBitmap>,
     locked: Boolean,
     close: () -> Unit,
     replace: ((PendingFile, PendingFile.Photo) -> Unit)?,
@@ -330,6 +323,9 @@ private fun PendingMediaViewer(
     val resolver = LocalContext.current.contentResolver
     var editing by remember { mutableStateOf<PendingFile?>(null) }
     val pager = rememberPagerState(initialPage = media.indexOf(start)) { media.size }
+    val previews = rememberLocalPreviews(media, pager, { it.previewKind == PendingPreview.Image }) {
+        resolver.pendingBitmap(it, full = true)
+    }
     val current = media.getOrNull(pager.currentPage) ?: return
     var chrome by remember(current.previewKey) { mutableStateOf(true) }
     MediaPreviewDialog(close) {
@@ -351,7 +347,12 @@ private fun PendingMediaViewer(
                             Action(I.Edit, ui("编辑图片"), tint = Color.White) { editing = file }
                     },
                 ) { modifier, onRatio ->
-                    PendingImage(file, modifier, full = true, onRatio = onRatio)
+                    LocalImagePreview(previews[file], file.name, modifier, onRatio) { ready ->
+                        thumbnails[file]?.let { image ->
+                            SideEffect(ready)
+                            Image(image, file.name, modifier, contentScale = ContentScale.Fit)
+                        }
+                    }
                 }
             }
         }

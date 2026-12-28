@@ -1,7 +1,13 @@
 package com.kevinzonda.paseo
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -10,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.feature.composer.*
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +30,61 @@ class AttachmentPagerTest {
     @org.junit.After fun dismissPreview() {
         compose.runOnIdle { mounted = false }
         compose.waitForIdle()
+    }
+
+    @Test fun spinnerOnlyAppearsForASlowPageWithoutAPreview() {
+        val spinner = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        var thumbnail by mutableStateOf(false)
+        var full by mutableStateOf<Result<ImageBitmap>?>(null)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            if (mounted) LocalImagePreview(full, "photo", Modifier, {}) { ready ->
+                if (thumbnail) SideEffect(ready)
+            }
+        }
+        compose.mainClock.advanceTimeBy(150)
+        compose.onNode(spinner).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNode(spinner).assertExists()
+        thumbnail = true
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNode(spinner).assertDoesNotExist()
+        full = Result.success(ImageBitmap(32, 32))
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithContentDescription("photo").assertExists()
+        compose.onNode(spinner).assertDoesNotExist()
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun adjacentImageIsDecodedOnceAndReusedOnReturn() {
+        val reads = CopyOnWriteArrayList<Int>()
+        val pages = listOf(0, 1, 2)
+        compose.setContent {
+            if (!mounted) return@setContent
+            val pager = rememberPagerState { pages.size }
+            val previews = rememberLocalPreviews(pages, pager, { it != 2 }) {
+                reads += it
+                ImageBitmap(32, 32)
+            }
+            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                Box(Modifier.fillMaxSize()) {
+                    LocalImagePreview(previews[page], "page $page", Modifier, {}) {}
+                }
+            }
+        }
+        fun awaitPage(page: Int) {
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithContentDescription("page $page").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription("page $page").assertIsDisplayed()
+        }
+        awaitPage(0)
+        compose.waitUntil(5_000) { reads.size >= 2 }
+        compose.onRoot().performTouchInput { swipeLeft() }
+        awaitPage(1)
+        compose.onRoot().performTouchInput { swipeRight() }
+        awaitPage(0)
+        assertEquals(listOf(0, 1), reads.toList())
     }
 
     @Test fun videoPageHasTheSameDoneActionAsImages() {

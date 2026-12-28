@@ -21,6 +21,7 @@ import androidx.core.net.toUri
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.*
 import com.kevinzonda.paseo.ui
@@ -82,16 +83,14 @@ internal fun AttachmentArtwork(
     item: GalleryItem,
     loader: ImageLoader,
     modifier: Modifier,
-    large: Boolean = false,
 ) {
     val uri = remember(item.uri) { item.uri.toUri() }
-    if (item.video) LocalVideoArtwork(item, modifier, large)
+    if (item.video) LocalVideoArtwork(item, modifier)
     else if (item.visual) {
         var failed by remember(uri, item.edited) { mutableStateOf(false) }
         if (failed)
             Box(modifier, contentAlignment = Alignment.Center) {
-                if (large) Text(ui("无法预览此图片"), color = Color.White)
-                else Icon(I.BrokenImage, item.name, tint = muted)
+                Icon(I.BrokenImage, item.name, tint = muted)
             }
         else
             AsyncImage(
@@ -99,47 +98,13 @@ internal fun AttachmentArtwork(
                 imageLoader = loader,
                 contentDescription = item.name,
                 modifier = modifier,
-                contentScale = if (large) ContentScale.Fit else ContentScale.Crop,
+                contentScale = ContentScale.Crop,
                 onError = { failed = true },
             )
     } else
         Box(modifier, contentAlignment = Alignment.Center) {
             Icon(I.Description, item.name, tint = muted)
         }
-}
-
-// Avoid decoding several full-size images concurrently during a fast fling. A screen-sized
-// Coil request would discard most of a long screenshot's detail before the user could zoom.
-private val previewDispatcher = Dispatchers.IO.limitedParallelism(1)
-
-@Composable
-private fun GalleryImage(
-    item: GalleryItem,
-    modifier: Modifier,
-    onAspect: (Float) -> Unit,
-) {
-    val resolver = LocalContext.current.contentResolver
-    val result by produceState<Result<ImageBitmap>?>(null, item.uri, item.edited) {
-        value = withContext(previewDispatcher) {
-            runCatching {
-                val source = item.edited?.let { ImageDecoder.createSource(it.image) }
-                    ?: ImageDecoder.createSource(resolver, item.uri.toUri())
-                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    val size = previewDecodeSize(info.size.width, info.size.height)
-                    decoder.setTargetSize(size.width, size.height)
-                }.asImageBitmap()
-            }
-        }
-    }
-    val image = result?.getOrNull()
-    when {
-        image != null -> {
-            SideEffect { onAspect(image.width.toFloat() / image.height) }
-            Image(image, item.name, modifier, contentScale = ContentScale.Fit)
-        }
-        result == null -> Spinner(color = Color.White)
-        else -> Text(ui("无法预览此图片"), color = Color.White)
-    }
 }
 
 @Composable
@@ -165,7 +130,17 @@ internal fun AttachmentPreview(
     val pager = remember(pages) { PagerState(currentPage = start, pageCount = { pages.size }) }
     val current = pages.getOrNull(pager.currentPage) ?: return
     var visible by remember(current.uri) { mutableStateOf(true) }
-    var decoded by remember(current.uri, current.edited) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val previews = rememberLocalPreviews(pages, pager, { !it.video }) { item ->
+        val source = item.edited?.let { ImageDecoder.createSource(it.image) }
+            ?: ImageDecoder.createSource(resolver, item.uri.toUri())
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val size = previewDecodeSize(info.size.width, info.size.height)
+            decoder.setTargetSize(size.width, size.height)
+        }.asImageBitmap()
+    }
+    val decoded = previews[current]?.isSuccess == true
     fun settled(uri: String) = galleryPageMatches(
         pages, uri, pager.currentPage, pager.settledPage, pager.isScrollInProgress,
     )
@@ -192,11 +167,12 @@ internal fun AttachmentPreview(
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages[it].uri },
+            beyondViewportPageCount = 1,
             userScrollEnabled = !working) { index ->
             val item = pages[index]
             val focused = index == pager.settledPage && index == pager.currentPage
             when {
-                !focused -> AttachmentArtwork(item, loader, Modifier.fillMaxSize(), large = true)
+                item.video && !focused -> LocalVideoArtwork(item, Modifier.fillMaxSize(), large = true)
                 item.video -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                     LocalVideoPreview(item, Modifier.fillMaxSize().padding(bottom = 74.dp)) {
                         if (settled(item.uri)) visible = it
@@ -210,7 +186,7 @@ internal fun AttachmentPreview(
                     ZoomableImage(
                         toggle = { if (!working && settled(item.uri)) visible = !visible },
                         onDismiss = { if (settled(item.uri)) back() },
-                        chromeVisible = visible && !pager.isScrollInProgress,
+                        chromeVisible = focused && visible && !pager.isScrollInProgress,
                         actions = {
                             if (!working && edit != null && item.mime != "image/gif")
                                 Action(I.Edit, ui("编辑图片"), tint = Color.White) {
@@ -219,9 +195,19 @@ internal fun AttachmentPreview(
                         },
                         trailing = { done(item) },
                     ) { modifier, aspect ->
-                        GalleryImage(item, modifier) { ratio ->
-                            aspect(ratio)
-                            decoded = true
+                        LocalImagePreview(previews[item], item.name, modifier, aspect) { ready ->
+                            // Keep the same lightweight request through drag and settle.
+                            val request = remember(context, item) {
+                                ImageRequest.Builder(context)
+                                    .data(item.edited?.image ?: item.uri.toUri())
+                                    .size(720, 720)
+                                    .build()
+                            }
+                            AsyncImage(
+                                request, item.name, loader, modifier,
+                                contentScale = ContentScale.Fit,
+                                onSuccess = { ready() },
+                            )
                         }
                     }
                 }
