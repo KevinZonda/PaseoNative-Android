@@ -32,6 +32,31 @@ class TimelineSyncTest {
         )
 
     @Test
+    fun historyReusesPublishedRowsButNeverMutatesAnEarlierSnapshot() {
+        val timeline = Timeline()
+        timeline.replace(page(2, 3, row(2), row(3, "A")))
+        val displayed = timeline.snapshot()
+        assertSame(displayed, timeline.history()!!.entries)
+        assertTrue(timeline.delta(position(4).put("seqStart", 3).put("event", row(3, "B"))))
+        val streaming = timeline.history()!!
+        assertSame(streaming.entries, timeline.snapshot())
+        assertEquals("AB", streaming.entries.last().text)
+        assertEquals("A", displayed.last().text)
+        val completion = json("type" to "turn_completed", "turnId" to "turn")
+        assertTrue(timeline.delta(position(5).put("event", completion)))
+        assertNotSame(streaming.entries.last(), timeline.snapshot().last())
+        assertTrue(timeline.prepend(page(1, 1, row(1))))
+        assertEquals(listOf(1L, 2L, 3L), timeline.history()!!.entries.map { it.seq })
+        assertTrue(timeline.rewind(position(6).put("retireFromSeq", 3)))
+        assertEquals(listOf(1L, 2L), timeline.snapshot().map { it.seq })
+        timeline.restore(streaming)
+        assertEquals(listOf("entry 2", "AB"), timeline.snapshot().map { it.text })
+        timeline.replace(page(1, 1, row(1, "replacement")))
+        assertEquals("replacement", timeline.snapshot().single().text)
+        assertEquals("AB", History.decode(Json(streaming.encode().toString())).entries.last().text)
+    }
+
+    @Test
     fun rewindDuringInitialFetchRespectsOrderingAndColdCache() {
         val t = Timeline()
         val rewind = position(4).put("retireFromSeq", 2)

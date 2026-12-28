@@ -12,6 +12,9 @@ import com.kevinzonda.paseo.id
  */
 class Timeline {
     private val buffer = mutableListOf<Entry>()
+    // Published entries are replaced, never edited in place. Rendering and a later disk
+    // write can share this list until the next change, even if the writer is still busy.
+    private var published: List<Entry>? = null
     private val backlog = mutableListOf<Json>()
     private var epoch = ""
     val currentEpoch get() = epoch
@@ -24,13 +27,14 @@ class Timeline {
     var cursor: Json? = null
         private set
 
-    fun snapshot() = buffer.toList()
+    fun snapshot(): List<Entry> = published ?: buffer.toList().also { published = it }
 
     internal fun history(): History? =
         if (loading || epoch.isEmpty()) null
         else History(epoch, checkpoint, last, cursor, snapshot())
 
     internal fun restore(history: History) {
+        published = null
         retiredBefore = null
         epoch = history.epoch
         checkpoint = history.checkpoint
@@ -99,6 +103,7 @@ class Timeline {
             head = end
         }
         if (head < history.head) return false
+        published = null
         buffer.clear()
         buffer.addAll(rows.values.sortedBy { it.seq })
         epoch = history.epoch
@@ -110,6 +115,7 @@ class Timeline {
     }
 
     fun replace(page: Json): Boolean {
+        published = null
         buffer.clear()
         retiredBefore = null
         epoch = page.str("epoch")
@@ -139,6 +145,7 @@ class Timeline {
             val next = page.optJSONObject("startCursor")?.optLong("seq", Long.MAX_VALUE) ?: Long.MAX_VALUE
             require(next < (cursor?.optLong("seq") ?: Long.MAX_VALUE)) { "History cursor did not advance" }
         }
+        published = null
         install(page, true)
         return true
     }
@@ -190,21 +197,25 @@ class Timeline {
         val seq = p.optLong("seq", -1)
         if (p.str("epoch", epoch) != epoch || (seq > last + 1 && last > 0)) return false
         if (seq >= 0 && seq <= last) return true
-        if (event.str("type") == "rewind") {
+        val type = event.str("type")
+        if (type == "rewind") {
             val from = event.optLong("retireFromSeq", -1)
             if (seq != last + 1 || from !in 0..seq) return false
-            buffer.removeAll { it.seq in from until seq }
+            if (buffer.removeAll { it.seq in from until seq }) published = null
             if (from < (cursor?.optLong("seq") ?: 0L))
                 retiredBefore = minOf(retiredBefore ?: from, from)
             last = seq
             return true
         }
         if (seq >= 0) last = seq
-        if (event.str("type").startsWith("turn_"))
+        if (type.startsWith("turn_")) {
+            published = null
             streamTurnEvent(buffer, event, p.str("timestamp"))
-        if (event.str("type") != "timeline") return true
+        }
+        if (type != "timeline") return true
         val item = event.optJSONObject("item") ?: return true
         if (seq < 0) return false
+        published = null
         val anchor = p.optLong("seqStart", seq)
         val next =
             entry(streamItem(event, p.str("timestamp"), epoch, seq), event.str("turnId"), anchor)

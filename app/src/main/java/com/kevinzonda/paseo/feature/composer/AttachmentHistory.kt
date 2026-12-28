@@ -12,6 +12,7 @@ import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.storage.History
+import com.kevinzonda.paseo.core.storage.cacheItemWith
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.RichKind
 import com.kevinzonda.paseo.feature.media.openRichLink
@@ -45,17 +46,14 @@ internal class SentDocuments {
 
     fun cached(history: History): History {
         if (local.isEmpty()) return history
-        return history.copy(
-            entries =
-                history.entries.map { entry ->
-                    if (entry.type != "user_message" || entry.item.has("attachments"))
-                        return@map entry
-                    val docs = local[id(entry.item)] ?: return@map entry
-                    entry.copy(
-                        item = Json(entry.item.toString()).put("attachments", JSONArray(docs))
-                    )
-                }
-        )
+        var patched: MutableList<Entry>? = null
+        history.entries.forEachIndexed { index, entry ->
+            if (entry.type != "user_message" || entry.item.has("attachments")) return@forEachIndexed
+            val docs = local[id(entry.item)] ?: return@forEachIndexed
+            val rows = patched ?: history.entries.toMutableList().also { patched = it }
+            rows[index] = entry.copy(item = entry.cacheItemWith("attachments", JSONArray(docs)))
+        }
+        return patched?.let { history.copy(entries = it) } ?: history
     }
 
     fun restore(history: History) {

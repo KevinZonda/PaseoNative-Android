@@ -85,8 +85,8 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         pendingHistory?.cancel()
         pendingHistory = null
         val key = openedKey ?: return
-        val history = model.sentDocuments.cached(timeline.history() ?: return)
         if (model.active?.uid != key.host || model.agent?.id != key.agent || model.workspaceId != key.workspace) return
+        val history = model.sentDocuments.cached(timeline.history() ?: return)
         messageTime = history.savedAt
         cache.storeHistory(key, history, lastSpot)
     }
