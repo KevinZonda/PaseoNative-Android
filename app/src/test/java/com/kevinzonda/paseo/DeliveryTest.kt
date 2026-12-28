@@ -18,29 +18,25 @@ class DeliveryTest {
 
     @Test fun acceptanceAloneNeverClaimsSteering() {
         val p = json("agentId" to "a", "accepted" to true)
-        assertEquals("主机已接收", sendReceipt(p, "a", "key").label)
-        assertEquals("已追加到当前任务", sendReceipt(p.put("disposition", "steered"), "a", "key").label)
+        assertEquals("", sendReceipt(p, "a", "key").disposition)
+        assertEquals("steered", sendReceipt(p.put("disposition", "steered"), "a", "key").disposition)
         assertTrue(sendReceipt(p.put("deliveryStatus", "queued"), "a", "key").queued)
-        assertTrue(runCatching { sendReceipt(p.put("messageId","different"), "a", "key") }.isFailure)
-        val item = json("type" to "user_message", "clientMessageId" to "key")
-        val entries = listOf(Entry("x", item, "same", 10))
-        assertEquals("steered", entries.observedDisposition("key", "same"))
-        assertEquals("", entries.observedDisposition("other", "same"))
-        assertEquals("turn_started", entries.observedDisposition("key", "new"))
-        assertEquals("", entries.observedDisposition("key", ""))
+        assertTrue(runCatching { sendReceipt(p.put("messageId", "different"), "a", "key") }.isFailure)
+        assertTrue(runCatching { sendReceipt(p.put("messageId", "key"), "b", "key") }.isFailure)
+        assertTrue(runCatching { sendReceipt(p.put("accepted", false), "a", "key") }.isFailure)
     }
 
     @Test fun onlyRetryUnmodifiedSubmissionsWithTheirOriginalId() {
         val delivery = ComposerDelivery()
         fun send(text: String, choice: ComposerAction = ComposerAction.STEER) =
-            delivery.begin(choice, text, emptyList(), null, "turn").id
+            delivery.begin(choice, text, emptyList(), null).id
         val original = send("test")
-        delivery.failed = true
+        delivery.fail(checkNotNull(delivery.attempt))
         assertEquals(original, send("test"))
-        delivery.failed = true
+        delivery.fail(checkNotNull(delivery.attempt))
         val edited = send("changed")
         assertNotEquals(original, edited)
-        delivery.failed = true
+        delivery.fail(checkNotNull(delivery.attempt))
         val queued = send("changed", ComposerAction.QUEUE)
         assertNotEquals(edited, queued)
         assertNotEquals(queued, send("changed", ComposerAction.QUEUE))

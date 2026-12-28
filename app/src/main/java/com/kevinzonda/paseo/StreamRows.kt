@@ -227,8 +227,11 @@ internal data class StreamRow(
     val pendingCompaction: Boolean = false,
     val answeredAsync: Boolean = false,
     val turnSummary: TurnSummary? = null,
-    val nested: Boolean = false,
+    val parentTurn: String? = null,
+    val turnIndex: Int = 0,
 ) {
+    val nested get() = parentTurn != null
+
     val id
         get() = turnSummary?.let { "turn-summary:${it.key}" } ?: entries.first().id
 
@@ -335,6 +338,7 @@ private fun MutableList<StreamRow>.appendTurn(
     val partial = hasOlder && !turn.first().entries.first().trigger
     val summary = TurnSummary(key, expanded, tools, partial)
     var inserted = false
+    var nestedIndex = 0
     for (row in before) {
         if (!row.foldable) {
             add(row)
@@ -345,7 +349,7 @@ private fun MutableList<StreamRow>.appendTurn(
             inserted = true
         }
         if (expanded) {
-            for (entry in row.entries) add(StreamRow(listOf(entry), nested = true))
+            for (entry in row.entries) add(StreamRow(listOf(entry), parentTurn = key, turnIndex = nestedIndex++))
         }
     }
     // The copy action follows the visible assistant text, without changing usage or fork anchors.

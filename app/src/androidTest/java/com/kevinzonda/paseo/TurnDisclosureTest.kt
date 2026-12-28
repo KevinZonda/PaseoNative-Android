@@ -4,12 +4,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Rule
@@ -33,17 +37,17 @@ class TurnDisclosureTest {
         compose.setContent {
             val turns = rememberTurnExpansion("agent")
             list = rememberLazyListState()
-            val rows = streamRows(entries, ChatDisplay.Turns, expandedTurns = turns.keys).asReversed()
+            val rows = turns.visibleRows(streamRows(entries, ChatDisplay.Turns, expandedTurns = turns.keys).asReversed())
             val toggle = rememberTurnToggle(list, turns, rows, leadingItems = 1) { atEnd.add(!list.canScrollBackward) }
             LazyColumn(
                 Modifier.size(310.dp, 380.dp), state = list, reverseLayout = true,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.Top,
             ) {
-                item("newer") { Spacer(Modifier.height(150.dp)) }
-                items(rows, key = { it.id }) { row ->
+                item("newer") { Spacer(Modifier.height(162.dp)) }
+                turnItems(rows, turns, spacing = 12.dp) { row ->
                     BasicText(row.id, Modifier.height(42.dp).clickable { toggle(row) })
                 }
-                item("older") { Spacer(Modifier.height(600.dp)) }
+                item("older") { Spacer(Modifier.height(612.dp)) }
             }
         }
         val key = "turn-summary:row-41"
@@ -60,6 +64,115 @@ class TurnDisclosureTest {
             assertEquals(y, offset())
         }
         compose.runOnIdle { assertEquals(listOf(false, true, false, true), atEnd) }
+    }
+
+    private val positions = mutableListOf<Float>()
+    private val motion = mutableStateOf(true)
+    private val summary get() = compose.onNodeWithText("turn-summary:row-41")
+    private val reply get() = compose.onNodeWithText("row-41")
+    private val reflows = mutableListOf<String>()
+
+    // Model the real first turn. A short thread initially fits the viewport. With newer
+    // messages below, a stale scroll offset can survive the collapse and accumulate.
+    private fun showTurn(long: Boolean, newer: Boolean = false) {
+        val source = if (!long) entries.take(3) + entries.last() else entries.mapIndexed { index, entry ->
+            if (index % 2 == 0) entry
+            else entry.copy(item = json("type" to "assistant_message", "text" to entry.text))
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalMotion provides motion.value, LocalDensity provides Density(1f)) {
+                val turns = rememberTurnExpansion("agent")
+                val list = rememberLazyListState(if (newer) 2 else 0)
+                val rows = turns.visibleRows(streamRows(source, ChatDisplay.Turns, expandedTurns = turns.keys).asReversed())
+                val toggle = rememberTurnToggle(list, turns, rows, leadingItems = if (newer) 1 else 0) {}
+                LazyColumn(
+                    Modifier.size(340.dp, 720.dp), state = list, reverseLayout = true,
+                    contentPadding = PaddingValues(18.dp, 110.dp, 18.dp, 132.dp),
+                    verticalArrangement = Arrangement.Top,
+                ) {
+                    if (newer) item("later") { Spacer(Modifier.height(800.dp)) }
+                    turnItems(rows, turns, spacing = 14.dp) { row ->
+                        when {
+                            row.turnSummary != null -> BasicText(
+                                row.id, Modifier.fillMaxWidth().height(42.dp)
+                                    .onGloballyPositioned { positions += it.positionInRoot().y }
+                                    .clickable { toggle(row) },
+                            )
+                            row.type == "user_message" -> Spacer(Modifier.height(118.dp))
+                            long && row.type == "assistant_message" -> {
+                                // RichMarkdown first measures a one-line placeholder. Four
+                                // newly mounted rows then add about 92dp inside the viewport.
+                                var parsed by remember(row.id) { mutableStateOf(false) }
+                                val beforeReflow by rememberUpdatedState(LocalBeforeTurnReflow.current)
+                                LaunchedEffect(row.id) {
+                                    repeat(4) { withFrameNanos {} }
+                                    beforeReflow()
+                                    parsed = true
+                                    reflows += row.id
+                                }
+                                BasicText(row.id, Modifier.height(if (parsed) 46.dp else 23.dp))
+                            }
+                            else -> BasicText(row.id, Modifier.height(if (row.id == "row-1") 28.dp else 48.dp))
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val rest = positions.last()
+            positions.clear()
+            positions.add(rest)
+            reflows.clear()
+        }
+    }
+
+    private fun checkAnchor() = compose.runOnIdle {
+        assertTrue("Summary moved during layout: $positions", positions.max() - positions.min() <= 1f)
+    }
+
+    @Test fun expandingAcrossViewportAndBackKeepsOriginalTouchTarget() = checkRepeatedReflow(newer = false)
+
+    @Test fun readingOlderTurnDoesNotDriftWhenNestedMessagesReflow() = checkRepeatedReflow(newer = true)
+
+    private fun checkRepeatedReflow(newer: Boolean) {
+        showTurn(long = true, newer = newer)
+        repeat(3) {
+            summary.performTouchInput { click() }
+            compose.onNodeWithText("row-1").assertIsDisplayed()
+            checkAnchor()
+            summary.performTouchInput { click() }
+            compose.onNodeWithText("row-1").assertDoesNotExist()
+            reply.assertIsDisplayed()
+            checkAnchor()
+        }
+        compose.runOnIdle { assertTrue("Expected nested reflows: $reflows", "row-1" in reflows) }
+    }
+
+    @Test fun followingReplyMovesDuringBothTransitionsAndCanReverseMidway() {
+        showTurn(long = false)
+        compose.mainClock.autoAdvance = false
+        fun after(ms: Long): Float {
+            compose.mainClock.advanceTimeBy(ms)
+            compose.waitForIdle()
+            checkAnchor()
+            return reply.getUnclippedBoundsInRoot().top.value
+        }
+        val closed = after(16)
+        summary.performClick()
+        val opening = after(96)
+        val open = after(360)
+        assertTrue("Reply jumped: $closed, $opening, $open", closed < opening && opening < open)
+        summary.performClick()
+        val closing = after(96)
+        assertTrue("Reply snapped shut: $open, $closing, $closed", closed < closing && closing < open)
+        summary.performClick()
+        assertEquals(open, after(360), .5f)
+        summary.performClick()
+        assertEquals(closed, after(360), .5f)
+        compose.runOnIdle { motion.value = false }
+        summary.performClick()
+        assertEquals(open, after(48), .5f)
     }
 
     @Test fun searchRevealsOnlyTheRequestedTurnAndFindsTheOriginalCall() {

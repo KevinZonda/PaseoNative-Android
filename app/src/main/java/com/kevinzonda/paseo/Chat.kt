@@ -192,7 +192,7 @@ private fun Conversation(
     var idleTailId by remember(m.timelineEpoch) { mutableStateOf<String?>(null) }
     if (!a.busy) SideEffect { idleTailId = lastEntry?.id }
     val tailRunning = a.busy && a.activeTurnMatches(lastEntry, idleTailId)
-    val rows = remember(entries, pendingQuestions, m.chatDisplay, tailRunning, turns.keys, m.older, inspector.visibleCallId) {
+    val allRows = remember(entries, pendingQuestions, m.chatDisplay, tailRunning, turns.keys, m.older, inspector.visibleCallId) {
         streamRows(
             entries, m.chatDisplay, tailRunning, turns.keys, m.older, setOfNotNull(inspector.visibleCallId),
         ).asReversed().let { all ->
@@ -203,6 +203,7 @@ private fun Conversation(
             }
         }
     }
+    val rows = turns.visibleRows(allRows)
     val tailAnchor = !m.older && rows.lastOrNull()?.needsTopAnchor == true
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
@@ -333,7 +334,6 @@ private fun Conversation(
         ChatSurface(composer = { viewport, composer ->
             Composer(
                 m,
-                queue,
                 a,
                 backdrop,
                 composer,
@@ -358,22 +358,24 @@ private fun Conversation(
                     state = list,
                     reverseLayout = true,
                     contentPadding = padding,
-                    verticalArrangement = Arrangement.spacedBy(spacing, Alignment.Top),
+                    verticalArrangement = Arrangement.Top,
                 ) {
                     inlineApprovals.forEach { req ->
-                        item("permission:" + req.id) { Approval(m, req, drafts.getValue(req.id)) }
+                        item("permission:" + req.id) {
+                            Column(Modifier.padding(top = spacing)) { Approval(m, req, drafts.getValue(req.id)) }
+                        }
                     }
                     if (running)
                         item("running") {
                             if (!singleRow) Row(
-                                Modifier.heightIn(min = ReplyActionHeight - spacing),
+                                Modifier.padding(top = spacing).heightIn(min = ReplyActionHeight - spacing),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 StatusDot("running", size = 15.dp, animate = connected)
                                 Hint(ui("正在处理…"), Modifier.padding(start = 9.dp))
                             }
                         }
-                    items(rows, key = { it.id }, contentType = { it.type }) {
+                    turnItems(rows, turns, spacing) {
                         val enter = if (it.id == tail) arrival else null
                         Column(Modifier.messageArrival(enter)) {
                             StreamMessage(
@@ -388,18 +390,22 @@ private fun Conversation(
                                 compact = singleRow,
                                 toggleTurn = toggleTurn,
                             )
-                            if (!singleRow && !m.rich.refused && changesRow != null && it.containsId(changesRow)) {
+                            // Keep the chip with the summary throughout a turn disclosure. Moving
+                            // it to a nested tool would resize the very row we are pinning.
+                            if (!singleRow && !m.rich.refused && changesRow != null && !it.nested &&
+                                (it.containsId(changesRow) || it.turnSummary?.tools?.any { tool -> tool.id == changesRow } == true)
+                            ) {
                                 WorkspaceChangesChip(summary.value, ::reviewChanges)
                             }
                         }
                     }
-                    if (tailAnchor) item { Spacer(Modifier.height(0.dp)) }
+                    if (tailAnchor) item { Spacer(Modifier.height(spacing)) }
                     if (m.older)
                         item("more") {
                             LinkButton(
                                 onClick = { m.more() },
                                 enabled = connected && !m.paging,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = spacing),
                             ) {
                                 Text(
                                     if (connected && m.paging) ui("正在加载…") else ui("加载更早的消息")

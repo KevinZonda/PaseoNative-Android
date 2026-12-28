@@ -311,7 +311,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
     val child = state.find(state.selected)
     val turns = rememberTurnExpansion(state.selected)
     val inspector = rememberToolInspector(state.selected)
-    val rows =
+    val allRows =
         remember(log.rows, child?.str("status"), child?.str("updatedAt"), log.cursor,
             m.chatDisplay, turns.keys, inspector.visibleCallId) {
             streamRows(
@@ -319,6 +319,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                 turns.keys, log.cursor != null, setOfNotNull(inspector.visibleCallId),
             ).asReversed()
         }
+    val rows = turns.visibleRows(allRows)
     val list = rememberLazyListState()
     LaunchedEffect(client, log, state.detailRevision) {
         if (client != null && TrackAccess(m.info).provider) state.loadHistory(client)
@@ -346,9 +347,9 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
             state = list,
             reverseLayout = true,
             contentPadding = PaddingValues(18.dp, if (tailAnchor) 0.dp else 10.dp, 18.dp, 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Top),
+            verticalArrangement = Arrangement.Top,
         ) {
-            items(rows, key = { it.id }, contentType = { it.type }) { row ->
+            turnItems(rows, turns, 12.dp) { row ->
                 StreamMessage(
                     m,
                     row,
@@ -360,13 +361,13 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
                     toggleTurn = toggleTurn,
                 )
             }
-            if (tailAnchor) item { Spacer(Modifier.height(0.dp)) }
+            if (tailAnchor) item { Spacer(Modifier.height(12.dp)) }
             if (log.cursor != null)
                 item("older") {
                     LinkButton(
                         onClick = { scope.launch { client?.let { state.loadHistory(it, true) } } },
                         enabled = client != null && TrackAccess(m.info).provider && !log.loading,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     ) {
                         Text(
                             if (client != null && log.loading) ui("正在加载…") else ui("加载更早的记录")

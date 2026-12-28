@@ -15,6 +15,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         private set
 
     var submitting by mutableStateOf(false)
+    var uploadingDraft by mutableStateOf<String?>(null)
     private val commands = mutableStateMapOf<Pair<String, String>, String>()
     private val exits = mutableStateMapOf<String, Boolean>()
     var terminalId by mutableStateOf("")
@@ -80,6 +81,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         lastTab = null
         creatingTerminal = false
         submitting = false
+        uploadingDraft = null
     }
 
     private fun update(value: TabBook, defer: Boolean = false) {

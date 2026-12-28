@@ -111,7 +111,6 @@ internal fun FilePreview(file: PendingFile, modifier: Modifier) {
 @Composable
 internal fun ComposerFiles(
     files: List<PendingFile>,
-    loading: Boolean,
     expanded: Boolean,
     short: Boolean,
     locked: Boolean,
@@ -120,7 +119,7 @@ internal fun ComposerFiles(
     replace: ((PendingFile, PendingFile.Photo) -> Unit)? = null,
     remove: (PendingFile) -> Unit,
 ) {
-    val visible = files.isNotEmpty() || loading
+    val visible = files.isNotEmpty()
     val motion = LocalMotion.current
     AnimatedVisibility(
         visible,
@@ -142,7 +141,7 @@ internal fun ComposerFiles(
         }
         AttachmentStrip(
             if (visible) files else previous,
-            loading, if (visible) expanded else wasExpanded, short, locked,
+            if (visible) expanded else wasExpanded, short, locked,
             visible, toggle, backProgress, replace, remove,
         )
     }
@@ -151,7 +150,6 @@ internal fun ComposerFiles(
 @Composable
 private fun AttachmentStrip(
     files: List<PendingFile>,
-    loading: Boolean,
     expanded: Boolean,
     short: Boolean,
     locked: Boolean,
@@ -184,15 +182,14 @@ private fun AttachmentStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (loading) Spinner(Modifier.size(17.dp), strokeWidth = 2.dp)
-            else files.firstOrNull()?.let { FilePreview(it, Modifier.size(23.dp)) }
+            files.firstOrNull()?.let { FilePreview(it, Modifier.size(23.dp)) }
             Text(
-                if (loading) ui("正在处理附件…") else ui("{0} 个附件", files.size),
+                ui("{0} 个附件", files.size),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
-            if (images > 0 && !loading)
+            if (images > 0)
                 Text(ui("{0} 张图片", images), fontSize = 13.sp, color = muted, maxLines = 1)
             if (files.isNotEmpty()) {
                 Icon(
@@ -261,10 +258,10 @@ private fun AttachmentStrip(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                         }
-                        if (!locked)
-                            Action(I.Close, ui("移除 ") + file.name, Modifier.size(40.dp), muted) {
-                                if (enabled && expanded) remove(file)
-                            }
+                        if (locked) Spacer(Modifier.size(40.dp))
+                        else Action(I.Close, ui("移除 ") + file.name, Modifier.size(40.dp), muted) {
+                            if (enabled && expanded) remove(file)
+                        }
                     }
                 }
             }

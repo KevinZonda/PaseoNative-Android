@@ -231,6 +231,7 @@ internal fun StreamDisclosure(
     sweep: State<Float>? = null,
     running: Boolean = false,
     showChevron: Boolean = true,
+    animateIcon: Boolean = false,
     end: @Composable () -> Unit = {},
 ) {
     Row(
@@ -247,7 +248,11 @@ internal fun StreamDisclosure(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Icon(icon, null, Modifier.size(17.dp), tint = tint)
+        if (animateIcon && LocalMotion.current) {
+            androidx.compose.animation.Crossfade(icon, animationSpec = tween(PaseoMotion.Fade), label = "Turn icon") {
+                Icon(it, null, Modifier.size(17.dp), tint = tint)
+            }
+        } else Icon(icon, null, Modifier.size(17.dp), tint = tint)
         val labels = Modifier.weight(1f)
         Column(if (sweep != null) labels.toolShimmer(sweep) else labels) {
             Text(

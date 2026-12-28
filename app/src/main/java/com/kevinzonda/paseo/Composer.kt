@@ -43,7 +43,6 @@ internal fun PaseoModel.composerClient(sendingMessage: Boolean = false): Daemon?
 @Composable
 internal fun Composer(
     m: PaseoModel,
-    queue: LiveQueue,
     a: Json,
     backdrop: CouiBackdrop,
     modifier: Modifier,
@@ -138,11 +137,9 @@ internal fun Composer(
     LaunchedEffect(attempt, matches, delivery.failed, waiting, m.daemon) {
         if (delivery.attempt !== attempt) return@LaunchedEffect
         // A disconnected request can return without a receipt. Keep its id for manual retry.
-        if (attempt != null && !waiting && sentOn != null && sentOn !== m.daemon &&
-            delivery.receipt == null
-        ) delivery.failed = true
-        if (delivery.failed && !matches) delivery.reset()
-        if (attempt == null || delivery.failed || delivery.receipt != null) sentOn = null
+        if (attempt != null && !waiting && sentOn != null && sentOn !== m.daemon) delivery.fail(attempt)
+        if (attempt != null && delivery.failed && !matches) delivery.clear(attempt)
+        if (attempt == null || delivery.failed) sentOn = null
     }
     fun stopCurrentTask() {
         if (current() && m.agent?.busy == true && !m.sending && !m.uploading &&
@@ -162,8 +159,7 @@ internal fun Composer(
         val snapshot = editor.text
         val attached = files.toList()
         sentOn = c
-        val outgoing = delivery.begin(choice, snapshot, attached, staged,
-            if (choice == ComposerAction.STEER) m.entries.lastOrNull()?.turn.orEmpty() else "")
+        val outgoing = delivery.begin(choice, snapshot, attached, staged)
         val uploadImages =
             m.info.obj("features").optBoolean("uploadedImageAttachments") &&
                 attached.any { it is PendingFile.Photo }
@@ -179,7 +175,7 @@ internal fun Composer(
                         c.upload(name, mime, bytes)
                     }.also { outgoing.prepared = it }
                 if (!current() || state.staged !== staged) {
-                    if (delivery.attempt === outgoing) delivery.reset()
+                    delivery.clear(outgoing)
                     return@act
                 }
                 check(!m.loading && m.daemon === c) { ui("消息未发送，连接就绪后请手动发送") }
@@ -196,9 +192,9 @@ internal fun Composer(
                     choice.behavior ?: "interrupt",
                     staged,
                     messageKey = outgoing.id,
-                    failed = { delivery.failed = true },
-                ) { receipt ->
-                    delivery.receipt = receipt
+                    failed = { delivery.fail(outgoing) },
+                ) accepted@{ receipt ->
+                    if (delivery.attempt !== outgoing) return@accepted
                     restored = false
                     if (state.staged === staged) state.staged = null
                     if (editor.text == snapshot) {
@@ -209,6 +205,7 @@ internal fun Composer(
                             persist("")
                     }
                     files.removeAll(attached)
+                    delivery.clear(outgoing)
                     if (current()) {
                         input.filesOpen = false
                         input.expanded = false
@@ -220,7 +217,7 @@ internal fun Composer(
                 }
             } catch (e: Exception) {
                 Diagnostics.record(LogStep.PrepareFailed, failure = e)
-                delivery.failed = true
+                delivery.fail(outgoing)
                 throw e
             } finally {
                 if (current()) m.uploading = false
@@ -233,14 +230,14 @@ internal fun Composer(
         config.providerId, config.label, online, waiting,
         current = { current() && !m.sending && !m.uploading },
         openModel = { if (m.composerClient() != null) menu = "model" },
-        stopTask = if (a.busy && !waiting) ::stopCurrentTask else null,
+        stopTask = if (a.busy) ::stopCurrentTask else null,
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
         viewport = viewport, jump = jump, pendingCount = pendingCount,
-        reserved = (if (delivery.visible) 38.dp else 0.dp) +
+        reserved = (if (delivery.failed) 38.dp else 0.dp) +
             (if (state.recovered != null || staged != null) 42.dp else 0.dp),
         notices = { resize ->
             Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
-                DeliveryBubble(m, queue, delivery, !waiting && matches, ::send)
+                DeliveryFailure(m, delivery, !waiting && matches, ::send)
             }
             Box(resize) {
                 if (state.recovered != null || staged != null)
@@ -353,7 +350,7 @@ internal fun ComposerSurface(
         val compact = maxWidth < 340.dp
         val narrow = singleRow && maxWidth < 420.dp
         val iconSize = if (compact && !singleRow) 38.dp else 44.dp
-        val attachmentRow = (editable && files.isNotEmpty()) || uploading
+        val attachmentRow = (editable || uploading) && files.isNotEmpty()
         val attachmentHeight =
             when {
                 !attachmentRow -> 0.dp
@@ -436,13 +433,10 @@ internal fun ComposerSurface(
             } else m.error = if (waiting) ui("正在处理上一条消息") else ui("最多可添加 {0} 个附件", FILE_LIMIT)
         }
         Column(Modifier.fillMaxWidth().then(surface)) {
-            // Delivery timers must stay mounted, even when multiple banners
-            // need to share a small scrollable area above the editor.
             Column(if (singleRow) Modifier.heightIn(max = viewport.extraHeight - suggestionHeight)
                 .verticalScroll(rememberScrollState()) else Modifier) { notices(resize) }
-            if (editable && !singleRow && (!justSent || attachmentRow)) ComposerFiles(
+            if ((editable || uploading) && !singleRow && (!justSent || attachmentRow)) ComposerFiles(
                 files,
-                uploading,
                 filesOpen,
                 short,
                 waiting,
@@ -516,9 +510,12 @@ internal fun ComposerSurface(
                 )
                 // Keep Stop on the editor side of the dock even with a draft.
                 // The send target never turns into a cancel action after a receipt.
-                if (stopTask != null)
-                    ComposerSendButton(ComposerAction.STOP, stopSize,
+                if (stopTask != null) {
+                    // Keep the draft's line breaks while Stop is unavailable during submission.
+                    if (waiting) Spacer(Modifier.size(stopSize))
+                    else ComposerSendButton(ComposerAction.STOP, stopSize,
                         choose = null, singleRow = true, send = stopTask)
+                }
                 if (!singleRow && (!short || expanded))
                     Action(
                         if (expanded) I.CloseFullscreen else I.OpenInFull,
@@ -769,6 +766,7 @@ internal fun ComposerSendButton(
                 contentDescription = action.label
                 role = Role.Button
                 if (!enabled) disabled()
+                if (action == ComposerAction.BUSY) liveRegion = LiveRegionMode.Polite
             }
             .padding(if (singleRow) 5.dp else 0.dp)
             .background(bg, CircleShape),

@@ -26,6 +26,36 @@ class StreamFadeTest {
     private var duration by mutableIntStateOf(240)
     private var layouts = 0
 
+    @Test fun reopeningHistoryUsesSettledTextWithoutASecondPlaceholder() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val cache = TranscriptMarkdownCache()
+        var mounted by mutableStateOf(true)
+        var body by mutableStateOf("History paragraph.")
+        var reflows = 0
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalTranscriptMarkdown provides cache,
+                LocalBeforeTurnReflow provides { reflows += 1 },
+            ) {
+                if (mounted) RichMarkdown(model, body, 16f, "history", streaming = false)
+            }
+        }
+        fun expectText(count: Int) {
+            compose.waitUntil(10_000) { compose.onAllNodesWithText(body).fetchSemanticsNodes().isNotEmpty() }
+            compose.runOnIdle {
+                assertEquals(count, reflows)
+                mounted = false
+            }
+            compose.waitForIdle()
+        }
+        expectText(1)
+        compose.runOnIdle { mounted = true }
+        expectText(1)
+        compose.runOnIdle { body = "Updated paragraph."; mounted = true }
+        expectText(2)
+    }
+
     private fun show(newBlock: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {

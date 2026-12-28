@@ -40,6 +40,22 @@ internal fun initialMarkdownPage(text: String): MdPage? {
     return MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
 }
 
+// Keep only small, settled projections for this transcript. Reopening a turn can
+// measure its text immediately without keeping the parser or lazy rows alive.
+internal class TranscriptMarkdownCache {
+    private val pages = LinkedHashMap<String, MdPage>(48, .75f, true)
+
+    operator fun get(text: String): MdPage? = if (text.length <= 8192) pages[text] else null
+
+    fun store(text: String, page: MdPage) {
+        if (text.length > 8192) return
+        pages[text] = page
+        if (pages.size > 48) pages.remove(pages.keys.first())
+    }
+}
+
+internal val LocalTranscriptMarkdown = staticCompositionLocalOf<TranscriptMarkdownCache?> { null }
+
 @Composable
 internal fun RichMarkdown(
     m: PaseoModel,
@@ -53,18 +69,26 @@ internal fun RichMarkdown(
 ) = key(messageId) {
     val input by rememberUpdatedState(MdInput(text, streaming))
     val pin by rememberUpdatedState(beforeStreamReflow)
-    var page by remember { mutableStateOf(initialMarkdownPage(text), referentialEqualityPolicy()) }
-    LaunchedEffect(Unit) {
+    val beforeTurnReflow by rememberUpdatedState(LocalBeforeTurnReflow.current)
+    val cache = LocalTranscriptMarkdown.current
+    var page by remember(cache) {
+        val initial = if (streaming) null else cache?.get(text)
+        mutableStateOf(initial ?: initialMarkdownPage(text), referentialEqualityPolicy())
+    }
+    LaunchedEffect(cache) {
         var activeParser: RichMarkdownParser? = null
         snapshotFlow { input }.conflate().collect { next ->
             val wasStreaming = activeParser != null
-            val parser = activeParser ?: RichMarkdownParser { ensureActive() }
-            // Finished history rows need the immutable projection only. Release the AST and
-            // streaming text buffer as soon as the final snapshot arrives.
-            activeParser = parser.takeIf { next.streaming }
-            val updated = withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
+            val cached = if (!next.streaming && !wasStreaming) cache?.get(next.text) else null
+            val updated = cached ?: run {
+                val parser = activeParser ?: RichMarkdownParser { ensureActive() }
+                activeParser = parser.takeIf { next.streaming }
+                withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
+            }
             // Keep up during a burst of deltas, but never flash a discarded draft on retry.
             if (input.text.startsWith(next.text)) {
+                if (!next.streaming && cached == null) cache?.store(next.text, updated)
+                if (page == null) beforeTurnReflow()
                 // Include the final render, which may resolve incomplete Markdown.
                 if (page != updated) {
                     if (wasStreaming && page != null) pin()

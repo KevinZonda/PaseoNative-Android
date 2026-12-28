@@ -7,12 +7,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -21,6 +24,76 @@ import org.junit.Test
 
 class ComposerRowsTest {
     @get:Rule val compose = createComposeRule()
+    private var mounted by mutableStateOf(true)
+
+    @After fun dispose() {
+        // Dispose COUI press springs on the UI thread even after an assertion failure.
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+    }
+
+    @Test fun attachmentUploadAndSendKeepTheTrayAndOnlySpinTheButton() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val file = PendingFile.Document("draft.txt", "text/plain", "test", byteArrayOf())
+        val files = mutableStateListOf<PendingFile>(file)
+        var waiting by mutableStateOf(false)
+        var uploading by mutableStateOf(false)
+        compose.setContent {
+            if (!mounted) return@setContent
+            var editor by remember { mutableStateOf(TextFieldValue("draft")) }
+            ComposerSurface(
+                model, rememberCouiBackdrop(), Modifier.width(340.dp).testTag("composer"),
+                rememberComposerInput("chat"), editor, { editor = it }, files, "codex", "",
+                online = false, waiting = waiting, current = { true }, openModel = {}, cwd = "",
+                viewport = ChatViewport(680.dp, 0.dp, 60.dp, keyboard = false),
+                agentId = "chat", stopTask = {}, uploading = uploading,
+            ) { size, _, _ ->
+                val action = composerAction(waiting, true, hasComposerInput(editor.text, files), "queue")
+                ComposerSendButton(action, size, null, singleRow = false) {}
+            }
+        }
+        val tray = compose.onNodeWithText(ui("{0} 个附件", 1))
+        val dock = compose.onNodeWithTag("composer")
+        val initial = dock.getUnclippedBoundsInRoot()
+        val draft = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
+        val preview = tray.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val spinner = SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate,
+        )
+        for (upload in listOf(true, false)) {
+            compose.runOnIdle { uploading = upload; waiting = true }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithContentDescription(ComposerAction.BUSY.label).assertIsDisplayed().assertIsNotEnabled()
+            compose.onAllNodes(spinner, useUnmergedTree = true).assertCountEquals(1)
+            compose.onNodeWithText(ui("正在发送")).assertDoesNotExist()
+            compose.onNodeWithText(ui("正在处理附件…")).assertDoesNotExist()
+            compose.onNodeWithText(file.name).assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).assertTextEquals("draft")
+            assertEquals(preview, tray.getUnclippedBoundsInRoot())
+            assertEquals(draft, compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot())
+            assertEquals(initial, dock.getUnclippedBoundsInRoot())
+        }
+    }
+
+    @Test fun onlyFailureShowsAReceiptAndRetry() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val delivery = ComposerDelivery()
+        compose.setContent { if (mounted) DeliveryFailure(model, delivery, true) {} }
+        for (mode in listOf(ComposerAction.SEND, ComposerAction.STEER, ComposerAction.QUEUE)) {
+            val attempt = compose.runOnIdle { delivery.begin(mode, "draft", emptyList(), null) }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onAllNodes(hasText("", substring = true)).assertCountEquals(0)
+            compose.runOnIdle { delivery.clear(attempt) }
+            compose.onAllNodes(hasText("", substring = true)).assertCountEquals(0)
+        }
+        compose.runOnIdle {
+            delivery.fail(delivery.begin(ComposerAction.SEND, "draft", emptyList(), null))
+        }
+        compose.onNodeWithText(ui("发送未确认")).assertIsDisplayed()
+        compose.onNodeWithText(ui("重试")).assertIsDisplayed().assertHasClickAction()
+    }
 
     @Test fun earlyEchoWaitsForItsOwnReceiptWithABoundedFallback() {
         val row = Entry("prompt", json("type" to "user_message", "clientMessageId" to "mine"), "t", 1)
@@ -101,7 +174,6 @@ class ComposerRowsTest {
         val model = compose.runOnIdle { PaseoModel(app) }
         val photo = PendingFile.Photo("draft.png", "image/png", "")
         val files = mutableStateListOf<PendingFile>(photo)
-        var mounted by mutableStateOf(true)
         var running by mutableStateOf(true)
         var sent = 0
         val stop: () -> Unit = { running = false }
@@ -129,28 +201,24 @@ class ComposerRowsTest {
         compose.runOnIdle {
             assertSame(photo, files.single())
             assertEquals(0, sent)
-            mounted = false
         }
-        compose.waitForIdle()
     }
 
     @Test fun compactSendRetainsItsFullTouchTarget() {
         var sent = false
-        var mounted by mutableStateOf(true)
         compose.setContent {
             if (mounted) ComposerSendButton(ComposerAction.SEND, 44.dp, null, singleRow = true) { sent = true }
         }
         compose.onNodeWithContentDescription(ComposerAction.SEND.label)
             .assertWidthIsEqualTo(44.dp).assertHeightIsEqualTo(44.dp)
             .performTouchInput { click(androidx.compose.ui.geometry.Offset(2f, center.y)) }
-        compose.runOnIdle { mounted = false }
-        compose.waitForIdle()
-        assertTrue(sent)
+        compose.runOnIdle { assertTrue(sent) }
     }
 
     @Test fun switchingRowsKeepsFocusAndReservesSpaceForSend() {
         val compact = mutableStateOf(false)
         compose.setContent {
+            if (!mounted) return@setContent
             var text by remember { mutableStateOf("") }
             Box(Modifier.width(300.dp)) {
                 ComposerRows(compact.value, editor = {

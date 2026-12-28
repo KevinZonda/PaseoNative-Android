@@ -41,7 +41,17 @@ class NewChatScreenTest {
         val files = compose.runOnIdle { model.filesFor("draft/" + model.tabs.draft!!.id) }
         compose.runOnIdle { files.add(file) }
         send.assertIsEnabled().assertHasClickAction()
-        compose.runOnIdle { model.tabs.submitting = true }
+        val tray = compose.onNodeWithText(ui("{0} 个附件", 1))
+        val initial = tray.assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.runOnIdle {
+            model.tabs.uploadingDraft = model.tabs.draft!!.id
+            model.tabs.submitting = true
+        }
+        compose.onNodeWithContentDescription(ComposerAction.BUSY.label).assertIsDisplayed()
+        compose.onNodeWithText(ui("正在处理附件…")).assertDoesNotExist()
+        compose.onNodeWithText(ui("正在创建会话…")).assertDoesNotExist()
+        Assert.assertEquals(initial, tray.getUnclippedBoundsInRoot())
+        compose.runOnIdle { model.tabs.uploadingDraft = null }
         compose.onNodeWithText(file.name).assertIsDisplayed()
         compose.onNodeWithText(ui("正在创建会话…")).assertIsDisplayed()
         compose.onNodeWithText(ui("开始对话")).assertDoesNotExist()

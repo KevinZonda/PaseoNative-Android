@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.runtime.mutableStateListOf
-import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -9,117 +8,23 @@ import org.junit.Test
 class SendFeedbackTest {
     private val delivery = ComposerDelivery()
 
-    private fun begin(choice: ComposerAction = ComposerAction.SEND) =
-        delivery.begin(choice, "draft", emptyList(), null, if (choice == ComposerAction.STEER) "turn" else "")
-
-    @Test
-    fun ordinarySuccessIsSilentBeforeAndAfterThePendingIndicator() = runBlocking {
-        for (choice in listOf(ComposerAction.SEND, ComposerAction.INTERRUPT)) {
-            for (disposition in listOf("", "turn_started")) {
-                val receipt = SendReceipt(false, disposition)
-                assertNull(receipt.notice(choice))
-                val fast = begin(choice)
-                assertFalse(delivery.visible)
-                delivery.receipt = receipt
-                delivery.showPending(fast)
-                assertFalse(delivery.visible)
-                delivery.awaitFeedback(fast, receipt)
-                assertNull(delivery.attempt)
-
-                val slow = begin(choice)
-                delivery.showPending(slow)
-                assertTrue(delivery.visible)
-                delivery.receipt = receipt
-                assertFalse(delivery.visible)
-            }
+    @Test fun eachSendModeResetsOnAcceptanceWithoutKeepingAReceipt() {
+        for (choice in listOf(ComposerAction.SEND, ComposerAction.STEER, ComposerAction.QUEUE, ComposerAction.INTERRUPT)) {
+            val attempt = delivery.begin(choice, "draft", emptyList(), null)
+            assertFalse(delivery.failed)
+            delivery.clear(attempt)
+            assertNull(delivery.attempt)
+            assertFalse(delivery.failed)
+            assertNotEquals(attempt.id, delivery.begin(choice, "draft", emptyList(), null).id)
         }
     }
 
-    @Test
-    fun steeringWaitsForTimelineEvidenceInsteadOfClaimingSuccessOnAcceptance() = runBlocking {
-        val attempt = begin(ComposerAction.STEER)
-        val entry = Entry(
-            "row", json("type" to "user_message", "clientMessageId" to attempt.id), "turn", 1,
-        )
-        val observed = listOf(entry).observedDisposition(attempt.id, attempt.turn)
-        val accepted = SendReceipt(false, "")
-        assertEquals(ui("主机已接收"), accepted.notice(attempt.choice))
-        delivery.receipt = accepted
-        val fallback = launch(start = CoroutineStart.UNDISPATCHED) {
-            delivery.awaitFeedback(attempt, accepted)
-        }
-        assertTrue(fallback.isActive)
-        assertFalse(delivery.visible)
-        fallback.cancelAndJoin()
-        delivery.awaitFeedback(attempt, accepted, observed)
-        assertTrue(delivery.visible)
-        assertEquals(ui("已追加到当前任务"), accepted.notice(attempt.choice, observed))
-        assertEquals(
-            ui("已开始新一轮"),
-            SendReceipt(false, "turn_started").notice(attempt.choice, observed),
-        )
-        delivery.expire(attempt)
-        assertNull(delivery.attempt)
-        assertFalse(delivery.visible)
-    }
-
-    @Test
-    fun queuedReceiptFollowsLivePositionAndDoesNotGuessBeforeSync() {
-        val queue = LiveQueue(null, "agent")
-        val attempt = begin(ComposerAction.QUEUE)
-        val queued = SendReceipt(true, "")
-        assertEquals(ui("消息已加入队列"), queued.notice(attempt.choice))
-        assertEquals(ui("消息已加入队列"), queued.notice(ComposerAction.SEND))
-        assertEquals(ui("主机已接收"), SendReceipt(false, "").notice(attempt.choice))
-        assertEquals(0, queue.receiptPosition(attempt.id))
-        fun item(id: String, seq: Int, state: String = "queued") =
-            json("value" to json("id" to id, "seq" to seq, "state" to state))
-        fun install(vararg rows: Json) {
-            queue.install(json("snapshot" to json("items" to JSONArray(rows.toList()))))
-        }
-        install(item(attempt.id, 20), item("other", 10))
-        assertEquals(2, queue.receiptPosition(attempt.id))
-        install(item(attempt.id, 20))
-        assertEquals(1, queue.receiptPosition(attempt.id))
-        install(item(attempt.id, 20, "dispatching"))
-        assertEquals(0, queue.receiptPosition(attempt.id))
-    }
-
-    @Test
-    fun aCancelledDelayAndAnOldReceiptCannotChangeTheNextAttempt() = runBlocking {
-        val cancelled = begin()
-        assertTrue(SENDING_DELAY_MS >= 500L)
-        val pending = launch(start = CoroutineStart.UNDISPATCHED) {
-            delivery.awaitFeedback(cancelled, null)
-        }
-        assertTrue(pending.isActive)
-        assertFalse(delivery.visible)
-        pending.cancelAndJoin()
-        delivery.reset()
-        delivery.showPending(cancelled)
-        assertFalse(delivery.visible)
-
-        val queued = begin(ComposerAction.QUEUE)
-        delivery.receipt = SendReceipt(true, "")
-        assertTrue(delivery.visible)
-        val next = begin(ComposerAction.STEER)
-        delivery.showPending(cancelled)
-        assertFalse(delivery.visible)
-        val steered = SendReceipt(false, "steered")
-        delivery.receipt = steered
-        delivery.expire(queued)
-        assertSame(next, delivery.attempt)
-        assertTrue(delivery.visible)
-        assertEquals(ui("已追加到当前任务"), steered.notice(next.choice))
-    }
-
-    @Test
-    fun unchangedComposerStateKeepsRetryAvailableWithOrWithoutFiles() {
+    @Test fun unchangedComposerStateKeepsRetryAvailableWithOrWithoutFiles() {
         val files = mutableStateListOf<PendingFile>()
         val photo = PendingFile.Photo("photo.png", "image/png", "AA==")
         repeat(2) {
-            val attempt = delivery.begin(ComposerAction.SEND, "draft", files.toList(), null, "")
-            delivery.failed = true
+            val attempt = delivery.begin(ComposerAction.SEND, "draft", files.toList(), null)
+            delivery.fail(attempt)
             assertTrue(attempt.matches("draft", files, null))
             assertFalse(attempt.matches("edited", files, null))
             files.add(photo)
@@ -127,16 +32,14 @@ class SendFeedbackTest {
         }
     }
 
-    @Test
-    fun failureSurvivesTimeoutAndRetryKeepsTheUploadButGetsAFreshTimer() {
+    @Test fun retryKeepsTheUploadAndIgnoresThePreviousAttemptsCallbacks() {
         val files = listOf(PendingFile.Photo("photo.png", "image/png", "AA=="))
-        fun submit() = delivery.begin(ComposerAction.SEND, "draft", files, null, "")
+        fun submit() = delivery.begin(ComposerAction.SEND, "draft", files, null)
         val failed = submit()
         val prepared = JSONArray() to JSONArray().put(json("id" to "upload"))
         failed.prepared = prepared
-        delivery.failed = true
-        delivery.expire(failed)
-        assertTrue(delivery.visible)
+        delivery.fail(failed)
+        assertTrue(delivery.failed)
         assertSame(failed, delivery.attempt)
 
         val retry = submit()
@@ -144,11 +47,29 @@ class SendFeedbackTest {
         assertEquals(failed.id, retry.id)
         assertSame(prepared, retry.prepared)
         assertFalse(delivery.failed)
-        delivery.showPending(failed)
-        assertFalse(delivery.visible)
-        delivery.showPending(retry)
-        assertTrue(delivery.visible)
-        delivery.receipt = SendReceipt(false, "turn_started")
-        assertFalse(delivery.visible)
+        delivery.fail(failed)
+        delivery.clear(failed)
+        assertFalse(delivery.failed)
+        assertSame(retry, delivery.attempt)
+        delivery.clear(retry)
+        delivery.fail(retry)
+        assertFalse(delivery.failed)
+        assertNull(delivery.attempt)
+    }
+
+    @Test fun changingFilesOrProviderStartsAFreshUpload() {
+        val files = listOf(PendingFile.Photo("photo.png", "image/png", "AA=="))
+        val initial = delivery.begin(ComposerAction.QUEUE, "draft", files, null)
+        initial.prepared = JSONArray() to JSONArray()
+        delivery.fail(initial)
+        val provider = json("provider" to "new")
+        val switched = delivery.begin(ComposerAction.QUEUE, "draft", files, provider)
+        assertNotEquals(initial.id, switched.id)
+        assertNull(switched.prepared)
+        switched.prepared = JSONArray() to JSONArray()
+        delivery.fail(switched)
+        val next = delivery.begin(ComposerAction.QUEUE, "draft", emptyList(), provider)
+        assertNotEquals(switched.id, next.id)
+        assertNull(next.prepared)
     }
 }

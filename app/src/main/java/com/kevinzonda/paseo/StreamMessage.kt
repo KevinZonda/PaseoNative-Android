@@ -137,6 +137,7 @@ internal fun StreamMessage(
             summary.expanded,
             { toggleTurn(row) },
             showChevron = false,
+            animateIcon = true,
         )
         return
     }

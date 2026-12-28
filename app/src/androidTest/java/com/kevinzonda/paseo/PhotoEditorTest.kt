@@ -286,7 +286,7 @@ class PhotoEditorTest {
         val files = mutableStateListOf<PendingFile>(PendingFile.Photo("other.png", source.mime, old.data), old)
         compose.setContent {
             if (mounted) Box(Modifier.fillMaxSize()) {
-                ComposerFiles(files, false, true, false, false, {}, replace = { file, next ->
+                ComposerFiles(files, true, false, false, {}, replace = { file, next ->
                     files[files.indexOf(file)] = next
                 }) { error("unexpected removal") }
             }

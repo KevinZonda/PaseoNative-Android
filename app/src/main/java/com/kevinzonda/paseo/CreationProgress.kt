@@ -31,9 +31,7 @@ internal class CreationProgress(val kind: String, val key: String) {
     }
 
     fun label(state: String) = when (state) {
-        "agent_ready" -> ui("正在发送首条消息…")
-        "prompt_started" -> ui("首条消息已发送，正在打开会话…")
-        "workspace_ready", "completed" -> ui("正在打开会话…")
+        "agent_ready", "prompt_started", "workspace_ready", "completed" -> ui("正在打开会话…")
         else -> if (kind == "workspace") ui("正在创建工作区…") else ui("正在创建会话…")
     }
 }

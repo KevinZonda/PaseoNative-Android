@@ -47,6 +47,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val thinkingId = data.str("thinking")
     var menu by remember { mutableStateOf("") }
     val busy = m.tabs.submitting || recovery != null
+    val uploading = m.tabs.uploadingDraft == tab.id
+    val creating = busy && !uploading
     val fork = data.optJSONObject("fork")
     DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
@@ -107,8 +109,12 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         val selected = provider ?: return
         if (m.tabs.draft != tab || editor.text != prompt) return
         val attached = files.toList()
-        input.filesOpen = false
-        input.expanded = false
+        // Keep the draft and its attachment strip in place until the host can start creation.
+        if (attached.isNotEmpty()) m.tabs.uploadingDraft = tab.id
+        else {
+            input.filesOpen = false
+            input.expanded = false
+        }
         m.tabs.submitting = true
         m.tabs.flush()
         m.act {
@@ -156,6 +162,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         "attachments" to docs.takeIf { it.length() > 0 },
                     )
                 check(m.daemon === c) { ui("连接已更改") }
+                if (m.tabs.uploadingDraft == tab.id) {
+                    m.tabs.uploadingDraft = null
+                    input.filesOpen = false
+                    input.expanded = false
+                }
                 val created =
                     c.createWithProgress("agent.create.request", request, 120000)
                 if (c === m.daemon) {
@@ -169,6 +180,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             } catch (interrupted: InterruptedCreation) {
                 m.rememberInterruptedCreation(c, tab.id, interrupted)
             } finally {
+                if (m.tabs.uploadingDraft == tab.id) m.tabs.uploadingDraft = null
                 if (m.active?.uid == c.host.uid) m.tabs.submitting = false
             }
         }
@@ -221,7 +233,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         CreationRecoveryPanel(m, tab, recovery, prompt)
                     }
                 } else ChatTranscript(backdrop, viewport, dockDp, singleRow && scroll.canScrollBackward) {
-                    if (busy) {
+                    if (creating) {
                         val motion = LocalMotion.current
                         val enter = remember(motion) { if (motion) Animatable(0f) else null }
                         LaunchedEffect(enter) { enter?.animateTo(1f, tween(PaseoMotion.Move)) }
@@ -287,12 +299,12 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 }
                 if (recovery == null) ComposerSurface(
                     m, backdrop, composer, input,
-                    if (busy) TextFieldValue() else editor, { change(it) },
+                    if (creating) TextFieldValue() else editor, { change(it) },
                     files, config.providerId,
                     if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
                     else config.label.ifBlank { ui("选择提供方") }, connected, busy,
                     current = { current() }, openModel = { remoteMenu(settings) },
-                    cwd = placement.cwd, editable = !busy, viewport = viewport,
+                    cwd = placement.cwd, editable = !busy, uploading = uploading, viewport = viewport,
                 ) { size, _, voiceInput ->
                     val action = composerAction(
                         waiting = busy || registering.value, running = false,
@@ -414,9 +426,6 @@ private fun PendingPrompt(
         }
         val progress = m.daemon?.creating?.collectAsState()?.value
         val label = progress?.let { it.label(it.phase.collectAsState().value) } ?: ui("正在创建会话…")
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spinner(Modifier.size(15.dp), strokeWidth = 2.dp)
-            Hint(label, Modifier.padding(start = 9.dp))
-        }
+        Hint(label, Modifier.padding(top = 8.dp))
     }
 }
