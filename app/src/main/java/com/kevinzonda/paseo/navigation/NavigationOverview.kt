@@ -316,7 +316,8 @@ internal fun NavigationDock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NavigationIsland(backdrop, glass, height = size) {
-            IslandAction(I.Search, ui("搜索与命令"), click = search)
+            val searchLabel = if (LocalWorkspaceLayout.current.split) ui("搜索会话或项目") else ui("搜索与命令")
+            IslandAction(I.Search, searchLabel, click = search)
             IslandAction(I.Settings, ui("设置"), click = settings)
             IslandAction(I.MoreHoriz, ui("更多操作"), click = more)
         }

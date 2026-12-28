@@ -48,7 +48,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
     val work = m.space
     val chat = m.agent
     var tab by rememberSaveable { mutableStateOf(CenterTab.All) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(m.commandQuery) }
     // A reconnect replaces the socket, not the file being edited.
     var files by rememberSaveable(host?.uid, work?.id, work?.cwd) { mutableStateOf(false) }
     if (files && work != null && host != null && !m.rich.refused && m.info.workspaceAllows("workspace.read")) {

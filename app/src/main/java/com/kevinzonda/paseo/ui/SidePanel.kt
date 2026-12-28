@@ -382,7 +382,10 @@ internal fun SidePanel(
                         // Reveal a full-size drawer instead of squeezing text during each frame.
                         Box(if (wide) Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                             .width(layout.navigation.dp) else Modifier.fillMaxSize()) {
-                            savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
+                            // A hidden sidebar must not take Ctrl+F or Back from the file editor.
+                            CompositionLocalProvider(LocalPageActive provides (LocalPageActive.current && !locked)) {
+                                savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
+                            }
                         }
                         if (wide) PaneRule(Modifier.align(Alignment.CenterEnd))
                     }

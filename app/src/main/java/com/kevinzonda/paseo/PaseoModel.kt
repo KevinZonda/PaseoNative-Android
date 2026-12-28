@@ -157,6 +157,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal fun mountChat() = navigation.mountChat()
     internal fun unmountChat() = navigation.unmountChat()
     fun navigate(to: Page) = navigation.navigate(to)
+    internal fun openCommands(query: String) = navigation.navigate(Page.CommandCenter, query)
+    internal val commandQuery get() = navigation.commandQuery
     internal fun enterWorkspacePage(to: Page) = navigation.enterWorkspacePage(to)
     fun back() = navigation.back()
     fun home() = navigation.home()

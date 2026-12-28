@@ -25,7 +25,10 @@ internal class NavigationController(private val model: PaseoModel) {
         }
     }
 
-    fun navigate(to: Page) {
+    var commandQuery = ""
+        private set
+
+    fun navigate(to: Page, initialQuery: String = "") {
         if (
             model.daemon == null &&
                 to !in listOf(Page.Home, Page.Chat, Page.NewChat, Page.Search, Page.CommandCenter, Page.Settings, Page.Diagnostics, Page.Hosts)
@@ -46,6 +49,7 @@ internal class NavigationController(private val model: PaseoModel) {
             return
         }
         if (to == page) return
+        if (to == Page.CommandCenter) commandQuery = initialQuery
         if (to == Page.Home || to == Page.Chat) history.clear() else history.add(page)
         if (to != Page.NewChat) model.forkContext = null
         previous = page

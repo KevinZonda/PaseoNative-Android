@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo.navigation
 
+import android.view.KeyEvent
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -15,6 +17,8 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
@@ -81,7 +85,17 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
         }
     val focus = LocalFocusManager.current
-    val list = rememberLazyListState()
+    // Search results have different item keys. Keep the unfiltered viewport intact.
+    val browseList = key(filter) { rememberLazyListState() }
+    val searchList = rememberLazyListState()
+    val list = if (searching) searchList else browseList
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var focusRequest by remember { mutableIntStateOf(0) }
+    fun startSearch() {
+        searching = true
+        focusRequest++
+    }
     val backdrop = rememberCouiBackdrop()
     val grouped = remember(m) {
         derivedStateOf { m.connections.map { HostProjects(it, it.projects(query, filter)) } }
@@ -135,9 +149,26 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         }
         if (change || to == Page.NewChat) guard(action) else action()
     }
-    BackHandler(LocalPageActive.current && (searching || split && query.isNotEmpty())) { hideSearch() }
+    val active = LocalPageActive.current && menu.isEmpty()
+    BackHandler(active && searching) { hideSearch() }
+    if (split && active) {
+        // Listen at the window's Compose view so the shortcut also works with chat focused.
+        val view = LocalView.current
+        DisposableEffect(view) {
+            val shortcut = View.OnUnhandledKeyEventListener { _, event ->
+                if (event.keyCode != KeyEvent.KEYCODE_F || !event.hasModifiers(KeyEvent.META_CTRL_ON)) {
+                    false
+                } else {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) startSearch()
+                    true
+                }
+            }
+            view.addOnUnhandledKeyEventListener(shortcut)
+            onDispose { view.removeOnUnhandledKeyEventListener(shortcut) }
+        }
+    }
     LaunchedEffect(searching, filter, query) {
-        if (searching || query.isNotEmpty() || filter != NavigationFilter.All) list.scrollToItem(0)
+        if (searching) searchList.scrollToItem(0)
     }
     LaunchedEffect(m.daemon, m.info.hostUsageMode()) {
         if (!online && menu in listOf("workspace", "workspaceLabels", "archiveWorkspace", "renameWorkspace", "archive", "renameAgent")) {
@@ -176,12 +207,25 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 label = "Navigation search",
             ) { showSearch ->
                 if (showSearch) Column {
-                    SearchField(
-                        query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
-                        Modifier.keepPanelStill(),
-                        autoFocus = searching, onCancel = ::hideSearch,
-                    ) { query = it }
-                    Spacer(Modifier.height(6.dp))
+                    AnimatedVisibility(
+                        visible = !split || searching,
+                        enter = if (LocalMotion.current) expandVertically(tween(170)) + fadeIn(tween(130))
+                            else EnterTransition.None,
+                        exit = if (LocalMotion.current) shrinkVertically(tween(140)) + fadeOut(tween(100))
+                            else ExitTransition.None,
+                    ) {
+                        Column(Modifier.focusRequester(searchFocus)) {
+                            SearchField(
+                                query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
+                                Modifier.keepPanelStill(),
+                                autoFocus = true, onCancel = ::hideSearch,
+                            ) { query = it }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (split && searching) LaunchedEffect(focusRequest) {
+                            if (searchFocus.requestFocus()) keyboard?.show()
+                        }
+                    }
                     // Keep the search field mounted during IME transitions so it retains focus.
                     val counts by remember(m, query) {
                         derivedStateOf { navigationCounts(m.connections, query).toMap() }
@@ -202,6 +246,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 state = list,
                 contentPadding = PaddingValues(bottom = if (dockVisible) dockSize + 32.dp else 12.dp),
             ) {
+                if (split && searching) item("commands") {
+                    Line(I.ManageSearch, ui("搜索与命令")) {
+                        guard {
+                            end()
+                            m.openCommands(query)
+                        }
+                    }
+                }
                 if (m.cacheError)
                     item("cacheWarning") {
                         Hint(ui("本机离线缓存不可用，请检查设备存储。"), Modifier.padding(12.dp))
@@ -437,7 +489,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     backdrop = backdrop,
                     glass = m.glass,
                     size = dockSize,
-                    search = { guard { showPage(Page.CommandCenter) } },
+                    search = {
+                        if (split) startSearch() else guard { showPage(Page.CommandCenter) }
+                    },
                     settings = { guard { showPage(Page.Settings) } },
                     more = { menu = "more" },
                     create = ::create,
@@ -453,7 +507,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         changeFilter = { filter = it },
         setMenu = {
             if (it == "search") {
-                searching = true
+                startSearch()
                 menu = ""
             } else menu = it
         },
