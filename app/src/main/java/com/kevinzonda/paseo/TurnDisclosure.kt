@@ -89,13 +89,13 @@ internal class TurnExpansion(initial: Set<String> = emptySet()) {
 }
 
 @Composable
-internal fun rememberTurnExpansion(owner: String) = rememberSaveable(
+internal fun rememberTurnExpansion(owner: String, initial: Set<String> = emptySet()) = rememberSaveable(
     owner,
     saver = listSaver<TurnExpansion, String>(
         save = { state -> state.keys.filterNot { it == state.closing } },
         restore = { TurnExpansion(it.toSet()) },
     ),
-) { TurnExpansion() }
+) { TurnExpansion(initial) }
 
 private class TurnAnchor(
     val id: String,

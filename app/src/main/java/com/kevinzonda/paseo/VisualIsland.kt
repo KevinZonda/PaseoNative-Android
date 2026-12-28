@@ -25,13 +25,15 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ChatFilesAction(drawer: SidePanelState, scope: CoroutineScope) {
-    val showingFiles = drawer.target == PanelSide.Files
+    val panels = LocalTabletPanels.current
+    val showingFiles = drawer.target == PanelSide.Files &&
+        (panels == null || panels.selected == TabletPaneKind.Files)
     Action(
         I.ViewSidebar, ui("文件与改动"),
         Modifier.size(48.dp).semantics { selected = showingFiles },
         tint = if (showingFiles) accent else ink,
     ) {
-        scope.launch { if (drawer.target == PanelSide.Files) drawer.close() else drawer.files() }
+        scope.launch { if (showingFiles) drawer.close() else drawer.files() }
     }
 }
 
@@ -125,6 +127,12 @@ fun ChatIsland(
         ) {
             if (!LocalWorkspaceLayout.current.split)
                 Action(I.Menu, ui("切换会话"), Modifier.size(48.dp).background(fill, CircleShape), click = onDrawer)
+            else LocalSessionToggle.current?.let { toggle ->
+                val shown = LocalSessionsShown.current
+                Action(I.ViewSidebar, if (shown) ui("收起会话栏") else ui("展开会话栏"),
+                    Modifier.size(44.dp).graphicsLayer { scaleX = -1f },
+                    tint = if (shown) accent else ink, click = toggle)
+            }
             ChatIslandTitle(
                 title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
                 project = if (a == null) draftProject

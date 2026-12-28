@@ -13,6 +13,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -103,7 +105,7 @@ internal fun RichMarkdown(
         // A nonzero first measurement prevents the LazyColumn from composing the whole history
         // while waiting for its first parse. Don't briefly expose raw markup or destination URLs.
         // Never clamp a saved deep reading position to the small first-pass placeholder.
-        val restorePx = remember(messageId) { m.restoreSpot?.takeIf { it.row == messageId }?.offset ?: 0 }
+        val restorePx = remember(messageId) { m.restoreSpot?.takeIf { it.row == messageId && it.top == null }?.offset ?: 0 }
         val estimatedLines = (1 + text.length / 45).coerceAtMost(12)
         // Compose trims leading on single lines. The distance between baselines would
         // reserve extra space and move every preceding row when the parser catches up.
@@ -132,9 +134,21 @@ internal fun RichMarkdown(
         val baseline = remember(fadeMs) { blocks.size }
         TranscriptSelection(modifier) {
             WithMarkdownGallery(m, blocks, messageId) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val reading = LocalStreamReading.current
+                val starts = if (reading != null) remember(blocks.size) { IntArray(blocks.size) } else null
+                if (starts != null && reading != null) DisposableEffect(reading, messageId, starts) {
+                    onDispose { reading.blocks.remove(messageId) }
+                }
+                Column(Modifier.fillMaxWidth().onPlaced {
+                    if (reading != null && starts != null) reading.blocks[messageId] = starts
+                }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     blocks.forEachIndexed { index, block ->
-                        key(index) { MarkdownBlock(m, block, size, fadeMs, index >= baseline) }
+                        key(index) {
+                            if (starts == null) MarkdownBlock(m, block, size, fadeMs, index >= baseline)
+                            else Box(Modifier.onPlaced { starts[index] = it.positionInParent().y.toInt() }) {
+                                MarkdownBlock(m, block, size, fadeMs, index >= baseline)
+                            }
+                        }
                     }
                 }
             }

@@ -10,7 +10,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, managed: List<Json>) {
+internal fun ChildDirectory(
+    m: PaseoModel, parent: Json, children: List<Json>, managed: List<Json>, pane: Boolean = false,
+) {
     val state = m.subagents
     val client = m.daemon
     val access = TrackAccess(m.info)
@@ -52,7 +54,8 @@ internal fun ChildDirectory(m: PaseoModel, parent: Json, children: List<Json>, m
     if (message.isNotBlank()) Hint(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
     if (children.isEmpty() && managed.isEmpty() && !state.loading) Empty(I.AccountTree, ui("暂无子代理"))
     LazyColumn(
-        Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .62f).dp),
+        if (pane) Modifier.fillMaxSize()
+        else Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .62f).dp),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         items(managed, key = { "managed/${it.id}" }) { child ->

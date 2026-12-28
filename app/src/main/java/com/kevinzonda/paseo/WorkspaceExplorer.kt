@@ -24,7 +24,17 @@ internal data class PanelPosition(val index: Int = 0, val offset: Int = 0)
 
 /** Only UI preferences survive a panel close. Never retain file contents or a diff here. */
 internal class ExplorerPosition {
-    var tab by mutableStateOf(ExplorerTab.Files)
+    // The right pane can temporarily show a task instead of the workspace. Keep only
+    // the path in the bounded workspace history, independent of file bytes and drafts.
+    val tabletPreview = mutableStateOf<String?>(null)
+    private var currentTab by mutableStateOf(ExplorerTab.Files)
+    var tab: ExplorerTab
+        get() = currentTab
+        set(value) {
+            // The chat's changes shortcut explicitly targets the diff, not the last file.
+            if (value == ExplorerTab.Changes) tabletPreview.value = null
+            currentTab = value
+        }
     var expanded by mutableStateOf(emptySet<String>())
     var selected by mutableStateOf(".")
     var hidden by mutableStateOf(false)

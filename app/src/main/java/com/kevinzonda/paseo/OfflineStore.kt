@@ -38,7 +38,14 @@ internal data class Directory(
     val time: Long = System.currentTimeMillis(),
 )
 
-internal data class ReadingSpot(val row: String, val offset: Int)
+// Legacy spots only have a reverse list offset. New ones also record how far the
+// first unobscured line is from the start of its row (or Markdown block).
+internal data class ReadingSpot(
+    val row: String,
+    val offset: Int,
+    val top: Int? = null,
+    val block: Int = -1,
+)
 
 /**
  * One encrypted index per paired host, plus one atomic document per visited conversation. Serial
@@ -189,12 +196,17 @@ internal class OfflineStore(
     fun saveSpot(key: Conversation, spot: ReadingSpot?) {
         val f = file(key, "pos")
         if (spot == null) Files.deleteIfExists(f.toPath())
-        else if (file(key).isFile) save(f, json("row" to spot.row, "offset" to spot.offset))
+        else if (file(key).isFile) save(f, json(
+            "row" to spot.row, "offset" to spot.offset, "top" to spot.top, "block" to spot.block,
+        ))
     }
 
     fun loadSpot(key: Conversation) =
         load(file(key, "pos"))?.let {
-            ReadingSpot(it.getString("row"), it.getInt("offset").coerceAtLeast(0))
+            ReadingSpot(
+                it.getString("row"), it.getInt("offset").coerceAtLeast(0),
+                if (it.isNull("top")) null else it.getInt("top"), it.optInt("block", -1),
+            )
         }
 
     fun clear(host: String) {

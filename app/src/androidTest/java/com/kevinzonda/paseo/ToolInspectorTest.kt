@@ -1,6 +1,9 @@
 package com.kevinzonda.paseo
 
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.itos.coui.theme.CouiTheme
@@ -117,5 +120,48 @@ class ToolInspectorTest {
         file(2).assertIsDisplayed()
         file(1).performClick()
         compose.onNodeWithText("/work/file-1.kt").assertIsDisplayed()
+    }
+
+    @Test fun tabletOpensLiveToolsBesideChatAndCanReselectTheSameGroup() {
+        val panels = TabletPanels()
+        compose.setContent {
+            if (!active) return@setContent
+            CompositionLocalProvider(
+                LocalGlassLevel provides 0,
+                LocalWorkspaceLayout provides WorkspaceLayout(300, 336),
+                LocalTabletPanels provides panels,
+            ) {
+                CouiTheme {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
+                            inspector = rememberToolInspector("chat")
+                            ToolInspectorHost(listOf(StreamRow(entries)), true, null, inspector) {
+                                if (mounted) StreamToolGroup(entries, true, "", null) {}
+                            }
+                        }
+                        Box(Modifier.weight(1f).testTag("tools")) { panels.Content() }
+                    }
+                }
+            }
+        }
+        val inPane = hasAnyAncestor(hasTestTag("tools"))
+        val first = compose.onNode(inPane and hasText("file-1.kt", substring = true) and hasClickAction())
+        val path = compose.onNode(inPane and hasText("/work/file-1.kt"))
+        summary().performClick()
+        title().assertDoesNotExist()
+        first.assertIsDisplayed().performClick()
+        path.assertIsDisplayed()
+        compose.runOnIdle { panels.show(TabletPaneKind.Files) }
+        first.assertDoesNotExist()
+        summary().performClick()
+        path.assertIsDisplayed()
+        first.performClick()
+        compose.runOnIdle {
+            mounted = false
+            entries = entries + read(3)
+        }
+        compose.onNode(inPane and hasText("file-3.kt", substring = true)).assertIsDisplayed()
+        compose.runOnIdle { inspector.dismiss() }
+        first.assertDoesNotExist()
     }
 }

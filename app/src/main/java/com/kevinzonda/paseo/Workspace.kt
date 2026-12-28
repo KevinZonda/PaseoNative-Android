@@ -102,6 +102,7 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                     fontSize = 12.sp,
                 )
             }
+            if (previewPath != null) FilePanelWidthAction()
             if (!file) {
                 Action(I.CreateNewFolder, ui("新建文件夹")) { creating = "directory" }
                 Action(I.NoteAdd, ui("新建文件")) { creating = "file" }

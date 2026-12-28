@@ -242,6 +242,7 @@ internal class NotificationController(private val model: PaseoModel) {
     fun receive(intent: Intent) {
         val route = runCatching { alerts.consume(intent) }.getOrNull() ?: return
         if (!model.notify) return
+        model.tabletLaunch.cancel()
         if (route.host != model.active?.uid) {
             val saved = model.hosts.singleOrNull { it.uid == route.host }
             if (saved != null && !model.sending && !model.uploading && !model.tabs.submitting) {

@@ -9,6 +9,9 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     private var host = ""
     private var legacy = emptyList<String>()
     private var book by mutableStateOf(TabBook())
+    // Capture before reconciliation can replace a deleted conversation with a neighbouring tab.
+    var launchTab: LaunchTab? = null
+        private set
     private var pending: Job? = null
     private var dirty = false
     var creatingTerminal by mutableStateOf(false)
@@ -68,12 +71,14 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
                 runCatching { TabBook.decode(raw) }
                     .onFailure { m.error = ui("无法恢复工作区标签") }
                     .getOrDefault(TabBook())
+        launchTab = book.launchTab()
         legacy = readNavigationTabs(m, uid)
     }
 
     fun detach() {
         flush()
         host = ""
+        launchTab = null
         legacy = emptyList()
         book = TabBook()
         exits.clear()

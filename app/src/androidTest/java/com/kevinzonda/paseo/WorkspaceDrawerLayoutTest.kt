@@ -24,6 +24,30 @@ class WorkspaceDrawerLayoutTest {
         compose.waitForIdle()
     }
 
+    @Test fun fileWidthActionIsSharedByTreeAndPreviewAndYieldsToThePaneToolbar() {
+        val width = mutableStateOf(false)
+        var tablet by mutableStateOf(false)
+        var tabs by mutableStateOf(false)
+        compose.setContent {
+            if (visible) CompositionLocalProvider(
+                LocalExpandPanel provides (if (tablet) width else null),
+                LocalTabletPaneTabs provides tabs,
+                LocalMotion provides false,
+            ) { FilePanelWidthAction() }
+        }
+        val widen = compose.onNodeWithContentDescription(ui("加宽文件栏"))
+        val restore = compose.onNodeWithContentDescription(ui("还原文件栏"))
+        widen.assertDoesNotExist()
+        compose.runOnIdle { tablet = true }
+        widen.assertIsDisplayed().performClick()
+        restore.assertIsDisplayed()
+        compose.runOnIdle { tabs = true }
+        restore.assertDoesNotExist()
+        compose.runOnIdle { tabs = false }
+        restore.assertIsDisplayed().performClick()
+        widen.assertIsDisplayed()
+    }
+
     @Test fun onlyTheExplicitClearButtonEndsPlainSearchEditing() {
         var query by mutableStateOf("")
         val state = ExplorerPosition()

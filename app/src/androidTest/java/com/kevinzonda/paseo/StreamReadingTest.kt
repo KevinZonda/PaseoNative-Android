@@ -145,6 +145,49 @@ class StreamReadingTest {
 
     @Test fun readingInsideTheReply() = readAt(1)
 
+    @Test fun aDeepParagraphSurvivesReopeningAtADifferentWidthAndHeight() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val text = (1..40).joinToString("\n\n") { "## Paragraph $it\n\nA sentence that wraps on a narrow display." }
+        val reading = StreamReading()
+        var reopen by mutableStateOf<ReadingSpot?>(null)
+        var restored by mutableStateOf(false)
+        compose.setContent {
+            if (!mounted) return@setContent
+            val target = reopen
+            key(target) {
+                val state = if (target == null) list else remember { LazyListState() }
+                LazyColumn(
+                    if (target == null) Modifier.size(320.dp, 260.dp) else Modifier.size(225.dp, 390.dp),
+                    state = state, reverseLayout = true,
+                    contentPadding = PaddingValues(top = 24.dp, bottom = 60.dp),
+                ) {
+                    item("reply") {
+                        CompositionLocalProvider(LocalStreamReading provides reading) {
+                            RichMarkdown(model, text, 16f, "reply", streaming = false)
+                        }
+                    }
+                }
+                if (target != null) LaunchedEffect(state) {
+                    reading.restore(state, 0, target, markdown = true)
+                    val after = checkNotNull(reading.capture(state) { true })
+                    assertEquals(target.block, after.block)
+                    assertEquals(target.top, after.top)
+                    restored = true
+                }
+            }
+        }
+        compose.waitUntil(10_000) { reading.blocks.containsKey("reply") }
+        compose.runOnIdle { list.requestScrollToItem(0, height / 2) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val before = checkNotNull(reading.capture(list) { true })
+            assertTrue(before.block > 10)
+            reopen = before
+        }
+        compose.waitUntil(10_000) { restored }
+    }
+
     @Test fun readingALongReplyWithNoOlderMessages() {
         show(loneReply = true)
         append("\n\nLong paragraph".repeat(32))
