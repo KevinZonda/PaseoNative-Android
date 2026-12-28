@@ -10,7 +10,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
 import com.kevinzonda.paseo.*
@@ -122,11 +121,9 @@ internal fun ArchiveWorkspaceDialog(host: String, w: Json, review: ArchiveReview
     Dialog(
         onDismissRequest = close,
         title = if (finalStep) ui("仍要归档？") else ui("归档工作区？"),
-        confirmAction = CouiDialogAction(
-            confirm, { if (next) finalStep = true else submit() },
-            style = CouiButtonStyle.Primary,
-            colors = actionColors().copy(surface = palette.error, content = palette.onError),
-        ),
+        confirmAction = confirmationAction(confirm, dangerous = true) {
+            if (next) finalStep = true else submit()
+        },
         dismissAction = CouiDialogAction(ui("取消"), close),
     ) {
         Column(

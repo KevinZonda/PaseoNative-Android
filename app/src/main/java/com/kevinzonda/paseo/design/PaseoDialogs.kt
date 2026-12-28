@@ -23,6 +23,17 @@ import com.kevinzonda.paseo.navigation.HandleBack
 import com.kevinzonda.paseo.ui
 
 @Composable
+internal fun confirmationAction(label: String, dangerous: Boolean, onClick: () -> Unit): CouiDialogAction {
+    val colors = actionColors()
+    return CouiDialogAction(
+        label,
+        onClick,
+        style = CouiButtonStyle.Primary,
+        colors = if (dangerous) colors.copy(surface = palette.error, content = palette.onError) else colors,
+    )
+}
+
+@Composable
 fun Confirm(
     title: String,
     detail: String,
@@ -44,18 +55,10 @@ fun Confirm(
         onDismissRequest = close,
         title = title,
         message = detail,
-        confirmAction =
-            CouiDialogAction(
-                ok,
-                {
-                    close()
-                    submit()
-                },
-                style = CouiButtonStyle.Primary,
-                colors =
-                    if (dangerous) actionColors().copy(surface = palette.error, content = palette.onError)
-                    else actionColors(),
-            ),
+        confirmAction = confirmationAction(ok, dangerous) {
+            close()
+            submit()
+        },
         dismissAction = CouiDialogAction(ui("取消"), close),
     )
 }
