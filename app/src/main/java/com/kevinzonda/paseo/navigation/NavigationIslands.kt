@@ -61,41 +61,44 @@ internal fun NavigationIsland(
 ) {
     val target = height.coerceAtLeast(48.dp)
     val style = CouiFloatingToolbarDefaults.style(dark = LocalDark.current)
-    // The default toolbar projects over a full bottom inset area. Keep the shadow
-    // local to these edge-aligned controls, especially under a light status bar.
-    val density = LocalDensity.current.density
-    val shadow = style.shadow.copy(
-        elevation = 12f * density,
-        lightY = -200f * density,
-        lightZ = 1100f * density,
-        lightRadius = 620f * density,
-    )
-    val canBlur = level > 0 && LocalView.current.isHardwareAccelerated && !LocalInspectionMode.current
+    val canBlur = canRenderGlass(level)
     val renderer = remember(canBlur) {
         if (canBlur) runCatching { CouiFloatingRenderer.standalone() }.getOrNull() else null
     }
+    val surface = if (renderer == null) {
+        Modifier.shadow(3.dp, style.shape, clip = false)
+            .background(palette.surface, style.shape)
+            .border(.75.dp, palette.outlineVariant, style.shape)
+    } else {
+        // The default toolbar projects over a full bottom inset area. Keep the shadow
+        // local to these edge-aligned controls, especially under a light status bar.
+        val density = LocalDensity.current.density
+        val shadow = remember(style.shadow, density) {
+            style.shadow.copy(
+                elevation = 12f * density,
+                lightY = -200f * density,
+                lightZ = 1100f * density,
+                lightRadius = 620f * density,
+            )
+        }
+        val outline = palette.outline
+        val rim = remember(style.dark, outline) {
+            Brush.verticalGradient(listOf(
+                Color.White.copy(if (style.dark) .18f else .94f),
+                outline.copy(.08f),
+                Color.White.copy(if (style.dark) .11f else .56f),
+            ))
+        }
+        Modifier.couiGlassPanel(
+            backdrop = backdrop, renderer = renderer, dark = style.dark,
+            shape = remember(height) { CouiShape(height / 2, 2f) },
+            material = style.material, shadow = shadow,
+            contourGlowEnabled = level >= 2,
+        ).background(palette.surface.copy(if (level >= 2) .24f else .5f), style.shape)
+            .border(.65.dp, rim, style.shape)
+    }
     Box(Modifier.islandMotion(), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.matchParentSize().padding(vertical = (target - height) / 2)
-                .then(
-                    if (renderer == null)
-                        Modifier.shadow(3.dp, style.shape, clip = false)
-                            .background(palette.surface, style.shape)
-                            .border(.75.dp, palette.outlineVariant, style.shape)
-                    else
-                        Modifier.couiGlassPanel(
-                            backdrop = backdrop, renderer = renderer, dark = style.dark,
-                            shape = CouiShape(height / 2, 2f),
-                            material = style.material, shadow = shadow,
-                            contourGlowEnabled = level >= 2,
-                        ).background(palette.surface.copy(if (level >= 2) .24f else .5f), style.shape)
-                            .border(.65.dp, Brush.verticalGradient(listOf(
-                                Color.White.copy(if (style.dark) .18f else .94f),
-                                palette.outline.copy(.08f),
-                                Color.White.copy(if (style.dark) .11f else .56f),
-                            )), style.shape)
-                )
-        )
+        Box(Modifier.matchParentSize().padding(vertical = (target - height) / 2).then(surface))
         // Keep targets at least 48dp high, independent of the visible capsule.
         Row(Modifier.padding(horizontal = 4.dp).height(target), content = content)
     }

@@ -53,6 +53,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     val split = LocalWorkspaceLayout.current.split
     val compact = split && WindowInsets.isImeVisible
     val dockVisible = !compact && (!searching || split)
+    val dock = remember { MutableTransitionState(dockVisible) }
+    dock.targetState = dockVisible
+    // Keep sampling through exit, including a reversed entrance.
+    val captureDock = dockVisible || dock.currentState || !dock.isIdle
     val dockSize = if (split) 48.dp else 52.dp
     val motion = LocalMotion.current && !split
     val tabletWarning = split && remember(m.reports) {
@@ -118,7 +122,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         val narrow = split && maxWidth < 280.dp
         Column(
             Modifier.fillMaxSize()
-                .couiBackdrop(backdrop)
+                .then(if (captureDock) Modifier.glassBackdrop(backdrop, m.glass) else Modifier)
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
         ) {
@@ -263,7 +267,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
         AnimatedVisibility(
-            visible = dockVisible,
+            visibleState = dock,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = if (motion) fadeIn(tween(170)) + slideInVertically(tween(190)) { it / 3 }
                 else EnterTransition.None,

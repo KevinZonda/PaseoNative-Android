@@ -25,8 +25,17 @@ import com.itos.coui.shape.CouiShape
 // These kit components have built-in glass and springs that cannot be disabled individually.
 @Composable
 internal fun useFloatingControls() =
-    LocalGlassLevel.current > 0 && LocalMotion.current &&
-        !LocalInspectionMode.current && LocalView.current.isHardwareAccelerated
+    LocalMotion.current && canRenderGlass(LocalGlassLevel.current)
+
+@Composable
+internal fun canRenderGlass(level: Int) =
+    level > 0 && !LocalInspectionMode.current && LocalView.current.isHardwareAccelerated
+
+// A COUI backdrop records its whole subtree even without a reader. Only use this
+// gate for sources whose consumers all switch to solid surfaces at the same level.
+@Composable
+internal fun Modifier.glassBackdrop(source: CouiBackdrop, level: Int): Modifier =
+    if (canRenderGlass(level)) couiBackdrop(source) else this
 
 // Collect only the backing surface. Sampling an ancestor that includes the control itself
 // would feed a glass layer back into its own renderer when hosted inside a drawer.
@@ -45,7 +54,7 @@ fun Modifier.glass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
 
 @Composable
 fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modifier =
-    glassSurface(backdrop, CouiShape(radius, cornerWeight = 2.22f), level)
+    glassSurface(backdrop, remember(radius) { CouiShape(radius, cornerWeight = 2.22f) }, level)
 
 @Composable
 internal fun Modifier.glassButton(backdrop: CouiBackdrop, level: Int): Modifier =
@@ -55,8 +64,7 @@ internal fun Modifier.glassButton(backdrop: CouiBackdrop, level: Int): Modifier 
 private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: Int): Modifier {
     val dark = LocalDark.current
     val solid = palette.surface
-    val accelerated = LocalView.current.isHardwareAccelerated
-    val canBlur = level > 0 && backdrop != null && accelerated && !LocalInspectionMode.current
+    val canBlur = backdrop != null && canRenderGlass(level)
     // COUI's renderer owns per-node shader state. Never cache it globally.
     val renderer =
         remember(canBlur) {
@@ -70,8 +78,9 @@ private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: 
 
     val glow = level >= 2
     val density = LocalDensity.current.density
-    val material =
-        CouiGlassPanelDefaults.material(dark, themeTint = solid)
+    val base = CouiGlassPanelDefaults.material(dark, themeTint = solid)
+    val material = remember(base, dark, density, glow) {
+        base
             .copy(
                 blurRadius = ((if (glow) 18f else 25f) * density).coerceIn(16f, 100f),
                 firstColor = if (dark) Color(0x92393939) else Color(0xb2d9dce2),
@@ -80,11 +89,13 @@ private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: 
                 edgeAlpha = if (dark) .59f else .22f,
                 innerGlowAlpha = if (glow) .12f else .05f,
             )
-    val shadow =
+    }
+    val button = shape === CouiButtonDefaults.shape
+    val shadow = remember(dark, density, glow, button) {
         CouiGlassPanelDefaults.shadow(dark, density, glow)
             .copy(
                 elevation = density * when {
-                    shape === CouiButtonDefaults.shape -> 10f
+                    button -> 10f
                     glow -> 14f
                     else -> 21f
                 },
@@ -93,14 +104,17 @@ private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: 
                 lightZ = 1100f * density,
                 lightRadius = 620f * density,
             )
+    }
     val veil = if (glow) .29f else .54f
-    val rim =
+    val outline = palette.outline
+    val rim = remember(dark, outline) {
         Brush.verticalGradient(
             0f to Color.White.copy(alpha = if (dark) .20f else .86f),
-            .42f to palette.outline.copy(alpha = .10f),
-            .79f to palette.outline.copy(alpha = .05f),
+            .42f to outline.copy(alpha = .10f),
+            .79f to outline.copy(alpha = .05f),
             1f to Color.White.copy(alpha = if (dark) .15f else .61f),
         )
+    }
     val surface = if (shape is CouiShape) {
         couiGlassPanel(
             backdrop = backdrop,

@@ -89,9 +89,9 @@ internal fun AttachmentGrid(
                 GalleryCell(item, loader, modifier, selected.indexOf(item.uri) + 1, !working, preview, toggle)
             }
     }
-    val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
+    val window = if (canRenderGlass(glass)) com.itos.coui.menu.rememberCouiWindowBackdrop() else null
     GalleryLayout(content = { footer ->
-        Column(Modifier.fillMaxSize().couiBackdrop(backdrop)) {
+        Column(Modifier.fillMaxSize().glassBackdrop(backdrop, glass)) {
             Box(Modifier.fillMaxWidth().then(modifier)) {
                 // Extend only the header material behind the gallery corners. Keep its bottom
                 // border under the opaque list without moving the controls or their drag area.

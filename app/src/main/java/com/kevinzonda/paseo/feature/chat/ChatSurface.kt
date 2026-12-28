@@ -14,6 +14,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.kevinzonda.paseo.design.LocalDark
+import com.kevinzonda.paseo.design.LocalGlassLevel
+import com.kevinzonda.paseo.design.glassBackdrop
 import com.kevinzonda.paseo.design.palette
 import com.kevinzonda.paseo.navigation.LocalChatWidth
 import com.kevinzonda.paseo.navigation.LocalComposerWidth
@@ -76,7 +78,7 @@ internal fun BoxScope.ChatTranscript(
     val bg = if (LocalDark.current) palette.background else palette.surface
     Box(
         Modifier.fillMaxSize()
-            .couiBackdrop(backdrop)
+            .glassBackdrop(backdrop, LocalGlassLevel.current)
             .background(bg)
             .then(if (singleRow) Modifier.padding(top = viewport.status, bottom = dockDp)
                 .clipToBounds() else Modifier),
@@ -86,29 +88,29 @@ internal fun BoxScope.ChatTranscript(
         // Fade only the clipped leading edge, leaving the last full line legible.
         val fade = ((viewport.usable - dockDp) / 3).coerceIn(0.dp, 12.dp)
         Box(Modifier.fillMaxWidth().padding(top = viewport.status).height(fade)
-            .background(Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f)))))
+            .background(remember(bg) { Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f))) }))
     }
     if (!singleRow) Box(
         Modifier.fillMaxWidth()
             .height(viewport.header + 3.dp)
-            .background(
+            .background(remember(bg) {
                 Brush.verticalGradient(
                     0f to bg,
                     .56f to bg,
                     .77f to bg.copy(alpha = .58f),
                     1f to bg.copy(alpha = 0f),
                 )
-            )
+            })
     )
     if (!singleRow) Box(
         Modifier.align(Alignment.BottomCenter)
             .fillMaxWidth()
             .height(dockDp + 14.dp)
-            .background(
+            .background(remember(bg) {
                 Brush.verticalGradient(
                     listOf(bg.copy(alpha = 0f), bg.copy(alpha = .76f), bg, bg)
                 )
-            )
+            })
     )
 }
 
