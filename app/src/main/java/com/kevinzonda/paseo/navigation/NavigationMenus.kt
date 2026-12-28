@@ -123,6 +123,7 @@ internal fun NavigationMenus(
     close: () -> Unit,
     open: (Json) -> Unit,
     enter: (Json, Page) -> Unit,
+    workspaceActions: (Json) -> Unit,
     guard: (() -> Unit) -> Unit,
 ) {
     val dismiss = { setMenu("") }
@@ -318,14 +319,15 @@ internal fun NavigationMenus(
                                 dismiss()
                                 open(a)
                             }
-                            if (online) {
-                                if (LocalWorkspaceLayout.current.split)
-                                    m.spaces.firstOrNull { it.id == a.str("workspaceId") }?.let { w ->
-                                        Line(I.Add, ui("在此新建会话"), w.title) {
-                                            dismiss()
-                                            enter(w, Page.NewChat)
-                                        }
+                            m.spaces.firstOrNull { it.id == a.str("workspaceId") }?.let { w ->
+                                if (online && LocalWorkspaceLayout.current.split)
+                                    Line(I.Add, ui("在此新建会话"), w.title) {
+                                        dismiss()
+                                        enter(w, Page.NewChat)
                                     }
+                                Line(I.FolderOpen, ui("工作区操作"), w.title) { workspaceActions(w) }
+                            }
+                            if (online) {
                                 Line(I.Edit, ui("重命名会话")) { setMenu("renameAgent") }
                                 EntityDetailsEntry(m, a, agent = true)
                                 Line(I.Archive, ui("归档会话"), color = palette.error) {

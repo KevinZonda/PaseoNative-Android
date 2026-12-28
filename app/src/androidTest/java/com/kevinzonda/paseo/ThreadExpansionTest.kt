@@ -136,10 +136,19 @@ class ThreadExpansionTest {
         compose.onNodeWithContentDescription("Codex").assertIsDisplayed()
         val chat = compose.onNodeWithText("Review changes")
         chat.performTouchInput { longClick() }
-        compose.onNodeWithContentDescription(ui("会话操作")).performClick()
+        compose.onNodeWithContentDescription(ui("会话操作")).assertDoesNotExist()
         compose.onNodeWithContentDescription(ui("在此新建会话")).performClick()
         chat.performClick()
-        compose.runOnIdle { assertEquals(listOf("workspace", "a", "create", "open a"), events) }
+        compose.runOnIdle { assertEquals(listOf("a", "create", "open a"), events) }
+    }
+
+    @Test fun singleChatLongPressKeepsWorkspaceActionsAccessible() {
+        drawer(chats = 1)
+        compose.runOnIdle { model.select(model.pool.getValue(host.uid)) }
+        compose.onNodeWithText("Current").performTouchInput { longClick() }
+        compose.onNodeWithText(ui("打开会话")).assertIsDisplayed()
+        compose.onNodeWithText(ui("工作区操作")).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, closes) }
     }
 
     @Test fun emptyThreadOnlyCreatesDraftOnExplicitNewChat() {

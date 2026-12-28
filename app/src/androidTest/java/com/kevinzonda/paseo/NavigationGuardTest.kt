@@ -134,7 +134,7 @@ class NavigationGuardTest {
         }
     }
 
-    @Test fun sidebarLongPressAndOverflowManageDraftsWithoutSwitching() {
+    @Test fun sidebarLongPressManagesDraftsWithoutSwitching() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val host = uuid()
         val section = NavigationWorkspace(json("id" to "w", "title" to "Workspace"), emptyList())
@@ -170,7 +170,8 @@ class NavigationGuardTest {
                 assertEquals(listOf(saved), model.tabs.group.tabs)
                 assertEquals(saved, model.tabs.draft)
             }
-            compose.onNodeWithContentDescription(ui("草稿操作")).performClick()
+            compose.onNodeWithContentDescription(ui("草稿操作")).assertDoesNotExist()
+            compose.onNodeWithText("My text").performTouchInput { longClick() }
             compose.onNodeWithText(ui("重命名")).performClick()
             compose.onNode(hasSetTextAction()).performTextInput("Notes")
             compose.onNodeWithText(ui("确定")).performClick()
@@ -178,7 +179,7 @@ class NavigationGuardTest {
             compose.onNodeWithText(ui("关闭草稿")).performClick()
             compose.onNodeWithText(ui("取消")).performClick()
             compose.runOnIdle { assertEquals("My text", model.tabs.draft!!.fields().str("prompt")) }
-            compose.onNodeWithContentDescription(ui("草稿操作")).performClick()
+            compose.onNodeWithText("Notes").performTouchInput { longClick() }
             compose.onNodeWithText(ui("关闭草稿")).performClick()
             compose.onNodeWithText(ui("丢弃并关闭")).performClick()
             compose.runOnIdle {
@@ -194,7 +195,8 @@ class NavigationGuardTest {
         }
     }
 
-    @Test fun sidebarActionsShareColumnsAcrossProjectWorkspaceAndTabRows() {
+    @Test fun sidebarLongPressTargetsTheRowAndKeepsAddButtonsAligned() {
+        val events = mutableListOf<String>()
         val section = NavigationWorkspace(
             json("id" to "w", "title" to "Workspace"),
             listOf("a", "b", "closed").map { json("id" to it, "title" to it) },
@@ -204,24 +206,32 @@ class NavigationGuardTest {
         compose.setContent {
             if (mounted.value) LazyColumn(Modifier.width(300.dp)) {
                 item {
-                    NavigationHeading(Modifier.fillParentMaxWidth(), 0, {}, true, {}, {}) {
+                    NavigationHeading(Modifier.fillParentMaxWidth(), 0, {}, true, { events.add("project") }, {},
+                        toggle = { events.add("fold") }) {
                         Text("Project", Modifier.weight(1f))
                     }
                 }
                 workspaceRows(
                     section, summary, grouped = true, expanded = true, selected = true, online = false,
-                    closing = null, toggle = {}, switch = {}, draftActions = {}, open = {}, more = {}, create = {},
+                    closing = null, toggle = { events.add("toggle") }, switch = { events.add("switch") },
+                    draftActions = {}, open = { events.add("open") }, more = { events.add(it?.id ?: "workspace") },
+                    create = {},
                 )
             }
         }
         fun centers(label: String) = compose.onAllNodesWithContentDescription(ui(label))
             .fetchSemanticsNodes().map { it.boundsInRoot.center.x }
-        val trailing = centers("在此新建会话") + centers("会话操作")
-        val preceding = centers("工作区操作")
-        assertEquals(5, trailing.size)
-        assertEquals(2, preceding.size)
-        for (column in listOf(trailing, preceding)) {
-            column.forEach { assertEquals(column.first(), it, 1f) }
+        val add = centers("在此新建会话")
+        assertEquals(2, add.size)
+        assertEquals(add.first(), add.last(), 1f)
+        assertTrue(centers("会话操作").isEmpty())
+        assertTrue(centers("工作区操作").isEmpty())
+        for (label in listOf("Project", "Workspace", "a", "b", "closed")) {
+            compose.onNodeWithText(label).performTouchInput { longClick() }
+        }
+        compose.onNodeWithText("Project").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("project", "workspace", "a", "b", "closed", "fold"), events)
         }
     }
 

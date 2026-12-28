@@ -136,6 +136,7 @@ internal fun LazyListScope.workspaceRows(
         val workspaceTitle = namedWorkspace || showingChildren || summary.empty
         val action = if (showingChildren) ui("收起") else ui("展开")
         val draft = current?.takeIf { !workspaceTitle && it.kind == TabKind.Draft }
+        val session = agent?.takeUnless { workspaceTitle }
         val label = when {
             namedWorkspace -> if (split && grouped) workspaceIdentity(workspace) else workspace.title
             showingChildren || summary.empty -> if (multi) ui("工作区标签") else ui("会话")
@@ -150,8 +151,12 @@ internal fun LazyListScope.workspaceRows(
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
                     onClickLabel = if (single != null) ui("打开会话") else action,
-                    onLongClickLabel = if (draft != null) ui("草稿操作") else ui("工作区操作"),
-                    onLongClick = { if (draft != null) draftActions(draft) else more(null) },
+                    onLongClickLabel = when {
+                        draft != null -> ui("草稿操作")
+                        session != null -> ui("会话操作")
+                        else -> ui("工作区操作")
+                    },
+                    onLongClick = { if (draft != null) draftActions(draft) else more(session) },
                     onClick = {
                         when {
                             single == null -> toggle()
@@ -217,17 +222,11 @@ internal fun LazyListScope.workspaceRows(
                 )
                 Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
             }
-            if (draft != null) {
-                Action(I.MoreVert, ui("草稿操作"), Modifier.size(NavigationActionWidth), muted) { draftActions(draft) }
-            } else if (!multi && !showingChildren && agent != null) {
-                Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted) { more(agent) }
-            } else if (grouped) {
-                Action(I.MoreVert, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted) { more(null) }
-            } else Spacer(Modifier.width(8.dp))
             // On narrow panes a single chat has room for Add in place of the chevron.
             // Offline the workspace menu leads to connection settings, so keep the direct action.
             if (grouped && (single != null || !narrow || !online))
                 Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
+            else Spacer(Modifier.width(8.dp))
         }
     }
     if (!showingChildren) return
@@ -264,8 +263,16 @@ internal fun LazyListScope.workspaceRows(
             }.padding(start = TabIndent).clip(CouiShape(10.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
-                    onLongClickLabel = if (tab.kind == TabKind.Draft) ui("草稿操作") else null,
-                    onLongClick = if (tab.kind == TabKind.Draft) ({ draftActions(tab) }) else null,
+                    onLongClickLabel = when {
+                        tab.kind == TabKind.Draft -> ui("草稿操作")
+                        agent != null -> ui("会话操作")
+                        else -> null
+                    },
+                    onLongClick = when {
+                        tab.kind == TabKind.Draft -> ({ draftActions(tab) })
+                        agent != null -> ({ more(agent) })
+                        else -> null
+                    },
                     onClick = { switch(tab) },
                 ).semantics { this.selected = active }
                 .heightIn(min = 44.dp),
@@ -278,10 +285,6 @@ internal fun LazyListScope.workspaceRows(
             Text(tabTitle(tab, agent, group), Modifier.weight(1f).padding(end = 9.dp),
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (active) accent else ink, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
-            if (tab.kind == TabKind.Draft)
-                Action(I.MoreVert, ui("草稿操作"), Modifier.size(NavigationActionWidth, 44.dp), muted) { draftActions(tab) }
-            else if (agent != null)
-                Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth, 44.dp), muted) { more(agent) }
         }
     }
     if (summary.history.isNotEmpty()) {

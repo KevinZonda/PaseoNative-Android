@@ -140,6 +140,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 m.open(a)
             }
     }
+    fun workspaceActions(work: Json) {
+        target = work
+        menu = if (online) "workspace" else "connection"
+    }
     fun enterWorkspace(work: Json, to: Page) {
         val change = drawer && m.workspaceId != work.id
         val action = {
@@ -313,10 +317,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             tabs = 0,
                             resume = {},
                             actions = single && project.first.id.isNotEmpty(),
-                            more = {
-                                target = project.first
-                                menu = if (online) "workspace" else "connection"
-                            },
+                            more = { workspaceActions(project.first) },
+                            toggle = if (canFold) ({ toggle(project.key) }) else null,
                             create = { enterWorkspace(project.first, Page.NewChat) },
                         ) {
                             val angle by
@@ -327,7 +329,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 )
                             Row(
                                 Modifier.weight(1f)
-                                    .clickable(enabled = canFold) { toggle(project.key) }
                                     .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -418,10 +419,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                             }
                                         },
                                         actions = project.workspaces.size > 1,
-                                        more = {
-                                            target = w
-                                            menu = if (online) "workspace" else "connection"
-                                        },
+                                        more = { workspaceActions(w) },
                                         create = { enterWorkspace(w, Page.NewChat) },
                                     ) {
                                         Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
@@ -517,6 +515,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         close = ::end,
         open = ::open,
         enter = ::enterWorkspace,
+        workspaceActions = ::workspaceActions,
         guard = guard,
     )
 }
@@ -530,28 +529,38 @@ internal fun NavigationHeading(
     more: () -> Unit,
     create: () -> Unit,
     narrow: Boolean = false,
+    toggle: (() -> Unit)? = null,
     title: @Composable RowScope.() -> Unit,
 ) {
+    val heading = when {
+        actions -> Modifier.combinedClickable(
+            onClick = toggle ?: more,
+            onLongClickLabel = ui("工作区操作"),
+            onLongClick = more,
+        )
+        toggle != null -> Modifier.clickable(onClick = toggle)
+        else -> Modifier
+    }
     val controls: @Composable RowScope.() -> Unit = {
         if (tabs > 0) TabCount(tabs, ui("恢复工作区标签"), resume)
         if (actions) {
-            Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted, more)
             Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        val buttons = (if (actions) NavigationActionWidth * 2 else 0.dp) + (if (tabs > 0) 40.dp else 0.dp)
+        val buttons = (if (actions) NavigationActionWidth else 0.dp) + (if (tabs > 0) 40.dp else 0.dp)
         // Allow space for the logo, disclosure and at least five title characters.
         val minTitle = 64.dp + with(LocalDensity.current) { 15.sp.toDp() * 5 }
         val compactHeading = narrow && tabs == 0 && LocalDensity.current.fontScale <= 1.35f
         if (!compactHeading && buttons > 0.dp && maxWidth - buttons < minTitle) {
             Column {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = title)
+                Row(Modifier.fillMaxWidth().then(heading), verticalAlignment = Alignment.CenterVertically, content = title)
                 Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically, content = controls)
             }
         } else {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                title()
+                Row(Modifier.weight(1f).then(heading).heightIn(min = 44.dp),
+                    verticalAlignment = Alignment.CenterVertically, content = title)
                 controls()
             }
         }
@@ -576,7 +585,11 @@ internal fun LazyItemScope.NavigationSession(
         Modifier.navigationRow(this, closing).fillMaxWidth()
             .clip(com.itos.coui.shape.CouiShape(10.dp))
             .background(if (selected) ink.copy(.075f) else Color.Transparent)
-            .clickable(onClick = open)
+            .combinedClickable(
+                onClick = open,
+                onLongClickLabel = if (more != null) ui("会话操作") else null,
+                onLongClick = more,
+            )
             .semantics {
                 stateDescription = label
                 this.selected = selected
@@ -610,7 +623,6 @@ internal fun LazyItemScope.NavigationSession(
                         else -> muted
                     },
             )
-        if (more != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted, more)
-        else Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(14.dp))
     }
 }
