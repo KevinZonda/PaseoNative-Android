@@ -4,18 +4,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun GithubProjectSheet(
     m: PaseoModel,
     client: Daemon,
-    registering: MutableState<Boolean>,
+    tabId: String,
     back: () -> Unit,
     close: () -> Unit,
-    clone: suspend (CloneSource, HostDirectory) -> Unit,
+    use: (Json) -> Unit,
 ) {
+    val owner = m.activeSession ?: return
     val preference = "clone-parent/" + client.host.uid
     var parent by remember {
         val saved = runCatching { m.storage.load(preference) }.getOrDefault("")
@@ -26,9 +26,19 @@ internal fun GithubProjectSheet(
     var query by remember { mutableStateOf("") }
     var selection by remember { mutableStateOf<CloneSource?>(null) }
     var browse by remember { mutableStateOf(false) }
-    var problem by remember(selection, parent) { mutableStateOf("") }
+    // Only the initiating sheet can automatically use the result. Reopening requires a new tap.
+    var initiated by remember { mutableStateOf<HostWrite<Json>?>(null) }
+    val clone = owner.projectClone
+    val project = clone?.value
+    fun current() = owner === m.activeSession && owner.daemon === client && owner.info.canCloneGithubProject() &&
+        m.tabs.draft?.id == tabId && m.page == Page.NewChat && !m.tabs.submitting
+    fun select(project: Json) {
+        if (!current() || clone !== owner.projectClone) return
+        owner.projectClone = null
+        use(project)
+    }
     val source = selection
-    val busy by registering
+    val busy = clone?.pending == true
     val inset = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
     if (browse) {
         HostDirectoryPicker(
@@ -42,11 +52,27 @@ internal fun GithubProjectSheet(
         return
     }
     val previous = {
-        if (!busy) {
-            if (source == null) back() else selection = null
-        }
+        if (busy || source == null) back() else selection = null
     }
     PaseoSheet(close, ui("克隆仓库"), scrollable = true, back = sheetAction(I.ArrowBack, ui("返回"), previous)) {
+        if (clone != null) {
+            Line(I.CloudDownload, clone.target, clone.status, unlimitedSubtitle = true)
+            if (busy) {
+                BusyLine(Modifier.fillMaxWidth())
+                Hint(ui("关闭面板后仍会继续克隆。完成后可在此选择项目。"), inset)
+                return@PaseoSheet
+            }
+            if (project != null) {
+                LaunchedEffect(project) {
+                    if (clone === initiated) select(project)
+                }
+                Cta(ui("使用此仓库"), modifier = inset) { select(project) }
+                LinkButton(onClick = { if (owner.projectClone === clone) owner.projectClone = null }) {
+                    Text(ui("克隆仓库"))
+                }
+                return@PaseoSheet
+            }
+        }
         if (source == null) {
             val search = m.info.canSearchGithubProjects()
             SearchField(query, if (search) ui("搜索 GitHub 或粘贴仓库地址") else ui("输入 owner/repo 或仓库地址")) {
@@ -72,32 +98,26 @@ internal fun GithubProjectSheet(
             } else if (manual == null) Hint(ui("可输入 owner/repo 或不含密码的 HTTPS、SSH 仓库地址。"), inset)
         } else {
             Line(I.CloudDownload, source.repo, client.host.name)
-            if (source.protocol != null && !busy) {
+            if (source.protocol != null) {
                 SelectRow(ui("克隆协议"), listOf("HTTPS", "SSH"), if (source.protocol == "ssh") 1 else 0) {
                     selection = source.copy(protocol = if (it == 0) "https" else "ssh")
                 }
             }
-            Line(I.FolderOpen, ui("父目录"), parent.path, click = if (busy) null else ({ browse = true }))
+            Line(I.FolderOpen, ui("父目录"), parent.path) { browse = true }
             Hint(ui("将克隆到 {0}", parent.child(source.folder).path), inset)
-            if (busy) BusyLine(Modifier.fillMaxWidth())
-            else {
-                if (problem.isNotBlank()) Hint(problem, inset)
-                Cta(ui("克隆并使用"), modifier = inset) {
-                    if (!registering.value) {
-                        registering.value = true
-                        problem = ""
-                        val destination = parent
-                        m.act {
-                            try {
-                                clone(source, destination)
-                                runCatching { m.storage.save(preference, destination.path) }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                problem = e.message.orEmpty().ifBlank { ui("克隆失败") }
-                            } finally {
-                                registering.value = false
-                            }
+            Cta(ui("克隆并使用"), modifier = inset) {
+                if (!current() || owner.projectClone?.pending == true) return@Cta
+                val destination = parent
+                val operation = HostWrite<Json>(destination.child(source.folder).path)
+                initiated = operation
+                owner.projectClone = operation
+                m.hostAction(owner) { socket ->
+                    operation.submit(
+                        ui("克隆结果未确认，请先检查目标目录。"), ui("克隆失败"),
+                        disconnected = { owner.daemon !== socket || socket.closed.isCompleted },
+                    ) {
+                        socket.cloneGithubProject(source, destination).also {
+                            runCatching { m.storage.save(preference, destination.path) }
                         }
                     }
                 }

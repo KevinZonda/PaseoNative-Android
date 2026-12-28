@@ -143,4 +143,58 @@ class GitReviewTest {
         a.put("oldPath", false)
         refused()
     }
+
+    @Test fun opaqueDiscardRequiresFreshRevisionEvenForIdenticalDiffMetadata() {
+        val file = json("path" to "cover.png", "status" to "binary", "isNew" to true, "hunks" to JSONArray())
+        val snapshot = json("files" to JSONArray().put(file))
+        fun versions(id: String) = mapOf("cover.png" to discardVersion("cover.png",
+            json("path" to "cover.png", "status" to "ready", "revision" to id)))
+        val expected = versions("old")
+        assertTrue(runCatching { verifiedDiscard(writable, scope, file, snapshot) }.isFailure)
+        assertTrue(runCatching { verifiedDiscard(writable, scope, file, snapshot, expected, versions("new")) }.isFailure)
+        assertTrue(runCatching { versions("") }.isFailure)
+        assertEquals(listOf("cover.png"),
+            verifiedDiscard(writable, scope, file, snapshot, expected, expected).values("paths"))
+        snapshot.put("truncated", true)
+        assertTrue(runCatching { verifiedDiscard(writable, scope, file, snapshot, expected, expected) }.isFailure)
+    }
+
+    @Test fun preflightRejectsChangedContextAndRetainsAllComments() {
+        val draft = ReviewDraft()
+        val target = reviewHunks(a).first()[3]
+        val files = listOf(a, b)
+        draft.save(target, "first", files)
+        draft.save(reviewHunks(b).single()[4], "second", files)
+        val displayed = reviewContexts(files, draft.comments)
+        val sent = draft.comments.values.toList()
+        val snapshot = json("files" to JSONArray(files))
+        assertEquals(2, snapshot.verifiedContexts(sent, displayed)?.size)
+        a.rows("hunks").first().rows("lines")[1].put("content", "changed nearby")
+        assertEquals(target, reviewHunks(a).first()[3])
+        assertNull(snapshot.verifiedContexts(sent, displayed))
+        assertFalse(target in reviewContexts(files, draft.comments))
+        assertEquals(2, draft.comments.size)
+        draft.save(target, "confirmed again", files)
+        assertTrue(target in reviewContexts(files, draft.comments))
+    }
+
+    @Test fun gitTextSurvivesReconnectButNeverCrossesBranchesOrHosts() {
+        val history = ExplorerHistory()
+        val owner = scope.owner
+        val draft = history.gitDraft(owner, "main")
+        draft.commit.message = "commit"
+        draft.pr.title = "title"
+        draft.pr.body = "body"
+        draft.pr.base = "base"
+        history.clearSnapshots(owner.host)
+        assertEquals("commit", history.gitDraft(owner, "main").commit.message)
+        assertEquals("body", history.gitDraft(owner, "main").pr.body)
+        assertEquals("", history.gitDraft(owner, "feature").pr.title)
+        assertEquals("", history.gitDraft(owner.copy(host = "other"), "main").commit.message)
+        draft.pr.clear()
+        assertEquals("", draft.pr.base)
+        assertEquals("commit", draft.commit.message)
+        history.forget(owner.host)
+        assertNotSame(draft, history.gitDraft(owner, "main"))
+    }
 }

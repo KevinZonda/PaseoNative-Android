@@ -1,6 +1,15 @@
 package com.kevinzonda.paseo
 
+import java.math.BigDecimal
 import java.util.TimeZone
+
+internal fun ScheduleForm.cadenceLabel(): String {
+    if (cron) return "$timing ($timezone)"
+    val value = timing.toLongOrNull()?.takeIf { it > 0 } ?: return "—"
+    if (!milliseconds) return ui("每 {0} 分钟", value)
+    val seconds = BigDecimal.valueOf(value, 3).stripTrailingZeros().toPlainString()
+    return ui("每 {0} 秒", seconds)
+}
 
 internal fun Json.schedulePermission(vararg choices: String) =
     !has("permissions") || values("permissions").any { it in choices }

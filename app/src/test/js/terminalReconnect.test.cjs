@@ -36,6 +36,20 @@ function harness(t) {
   return { terminal, window, frame, begin, flush, line, sent, commits, sizes, fit };
 }
 
+test("local command mode blocks direct typing without interrupting replay", async t => {
+  const { terminal, window, frame, flush, line, sent, commits } = harness(t);
+  window.setInputEpoch("one");
+  frame("screen", 5, "snapshot");
+  window.setInputEpoch("one", false);
+  await flush();
+  assert.deepEqual(commits, [["snapshot", true]]);
+  assert.equal(line(), "screen");
+  terminal.input("\x1b[A");
+  window.setInputEpoch("one", true);
+  terminal.input("b");
+  assert.deepEqual(sent, [["one", "b"]]);
+});
+
 test("offline input is dropped and a reconnect snapshot replaces queued output", async t => {
   const { terminal, window, frame, flush, line, sent } = harness(t);
   window.setInputEpoch("one");

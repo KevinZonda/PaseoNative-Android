@@ -33,6 +33,7 @@ internal fun DictationButton(
     current: () -> Boolean,
     change: (TextFieldValue) -> Unit,
     agentId: String,
+    showLauncher: Boolean,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -83,7 +84,8 @@ internal fun DictationButton(
             permission.launch(RECORD_AUDIO)
         }
     }
-    Action(I.GraphicEq, if (voice) ui("语音") else ui("语音输入"), Modifier.size(size)) {
+    // Hiding just the launcher leaves an active recording intact across IME resizes.
+    if (showLauncher) Action(I.GraphicEq, if (voice) ui("语音") else ui("语音输入"), Modifier.size(size)) {
         if (voice) choosing = true else request(false)
     }
     if (choosing) Sheet(ui("语音"), { choosing = false }) {

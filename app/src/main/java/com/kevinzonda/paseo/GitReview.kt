@@ -57,7 +57,7 @@ internal fun reviewHunks(file: Json): List<List<ReviewLine>> {
 }
 
 // Instance identity distinguishes a new edit from an in-flight submission with the same text.
-internal class ReviewComment(val line: ReviewLine, val body: String)
+internal class ReviewComment(val line: ReviewLine, val body: String, val context: String? = null)
 
 internal fun reviewMessage(count: Int): String =
     if (count == 1) ui("请处理附件中的 1 条代码审阅意见。")
@@ -67,9 +67,11 @@ internal class ReviewDraft {
     var comments by mutableStateOf(emptyMap<ReviewLine, ReviewComment>())
         private set
 
-    fun save(line: ReviewLine, body: String) {
+    fun save(line: ReviewLine, body: String, files: List<Json>? = null) {
         if (line.number == null || line.path.isBlank() || body.isBlank()) return
-        comments += line to ReviewComment(line, body.trim())
+        val comment = ReviewComment(line, body.trim())
+        val context = files?.let { reviewContexts(it, mapOf(line to comment))[line]?.toString() }
+        comments += line to ReviewComment(line, comment.body, context ?: comments[line]?.context)
     }
 
     fun remove(sent: Collection<ReviewComment>) {
@@ -88,13 +90,30 @@ internal fun reviewContexts(files: List<Json>, comments: Map<ReviewLine, ReviewC
                 hunk.forEachIndexed { index, line ->
                     if (line !in comments) return@forEachIndexed
                     val around = hunk.subList(maxOf(index - 3, 0), minOf(index + 4, hunk.size))
-                    put(line, json(
+                    val context = json(
                         "hunkHeader" to header,
                         "targetLine" to line.context(),
                         "lines" to JSONArray(around.filter { it.number != null }.map { it.context() }),
-                    ))
+                    )
+                    val anchor = comments.getValue(line).context
+                    if (anchor == null || anchor == context.toString()) put(line, context)
                 }
             }
+        }
+    }
+}
+
+// Re-read immediately before submission. A stale target must never reduce the count
+// already confirmed by the user or attach a comment to a different surrounding block.
+internal fun Json.verifiedContexts(
+    sent: List<ReviewComment>, displayed: Map<ReviewLine, Json>,
+): Map<ReviewLine, Json>? {
+    val files = commitFiles() ?: return null
+    val latest = reviewContexts(files, sent.associateBy { it.line })
+    return latest.takeIf {
+        sent.all { comment ->
+            val line = comment.line
+            line in latest && latest.getValue(line).toString() == displayed[line]?.toString()
         }
     }
 }
@@ -142,16 +161,53 @@ internal fun discardPaths(info: Json, mode: String, file: Json): List<String>? {
     }
 }
 
+// Binary, oversized and legacy no-hunk entries can represent different bytes with identical
+// diff JSON. Capture a lightweight host revision for each path before showing confirmation.
+internal fun Json.needsDiscardRevision() =
+    str("status", "ok") != "ok" || rows("hunks").isEmpty()
+
+internal data class DiscardVersion(val revision: String?)
+
+internal fun discardVersion(path: String, version: Json): DiscardVersion {
+    if (version.str("path") == path) {
+        when (version.str("status")) {
+            "missing" -> return DiscardVersion(null)
+            "ready" -> version.str("revision").takeIf { it.isNotBlank() }?.let { return DiscardVersion(it) }
+        }
+    }
+    error(ui("无法核对文件版本，请在主机上检查后再放弃改动"))
+}
+
+internal suspend fun Daemon.discardVersions(cwd: String, paths: List<String>): Map<String, DiscardVersion> =
+    paths.associateWith { path ->
+        // A one-shot subscription supplies metadata without reading an entire large file.
+        withContext(NonCancellable) {
+            val reply = rpc("fs.file.subscribe.request", json("cwd" to cwd, "path" to path), timeout = 8000)
+            try {
+                discardVersion(path, reply.obj("initial"))
+            } finally {
+                release(reply.str("subscriptionId"))
+            }
+        }
+    }
+
 internal fun verifiedDiscard(
     info: Json,
     key: ReviewKey,
     file: Json,
     snapshot: Json,
+    expected: Map<String, DiscardVersion> = emptyMap(),
+    actual: Map<String, DiscardVersion> = emptyMap(),
 ): Json {
     val paths = checkNotNull(discardPaths(info, key.mode, file)) { ui("当前主机不允许放弃改动") }
-    val files = snapshot.rows("files")
+    val files = checkNotNull(snapshot.commitFiles()) { ui("改动已变化，请刷新后重新确认") }
     val current = files.singleOrNull { it.str("path") == paths.first() }
-    check(snapshot.problem() == null && !snapshot.optBoolean("diffTooLarge") && current != null &&
+    if (file.needsDiscardRevision()) {
+        check(expected.keys == paths.toSet() && expected == actual &&
+            (expected.getValue(paths.first()).revision == null) == file.optBoolean("isDeleted")
+        ) { ui("改动已变化，请刷新后重新确认") }
+    }
+    check(current != null &&
         current.toString() == file.toString() &&
         files.none { other ->
             other !== current && paths.any { path ->

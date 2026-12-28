@@ -79,14 +79,8 @@ internal fun WorkspacePlacementSheet(
     val formInset = Modifier.padding(horizontal = 16.dp)
     when (picker) {
         "clone" -> if (client != null && m.info.canCloneGithubProject()) key(client, tab.id) {
-            var active by remember { mutableStateOf(true) }
-            DisposableEffect(Unit) { onDispose { active = false } }
-            GithubProjectSheet(m, client, registering, back = pages::back, close = close) { source, parent ->
-                fun current() = active && m.daemon === client && m.info.canCloneGithubProject() &&
-                    m.tabs.draft?.id == tab.id && m.page == Page.NewChat && !m.tabs.submitting
-                check(current()) { ui("当前主机或工作区已变更") }
-                val project = client.cloneGithubProject(source, parent)
-                if (current()) move(target = project)
+            GithubProjectSheet(m, client, tab.id, back = pages::back, close = close) { project ->
+                move(target = project)
             }
         } else LaunchedEffect(Unit) { close() }
         "browse", "create" -> if (client != null && canBrowse) key(client) {
@@ -177,8 +171,12 @@ internal fun WorkspacePlacementSheet(
                                 pages.open("browse")
                             }
                             if (canCreate) Line(I.CreateNewFolder, ui("新建文件夹")) { pages.open("create") }
-                            if (m.info.canCloneGithubProject())
-                                Line(I.CloudDownload, ui("克隆仓库"), client.host.name) { pages.open("clone") }
+                            if (m.info.canCloneGithubProject()) {
+                                val clone = m.activeSession?.projectClone
+                                Line(I.CloudDownload, ui("克隆仓库"), clone?.status ?: client.host.name) {
+                                    pages.open("clone")
+                                }
+                            }
                             if (Placement.Managed in p.choices)
                                 Line(I.Add, ui("无项目"), ui("由主机分配独立目录")) {
                                     move(target = json("mode" to Placement.Managed.name))

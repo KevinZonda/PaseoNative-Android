@@ -27,8 +27,7 @@ private fun scheduleStatus(status: String) = when (status) {
 }
 
 private fun ScheduleForm.description() = buildString {
-    if (cron) append("$timing ($timezone)")
-    else append(ui("每 {0} ", timing) + if (milliseconds) ui("毫秒") else ui("分钟"))
+    append(cadenceLabel())
     if (limit.isNotBlank()) append(ui("，最多 {0} 次", limit))
 }
 

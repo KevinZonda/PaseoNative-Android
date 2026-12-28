@@ -49,6 +49,8 @@ internal fun WorkspaceLayout.fileWidth(width: Int, expanded: Boolean): Int = whe
 }
 
 internal val LocalWorkspaceLayout = compositionLocalOf { WorkspaceLayout() }
+// A dialog owns a separate window and cannot inherit the pane's layout modifiers.
+internal val LocalWorkspaceInsets = compositionLocalOf { WindowInsets(0, 0, 0, 0) }
 internal val LocalSessionFilter = staticCompositionLocalOf<MutableState<NavigationFilter>> {
     error("Missing session filter")
 }
@@ -118,7 +120,11 @@ internal fun WorkspaceWindow(m: PaseoModel, content: @Composable BoxScope.() -> 
         // Consume the excluded space so child IME and navigation padding apply only
         // where they actually overlap the selected pane.
         val padding = WindowInsets(region.left, region.top, width - region.right, height - region.bottom)
-        CompositionLocalProvider(LocalWorkspaceLayout provides layout, LocalSessionFilter provides filter) {
+        CompositionLocalProvider(
+            LocalWorkspaceLayout provides layout,
+            LocalWorkspaceInsets provides padding,
+            LocalSessionFilter provides filter,
+        ) {
             Box(
                 Modifier.fillMaxSize().windowInsetsPadding(padding)
                     .then(if (separated) Modifier.clipToBounds() else Modifier),

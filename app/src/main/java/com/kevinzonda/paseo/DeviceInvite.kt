@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.os.PersistableBundle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,9 +15,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -92,12 +97,30 @@ internal fun ShareDeviceInvite(invite: DeviceInvite, close: () -> Unit) {
         }
     }
     var message by remember(invite) { mutableStateOf("") }
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
-        BoxWithConstraints(Modifier.safeDrawingPadding().padding(12.dp)) {
+    Dialog(
+        close,
+        DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn,
+        ),
+    ) {
+        var panel by remember { mutableStateOf<Rect?>(null) }
+        BoxWithConstraints(
+            Modifier.fillMaxSize()
+                .pointerInput(close) {
+                    detectTapGestures { point -> if (panel?.contains(point) == false) close() }
+                }
+                .windowInsetsPadding(LocalWorkspaceInsets.current)
+                .safeDrawingPadding()
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             val wide = maxWidth >= 560.dp && maxHeight < 600.dp && qr?.isFailure != true
             val edge = (maxHeight - 90.dp).coerceIn(120.dp, 288.dp)
             Column(
-                Modifier.widthIn(max = if (wide) 680.dp else 420.dp),
+                Modifier.widthIn(max = if (wide) 680.dp else 420.dp)
+                    .onGloballyPositioned { panel = it.boundsInRoot() },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

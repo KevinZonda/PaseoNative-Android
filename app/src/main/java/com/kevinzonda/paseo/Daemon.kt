@@ -299,7 +299,11 @@ class Daemon(
                     val result = p.getJSONObject("result")
                     when (result.str("status")) {
                         "written" -> Unit
-                        "conflict" -> throw IOException(ui("主机文件已更改。请复制本地修改后重新打开文件。"))
+                        "conflict" -> throw IOException(
+                            if (fields.optString("content").length > BLOCK_CLIP_LIMIT)
+                                ui("主机文件已更改。请将本地修改另存为副本后重新打开文件。")
+                            else ui("主机文件已更改。请复制本地修改后重新打开文件。")
+                        )
                         else -> throw IOException(result.str("error", ui("写入未成功")))
                     }
                 }

@@ -98,7 +98,9 @@ class TranscriptTest {
             ), "turn", index.toLong())
         }
         val motion = mutableStateOf(true)
+        val mounted = mutableStateOf(true)
         compose.setContent {
+            if (!mounted.value) return@setContent
             val list = rememberLazyListState()
             val pin = rememberTranscriptPin(list) {}
             CompositionLocalProvider(LocalMotion provides motion.value) {
@@ -142,5 +144,8 @@ class TranscriptTest {
         compose.runOnIdle { motion.value = false }
         group.performClick()
         assertEquals(open, after(48), .5f)
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle { mounted.value = false }
+        compose.waitForIdle()
     }
 }

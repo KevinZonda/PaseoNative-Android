@@ -297,7 +297,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private fun purge(uid: String) {
         recentChats.forget(uid)
-        explorer.forget(uid)
+        explorer.clearSnapshots(uid)
         rich.cache.invalidate()
         rich.missingImages.clear(uid)
         if (rich.link?.uid == uid) rich.link = null
@@ -312,7 +312,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     fun clearCache() {
         val uid = active?.uid ?: return
-        forgetNavigationHost(this, uid)
+        // Offline history is disposable. Workspace tabs include unsent drafts.
+        tabs.flush()
         subagents.clear()
         val owner = selected ?: return
         owner.cacheGeneration++
@@ -570,6 +571,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         filesByChat.keys.removeAll { it.first == host.uid }
         queueDrafts.keys.removeAll { it.host == host.uid }
         forgetNavigationHost(this@PaseoModel, host.uid)
+        explorer.forget(host.uid)
         hosts = hosts.filterNot { it.uid == host.uid }
         storage.store(hosts)
         purge(host.uid)
@@ -595,19 +597,20 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun connect(initial: Host, explicit: Boolean = false) {
-        if (!canSwitch()) return
+    internal fun connect(initial: Host, explicit: Boolean = false): HostSession.PendingRoute? {
+        if (!canSwitch()) return null
         val firstPairing = explicit && active == null && hosts.isEmpty() && page == Page.Hosts
         val current = pool[initial.uid]
         if (explicit && current != null && current.host != initial && current.daemon != null) {
-            error = ui("正在连接")
-            start(initial, explicit = true, testingFor = current)
-            return
+            error = ui("正在连接") + " " + initial.endpoint.description
+            return current.PendingRoute(start(initial, explicit = true, testingFor = current))
         }
         if (current != null && current.host != initial && current === selected) detach()
         val owner = start(initial, explicit = explicit)
         if (owner === selected) home() else select(owner)
         if (firstPairing) tabletLaunch.firstPairing()
+        if (explicit && owner.daemon == null) error = ui("正在连接") + " " + initial.endpoint.description
+        return null
     }
 
     fun retry() {
@@ -619,7 +622,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         host: Host, force: Boolean = false, explicit: Boolean = false, testingFor: HostSession? = null,
     ): HostSession {
         val old = pool[host.uid]
-        if (old?.host == host && !force && old.loop?.isActive == true) return old
+        if (!force && old != null && old.canReuseLoop(host, explicit)) return old
         val owner = testingFor?.testRoute(host) ?: run {
             if (old?.pendingDirectory != null) saveDirectory(old)
             old?.stop()
@@ -1273,7 +1276,16 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val approving = mutableSetOf<AlertRoute>()
+    internal fun archiveWarning(ids: Set<String>) = archiveWarning(active?.uid.orEmpty(), ids, queueDrafts)
+
+    internal fun withdrawingFrom(ids: Set<String>) = queueDrafts.any { (key, draft) ->
+        key.host == active?.uid && key.agent in ids && draft.withdrawing
+    }
+
+    private val approving = ApprovalSubmissions()
+
+    internal fun pendingApproval(request: Json): String? =
+        approving[AlertRoute(active?.uid.orEmpty(), workspaceId, agentId, false, request.id)]
 
     fun permission(request: Json, response: Json) {
         if (daemon == null || request.id.isBlank() ||
@@ -1282,9 +1294,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         val d = daemon ?: return
         val id = agentId
         val route = AlertRoute(d.host.uid, workspaceId, id, false, request.id)
-        if (!approving.add(route)) return
         act {
-            try {
+            approving.submit(route, request.approvalLabel(response)) {
                 val fresh = d.rpc("fetch_agent_request", json("agentId" to id)).obj("agent")
                 if (d !== daemon || agentId != id || workspaceId != route.space ||
                     !route.matchesAgent(fresh)
@@ -1296,10 +1307,44 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
                     "agent_permission_response",
                     json("agentId" to id, "requestId" to request.id, "response" to response),
                 )
-                delay(400)
-                if (d === daemon) reloadAgent(id)
+                // send() only enqueues the response. Keep the decision locked while the
+                // resolution event or a fresh agent snapshot confirms it was processed.
+                for (wait in listOf(400L, 1000L, 2000L, 4000L, 8000L, 12000L)) {
+                    delay(wait)
+                    if (d !== daemon || agents.none { route.matchesAgent(it) }) return@submit
+                    val updated = d.rpc("fetch_agent_request", json("agentId" to id)).obj("agent")
+                    if (d !== daemon || agents.none { route.matchesAgent(it) }) return@submit
+                    if (updated.id == id && !route.matchesAgent(updated)) {
+                        upsert(updated)
+                        return@submit
+                    }
+                }
+                error(ui("主机尚未确认审批，请核对状态后重试"))
+            }
+        }
+    }
+
+    // A screen change must not cancel an in-flight stop or enable a second request.
+    private val stopping = mutableStateMapOf<Conversation, Daemon>()
+
+    internal fun isStopping(route: Conversation) = stopping[route]?.let { it === daemon } == true
+
+    internal fun stopTask(route: Conversation) {
+        val owner = selected ?: return
+        if (route.host != owner.host.uid || route.workspace != workspaceId ||
+            route.agent != agentId || agent?.busy != true) return
+        hostAction(owner) { client ->
+            if (stopping[route] === client) return@hostAction
+            stopping[route] = client
+            try {
+                val fields = json("agentId" to route.agent)
+                val reply = client.rpc("cancel_agent_request", fields, 90000)
+                if (owner.daemon !== client) return@hostAction
+                val updated = reply.obj("agent").takeIf { it.id == route.agent && !it.busy }
+                    ?: client.rpc("fetch_agent_request", json("agentId" to route.agent)).obj("agent")
+                if (owner.daemon === client && updated.id == route.agent) upsert(updated, owner)
             } finally {
-                approving.remove(route)
+                if (stopping[route] === client) stopping.remove(route)
             }
         }
     }

@@ -1,6 +1,10 @@
 package com.kevinzonda.paseo
 
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -63,6 +67,32 @@ class SubagentsTest {
                     (first..last).map { json("seqStart" to it, "seqEnd" to it, "item" to item(it)) }
                 ),
         )
+
+    @Test fun batchStaysWithParentAcrossChildDetailAndDismissal() = runBlocking {
+        state.showList()
+        val operation = state.operation
+        val release = CompletableDeferred<Unit>()
+        val batch = launch(start = CoroutineStart.UNDISPATCHED) {
+            operation.execute {
+                operation.progress(1, 2)
+                release.await()
+                "done"
+            }
+        }
+        state.showChild("worker")
+        assertTrue(state.operation.busy)
+        state.dismiss()
+        state.showList()
+        assertTrue(state.operation.message.contains("1 / 2"))
+        state.operation.execute { fail("Duplicate submission"); "" }
+        release.complete(Unit)
+        batch.join()
+        assertFalse(state.operation.busy)
+        assertEquals("done", state.operation.message)
+        state.bind("other", "parent")
+        assertNotSame(operation, state.operation)
+        assertEquals("", state.operation.message)
+    }
 
     @Test
     fun acceptsOnlyTheActiveParentsProviderAndClearsOnHostSwitch() {

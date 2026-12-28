@@ -2,6 +2,8 @@ package com.kevinzonda.paseo
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -43,7 +45,7 @@ private fun WorkspaceFileMedia(m: PaseoModel, target: RichTarget) {
 }
 
 @Composable
-private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExit: () -> Unit) {
+internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExit: () -> Unit) {
     var path by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath ?: ".") }
     var file by rememberSaveable(cwd, previewPath) { mutableStateOf(previewPath != null) }
     var version by remember { mutableIntStateOf(0) }
@@ -57,8 +59,14 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
     val dirty = draft?.dirty == true
     val saving = draft?.saving == true
     var numbers by rememberSaveable(path) { mutableStateOf(true) }
+    var offlinePreview by remember(editKey, m.daemon) { mutableStateOf<Json?>(null) }
     fun finishEdit() {
         if (draft != null && edits[editKey] === draft) edits.remove(editKey)
+    }
+    fun cancelEdit() {
+        if (draft != null && m.daemon == null && !m.rich.refused)
+            offlinePreview = json("file" to draft.base)
+        finishEdit()
     }
     DisposableEffect(editKey, draft) {
         onDispose { if (draft != null && !draft.dirty && !draft.saving) finishEdit() }
@@ -228,15 +236,15 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                                     fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
-                                CopyFileText(text, editing)
+                                FileTextExport(m, path, text, editing)
                                 if (editing == null) {
-                                    if (canEdit) Action(I.Edit, ui("编辑文件"), tint = accent) {
+                                    if (canEdit && offlinePreview == null) Action(I.Edit, ui("编辑文件"), tint = accent) {
                                         val row = position.firstVisibleItemIndex.coerceIn(0, lines.count - 1)
                                         edits[editKey] = FileDraft(data, lines.start(row))
                                     }
                                 } else if (!saving) {
                                     Action(I.Close, ui("取消")) {
-                                        if (dirty) cancel = true else finishEdit()
+                                        if (dirty) cancel = true else cancelEdit()
                                     }
                                     LinkButton(
                                         enabled = dirty && m.daemon != null && !m.rich.refused,
@@ -245,6 +253,7 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                                 }
                             }
                             if (editing == null) {
+                                if (m.daemon == null) Hint(ui("已离线，状态可能已变化"), Modifier.padding(horizontal = 14.dp))
                                 if (data.optBoolean("truncated")) Hint(ui("文件较大，仅显示部分内容。"))
                                 FileTextReader(
                                     position, lines.count, Modifier.fillMaxSize().background(palette.surface),
@@ -255,7 +264,7 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                                 FileTextEditor(editing, numbers, saving)
                                 if (cancel)
                                     Confirm(ui("放弃未保存的修改？"), path, { cancel = false }, ui("放弃"),
-                                        dangerous = true) { finishEdit() }
+                                        dangerous = true) { cancelEdit() }
                                 if (save)
                                     Confirm(ui("保存到主机？"), path, { save = false }, ui("保存")) {
                                         val client = m.daemon
@@ -278,7 +287,8 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
                                     }
                             }
                         }
-                        if (html && editing == null && !data.optBoolean("truncated") && !data.isNull("content"))
+                        if (html && editing == null && offlinePreview == null &&
+                            !data.optBoolean("truncated") && !data.isNull("content"))
                             HtmlViewer(
                                 text, path.substringAfterLast('/'),
                                 refresh = { reload++ }, sourceContent = sourceView,
@@ -300,9 +310,14 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
             }
         }
         // The draft remains editable and copyable even if the host or original file disappears.
-        // Exiting the editor mounts a fresh request, never an old preview.
-        if (draft != null) display(remember(draft) { json("file" to draft.base) })
-        else Request(m, cwd, path, file, version, hold = file, load = ::readEntry, body = display)
+        // Only a cancelled offline edit falls back to its original, read-only snapshot.
+        // Changing paths, reconnecting or successfully saving always starts a fresh read.
+        val fallback = offlinePreview?.takeIf { m.daemon == null && !m.rich.refused }
+        when {
+            draft != null -> display(remember(draft) { json("file" to draft.base) })
+            fallback != null -> display(fallback)
+            else -> Request(m, cwd, path, file, version, hold = file, load = ::readEntry, body = display)
+        }
     }
     target?.let { entry ->
         FileOperations(m, cwd, entry, { target = null }, { m.back() }) { version++ }
@@ -315,9 +330,37 @@ private fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onExi
 }
 
 @Composable
-private fun CopyFileText(text: String, draft: FileDraft?) {
-    val copy = rememberBlockCopy(draft?.field?.text?.toString() ?: text)
-    Action(I.ContentCopy, ui("复制")) { copy(BlockCopyFormat.Markdown) }
+internal fun FileTextExport(m: PaseoModel, path: String, text: String, draft: FileDraft?) {
+    val content = draft?.field?.text ?: text
+    if (content.length <= BLOCK_CLIP_LIMIT) {
+        val copy = rememberBlockCopy(content.toString())
+        Action(I.ContentCopy, ui("复制")) { copy(BlockCopyFormat.Markdown) }
+        return
+    }
+    // The editor accepts more text than the Android clipboard can safely transfer.
+    // Freeze exactly what was visible on tap. Exporting never clears the pending host edit.
+    val resolver = LocalContext.current.contentResolver
+    val name = path.safeAttachmentName()
+    var pending by remember(path, draft) { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val source = pending
+        pending = null
+        if (source != null && uri != null) m.act {
+            withContext(Dispatchers.IO) {
+                resolver.saveDocument(name, DownloadDestination.Document("text/plain") { uri }) {
+                    it.write(source.toByteArray(Charsets.UTF_8))
+                }
+            }
+            m.notice = AppNotice(ui("已保存"))
+        }
+    }
+    Action(I.Download, ui("另存为副本"), enabled = pending == null) {
+        pending = content.toString()
+        runCatching { save.launch(name) }.onFailure {
+            pending = null
+            m.error = ui("无法打开保存位置")
+        }
+    }
 }
 
 @Composable
@@ -429,10 +472,16 @@ fun GitScreen(m: PaseoModel) {
     key(m.daemon, m.workspaceId, cwd) { GitDetails(m, cwd) }
 }
 
-private class PrDraft {
+internal class PrDraft {
     var title by mutableStateOf("")
     var body by mutableStateOf("")
     var base by mutableStateOf("")
+
+    fun clear() {
+        title = ""
+        body = ""
+        base = ""
+    }
 }
 
 @Composable
@@ -443,8 +492,6 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
     val busy = owner in m.explorer.gitWrites
     var fileDiff by remember { mutableStateOf<Pair<String, String>?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    val drafts = remember { mutableMapOf<String, PrDraft>() }
-    val commitDraft = remember { GitCommitDraft() }
     Screen(m, ui("Git 与改动"), buttons = {
         if (refreshing) Spinner(Modifier.size(22.dp), strokeWidth = 2.dp)
         else Action(I.Refresh, ui("刷新")) {
@@ -479,6 +526,7 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
             val submit: (GitWrite) -> Unit = { write ->
                 m.writeGit(owner, status, write) { refresh++ }
             }
+            val drafts = m.explorer.gitDraft(owner, status.str("currentBranch"))
             Panel(Modifier.padding(horizontal = 14.dp)) {
                 Line(
                     I.AccountTree,
@@ -486,13 +534,12 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                     status.str("upstreamRef", cwd),
                     end = { Tag(if (status.optBoolean("isDirty")) ui("有改动") else ui("干净")) },
                 )
-                GitActions(m, cwd, status, busy, commitDraft, submit)
+                GitActions(m, cwd, status, busy, drafts.commit, submit)
             }
             if (busy) BusyLine(Modifier.fillMaxWidth())
             SelectRow(ui("对比"), listOf(ui("本地"), ui("基线"), ui("历史"), "PR"), tab) { tab = it }
             if (tab == 3) {
-                val draft = drafts.getOrPut(status.str("currentBranch")) { PrDraft() }
-                PullRequest(m, cwd, refresh, status, draft, busy, submit)
+                PullRequest(m, cwd, refresh, status, drafts.pr, busy, submit)
                 return@Request
             }
             val mode = if (tab == 1) "base" else "uncommitted"
@@ -613,6 +660,7 @@ private fun PullRequest(
                         "body" to draft.body.ifBlank { null },
                         "baseRef" to draft.base.trim().ifBlank { null },
                     ),
+                    creating = draft,
                 )
             )
         }

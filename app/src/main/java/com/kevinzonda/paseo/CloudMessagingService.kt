@@ -82,24 +82,27 @@ class CloudMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (!CloudTransport.configured) return
-        val server = pushServer(message.from, BuildConfig.PN_FIREBASE_SENDER_ID, message.data) ?: return
+        val push = pushNotice(message.from, BuildConfig.PN_FIREBASE_SENDER_ID, message.data) ?: return
         val storage = Storage(application)
         val prefs = storage.prefs
         if (!prefs.getBoolean("notify", false)) return
         val uid = prefs.getStringSet(PUSH_HOSTS, null)?.firstOrNull {
-            runCatching { storage.load("push-server/$it") }.getOrNull() == server
+            runCatching { storage.load("push-server/$it") }.getOrNull() == push.server
         } ?: return
+        if (!push.event.selected(prefs.getStringSet("push-events/$uid", null))) return
+        val channel = push.event.channel
         // Only a local launcher intent. Never navigate, execute or approve based on push data.
         val manager = getSystemService(NotificationManager::class.java)
-        if (!manager.areNotificationsEnabled()) return
+        if (!manager.areNotificationsEnabled() || !channelEnabled(manager.getNotificationChannel(channel)?.importance)) return
         val intent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val tap = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        val note = Notification.Builder(this, "attention")
+        val note = Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Paseo Native").setContentText(ui("有新的任务消息"))
             .setContentIntent(tap).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true)
             .build()
-        runCatching { manager.notify(uid, PUSH_NOTIFICATION, note) }
+        val id = if (channel == ACTIONS) PUSH_ACTION_NOTIFICATION else PUSH_NOTIFICATION
+        runCatching { manager.notify(uid, id, note) }
     }
 }

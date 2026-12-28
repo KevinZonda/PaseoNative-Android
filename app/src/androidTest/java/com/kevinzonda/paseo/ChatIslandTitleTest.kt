@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -57,5 +58,20 @@ class ChatIslandTitleTest {
             assertEquals(0, tabs)
             assertEquals(2, connections)
         }
+    }
+
+    @Test fun verticalSwipeEndingInsideTitleDoesNotOpenTabs() {
+        show(motion = true)
+        val title = compose.onNodeWithText("Chat")
+        title.performTouchInput {
+            val delta = Offset(0f, height * .18f)
+            swipe(center - delta, center + delta, 200)
+        }
+        compose.runOnIdle {
+            assertEquals(0, tabs)
+            assertEquals(0, connections)
+        }
+        title.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, tabs) }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,7 +57,7 @@ class TerminalToolbarTest {
         val enter = compose.onNodeWithContentDescription(ui("回车"))
         val arrows = listOf("Esc", "Tab", "←", "↑", "↓", "→")
         for (label in arrows) {
-            checkKey(compose.onNodeWithText(label), scroll = true)
+            checkKey(compose.onNodeWithText(label))
             checkKey(interrupt)
             checkKey(enter)
         }
@@ -72,6 +73,46 @@ class TerminalToolbarTest {
             checkKey(compose.onNodeWithText(label), scroll = true)
         }
         checkKey(compose.onNodeWithContentDescription(ui("命令")), scroll = true)
+    }
+
+    @Test fun directNavigationKeysAreFullyVisibleAtPhoneWidth() {
+        compose.setContent {
+            if (visible) CompositionLocalProvider(LocalDensity provides Density(1f), LocalMotion provides false) {
+                Box(Modifier.width(360.dp)) {
+                    TerminalToolbar(false, {}, TerminalControl.Off, {}) {}
+                }
+            }
+        }
+        for (key in listOf("Esc", "Tab", "←", "↑", "↓", "→", "^C", "↵")) {
+            val node = compose.onNodeWithText(key).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(key, node.size.width.toFloat(), node.boundsInRoot.width, 0.5f)
+        }
+    }
+
+    @Test fun commandAndInputModeFollowTheirHostAndTerminal() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as android.app.Application
+        val first = uuid()
+        val second = uuid()
+        compose.setContent { if (visible) Box(Modifier.width(1.dp)) }
+        compose.runOnIdle {
+            val tabs = PaseoModel(app).tabs
+            tabs.attach(first)
+            tabs.command("one", "pwd")
+            tabs.commandMode("one", false)
+            assertTrue(tabs.commandMode("two"))
+            tabs.detach()
+            tabs.attach(second)
+            assertTrue(tabs.commandMode("one"))
+            assertEquals("", tabs.command("one"))
+            tabs.detach()
+            tabs.attach(first)
+            assertTrue(!tabs.commandMode("one"))
+            assertEquals("pwd", tabs.command("one"))
+            tabs.forgetCommands(first)
+            assertTrue(tabs.commandMode("one"))
+            assertEquals("", tabs.command("one"))
+            tabs.detach()
+        }
     }
 
     @Test fun commandModeLabelsAndDisablesEnterUntilTheDraftCanBeSubmitted() {
@@ -113,7 +154,10 @@ class TerminalToolbarTest {
         }
         val command = compose.onNodeWithContentDescription(ui("命令"))
         val ctrl = compose.onNodeWithText("Ctrl")
-        command.assertIsSelected().performClick().assertIsNotSelected()
+        command.assertIsSelected()
+        compose.onNodeWithText("↑").assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("终端")).performClick().assertIsSelected()
+        command.assertIsNotSelected()
         ctrl.performTouchInput { longClick() }
         compose.runOnIdle { assertEquals(TerminalControl.Locked, control) }
         compose.onNodeWithText("↵").performScrollTo().performClick()

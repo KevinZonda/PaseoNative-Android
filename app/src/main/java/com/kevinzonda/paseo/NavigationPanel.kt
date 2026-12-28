@@ -13,6 +13,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.*
@@ -166,14 +167,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     val counts by remember(m, query) {
                         derivedStateOf { navigationCounts(m.connections, query).toMap() }
                     }
-                    SessionFilters(counts, filter, if (compact) ::create else null) { filter = it }
+                    SessionFilters(navigationShortcuts(m.connections, filter), counts, filter, if (compact) ::create else null) { filter = it }
                 } else ControlSurface(Modifier) { header ->
                     PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
                 }
             }
-            if (filter == NavigationFilter.Cached || filter == NavigationFilter.Attention ||
-                filter == NavigationFilter.Waiting || filter == NavigationFilter.Background ||
-                (!split && !searching && filter != NavigationFilter.All))
+            if (filter != NavigationFilter.All &&
+                (!split && !searching || filter !in navigationShortcuts(m.connections, filter)))
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Hint(filter.label + " " + total, Modifier.weight(1f))
                     Action(I.Close, ui("取消筛选")) { filter = NavigationFilter.All }
@@ -199,7 +199,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     }
                 else if (tabletWarning && !searching)
                     item("usage") { NavigationUsage(m, drawer, ::end) }
-                if (m.tabs.size("") > 0 && projects.none { it.first.id.isEmpty() })
+                if (!filtered && m.tabs.size("") > 0 && projects.none { it.first.id.isEmpty() })
                     item("new-project-tabs") {
                         Line(
                             I.EditNote,
@@ -232,11 +232,23 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     val collapsed = canFold && project.key in folded
                     item("project/" + project.key) {
                         val single = project.workspaces.size == 1
-                        Row(
+                        NavigationHeading(
                             Modifier.navigationRow(this).fillMaxWidth()
                                 .padding(start = 6.dp)
                                 .heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            tabs = if (project.nested || filtered) 0 else m.tabs.size(project.first.id),
+                            resume = {
+                                guard {
+                                    end()
+                                    m.tabs.resume(project.first.id)
+                                }
+                            },
+                            actions = single && project.first.id.isNotEmpty(),
+                            more = {
+                                target = project.first
+                                menu = if (online) "workspace" else "connection"
+                            },
+                            create = { enterWorkspace(project.first, Page.NewChat) },
                         ) {
                             val angle by
                                 animateFloatAsState(
@@ -251,17 +263,18 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 NavigationLogo(project, m.daemon)
-                                Text(
-                                    project.name,
-                                    Modifier.weight(1f, false).padding(start = 9.dp, end = 6.dp),
-                                    fontSize = 15.sp,
-                                    color = ink.copy(alpha = .84f),
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (!project.nested)
-                                    project.first.workspaceWaitingLabel()?.let { Hint(it) }
+                                Column(Modifier.weight(1f, false).padding(start = 9.dp, end = 6.dp)) {
+                                    Text(
+                                        project.name,
+                                        fontSize = 15.sp,
+                                        color = ink.copy(alpha = .84f),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!project.nested)
+                                        project.first.workspaceWaitingLabel()?.let { Hint(it) }
+                                }
                                 if (project.first.str("pinnedAt").isNotBlank())
                                     Icon(I.PushPin, ui("已置顶"), Modifier.size(14.dp), tint = accent)
                                 if (canFold)
@@ -280,23 +293,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         fadeOut(tween(PaseoMotion.Fade)) else ExitTransition.None,
                                 ) { Hint("  " + displayCount(project.count)) }
                             }
-                            if (!project.nested && m.tabs.size(project.first.id) > 0) {
-                                TabCount(m.tabs.size(project.first.id), ui("恢复工作区标签")) {
-                                    guard {
-                                        end()
-                                        m.tabs.resume(project.first.id)
-                                    }
-                                }
-                            }
-                            if (single && project.first.id.isNotEmpty()) {
-                                Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(48.dp), muted) {
-                                    target = project.first
-                                    menu = if (online) "workspace" else "connection"
-                                }
-                                Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted) {
-                                    enterWorkspace(project.first, Page.NewChat)
-                                }
-                            }
                         }
                     }
                     val closing = if (collapsed) fades[project.key] else null
@@ -305,11 +301,23 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             val w = section.workspace
                             if (project.nested)
                                 item("workspace/" + w.id) {
-                                    Row(
+                                    NavigationHeading(
                                         Modifier.navigationRow(this, closing).fillMaxWidth()
                                             .padding(start = 14.dp)
                                             .heightIn(min = 36.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        tabs = if (filtered) 0 else m.tabs.size(w.id),
+                                        resume = {
+                                            guard {
+                                                end()
+                                                m.tabs.resume(w.id)
+                                            }
+                                        },
+                                        actions = project.workspaces.size > 1,
+                                        more = {
+                                            target = w
+                                            menu = if (online) "workspace" else "connection"
+                                        },
+                                        create = { enterWorkspace(w, Page.NewChat) },
                                     ) {
                                         Icon(
                                             I.AccountTree,
@@ -317,36 +325,15 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                             Modifier.size(16.dp),
                                             tint = muted,
                                         )
-                                        Text(
-                                            w.title,
-                                            Modifier.weight(1f).padding(horizontal = 9.dp),
-                                            fontSize = 13.sp,
-                                            color = muted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        w.workspaceWaitingLabel()?.let { Hint(it) }
-                                        val count = m.tabs.size(w.id)
-                                        if (count > 0)
-                                            TabCount(count, ui("恢复工作区标签")) {
-                                                guard {
-                                                    end()
-                                                    m.tabs.resume(w.id)
-                                                }
-                                            }
-                                        if (project.workspaces.size > 1) {
-                                            Action(
-                                                I.MoreHoriz,
-                                                ui("工作区操作"),
-                                                Modifier.size(48.dp),
-                                                muted,
-                                            ) {
-                                                target = w
-                                                menu = if (online) "workspace" else "connection"
-                                            }
-                                            Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted) {
-                                                enterWorkspace(w, Page.NewChat)
-                                            }
+                                        Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
+                                            Text(
+                                                w.title,
+                                                fontSize = 13.sp,
+                                                color = muted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            w.workspaceWaitingLabel()?.let { Hint(it) }
                                         }
                                     }
                                 }
@@ -435,6 +422,41 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         enter = ::enterWorkspace,
         guard = guard,
     )
+}
+
+@Composable
+internal fun NavigationHeading(
+    modifier: Modifier,
+    tabs: Int,
+    resume: () -> Unit,
+    actions: Boolean,
+    more: () -> Unit,
+    create: () -> Unit,
+    title: @Composable RowScope.() -> Unit,
+) {
+    val controls: @Composable RowScope.() -> Unit = {
+        if (tabs > 0) TabCount(tabs, ui("恢复工作区标签"), resume)
+        if (actions) {
+            Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(48.dp), muted, more)
+            Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted, create)
+        }
+    }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val buttons = (if (actions) 96.dp else 0.dp) + (if (tabs > 0) 40.dp else 0.dp)
+        // Allow space for the logo, disclosure and at least five title characters.
+        val minTitle = 64.dp + with(LocalDensity.current) { 15.sp.toDp() * 5 }
+        if (buttons > 0.dp && maxWidth - buttons < minTitle) {
+            Column {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = title)
+                Row(Modifier.fillMaxWidth(), Arrangement.End, Alignment.CenterVertically, content = controls)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                title()
+                controls()
+            }
+        }
+    }
 }
 
 @Composable

@@ -8,8 +8,7 @@ import android.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -128,6 +127,59 @@ class PhotoEditorTest {
             json()
         }
         assertTrue(uploaded)
+    }
+
+    @Test fun tappingArrowWingLeavesCoverInExport() {
+        val state = PhotoWorkspace(PhotoCanvas(source()), null)
+        val mask = PhotoMark(PhotoTool.Cover, listOf(Offset(248f, 176f), Offset(392f, 304f)), Color.BLACK, 12f)
+        val arrow = PhotoMark(PhotoTool.Arrow, listOf(Offset(136f, 213.6f), Offset(368f, 213.6f)), Color.RED, 12f)
+        state.history.apply(state.frame.copy(marks = listOf(mask, arrow)))
+        state.choose(PhotoTool.Eraser)
+        state.zoom = 2f
+        compose.setContent { if (mounted) PhotoEditorContent(state, {}, {}) }
+        compose.onNodeWithContentDescription(ui("图片编辑画布")).performTouchInput { click(center) }
+        val frames = compose.runOnIdle {
+            assertEquals(listOf(mask), state.frame.marks)
+            state.history.snapshot()
+        }
+        val bytes = runBlocking { state.image.export(frames, 3 * FILE_MIB).data.bytes64() }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        assertEquals(Color.BLACK, bitmap.getPixel(320, 240))
+    }
+
+    @Test fun tappingNearCropHandleDoesNotResizeOrCreateUndoStep() {
+        val state = PhotoWorkspace(PhotoCanvas(source()), null)
+        state.choose(PhotoTool.Crop)
+        compose.setContent { if (mounted) PhotoEditorContent(state, {}, {}) }
+        compose.onNodeWithContentDescription(ui("图片编辑画布")).performTouchInput {
+            val scale = state.fitScale(state.viewSize)
+            val nearCorner = center - Offset(320f, 240f) * scale + Offset(16f, 16f)
+            click(nearCorner)
+            swipe(nearCorner, nearCorner + Offset(1f, 1f), 100)
+        }
+        compose.runOnIdle {
+            assertFalse(state.history.canUndo)
+            assertEquals(state.image.full, state.frame.crop)
+        }
+    }
+
+    @Test fun toolbarTextIsCenteredInThePannedRotatedView() {
+        val state = PhotoWorkspace(PhotoCanvas(source()), null)
+        state.preset(1f)
+        state.turn()
+        state.choose(PhotoTool.Text)
+        compose.setContent { if (mounted) PhotoEditorContent(state, {}, {}) }
+        val expected = compose.runOnIdle {
+            val view = state.viewSize
+            val horizontal = view.width <= view.height
+            val travel = view.minDimension * .75f
+            state.pinch(view, view.center, if (horizontal) Offset(-travel, 0f) else Offset(0f, -travel), 4f)
+            state.frame.crop.center + if (horizontal) Offset(0f, -90f) else Offset(90f, 0f)
+        }
+        compose.onNodeWithText(ui("添加文字")).performClick()
+        compose.runOnIdle {
+            assertTrue((state.lettering!!.start - expected).getDistance() < .1f)
+        }
     }
 
     @Test fun eraserDragKeepsTheUnderlyingMaskAndUndoPreservesTheView() {

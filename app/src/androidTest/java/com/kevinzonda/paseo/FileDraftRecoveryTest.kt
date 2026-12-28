@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,20 +14,66 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class FileDraftRecoveryTest {
     @get:Rule val compose = createComposeRule()
+    private var mounted by mutableStateOf(true)
+
+    @After fun disposeControls() {
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+    }
 
     private val owner = WorkspaceKey("host", "workspace", "/repo")
     private val path = "src/main.kt"
 
+    private fun offlineModel() = compose.runOnIdle {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        PaseoModel(app).apply { workspaceId = owner.workspace }
+    }
+
     private fun edit() = FileDraft(
-        json("content" to "source", "modifiedAt" to "original", "revision" to "r1"),
+        json("kind" to "text", "content" to "source", "modifiedAt" to "original", "revision" to "r1"),
         offset = 6,
     ).apply { field.edit { replace(0, length, "local change") } }
+
+    @Test fun cancellingOfflineEditShowsOnlyTheOriginalReadOnlyText() {
+        val model = offlineModel()
+        val key = owner.copy(host = "") to path
+        compose.runOnIdle { model.explorer.edits[key] = edit() }
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalMotion provides false) {
+                FilesContent(model, owner.cwd, path) {}
+            }
+        }
+        compose.onNodeWithContentDescription(ui("取消")).performClick()
+        compose.onNodeWithText(ui("放弃")).performClick()
+        compose.onNodeWithText("source").assertIsDisplayed()
+        compose.onNodeWithText(ui("已离线，状态可能已变化")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("编辑文件")).assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.runOnIdle { assertNull(model.explorer.edits[key]) }
+    }
+
+    @Test fun oversizedEditOffersSaveAsInsteadOfAnUnavailableClipboardAction() {
+        val model = offlineModel()
+        val draft = compose.runOnIdle { edit() }
+        compose.setContent { if (mounted) FileTextExport(model, path, "source", draft) }
+        compose.onNodeWithContentDescription(ui("复制")).assertIsEnabled()
+        compose.runOnIdle { draft.field.edit { replace(0, length, "例".repeat(350_000)) } }
+        compose.onNodeWithContentDescription(ui("复制")).assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("另存为副本")).assertIsEnabled()
+        compose.runOnIdle {
+            assertTrue(draft.dirty)
+            draft.field.edit { replace(BLOCK_CLIP_LIMIT, length, "") }
+        }
+        compose.onNodeWithContentDescription(ui("复制")).assertIsEnabled()
+    }
 
     @Test fun editorConsumesBackdropTapsWithoutExposingACloseAction() {
         val drawer = SidePanelState(PanelSide.Files)

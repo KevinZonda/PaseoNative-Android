@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -38,15 +39,15 @@ internal fun TerminalToolbar(
     control: TerminalControl,
     setControl: (TerminalControl) -> Unit,
     canSubmit: Boolean = true,
+    hasDraft: Boolean = false,
     send: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(5.dp)) {
-        // Reserve room for a full scrolling key even with large text and Ctrl locked.
-        // In very narrow split panes scroll the whole strip instead of clipping keys.
-        val pinModes = maxWidth >= 200.dp
-        val pinActions = maxWidth >= 308.dp
-        // The offset of the inner keys has no meaning when the whole strip scrolls.
-        val scroll = key(pinModes) { Modifier.keepPanelStill().horizontalScroll(rememberScrollState()) }
+        // Compact phones get a dedicated navigation row. Reset its scroll when the pane
+        // changes width so a previously narrow split cannot leave a half-visible arrow.
+        val stacked = !commandMode && maxWidth >= 300.dp && maxWidth < 620.dp
+        val pinModes = maxWidth >= (if (commandMode) 210.dp else 244.dp)
+        val scroll = key(maxWidth, commandMode) { Modifier.keepPanelStill().horizontalScroll(rememberScrollState()) }
         val actions: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 KeyGroup {
@@ -62,21 +63,9 @@ internal fun TerminalToolbar(
         }
         val modes: @Composable () -> Unit = {
             KeyGroup {
-                Box(
-                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .semantics {
-                            selected = commandMode
-                            role = Role.Button
-                        }
-                        .tactile(toggleCommand)
-                        .background(if (commandMode) accent else Color.Transparent, CouiShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        I.Terminal, ui("命令"), Modifier.size(19.dp),
-                        tint = if (commandMode) palette.onPrimary else ink,
-                    )
-                }
+                ModeKey(I.EditNote, ui("命令"), commandMode, hasDraft && !commandMode, toggleCommand)
+                ModeKey(I.Terminal, ui("终端"), !commandMode, false, toggleCommand)
+                if (commandMode) return@KeyGroup
                 val locked = control == TerminalControl.Locked
                 val active = control != TerminalControl.Off
                 val color = if (locked) palette.onPrimary else if (active) accent else ink
@@ -109,32 +98,58 @@ internal fun TerminalToolbar(
                 }
             }
         }
-        Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (pinModes) modes()
-            Row(
-                Modifier.weight(1f, fill = false).then(scroll),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!pinModes) modes()
-                KeyGroup {
-                    Key("Esc") { send("\u001b") }
-                    Key("Tab") { send("\t") }
-                }
-                KeyGroup {
-                    Key("←", ui("向左")) { send("\u001b[D") }
-                    Key("↑", ui("向上")) { send("\u001b[A") }
-                    Key("↓", ui("向下")) { send("\u001b[B") }
-                    Key("→", ui("向右")) { send("\u001b[C") }
-                }
-                if (!pinActions) actions()
+        val navigation: @Composable () -> Unit = {
+            KeyGroup {
+                Key("←", ui("向左")) { send("\u001b[D") }
+                Key("↑", ui("向上")) { send("\u001b[A") }
+                Key("↓", ui("向下")) { send("\u001b[B") }
+                Key("→", ui("向右")) { send("\u001b[C") }
             }
-            if (pinActions) actions()
+            KeyGroup {
+                Key("Esc") { send("\u001b") }
+                Key("Tab") { send("\t") }
+            }
         }
+        val spacing = Arrangement.spacedBy(5.dp)
+        if (stacked) {
+            Column(Modifier.align(Alignment.Center), spacing, Alignment.CenterHorizontally) {
+                Row(scroll, spacing, Alignment.CenterVertically) {
+                    navigation()
+                }
+                Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                    modes()
+                    actions()
+                }
+            }
+        } else {
+            Row(Modifier.align(Alignment.Center), spacing, Alignment.CenterVertically) {
+                if (pinModes) modes()
+                Row(Modifier.weight(1f, fill = false).then(scroll), spacing, Alignment.CenterVertically) {
+                    if (!pinModes) modes()
+                    if (!commandMode) navigation()
+                    actions()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeKey(icon: ImageVector, label: String, active: Boolean, draft: Boolean, toggle: () -> Unit) {
+    Box(
+        Modifier.size(48.dp)
+            .semantics {
+                selected = active
+                role = Role.Tab
+                contentDescription = label
+                if (draft) stateDescription = ui("草稿")
+            }
+            .then(if (active) Modifier else Modifier.tactile(toggle))
+            .background(if (active) accent else Color.Transparent, CouiShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(19.dp), tint = if (active) palette.onPrimary else ink)
+        if (draft) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(7.dp).background(accent, CouiShape(4.dp)))
     }
 }
 

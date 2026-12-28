@@ -34,6 +34,14 @@ internal data class PhotoMark(
     val start get() = points.first()
     val end get() = points.last()
     val bounds get() = photoRect(start, end)
+
+    fun arrowWings(): Pair<Offset, Offset> {
+        val delta = end - start
+        val length = delta.getDistance().coerceAtLeast(.01f)
+        val head = delta * min(.48f, width * 4f / length)
+        val wing = head.quarter(1) * .55f
+        return (end - head + wing) to (end - head - wing)
+    }
 }
 
 internal fun photoRect(a: Offset, b: Offset) =
@@ -190,12 +198,7 @@ private fun PhotoMark.draw(canvas: Canvas) {
                 for (i in 1..points.lastIndex) lineTo(points[i].x, points[i].y)
             }, brush)
         PhotoTool.Arrow -> {
-            val delta = end - start
-            val length = delta.getDistance().coerceAtLeast(.01f)
-            val head = delta * min(.48f, width * 4f / length)
-            val wing = head.quarter(1) * .55f
-            val left = end - head + wing
-            val right = end - head - wing
+            val (left, right) = arrowWings()
             canvas.drawLine(start.x, start.y, end.x, end.y, brush)
             canvas.drawPath(Path().apply {
                 moveTo(left.x, left.y)

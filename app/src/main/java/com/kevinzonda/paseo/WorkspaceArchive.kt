@@ -83,7 +83,7 @@ private suspend fun PaseoModel.archiveWorkspace(
     check(
         current?.cwd == w.cwd && current.str("archivingAt").isEmpty() &&
             workspaceRunningTasks(w.id, agents).map { it.id } == running.map { it.id } &&
-            !sending && !uploading && !tabs.submitting
+            !sending && !uploading && !tabs.submitting && !withdrawingFrom(original.map { it.id }.toSet())
     ) { ui("工作区状态已变化，请重新检查") }
     val owner = activeSession ?: return
     check(info.workspaceAllows("workspace.manage", hub = true) &&
@@ -136,7 +136,7 @@ internal fun ArchiveWorkspaceDialog(m: PaseoModel, w: Json, dismiss: () -> Unit)
     val supported = m.info.obj("features").optBoolean("workspaceArchiveWarnings")
     val agents = m.agents.filter { it.str("workspaceId") == w.id }
     val running = workspaceRunningTasks(w.id, agents)
-    val pending = agents.count { m.hasPendingFiles(it.id) }
+    val warning = m.archiveWarning(agents.map { it.id }.toSet())
     val guard = navigationGuard(m)
     var risk by remember(c, w.id, w.cwd) { mutableStateOf<WorkspaceArchiveRisk?>(null) }
     var problem by remember(c, w.id, w.cwd) { mutableStateOf("") }
@@ -157,7 +157,7 @@ internal fun ArchiveWorkspaceDialog(m: PaseoModel, w: Json, dismiss: () -> Unit)
             Hint(ui("将归档此工作区及其中的会话，并停止运行中的任务。主机可能执行清理脚本并删除不再使用的 Paseo 托管工作树或目录。恢复工作区无法找回已删除的文件。"))
             Text(ui("当前有 {0} 个会话，{1} 个运行中", displayCount(agents.size), displayCount(running.size)))
             running.forEach { Text("• " + it.title, color = palette.error) }
-            if (pending > 0) Text(ui("{0} 个会话的待发附件会被移除。", displayCount(pending)), color = palette.error)
+            if (warning.isNotBlank()) Text(warning, color = palette.error)
             val checked = risk
             when {
                 busy -> Hint(ui("正在归档…"))

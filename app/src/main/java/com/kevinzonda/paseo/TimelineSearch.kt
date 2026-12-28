@@ -48,14 +48,14 @@ internal data class TimelineMatches(
         val remote = hits.associateByTo(linkedMapOf()) { it.seq }
         val pattern = matchPattern(query)
         val local = entries.mapNotNull { entry ->
-            val location = remote.remove(entry.searchEnd) ?: remote.remove(entry.seq)
-            if (!entry.matchesQuery(query, pattern) &&
-                !(entry.type == "assistant_message" && location?.user == false)
-            ) return@mapNotNull null
+            val location = remote.remove(entry.seqEnd) ?: remote.remove(entry.seq)
+            val preview = entry.matchPreview(query, pattern)
+                ?: if (entry.type == "assistant_message" && location?.user == false) entry.text
+                else return@mapNotNull null
             TimelineHit(
                 entry.seq,
                 entry.type == "user_message",
-                entry.text.ifBlank { entry.item.str("name", entry.type) },
+                preview.ifBlank { entry.item.str("name", entry.type) },
                 rowId = entry.id,
             )
         }
@@ -63,20 +63,42 @@ internal data class TimelineMatches(
     }
 }
 
-// Search locations point to seqEnd. Rewinds, local IDs and the prompt index use seqStart.
-private val Entry.searchEnd
-    get() = item.optJSONObject("_paseoStream")?.optLong("seq", seq) ?: seq
-
 private fun matchPattern(query: String): Regex? {
     if (query.none { it.isWhitespace() }) return null
     val parts = query.split(Regex("\\s+"))
     return Regex(parts.joinToString("\\s+") { Regex.escape(it) }, RegexOption.IGNORE_CASE)
 }
 
-private fun Entry.matchesQuery(query: String, pattern: Regex? = matchPattern(query)) =
-    if (query.isEmpty()) type == "user_message"
-    else (pattern?.containsMatchIn(text) ?: text.contains(query, true)) ||
-        item.str("name").contains(query, true)
+private fun Entry.matchPreview(query: String, pattern: Regex? = matchPattern(query)): String? {
+    if (query.isEmpty()) return text.takeIf { type == "user_message" }
+    fun matches(value: String) = pattern?.containsMatchIn(value) ?: value.contains(query, ignoreCase = true)
+    if (matches(text)) return text
+    if (type == "tool_call") {
+        // Search what the reader shows, never serialize opaque MCP input or output.
+        val detail = item.obj("detail")
+        val kind = toolKind(this)
+        val subject = toolSubject(this, kind)
+        if (matches(subject)) return subject
+        fun match(value: String): String? {
+            val shown = value.take(24000)
+            val start = if (pattern != null) pattern.find(shown)?.range?.first ?: return null
+                else shown.indexOf(query, ignoreCase = true)
+            if (start < 0) return null
+            val from = (start - 32).coerceAtLeast(0)
+            return (if (from > 0) "…" else "") + shown.substring(from, (from + 160).coerceAtMost(shown.length))
+        }
+        when (kind) {
+            ToolKind.Command -> (match(detail.str("command")) ?: match(detail.str("cwd")))?.let { return it }
+            ToolKind.Read, ToolKind.Write, ToolKind.Edit -> {
+                val path = detail.str("filePath", detail.str("path"))
+                (match(path) ?: match(path.replace('\\', '/')))?.let { return it }
+            }
+            ToolKind.Setup -> match(detail.str("worktreePath"))?.let { return it }
+            else -> Unit
+        }
+    }
+    return item.str("name").takeIf(::matches)
+}
 
 // Transfer only the matching span, never the search field contents, to the chat.
 internal fun Entry.reasoningMatch(query: String): IntRange? {
@@ -137,9 +159,11 @@ fun Search(m: PaseoModel) {
                 val hit = target ?: return@LaunchedEffect
                 while (m.page == Page.Search && m.agentId == agent && m.active?.uid == host &&
                     m.timelineEpoch == epoch) {
-                    val entry = m.entries.firstOrNull { it.seq == hit.seq || it.searchEnd == hit.seq }
+                    val entry = m.entries.firstOrNull {
+                        if (hit.rowId != null) it.id == hit.rowId else it.seq == hit.seq || it.seqEnd == hit.seq
+                    }
                     if (entry != null) {
-                        if (entry.matchesQuery(query) || (!hit.user && entry.type == "assistant_message")) {
+                        if (entry.matchPreview(query) != null || (!hit.user && entry.type == "assistant_message")) {
                             m.jumpMatch = entry.reasoningMatch(query)
                             m.jumpTo = entry.id
                             m.navigate(Page.Chat)

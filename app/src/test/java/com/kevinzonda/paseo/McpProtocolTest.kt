@@ -31,6 +31,20 @@ class McpProtocolTest {
         assertEquals(3, owner.grants.size)
     }
 
+    @Test fun reviewedConflictKeepsOnlyDeliberateLocalChanges() {
+        val edited = original.copy(publicUrl = "https://edited.example", provider = "", defaults = emptyList())
+        val host = original.copy(enabled = false, publicUrl = "https://changed.example", oauth = true)
+        val merged = edited.rebase(original, host)
+        assertEquals(edited.copy(enabled = false, oauth = true), merged)
+        val patch = merged.patch(host, owner)
+        assertEquals(edited.publicUrl, patch.str("publicUrl"))
+        assertEquals(Json.NULL, patch.get("tunnelProviderId"))
+        assertFalse(patch.has("enabled"))
+        assertFalse(patch.obj("auth").has("oauth"))
+        assertTrue(patch.obj("auth").has("defaultPermissions"))
+        assertEquals(host, original.copy(publicUrl = original.publicUrl + " ").rebase(original, host))
+    }
+
     @Test fun changesAreSparseAndCannotClearOtherSettings() {
         assertEquals(0, original.patch(original, owner).length())
         val changed = original.copy(enabled = false, oauth = true, provider = "", publicUrl = " ", defaults = emptyList())

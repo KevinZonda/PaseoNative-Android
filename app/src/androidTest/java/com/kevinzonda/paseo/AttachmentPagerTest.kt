@@ -23,6 +23,27 @@ class AttachmentPagerTest {
         compose.waitForIdle()
     }
 
+    @Test fun videoPageHasTheSameDoneActionAsImages() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val loader = localGalleryLoader(context)
+        val video = GalleryItem(context.photoUri(uuid()).toString(), "clip.mp4", "video/mp4", 0)
+        val completions = mutableListOf<String>()
+        try {
+            // A missing codec or a player error must not hide attachment controls.
+            compose.setContent {
+                if (mounted) AttachmentPreview(
+                    listOf(video), video.uri, loader, listOf("first"), null,
+                    back = {}, onPage = {}, toggle = {}, complete = { completions += it },
+                )
+            }
+            compose.onNodeWithText(ui("完成 ({0})", 2)).assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp).assertIsEnabled().performClick()
+            compose.runOnIdle { assertEquals(listOf(video.uri), completions) }
+        } finally {
+            loader.shutdown()
+        }
+    }
+
     @Test
     fun swipesAndReordersKeepSelectionOnTheDisplayedImage() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -13,6 +13,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 
 private fun PaseoModel.reviewKey(mode: String, baseRef: String?) =
@@ -97,10 +100,13 @@ internal fun ReviewFiles(
                                 Modifier.padding(horizontal = 6.dp), color = green, fontSize = 13.sp,
                             )
                             Text("−${displayCount(file.optLong("deletions"))}", color = palette.error, fontSize = 13.sp)
-                            if (!readOnly && !locked && discardPaths(m.info, mode, file) != null)
+                            if (!readOnly && !locked && discardPaths(m.info, mode, file) != null) {
+                                if (file.needsDiscardRevision() && !file.optBoolean("isDeleted"))
+                                    Action(I.Download, ui("下载文件")) { m.downloadFile(cwd, path) }
                                 Action(I.Undo, ui("放弃 {0} 的改动", path), tint = palette.error) {
                                     discard = file
                                 }
+                            }
                         },
                     ) {
                         val updated = if (path in open) open - path else open + path
@@ -152,7 +158,7 @@ internal fun ReviewFiles(
                         editor = null
                     }) { Text(ui("删除评论"), color = palette.error) }
                 LinkButton(onClick = {
-                    draft.save(line, body)
+                    draft.save(line, body, if (summary) null else files)
                     editor = null
                 }, enabled = body.isNotBlank()) { Text(ui("保存评论")) }
             }
@@ -162,7 +168,13 @@ internal fun ReviewFiles(
         val sent = comments.values.filter { it.line in contexts }
         val message = reviewMessage(sent.size)
         val agent = m.agent
-        val ready = canReview && !locked && !m.sending && !m.uploading && !m.loading
+        val checks = rememberCoroutineScope()
+        var checking by remember { mutableStateOf(false) }
+        fun ready() = !checking && summary && editor == null && m.daemon === client &&
+            scope == m.reviewKey(mode, baseRef) && scope.owner !in m.explorer.gitWrites &&
+            (mode != "base" || workspaceBase == m.space?.str("baseBranch")) &&
+            scope.matches(m.agent) && m.info.reviewWriteAllowed() && draft.comments === comments &&
+            !m.sending && !m.uploading && !m.loading
         Sheet(ui("审阅反馈"), { summary = false }) {
             Hint(ui("发送给 {0}", agent?.title.orEmpty()))
             if (sent.isNotEmpty()) Text(message, Modifier.padding(vertical = 10.dp))
@@ -179,32 +191,70 @@ internal fun ReviewFiles(
             }
             if (sent.size != comments.size) Hint(ui("已变化或消失的行不会发送，相关评论将保留。"))
             Cta(
-                if (agent?.busy == true) ui("加入队列 {0} 条", displayCount(sent.size))
+                if (checking) ui("正在核对评论…")
+                else if (agent?.busy == true) ui("加入队列 {0} 条", displayCount(sent.size))
                 else ui("发送 {0} 条反馈", displayCount(sent.size)),
-                ready && sent.isNotEmpty(),
+                ready() && sent.isNotEmpty(),
                 Modifier.padding(top = 12.dp),
             ) {
-                if (m.daemon !== client || scope != m.reviewKey(mode, baseRef) ||
-                    scope.owner in m.explorer.gitWrites ||
-                    (mode == "base" && workspaceBase != m.space?.str("baseBranch")) ||
-                    !scope.matches(m.agent) || !m.info.reviewWriteAllowed() || draft.comments !== comments
-                ) return@Cta
-                summary = false
-                m.send(
-                    message,
-                    JSONArray(),
-                    JSONArray().put(scope.attachment(sent, contexts)),
-                    if (m.agent?.busy == true) "queue" else "interrupt",
-                ) { receipt ->
-                    draft.remove(sent)
-                    if (m.daemon === client && scope == m.reviewKey(mode, baseRef))
-                        m.error = if (receipt.queued) ui("审阅反馈已加入队列") else ui("主机已接收审阅反馈")
+                if (!ready()) return@Cta
+                checking = true
+                checks.launch {
+                    val latest = try {
+                        client.readReviewDiff(cwd, mode, m.info, baseRef).verifiedContexts(sent, contexts)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        m.report(e)
+                        return@launch
+                    } finally {
+                        checking = false
+                    }
+                    ensureActive()
+                    if (!ready()) return@launch
+                    summary = false
+                    if (latest == null) {
+                        m.error = ui("改动已变化，请刷新后重新确认")
+                        refresh()
+                        return@launch
+                    }
+                    m.send(
+                        message,
+                        JSONArray(),
+                        JSONArray().put(scope.attachment(sent, latest)),
+                        if (m.agent?.busy == true) "queue" else "interrupt",
+                    ) { receipt ->
+                        draft.remove(sent)
+                        if (m.daemon === client && scope == m.reviewKey(mode, baseRef))
+                            m.error = if (receipt.queued) ui("审阅反馈已加入队列") else ui("主机已接收审阅反馈")
+                    }
                 }
             }
         }
     }
     discard?.let { file ->
         val paths = discardPaths(m.info, mode, file) ?: return@let
+        var versions by remember(file) {
+            mutableStateOf<Map<String, DiscardVersion>?>(if (file.needsDiscardRevision()) null else emptyMap())
+        }
+        val expected = versions
+        if (expected == null) {
+            Sheet(ui("正在核对文件版本…"), { discard = null }) {
+                Hint(paths.joinToString("\n"))
+                BusyLine(Modifier.fillMaxWidth())
+            }
+            LaunchedEffect(file, client) {
+                try {
+                    versions = client.discardVersions(cwd, paths)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    discard = null
+                    m.error = ui("无法核对文件版本，请在主机上检查后再放弃改动")
+                }
+            }
+            return@let
+        }
         Confirm(
             ui("放弃此文件的改动？"),
             paths.joinToString("\n", prefix = "$cwd\n") +
@@ -220,7 +270,9 @@ internal fun ReviewFiles(
                 try {
                     val fresh = client.readReviewDiff(cwd, mode, m.info)
                     if (!current()) return@act
-                    val fields = verifiedDiscard(m.info, scope, file, fresh)
+                    val actual = if (expected.isEmpty()) expected else client.discardVersions(cwd, paths)
+                    if (!current()) return@act
+                    val fields = verifiedDiscard(m.info, scope, file, fresh, expected, actual)
                     val result = client.rpc("checkout.discard_changes.request", fields, 180000)
                     check(result.optBoolean("success")) { ui("主机未能放弃改动") }
                     if (current()) m.error = ui("已放弃所选文件的改动")

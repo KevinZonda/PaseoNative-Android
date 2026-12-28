@@ -188,9 +188,10 @@ internal fun sendTerminalKey(
     send: (String) -> Boolean,
     clearDraft: () -> Unit,
 ) {
-    if (key != "\r" || draft == null) {
+    // Never edit a remote input line behind the local editor (history, completion, etc.).
+    if (draft == null || key == "\u0003") {
         send(key)
-    } else if (draft.isNotEmpty() && draft == currentDraft && send(draft + "\r")) {
+    } else if (key == "\r" && draft.isNotEmpty() && draft == currentDraft && send(draft + "\r")) {
         clearDraft()
     }
 }
@@ -216,7 +217,7 @@ private fun ColumnScope.TerminalView(
     var pendingReplay by remember(c) { mutableStateOf(epoch) }
     val streamFailure = remember(c) { CompletableDeferred<String>() }
     val command = m.tabs.command(id)
-    var commandMode by remember { mutableStateOf(true) }
+    val commandMode = m.tabs.commandMode(id)
     var control by remember(c) { mutableStateOf(TerminalControl.Off) }
     var failure by remember(c, problem) { mutableStateOf(problem) }
     fun current() =
@@ -241,7 +242,7 @@ private fun ColumnScope.TerminalView(
     // WebView.factory runs only once. Resolve the current sender on the main thread and
     // reject callbacks already posted by a previous socket, even for the same terminal.
     val receiveKey by rememberUpdatedState<(String, String) -> Unit> { source, text ->
-        if (source == epoch) send(text)
+        if (source == epoch && !m.tabs.commandMode(id)) send(text)
     }
     val receiveReplay by rememberUpdatedState<(String, Boolean) -> Unit> { token, success ->
         if (token == pendingReplay && !streamFailure.isCompleted) {
@@ -251,9 +252,9 @@ private fun ColumnScope.TerminalView(
             } else streamFailure.complete("")
         }
     }
-    LaunchedEffect(web, size != null, epoch, attached) {
+    LaunchedEffect(web, size != null, epoch, attached, commandMode) {
         if (size != null) web?.evaluateJavascript(
-            "window.setInputEpoch('${if (attached && writable) epoch else ""}')", null,
+            "window.setInputEpoch('${if (attached && writable) epoch else ""}', ${!commandMode})", null,
         )
     }
     fun resize(cols: Int, rows: Int, intent: String) {
@@ -411,6 +412,7 @@ private fun ColumnScope.TerminalView(
     val canSubmit = attached && pendingReplay.isEmpty() && command.isNotEmpty()
     val draft = command.takeIf { commandMode }
     fun handleKey(key: String) {
+        if (!current() || m.tabs.commandMode(id) != commandMode) return
         sendTerminalKey(key, draft, m.tabs.command(id), ::send) { m.tabs.command(id, "") }
     }
     if (writable && commandMode)
@@ -464,7 +466,13 @@ private fun ColumnScope.TerminalView(
     }
     TerminalToolbar(
         commandMode = commandMode,
-        toggleCommand = { commandMode = !commandMode },
+        toggleCommand = {
+            if (current()) {
+                control = TerminalControl.Off
+                m.tabs.commandMode(id, !commandMode)
+            }
+        },
+        hasDraft = command.isNotEmpty(),
         control = control,
         setControl = {
             control = it

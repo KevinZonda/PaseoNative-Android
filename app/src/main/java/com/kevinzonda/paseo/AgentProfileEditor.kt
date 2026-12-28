@@ -239,13 +239,23 @@ internal fun MetadataSettings(writer: AgentSettingsWriter) {
     var automatic by remember { mutableStateOf(providers.isEmpty()) }
     var preferred by remember { mutableStateOf(providers.firstOrNull() ?: Json()) }
     var prompt by remember { mutableStateOf(stored.optString("instructions")) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val configured = providers.mapIndexed { index, model ->
+        val detail = listOf("provider", "model", "thinkingOptionId")
+            .map { model.str(it) }.filter { it.isNotBlank() }.joinToString("  ")
+        "${index + 1}.  $detail"
+    }
     SelectRow(ui("选择模型"), listOf(ui("自动"), ui("指定优先模型")), if (automatic) 0 else 1) { automatic = it == 0 }
     if (!automatic) LaunchChoices(writer.entries, preferred, false) { preferred = it }
+    if (!automatic && configured.size > 1)
+        Line(I.Memory, ui("备用模型 {0}", configured.size - 1), configured.drop(1).joinToString("\n"),
+            unlimitedSubtitle = true)
+    if (automatic && configured.isNotEmpty())
+        Line(I.Warning, ui("保存后将清除以下模型顺序"), configured.joinToString("\n"), unlimitedSubtitle = true)
     if (instructions) Field(prompt, ui("生成标题与摘要时使用的指令"), Modifier.padding(16.dp), multi = true) {
         prompt = it
     }
-    Cta(ui("保存"), writer.writable && !writer.busy && (automatic || preferred.str("provider").isNotBlank()),
-        Modifier.padding(16.dp)) {
+    fun save() {
         val choices = if (automatic) emptyList() else listOf(preferred) + providers.drop(1)
         val changes = json("providers" to JSONArray(choices), "instructions" to prompt.trim().takeIf { instructions })
         writer.save { latest ->
@@ -255,4 +265,10 @@ internal fun MetadataSettings(writer: AgentSettingsWriter) {
             json("metadataGeneration" to changes)
         }
     }
+    Cta(ui("保存"), writer.writable && !writer.busy && (automatic || preferred.str("provider").isNotBlank()),
+        Modifier.padding(16.dp)) {
+        if (automatic && configured.isNotEmpty()) confirmClear = true else save()
+    }
+    if (confirmClear) Confirm(ui("保存后将清除以下模型顺序"), configured.joinToString("\n"),
+        { confirmClear = false }, ui("保存"), dangerous = true) { save() }
 }

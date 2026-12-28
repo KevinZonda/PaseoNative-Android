@@ -14,6 +14,8 @@ import kotlinx.coroutines.ensureActive
 class Subagents {
     private var parent = ""
     private var host = ""
+    internal var operation by mutableStateOf(ChildOperation())
+        private set
     private var pausedAt by mutableStateOf<Long?>(null)
     private var directory by mutableStateOf(emptyMap<String, Json>())
     private var launchRows by mutableStateOf(emptyMap<String, Json>())
@@ -74,6 +76,7 @@ class Subagents {
     }
 
     fun clear() {
+        operation = ChildOperation()
         pausedAt = null
         parent = ""
         host = ""

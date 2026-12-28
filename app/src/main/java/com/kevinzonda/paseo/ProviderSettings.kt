@@ -12,19 +12,18 @@ private val providerKey = Regex("[a-z][a-z0-9-]*")
 @Composable
 internal fun ProviderList(writer: AgentSettingsWriter, reload: () -> Unit) {
     var editing by remember { mutableStateOf<Json?>(null) }
-    var creating by remember { mutableStateOf<String?>(null) }
-    val back = { editing = null; creating = null }
+    var creating by remember { mutableStateOf(false) }
     val entry = editing
-    if (creating != null) {
-        CreateProvider(writer, creating!!, back)
+    if (creating) {
+        CreateProvider(writer, "acp") { creating = false }
         return
     }
     if (entry != null) {
-        ProviderEditor(writer, entry, back) { creating = it }
+        ProviderEditor(writer, entry) { editing = null }
         return
     }
     if (writer.writable && writer.features.optBoolean("providerInstances"))
-        Line(I.Add, ui("添加自定义 ACP 命令")) { creating = "acp" }
+        Line(I.Add, ui("添加自定义 ACP 命令")) { creating = true }
     val ids = writer.entries.map { it.str("provider") }.filter { providerKey.matches(it) }
     writer.entries.forEach { item ->
         val id = item.str("provider")
@@ -61,11 +60,22 @@ internal fun ProviderList(writer: AgentSettingsWriter, reload: () -> Unit) {
 }
 
 @Composable
-private fun CreateProvider(writer: AgentSettingsWriter, base: String, back: () -> Unit) {
+private fun CreateProvider(writer: AgentSettingsWriter, base: String, unsavedProvider: String? = null, back: () -> Unit) {
     var label by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
+    var confirmDiscard by remember { mutableStateOf(false) }
     val acp = base == "acp"
-    Line(I.ArrowBack, ui("返回"), click = back)
+    fun create() {
+        val changes = json("label" to label.trim(), "extends" to base)
+        if (acp) changes.put("command", JSONArray(command.lines().filter { it.isNotBlank() }))
+        writer.save { latest ->
+            val id = "custom-" + uuid()
+            val entries = writer.client.rpc("get_providers_snapshot_request").rows("entries")
+            check(entries.none { it.str("provider") == id }) { ui("提供方标识已存在") }
+            latest.providerPatch(id, null, changes)
+        }
+    }
+    Line(I.ArrowBack, ui("返回"), click = back.takeUnless { writer.busy })
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Field(label, ui("新提供方名称")) { label = it }
         if (acp) {
@@ -73,21 +83,17 @@ private fun CreateProvider(writer: AgentSettingsWriter, base: String, back: () -
             Field(command, ui("启动命令"), multi = true) { command = it }
         } else Hint(ui("使用 {0} 创建独立实例，保存后可单独配置。", base))
         Cta(ui("添加提供方"), !writer.busy && label.isNotBlank() && (!acp || command.isNotBlank())) {
-            val changes = json("label" to label.trim(), "extends" to base)
-            if (acp) changes.put("command", JSONArray(command.lines().filter { it.isNotBlank() }))
-            writer.save { latest ->
-                val id = "custom-" + uuid()
-                val entries = writer.client.rpc("get_providers_snapshot_request").rows("entries")
-                check(entries.none { it.str("provider") == id }) { ui("提供方标识已存在") }
-                latest.providerPatch(id, null, changes)
-            }
+            if (unsavedProvider != null) confirmDiscard = true else create()
         }
     }
+    if (confirmDiscard && unsavedProvider != null) Confirm(
+        ui("放弃未保存的修改？"), ui("创建实例后将放弃「{0}」的未保存修改。可先返回保存提供方。", unsavedProvider),
+        { confirmDiscard = false }, ui("添加提供方"), dangerous = true,
+    ) { create() }
 }
 
 @Composable
-private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () -> Unit,
-    create: (String) -> Unit) {
+private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () -> Unit) {
     val id = entry.str("provider")
     val original = writer.config.obj("providers").optJSONObject(id)
     val base = entry.str("extends", original?.str("extends", id) ?: id)
@@ -96,6 +102,12 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     var secrets by remember { mutableStateOf(Json()) }
     var deleting by remember { mutableStateOf(false) }
     var models by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) {
+        // Keep the original editor and its in-memory secrets alive until the new instance is saved.
+        CreateProvider(writer, base, label.takeIf { edits.length() > 0 || secrets.length() > 0 }) { creating = false }
+        return
+    }
     fun edit(key: String, value: Any?) { edits = edits.withSetting(key, value) }
     Line(I.ArrowBack, ui("全部提供方"), click = back)
     Line(I.AutoAwesome, label, id + "  " + entry.providerStatusLabel())
@@ -167,7 +179,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
         }
     }
     if (base != "acp" && writer.features.optBoolean("providerInstances"))
-        Line(I.ContentCopy, ui("创建独立实例")) { create(base) }
+        Line(I.ContentCopy, ui("创建独立实例"), click = if (writer.busy) null else ({ creating = true }))
     if (writer.features.optBoolean("providerRemoval") && entry.str("source") == "custom" &&
         original?.str("extends").orEmpty().isNotBlank()) {
         Line(I.DeleteOutline, ui("移除提供方"), color = palette.error) { deleting = true }

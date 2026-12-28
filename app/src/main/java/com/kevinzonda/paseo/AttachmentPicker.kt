@@ -46,10 +46,13 @@ internal fun AttachmentPicker(
     val scope = rememberCoroutineScope()
     // Never put image data into a saved-state Bundle. After process death, refuse
     // to substitute an original URI for a selection whose edited pixels were lost.
-    val edits = retain { mutableStateMapOf<String, PendingFile.Photo>() }
+    val editFolder = remember { File(context.cacheDir, "picker-edits") }
+    val edits = retain { mutableStateMapOf<String, PickerEdit>() }
     var editedUris by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var editing by remember { mutableStateOf<GalleryItem?>(null) }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    // Done can include a freshly previewed item, but must honor an explicit opt-out.
+    var deselected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var captures by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var closing by rememberSaveable { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
@@ -135,6 +138,7 @@ internal fun AttachmentPicker(
         onDispose {
             loader.shutdown()
             if (activity?.isChangingConfigurations != true) {
+                edits.values.forEach { it.delete() }
                 (captures + listOfNotNull(pending)).forEach { id -> context.photoFile(id).delete() }
             }
         }
@@ -144,6 +148,7 @@ internal fun AttachmentPicker(
         withContext(Dispatchers.IO) {
             // Clean up interrupted external captures left by a killed process.
             val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000
+            PickerEdit.removeOrphans(editFolder)
             File(context.cacheDir, "composer-camera").listFiles()?.forEach {
                 if (
                     it.isFile &&
@@ -165,6 +170,7 @@ internal fun AttachmentPicker(
         if (working || uris.isEmpty()) return
         try {
             selected = ArrayList(addSelections(selected, uris, remaining))
+            deselected = ArrayList(deselected - uris.toSet())
             notice = null
         } catch (e: IllegalArgumentException) {
             notice = e.message
@@ -178,6 +184,7 @@ internal fun AttachmentPicker(
         if (!active || working || closing) return
         if (uri in selected) {
             selected = ArrayList(selected - uri)
+            deselected = ArrayList(deselected + uri)
             notice = null
             haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
         } else {
@@ -258,7 +265,8 @@ internal fun AttachmentPicker(
     val currentAttach by rememberUpdatedState(attach)
     fun confirm(include: String? = null) {
         if (!active || working || closing || editing != null || preview != include) return
-        if (include == null && selected.isEmpty()) return
+        val offered = listOfNotNull(include?.takeUnless { it in deselected })
+        if (offered.isEmpty() && selected.isEmpty()) return
         val prior = selected
         notice = null
         working = true
@@ -266,8 +274,24 @@ internal fun AttachmentPicker(
             try {
                 require(editedUris.all { it in edits }) { ui("编辑记录已失效，请重新选择图片") }
                 // A failed addition must never silently confirm just the previous selection.
-                val chosen = if (include == null) prior else addSelections(prior, listOf(include), currentRemaining)
-                currentAttach(chosen, captures, edits.filterKeys { it in chosen })
+                val chosen = addSelections(prior, offered, currentRemaining)
+                val pendingEdits = edits.filterKeys { it in chosen }
+                // Check the combined budget before loading any large sources and undo stacks.
+                val used = existing.filterIsInstance<PendingFile.Photo>().sumOf { it.data.length }
+                require(used + pendingEdits.values.sumOf { it.encodedLength } <= INLINE_IMAGE_LIMIT) {
+                    ui("图片总量过大，请减少附件")
+                }
+                val photos = withContext(Dispatchers.IO) {
+                    pendingEdits.mapValues { (_, entry) ->
+                        ensureActive()
+                        try {
+                            entry.attachment()
+                        } catch (_: Exception) {
+                            throw IllegalArgumentException(ui("编辑记录已失效，请重新选择图片"))
+                        }
+                    }
+                }
+                currentAttach(chosen, captures, photos)
                 closing = true
             } catch (e: CancellationException) {
                 throw e
@@ -357,6 +381,7 @@ internal fun AttachmentPicker(
                 anchor = anchor,
                 loader = loader,
                 selected = selected,
+                deselected = deselected,
                 notice = notice,
                 back = ::close,
                 working = working || closing,
@@ -386,15 +411,21 @@ internal fun AttachmentPicker(
         }
     }
     editing?.let { item ->
-        val others = existing + edits.filterKeys { it in selected && it != item.uri }.values
-        PhotoEditor(item.edited?.edit, photoBudget(others),
-            load = { resolver.photoSource(item) }, cancel = { editing = null }) { result ->
-            check(active && !closing && !working && item.uri == preview) { ui("会话已更改，请重新选择") }
-            selected = ArrayList(addSelections(selected, listOf(item.uri), remaining))
-            edits[item.uri] = result
-            editedUris = ArrayList(edits.keys)
-            editing = null
-            notice = null
+        val others = selected.sumOf { if (it == item.uri) 0 else edits[it]?.encodedLength ?: 0 }
+        PhotoEditor(null, photoBudget(existing, reserved = others),
+            load = { resolver.photoSource(item) }, cancel = { editing = null },
+            restore = { item.edited?.restore() }) { result ->
+            PickerEdit.save(editFolder, result) { entry ->
+                check(lifecycle == Lifecycle.State.RESUMED && !closing && !working && item.uri == preview) {
+                    ui("会话已更改，请重新选择")
+                }
+                selected = ArrayList(addSelections(selected, listOf(item.uri), currentRemaining))
+                deselected = ArrayList(deselected - item.uri)
+                edits.put(item.uri, entry)?.delete()
+                editedUris = ArrayList(edits.keys)
+                editing = null
+                notice = null
+            }
         }
     }
 }

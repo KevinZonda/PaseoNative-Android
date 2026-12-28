@@ -7,20 +7,22 @@ const fit = new FitAddon.FitAddon();
 term.loadAddon(fit);
 term.open(document.getElementById("term"));
 let inputEpoch = "";
+let directInput = true;
 let replay = null;
 let committing = "";
 const busy = () => !!(replay || committing);
-const syncInput = () => { term.options.disableStdin = !inputEpoch || busy(); };
-window.setInputEpoch = epoch => {
+const syncInput = () => { term.options.disableStdin = !inputEpoch || !directInput || busy(); };
+window.setInputEpoch = (epoch, direct = true) => {
   inputEpoch = epoch;
+  directInput = direct;
   if (!epoch) {
     replay = null;
     committing = "";
-    term.blur();
   }
+  if (!epoch || !direct) term.blur();
   syncInput();
 };
-term.onData(s => { if (inputEpoch && !busy()) Session.send(inputEpoch, s); });
+term.onData(s => { if (inputEpoch && directInput && !busy()) Session.send(inputEpoch, s); });
 
 function fitViewport() {
   if (busy()) return;

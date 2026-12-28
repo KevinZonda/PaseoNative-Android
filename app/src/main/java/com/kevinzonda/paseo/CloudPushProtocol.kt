@@ -12,7 +12,14 @@ internal enum class PushEvent(val key: String, val initial: Boolean) {
     Error("agentError", true),
     Finished("agentFinished", false),
     TerminalInput("terminalNeedsInput", true),
-    TerminalFinished("terminalFinished", false),
+    TerminalFinished("terminalFinished", false);
+
+    fun selected(saved: Set<String>?) = saved?.contains(key) ?: initial
+
+    val channel get() = when (this) {
+        Permission, Error, TerminalInput -> ACTIONS
+        Finished, TerminalFinished -> MESSAGES
+    }
 }
 
 internal fun pushRegistration(token: String, events: Set<PushEvent>) = json(
@@ -45,13 +52,31 @@ internal fun expoToken(response: Json): String {
     return token
 }
 
+internal data class PushNotice(val server: String, val event: PushEvent)
+
 // Expo's Android data message stores the custom JSON payload under "body".
-// Never display user-controlled titles, paths, previews or actions, even on a malformed push.
-internal fun pushServer(sender: String?, expected: String, data: Map<String, String>): String? {
+// The daemon strips "reason" from private pushes but sets one of five fixed titles.
+// Only use that exact allowlist for classification. Never show or act on remote text.
+internal fun pushNotice(sender: String?, expected: String, data: Map<String, String>): PushNotice? {
     if (expected.isBlank() || sender != expected) return null
     val raw = data["body"]?.takeIf { it.length <= 4096 } ?: return null
     val payload = runCatching { Json(raw) }.getOrNull() ?: return null
     fun id(key: String) = (payload.opt(key) as? String)?.takeIf { it.isNotBlank() && it.length <= 512 }
-    if (payload.has("kind") || (id("agentId") == null && id("terminalId") == null)) return null
-    return id("serverId")
+    val server = id("serverId") ?: return null
+    if (payload.has("kind") || payload.has("agentId") == payload.has("terminalId")) return null
+    val event = when {
+        id("agentId") != null -> when (data["title"]) {
+            "Agent needs permission" -> PushEvent.Permission
+            "Agent needs attention" -> PushEvent.Error
+            "Agent finished" -> PushEvent.Finished
+            else -> return null
+        }
+        id("terminalId") != null -> when (data["title"]) {
+            "Terminal needs input" -> PushEvent.TerminalInput
+            "Terminal finished" -> PushEvent.TerminalFinished
+            else -> return null
+        }
+        else -> return null
+    }
+    return PushNotice(server, event)
 }

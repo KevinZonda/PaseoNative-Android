@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +33,7 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var visible by remember(tile) { mutableStateOf(false) }
-    var saving by remember(tile) { mutableStateOf<ImageExport?>(null) }
+    var saving by remember { mutableStateOf<CompletableDeferred<Uri?>?>(null) }
     var confirm by remember(tile) { mutableStateOf<(() -> Unit)?>(null) }
     val file = tile.file?.takeIf { tile.decoded }
     val path = tile.localPath
@@ -41,6 +42,7 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
     val source = remember(file, link) {
         if (file != null || link != null) ImageExport(file, link) else null
     }
+    val currentSource by rememberUpdatedState(source)
     fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     fun write(export: ImageExport, destination: DownloadDestination) {
         val loaded = export.file
@@ -53,23 +55,23 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.saveDownload(loaded.name, destination) { it.write(loaded.bytes) }
+                    val resolver = context.contentResolver
+                    if (destination is DownloadDestination.Document)
+                        resolver.saveDocument(loaded.name, destination) { it.write(loaded.bytes) }
+                    else resolver.saveDownload(loaded.name, destination) { it.write(loaded.bytes) }
                 }
                 notify(ui("图片已保存"))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                notify(ui("无法保存图片"))
+                notify(if (destination is DownloadDestination.Document)
+                    ui("保存未完成，请检查所选位置的文件后重试") else ui("无法保存图片"))
             }
         }
     }
     val picker = rememberLauncherForActivityResult(
         remember(source?.mime) { ActivityResultContracts.CreateDocument(source?.mime ?: "image/*") }
-    ) { uri ->
-        val export = saving
-        saving = null
-        if (uri != null && export != null) write(export, DownloadDestination.Document(uri, export.mime))
-    }
+    ) { uri -> saving?.complete(uri) }
     fun export(action: (ImageExport) -> Unit) {
         visible = false
         if (source == null) return
@@ -77,12 +79,24 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
         else action(source)
     }
     val saveAs: () -> Unit = {
-        export {
-            saving = it
-            runCatching { picker.launch(it.name) }.onFailure {
-                saving = null
-                notify(ui("无法打开保存位置"))
-            }
+        export { item ->
+            write(item, DownloadDestination.Document(item.mime) {
+                // Oversized originals download first. Do not open the picker for a retired tile.
+                if (!scope.isActive || currentSource !== item || saving != null ||
+                    (item.link != null && (m == null || !item.link.matches(m)))) return@Document null
+                val result = CompletableDeferred<Uri?>(scope.coroutineContext.job)
+                saving = result
+                try {
+                    runCatching { picker.launch(item.name) }.onFailure {
+                        notify(ui("无法打开保存位置"))
+                        return@Document null
+                    }
+                    result.await()
+                } finally {
+                    result.cancel()
+                    saving = null
+                }
+            })
         }
     }
     val share: () -> Unit = {

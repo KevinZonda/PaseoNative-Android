@@ -38,6 +38,14 @@ class QueueDraftTest {
         assertEquals("low", fields.str("thinkingOptionId"))
     }
 
+    @Test fun consumingTheFocusRequestDoesNotForgetTheWithdrawnSendMode() {
+        val draft = QueueDraft("", mutableListOf())
+        draft.receive(reply, "a", "q")
+        draft.restored = false
+        assertTrue(draft.preferQueue)
+        assertEquals(ComposerAction.QUEUE, composerAction(false, true, true, "interrupt", restored = draft.preferQueue))
+    }
+
     @Test fun alreadyDispatchedWrongConversationAndMissingItemCannotRestore() {
         val state = QueueDraft("keep", mutableListOf())
         assertThrows(IllegalStateException::class.java) { state.receive(reply, "b", "q") }

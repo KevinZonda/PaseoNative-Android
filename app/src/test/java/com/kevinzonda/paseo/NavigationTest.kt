@@ -83,6 +83,26 @@ class NavigationTest {
     }
 
     @Test
+    fun offlineShortcutsFollowConnectivityAndCacheRatherThanZeroCounts() {
+        val offline = HostSession(Host("a", "Desk", Endpoint("ws://localhost:1"), "", ""))
+        val hosts = listOf(offline)
+        val all = NavigationFilter.All
+        val cached = NavigationFilter.Cached
+        val approval = NavigationFilter.Approval
+        assertEquals(listOf(all), navigationShortcuts(hosts, all))
+        offline.cachedIds = setOf("1")
+        assertEquals(listOf(all, cached), navigationShortcuts(hosts, all))
+        assertEquals(listOf(all, cached, approval), navigationShortcuts(hosts, approval))
+        val live = HostSession(offline.host.copy(uid = "b"))
+        live.daemon = Daemon(live.host, { _, _ -> })
+        try {
+            assertEquals(listOf(all, NavigationFilter.Active, approval), navigationShortcuts(hosts + live, all))
+        } finally {
+            live.stop()
+        }
+    }
+
+    @Test
     fun disconnectKeepsLastKnownStatusAndFiltersEvenWithoutMessageHistory() {
         val ask = agent("asking", "main", "running")
             .put("pendingPermissions", JSONArray().put(json("id" to "approve")))

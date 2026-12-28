@@ -74,6 +74,16 @@ internal data class McpConfig(
 ) {
     val open get() = !bearer && !oauth
 
+    // Carry only deliberate edits onto a reviewed host snapshot. The next save still rechecks it.
+    fun rebase(before: McpConfig, latest: McpConfig) = McpConfig(
+        enabled = if (enabled != before.enabled) enabled else latest.enabled,
+        publicUrl = if (publicUrl.trim() != before.publicUrl) publicUrl else latest.publicUrl,
+        provider = if (provider != before.provider) provider else latest.provider,
+        bearer = if (bearer != before.bearer) bearer else latest.bearer,
+        oauth = if (oauth != before.oauth) oauth else latest.oauth,
+        defaults = if (defaults != before.defaults) defaults else latest.defaults,
+    )
+
     // Missing keys preserve the host value. Only an explicit null removes a URL or tunnel.
     fun patch(before: McpConfig, access: McpAccess): Json {
         val patch = Json()

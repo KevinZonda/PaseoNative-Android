@@ -20,7 +20,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.shape.CouiShape
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import kotlinx.coroutines.*
 
 internal const val FILE_PREVIEW_LIMIT = 2 * FILE_MIB
@@ -31,9 +37,10 @@ internal class PreviewTooLarge : IOException(ui("文件超过 2 MB，不支持�
 
 internal class FileDownload(val name: String, val job: Job) {
     var percent by mutableIntStateOf(0)
+    var publishing by mutableStateOf(false)
 }
 
-internal data class SavedDownload(val name: String, val uri: Uri, val mime: String) {
+internal data class SavedDownload(val name: String, val uri: Uri, val mime: String, val inDownloads: Boolean = true) {
     fun open(context: Context): String = try {
         // For APKs the system installer handles source approval and installation confirmation.
         context.startActivity(Intent(Intent.ACTION_VIEW).apply {
@@ -42,9 +49,9 @@ internal data class SavedDownload(val name: String, val uri: Uri, val mime: Stri
         })
         ""
     } catch (_: ActivityNotFoundException) {
-        ui("没有可打开此文件的应用，文件已保存在下载目录")
+        if (inDownloads) ui("没有可打开此文件的应用，文件已保存在下载目录") else ui("无法打开文件，请在所选位置查看")
     } catch (_: SecurityException) {
-        ui("无法打开文件，请在下载目录中查看")
+        if (inDownloads) ui("无法打开文件，请在下载目录中查看") else ui("无法打开文件，请在所选位置查看")
     }
 }
 
@@ -66,7 +73,7 @@ internal fun mediaDownload(m: PaseoModel, target: RichTarget): () -> Unit {
 internal sealed interface DownloadDestination {
     data object Downloads : DownloadDestination
     data class Gallery(val mime: String) : DownloadDestination
-    data class Document(val uri: Uri, val mime: String) : DownloadDestination
+    class Document(val mime: String, val choose: suspend () -> Uri?) : DownloadDestination
 }
 
 internal fun PaseoModel.downloadLink(link: RichLink, destination: DownloadDestination = DownloadDestination.Downloads) {
@@ -97,18 +104,24 @@ internal fun PaseoModel.downloadFile(
         return
     }
     val name = relative.safeAttachmentName()
-    val resolver = getApplication<Application>().contentResolver
+    val app = getApplication<Application>()
+    val resolver = app.contentResolver
     act {
         val task = FileDownload(name, currentCoroutineContext().job)
         if (notice.file != null) error = ""
         download = task
         try {
             val saved = withContext(Dispatchers.IO) {
-                resolver.saveDownload(name, destination) { stream ->
+                val transfer: suspend (OutputStream) -> Unit = { stream ->
                     socket.richTransfers.download(cwd, relative, stream) { done, total ->
                         task.percent = if (total == 0L) 100 else (100.0 * done / total).toInt()
                     }
                 }
+                if (destination is DownloadDestination.Document) {
+                    stageDocument(app.cacheDir, transfer) { input ->
+                        resolver.saveDocument(name, destination, task) { output -> input.copyTo(output) }
+                    }
+                } else resolver.saveDownload(name, destination, transfer)
             }
             notice = AppNotice(ui("已下载 {0}", saved.name), saved)
         } finally {
@@ -117,18 +130,66 @@ internal fun PaseoModel.downloadFile(
     }
 }
 
+// CreateDocument itself can leave an empty placeholder. Finish and validate remote bytes
+// before showing the picker. DELETE_ON_CLOSE also unlinks the private staging file on Android.
+internal suspend fun <T> stageDocument(
+    directory: File,
+    transfer: suspend (OutputStream) -> Unit,
+    publish: suspend (InputStream) -> T,
+): T {
+    val temp = File.createTempFile("export-", ".tmp", directory)
+    try {
+        return FileChannel.open(temp.toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE,
+            StandardOpenOption.DELETE_ON_CLOSE).use { channel ->
+            transfer(Channels.newOutputStream(channel))
+            currentCoroutineContext().ensureActive()
+            channel.position(0)
+            publish(Channels.newInputStream(channel))
+        }
+    } finally {
+        temp.delete()
+    }
+}
+
+// A picker URI may reference an existing document. Never delete it on a provider failure.
+internal suspend fun ContentResolver.saveDocument(
+    name: String,
+    destination: DownloadDestination.Document,
+    task: FileDownload? = null,
+    write: (OutputStream) -> Unit,
+): SavedDownload {
+    val uri = withContext(Dispatchers.Main.immediate) {
+        destination.choose()?.also { task?.publishing = true }
+    } ?: throw CancellationException()
+    currentCoroutineContext().ensureActive()
+    try {
+        val descriptor = openFileDescriptor(uri, "wt") ?: throw IOException()
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { output ->
+            try {
+                write(output)
+                output.flush()
+            } catch (e: IOException) {
+                // Let providers supporting reliable pipes discard the failed write.
+                runCatching { descriptor.closeWithError("Incomplete export") }
+                throw e
+            }
+        }
+    } catch (_: IOException) {
+        throw IOException(ui("保存未完成，请检查所选位置的文件后重试"))
+    } catch (_: SecurityException) {
+        throw IOException(ui("保存未完成，请检查所选位置的文件后重试"))
+    }
+    return SavedDownload(displayName(uri) ?: name, uri, destination.mime, inDownloads = false)
+}
+
 // Only publish a new Downloads row once the transport has verified the complete byte count.
 // A duplicate name is resolved by MediaStore. We never overwrite or delete a previous download.
 internal suspend fun ContentResolver.saveDownload(
     name: String,
     destination: DownloadDestination = DownloadDestination.Downloads,
-    write: suspend (java.io.OutputStream) -> Unit,
+    write: suspend (OutputStream) -> Unit,
 ): SavedDownload {
-    if (destination is DownloadDestination.Document) {
-        val output = openOutputStream(destination.uri, "wt") ?: throw IOException(ui("无法保存文件"))
-        output.use { write(it) }
-        return SavedDownload(name, destination.uri, destination.mime)
-    }
+    require(destination !is DownloadDestination.Document)
     val gallery = destination as? DownloadDestination.Gallery
     val mime = gallery?.mime ?: when (val extension = name.substringAfterLast('.', "").lowercase()) {
         "apk" -> "application/vnd.android.package-archive"
@@ -156,14 +217,15 @@ internal suspend fun ContentResolver.saveDownload(
     } finally {
         if (!published) runCatching { delete(uri, null, null) }
     }
-    // The provider may rename duplicates. A failed name lookup must not undo a published file.
-    val displayName = runCatching {
-        query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }
-    }.getOrNull()
-    return SavedDownload(displayName ?: name, uri, mime)
+    return SavedDownload(displayName(uri) ?: name, uri, mime, inDownloads = gallery == null)
 }
+
+// The provider may rename duplicates. A failed name lookup must not undo a published file.
+private fun ContentResolver.displayName(uri: Uri) = runCatching {
+    query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+}.getOrNull()
 
 @Composable
 internal fun DownloadStatus(m: PaseoModel, modifier: Modifier) {
@@ -179,14 +241,19 @@ internal fun DownloadStatus(m: PaseoModel, modifier: Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                ui("正在下载 {0}", task.name),
+                if (task.publishing) ui("正在保存…") else ui("正在下载 {0}", task.name),
                 Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontSize = 14.sp,
             )
-            Text("  ${task.percent}%", color = muted, fontSize = 14.sp)
-            Action(I.Close, ui("取消下载")) { if (m.download === task && m.error.isBlank()) task.job.cancel() }
+            if (task.publishing) Spinner(Modifier.size(22.dp), strokeWidth = 2.dp)
+            else {
+                Text("  ${task.percent}%", color = muted, fontSize = 14.sp)
+                Action(I.Close, ui("取消下载")) {
+                    if (!task.publishing && m.download === task && m.error.isBlank()) task.job.cancel()
+                }
+            }
         }
     }
 }

@@ -20,7 +20,6 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
-import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.progressbar.ProgressBar
@@ -114,7 +113,7 @@ internal fun LinkButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Button(
+    PaseoButton(
         modifier = modifier,
         onClick = onClick,
         enabled = enabled,
@@ -230,15 +229,26 @@ internal fun PaseoSheet(
     trailing: CouiSheetButton? = null,
     modifier: Modifier = Modifier,
     dismissEnabled: Boolean = true,
+    stepBackOnDismiss: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val motion = LocalMotion.current
     val visible = remember { mutableStateOf(true) }
     val dismiss by rememberUpdatedState(close)
     // COUI keeps the dialog mounted during exit. Veto dismissal before its visible state changes.
     val canDismiss by rememberUpdatedState(dismissEnabled)
-    val requestDismiss: () -> Unit = { if (canDismiss) visible.value = false }
-    val backdrop = rememberCouiWindowBackdrop()
-    val glass = LocalGlassLevel.current > 0 && backdrop != null && LocalView.current.isHardwareAccelerated
+    // A nested confirmation can return to the editor without hiding the whole dialog.
+    val stepBack = back?.takeIf { stepBackOnDismiss && it.enabled }
+    val requestDismiss: () -> Unit = {
+        if (canDismiss) {
+            when {
+                stepBack != null -> stepBack.onClick()
+                !motion -> dismiss()
+                else -> visible.value = false
+            }
+        }
+    }
+    val draggable = dismissEnabled && stepBack == null
     val closeLabel = ui("关闭")
     val closeButton = if (closeLabel.length <= 5 && title.length <= 12)
         CouiSheetButton(onClick = requestDismiss, label = closeLabel, enabled = dismissEnabled)
@@ -246,31 +256,15 @@ internal fun PaseoSheet(
     val backMotion = remember { BackMotion() }
     val backButton = if (dismissEnabled) back else back?.copy(enabled = false)
     val nested = backButton?.enabled == true
-    BottomSheet(
-        modifier = modifier.graphicsLayer {
-            translationY = if (nested) 0f else size.height * .32f * backMotion.progress
-        },
-        backdrop = backdrop,
-        material = if (glass) CouiSheetDefaults.material(LocalDark.current) else null,
-        colors = com.itos.coui.dialog.CouiDialogDefaults.themeColors(LocalDark.current)
-            .copy(surface = palette.background),
-        leadingButton = backButton ?: closeButton,
-        trailingButton = if (back != null) closeButton else trailing,
-        visible = visible,
-        onDismissRequest = requestDismiss,
-        draggable = dismissEnabled,
-        dismissOnClickOutside = dismissEnabled,
-        showDragHandle = dismissEnabled,
-        nestedScrollEnabled = dismissEnabled,
-        scrollableContent = scrollable,
-        dismissDescription = ui("关闭面板"),
-        titleContent = {
-            com.itos.coui.text.Text(
-                text = title, kind = CouiTextKind.SheetTitle, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-        },
-    ) {
+    val leading = backButton ?: closeButton
+    val end = if (back != null) closeButton else trailing
+    val heading: @Composable () -> Unit = {
+        com.itos.coui.text.Text(
+            text = title, kind = CouiTextKind.SheetTitle, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    val body: @Composable ColumnScope.() -> Unit = {
         // This handler must live in the dialog window. COUI owns the rest of the exit.
         androidx.activity.compose.BackHandler(enabled = !dismissEnabled) {}
         backMotion.HandleBack(visible.value && dismissEnabled) {
@@ -280,7 +274,7 @@ internal fun PaseoSheet(
             } else requestDismiss()
         }
         // Keep the dialog mounted until COUI finishes the drag/back exit transition.
-        DisposableEffect(Unit) { onDispose { if (!visible.value) dismiss() } }
+        if (motion) DisposableEffect(Unit) { onDispose { if (!visible.value) dismiss() } }
         // Only the outer shell samples the window. Text and controls sit on an
         // opaque surface, including lazy lists that own their scrolling.
         CompositionLocalProvider(LocalSheetBack provides backMotion) {
@@ -298,6 +292,33 @@ internal fun PaseoSheet(
             )
         }
     }
+    if (!motion) {
+        StillSheet(modifier, leading, heading, end, scrollable, draggable, requestDismiss, body)
+        return
+    }
+    val backdrop = rememberCouiWindowBackdrop()
+    val glass = LocalGlassLevel.current > 0 && backdrop != null && LocalView.current.isHardwareAccelerated
+    BottomSheet(
+        modifier = modifier.graphicsLayer {
+            translationY = if (nested) 0f else size.height * .32f * backMotion.progress
+        },
+        backdrop = backdrop,
+        material = if (glass) CouiSheetDefaults.material(LocalDark.current) else null,
+        colors = com.itos.coui.dialog.CouiDialogDefaults.themeColors(LocalDark.current)
+            .copy(surface = palette.background),
+        leadingButton = leading,
+        trailingButton = end,
+        visible = visible,
+        onDismissRequest = requestDismiss,
+        draggable = draggable,
+        dismissOnClickOutside = dismissEnabled,
+        showDragHandle = draggable,
+        nestedScrollEnabled = draggable,
+        scrollableContent = scrollable,
+        dismissDescription = ui("关闭面板"),
+        titleContent = heading,
+        content = body,
+    )
 }
 
 @Composable
@@ -363,7 +384,7 @@ internal fun Notice(m: PaseoModel, modifier: Modifier) {
                     maxLines = if (value.file == null) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Button(
+                PaseoButton(
                     onClick = {
                         if (m.notice == value) {
                             if (value.undoArchive != null) confirming = true

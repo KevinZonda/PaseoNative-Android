@@ -10,6 +10,7 @@ import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -81,10 +82,9 @@ internal fun AttachmentArtwork(
     large: Boolean = false,
 ) {
     val uri = remember(item.uri) { item.uri.toUri() }
-    if (item.edited != null) key(item.edited) { PendingImage(item.edited, modifier, full = large) }
-    else if (item.video) LocalVideoArtwork(item, modifier, large)
+    if (item.video) LocalVideoArtwork(item, modifier, large)
     else if (item.visual) {
-        var failed by remember(uri) { mutableStateOf(false) }
+        var failed by remember(uri, item.edited) { mutableStateOf(false) }
         if (failed)
             Box(modifier, contentAlignment = Alignment.Center) {
                 if (large) Text(ui("无法预览此图片"), color = Color.White)
@@ -92,7 +92,7 @@ internal fun AttachmentArtwork(
             }
         else
             AsyncImage(
-                model = uri,
+                model = item.edited?.image ?: uri,
                 imageLoader = loader,
                 contentDescription = item.name,
                 modifier = modifier,
@@ -115,15 +115,12 @@ private fun GalleryImage(
     modifier: Modifier,
     onAspect: (Float) -> Unit,
 ) {
-    if (item.edited != null) {
-        key(item.edited) { PendingImage(item.edited, modifier, full = true, onRatio = onAspect) }
-        return
-    }
     val resolver = LocalContext.current.contentResolver
-    val result by produceState<Result<ImageBitmap>?>(null, item.uri) {
+    val result by produceState<Result<ImageBitmap>?>(null, item.uri, item.edited) {
         value = withContext(previewDispatcher) {
             runCatching {
-                val source = ImageDecoder.createSource(resolver, item.uri.toUri())
+                val source = item.edited?.let { ImageDecoder.createSource(it.image) }
+                    ?: ImageDecoder.createSource(resolver, item.uri.toUri())
                 ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                     val size = previewDecodeSize(info.size.width, info.size.height)
                     decoder.setTargetSize(size.width, size.height)
@@ -155,6 +152,7 @@ internal fun AttachmentPreview(
     complete: (String) -> Unit,
     working: Boolean = false,
     edit: ((GalleryItem) -> Unit)? = null,
+    deselected: List<String> = emptyList(),
 ) {
     DarkPreviewBars()
     // Persist the settled URI in the picker. Restoring PagerState's numeric index would be
@@ -164,11 +162,31 @@ internal fun AttachmentPreview(
     val pager = remember(pages) { PagerState(currentPage = start, pageCount = { pages.size }) }
     val current = pages.getOrNull(pager.currentPage) ?: return
     var visible by remember(current.uri) { mutableStateOf(true) }
-    var decoded by remember(current.uri) { mutableStateOf(false) }
+    var decoded by remember(current.uri, current.edited) { mutableStateOf(false) }
     fun settled(uri: String) = galleryPageMatches(
         pages, uri, pager.currentPage, pager.settledPage, pager.isScrollInProgress,
     )
     if (current.uri != anchor && settled(current.uri)) SideEffect { onPage(current.uri) }
+    @Composable
+    fun done(item: GalleryItem) {
+        val count = selected.size + if (item.uri in selected || item.uri in deselected) 0 else 1
+        val ready = (item.video || decoded) && item.uri == anchor && settled(item.uri) && count > 0
+        Box(
+            Modifier.floatingClick(ready && !working, label = ui("添加附件")) {
+                if (settled(item.uri)) complete(item.uri)
+            }.alpha(if (ready || working) 1f else .45f).background(accent, CircleShape)
+                .sizeIn(minWidth = 96.dp, minHeight = 48.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (working) Spinner(
+                Modifier.size(20.dp).semantics { contentDescription = ui("正在处理附件…") },
+                color = palette.onPrimary,
+            )
+            else Text(ui("完成 ({0})", count), color = palette.onPrimary,
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { pages[it].uri },
             userScrollEnabled = !working) { index ->
@@ -176,8 +194,14 @@ internal fun AttachmentPreview(
             val focused = index == pager.settledPage && index == pager.currentPage
             when {
                 !focused -> AttachmentArtwork(item, loader, Modifier.fillMaxSize(), large = true)
-                item.video -> LocalVideoPreview(item, Modifier.fillMaxSize().safeDrawingPadding()) {
-                    if (settled(item.uri)) visible = it
+                item.video -> Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    LocalVideoPreview(item, Modifier.fillMaxSize().padding(bottom = 74.dp)) {
+                        if (settled(item.uri)) visible = it
+                    }
+                    FloatingVisibility(
+                        visible = (visible || working) && !pager.isScrollInProgress,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 18.dp),
+                    ) { done(item) }
                 }
                 else -> key(item.edited) {
                     ZoomableImage(
@@ -190,25 +214,7 @@ internal fun AttachmentPreview(
                                     if (settled(item.uri)) edit(item)
                                 }
                         },
-                        trailing = {
-                            val count = if (item.uri in selected) selected.size else selected.size + 1
-                            val ready = decoded && item.uri == anchor && settled(item.uri)
-                            Box(
-                                Modifier.floatingClick(ready && !working, label = ui("添加附件")) {
-                                    if (settled(item.uri)) complete(item.uri)
-                                }.background(accent, CircleShape)
-                                    .sizeIn(minWidth = 96.dp, minHeight = 48.dp)
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (working) Spinner(
-                                    Modifier.size(20.dp).semantics { contentDescription = ui("正在处理附件…") },
-                                    color = palette.onPrimary,
-                                )
-                                else Text(ui("完成 ({0})", count), color = palette.onPrimary,
-                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        },
+                        trailing = { done(item) },
                     ) { modifier, aspect ->
                         GalleryImage(item, modifier) { ratio ->
                             aspect(ratio)

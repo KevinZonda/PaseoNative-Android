@@ -605,7 +605,9 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
             }
         "permanent-delete" -> DeleteChatDialog(m, a, close)
         "archive" ->
-            Confirm(ui("归档会话？"), a.title, close, ui("归档")) { m.agentAction("archive_agent_request") }
+            ArchiveConfirmation(m, setOf(a.id), ui("归档会话？"), a.title, close) {
+                if (m.agentId == a.id) m.agentAction("archive_agent_request")
+            }
         "info" ->
             Sheet(a.title, close) {
                 Line(I.SmartToy, ui("模型"), a.str("model", a.str("provider")))
@@ -638,11 +640,13 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
 
 @Composable
 private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft, reviewing: Boolean = false) {
-    LaunchedEffect(draft, draft.pending) {
-        if (draft.pending) {
-            delay(3000)
-            draft.pending = false
+    val submitting = m.pendingApproval(req)
+    if (submitting != null) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spinner(Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(ui("正在提交「{0}」…", submitting), Modifier.padding(start = 10.dp))
         }
+        return
     }
     if (draft.simple) {
         QuestionCard(req, draft, m.daemon != null, reviewing) { m.permission(req, it) }
@@ -703,10 +707,9 @@ private fun Approval(m: PaseoModel, req: Json, draft: QuestionDraft, reviewing: 
         actions.forEach { action ->
             val allow = action.str("behavior") == "allow"
             val enabled =
-                m.daemon != null && !draft.pending &&
+                m.daemon != null &&
                     (!allow || questions.indices.all { draft[it].options.text.isNotBlank() })
             val answer = {
-                draft.pending = true
                 val updated =
                     if (questions.isNotEmpty() && allow)
                         Json(input.toString()).put("answers", draft.approvalAnswers())

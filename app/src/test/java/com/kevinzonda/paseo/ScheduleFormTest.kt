@@ -46,6 +46,17 @@ class ScheduleFormTest {
         assertFalse(scheduleConfirmed(args, result.put("id", "different")))
     }
 
+    @Test fun cadenceKeepsFractionalSecondsAndWholeMinutesInBothLists() {
+        fun label(ms: Long) = ScheduleForm.from(json("cadence" to json("type" to "every", "everyMs" to ms)))
+            .cadenceLabel()
+        assertEquals("每 45.5 秒", label(45500))
+        assertEquals("每 90 秒", label(90000))
+        assertEquals("每 0.001 秒", label(1))
+        assertEquals("每 2 分钟", label(120000))
+        assertEquals("—", label(0))
+        assertEquals("0 9 * * 1-5 (UTC)", ScheduleForm.from(stored()).cadenceLabel())
+    }
+
     @Test fun preservesAgentIdentityAndSubminuteIntervals() {
         val task = ScheduleForm(prompt = "check", timing = "45500", milliseconds = true, agentId = agent)
         val old = task.request(null, false).put("id", "same")

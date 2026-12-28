@@ -43,6 +43,18 @@ internal enum class NavigationFilter(private val source: String) {
     }
 }
 
+internal fun navigationShortcuts(hosts: List<HostSession>, filter: NavigationFilter): List<NavigationFilter> {
+    if (hosts.any { it.daemon != null })
+        return listOf(NavigationFilter.All, NavigationFilter.Active, NavigationFilter.Approval)
+    // Keep a selected live filter reachable when the last host goes offline.
+    return buildList {
+        add(NavigationFilter.All)
+        if (hosts.any { it.cachedIds.isNotEmpty() } || filter == NavigationFilter.Cached)
+            add(NavigationFilter.Cached)
+        if (filter == NavigationFilter.Active || filter == NavigationFilter.Approval) add(filter)
+    }
+}
+
 internal fun navigationCounts(hosts: List<HostSession>, query: String = ""): List<Pair<NavigationFilter, Int>> {
     val showBackground = hosts.any { owner ->
         owner.info.supportsBackgroundDirectory() || owner.spaces.any { it.optBoolean("background") } ||

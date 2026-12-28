@@ -28,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -168,7 +169,6 @@ private fun Playback(
             player.addListener(state)
             player.playWhenReady = false
             player.setMediaSource(media)
-            player.prepare()
             playback = state
         } catch (_: Exception) {
             onFailure(ui("无法初始化播放器"))
@@ -180,6 +180,19 @@ private fun Playback(
     }
     val state = playback ?: return
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { state.engine.pause() }
+    // Media3 stop releases the decoder but retains the item, speed and playback position.
+    // Prepare the same player again without autoplaying or replacing the fullscreen surface.
+    LifecycleStartEffect(state) {
+        try {
+            state.engine.prepare()
+        } catch (_: Exception) {
+            onFailure(ui("无法初始化播放器"))
+        }
+        onStopOrDispose {
+            state.engine.pause()
+            state.engine.stop()
+        }
+    }
     LaunchedEffect(state, state.playing) {
         while (state.playing) {
             state.tick()

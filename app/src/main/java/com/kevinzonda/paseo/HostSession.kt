@@ -15,6 +15,8 @@ internal class HostSession(initial: Host) {
     var info by mutableStateOf(Json())
     var spaces by mutableStateOf(emptyList<Json>())
     var scheduleSave by mutableStateOf<ScheduleSave?>(null)
+    var tunnelChange by mutableStateOf<HostWrite<Unit>?>(null)
+    var projectClone by mutableStateOf<HostWrite<Json>?>(null)
     val questionDrafts = QuestionDrafts()
     private var directory by mutableStateOf(emptyList<Json>())
     var agents: List<Json>
@@ -45,7 +47,23 @@ internal class HostSession(initial: Host) {
     val directoryEvents = mutableListOf<Pair<String, Json>>()
 
     // A candidate owns its socket and subscription until the entire first sync succeeds.
-    private var candidate: HostSession? = null
+    private var candidate by mutableStateOf<HostSession?>(null)
+
+    // A route editor can cancel only the unpublished socket that it started. In particular,
+    // disposing the editor after a successful switch must never close the new live socket.
+    inner class PendingRoute(private val trial: HostSession) {
+        val endpoint get() = if (candidate === trial) trial.host.endpoint else null
+
+        fun cancel() {
+            if (candidate !== trial) return
+            candidate = null
+            trial.stop()
+        }
+    }
+
+    // During automatic retries host.endpoint is the last saved address, not the dial in progress.
+    fun canReuseLoop(target: Host, explicit: Boolean) =
+        host == target && loop?.isActive == true && (!explicit || daemon != null)
 
     fun testRoute(target: Host): HostSession {
         require(target.uid == host.uid)

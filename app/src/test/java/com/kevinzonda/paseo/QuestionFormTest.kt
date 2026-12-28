@@ -18,7 +18,6 @@ class QuestionFormTest {
         draft[0] = draft[0].pick("x", false)
         draft.index = 1
         draft[1] = draft[1].toggleOther(true).copy(other = "details")
-        draft.pending = true
         val other = Json(request.toString()).put("id", "r2")
         assertEquals(0, host.open("a", other).answered)
         assertEquals(0, host.open("b", request).answered)
@@ -29,7 +28,6 @@ class QuestionFormTest {
         assertEquals(1, restored.index)
         assertEquals("x", restored[0].value(first))
         assertEquals("details", restored[1].value(second))
-        assertFalse(restored.pending)
         agent.put("pendingPermissions", JSONArray().put(other))
         host.retainPending(listOf(agent))
         assertEquals(0, host.open("a", request).answered)

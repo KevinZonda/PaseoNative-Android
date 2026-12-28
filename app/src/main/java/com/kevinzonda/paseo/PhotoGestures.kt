@@ -17,6 +17,8 @@ internal class PhotoWorkspace(val image: PhotoCanvas, edit: PhotoEdit?) {
     var ratio by mutableFloatStateOf(0f)
     var zoom by mutableFloatStateOf(1f)
     var pan by mutableStateOf(Offset.Zero)
+    var viewSize = Size.Zero
+    private var textArea = image.full
     var lettering by mutableStateOf<PhotoMark?>(null)
     var editing by mutableIntStateOf(-1)
     val unit get() = frame.crop.size.minDimension / 320f
@@ -50,10 +52,22 @@ internal class PhotoWorkspace(val image: PhotoCanvas, edit: PhotoEdit?) {
         fit()
     }
 
-    fun editText(index: Int, point: Offset) {
+    fun imagePoint(point: Offset, view: Size, scale: Float) =
+        area.center + ((point - view.center - pan) / scale).quarter(-frame.turns)
+
+    fun editText(index: Int = -1, point: Offset? = null) {
         editing = index
+        // Capture the visible source rectangle before the text keyboard changes the canvas size.
+        textArea = frame.crop
+        if (point == null && viewSize.minDimension > 0f) {
+            val scale = fitScale(viewSize) * zoom
+            val a = imagePoint(Offset.Zero, viewSize, scale)
+            val b = imagePoint(Offset(viewSize.width, viewSize.height), viewSize, scale)
+            val visible = photoRect(a, b).intersect(frame.crop)
+            if (!visible.isEmpty) textArea = visible
+        }
         lettering = history.frame.marks.getOrNull(index) ?: PhotoMark(
-            PhotoTool.Text, listOf(point), color, unit * 22f, turns = frame.turns,
+            PhotoTool.Text, listOf(point ?: textArea.center), color, unit * 22f, turns = frame.turns,
         )
     }
 
@@ -62,9 +76,9 @@ internal class PhotoWorkspace(val image: PhotoCanvas, edit: PhotoEdit?) {
         if (editing >= 0) marks.removeAt(editing)
         if (mark.text.isNotBlank()) {
             val box = mark.textBox()
-            val scale = minOf(1f, frame.crop.width / box.width, frame.crop.height / box.height)
+            val scale = minOf(1f, textArea.width / box.width, textArea.height / box.height)
             val fitted = mark.copy(width = mark.width * scale)
-            marks.add(if (editing >= 0) editing else marks.size, fitted.inside(frame.crop))
+            marks.add(if (editing >= 0) editing else marks.size, fitted.inside(textArea))
         }
         history.apply(history.frame.copy(marks = marks))
         lettering = null
@@ -111,12 +125,19 @@ private fun PhotoMark.hit(p: Offset, radius: Float): Boolean {
         }
         return true
     }
-    var a = start
-    for (b in points) {
+    fun hitsSegment(a: Offset, b: Offset): Boolean {
         val ab = b - a
         val t = (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) /
             ab.getDistanceSquared().coerceAtLeast(.001f)).coerceIn(0f, 1f)
-        if ((p - (a + ab * t)).getDistance() <= radius + width / 2f) return true
+        return (p - (a + ab * t)).getDistance() <= radius + width / 2f
+    }
+    if (tool == PhotoTool.Arrow) {
+        val (left, right) = arrowWings()
+        return hitsSegment(start, end) || hitsSegment(left, end) || hitsSegment(right, end)
+    }
+    var a = start
+    for (b in points) {
+        if (hitsSegment(a, b)) return true
         a = b
     }
     return false
@@ -138,8 +159,9 @@ internal fun dragCrop(full: Rect, crop: Rect, from: Offset, to: Offset, radius: 
         return crop.translate(Offset(delta.x.coerceIn(-crop.left, full.right - crop.right),
             delta.y.coerceIn(-crop.top, full.bottom - crop.bottom)))
     }
-    val anchor = if (resize) crop.center * 2f - corner else from
-    val delta = to.limit(full) - anchor
+    val anchor = if (resize) crop.center * 2f - corner else from.limit(full)
+    val target = if (resize) corner + (to - from) else to
+    val delta = target.limit(full) - anchor
     var w = abs(delta.x)
     var h = abs(delta.y)
     if (ratio > 0f) {
@@ -158,8 +180,7 @@ internal suspend fun PointerInputScope.photoGestures(state: PhotoWorkspace) {
         val frame = state.history.frame
         val scale = state.fitScale(view) * state.zoom
         val area = state.area
-        fun imagePoint(p: Offset) = area.center + ((p - view.center - state.pan) / scale).quarter(-frame.turns)
-        val raw = imagePoint(down.position)
+        val raw = state.imagePoint(down.position, view, scale)
         val start = raw.limit(area)
         val radius = 18f * density / scale
         val tool = state.tool
@@ -183,11 +204,13 @@ internal suspend fun PointerInputScope.photoGestures(state: PhotoWorkspace) {
                 val pointer = event.changes.first()
                 event.changes.forEach { it.consume() }
                 if (transform || !inside) continue
-                val end = imagePoint(pointer.position).limit(area)
+                val position = state.imagePoint(pointer.position, view, scale)
+                val end = position.limit(area)
                 if ((pointer.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
                 val mark = PhotoMark(tool, listOf(start, end), state.color, state.stroke)
                 state.draft = when (tool) {
-                    PhotoTool.Crop -> frame.copy(crop = dragCrop(area, frame.crop, start, end, radius, state.sourceRatio))
+                    PhotoTool.Crop -> if (moved)
+                        frame.copy(crop = dragCrop(area, frame.crop, raw, position, radius, state.sourceRatio)) else null
                     PhotoTool.Pen -> {
                         if ((path.last() - end).getDistance() * scale > 1f) path.add(end)
                         frame.copy(marks = frame.marks + mark.copy(points = path.toList()))

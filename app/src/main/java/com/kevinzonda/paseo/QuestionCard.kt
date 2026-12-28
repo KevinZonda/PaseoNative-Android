@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.menu.*
 import com.itos.coui.shape.CouiShape
@@ -38,14 +37,13 @@ internal fun QuestionCard(
     val multiple = questions.size > 1
     var sheet by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
-    val ready = connected && !draft.pending
+    val ready = connected
     val actions = req.rows("actions")
     val confirm = actions.firstOrNull { it.str("behavior") == "allow" }
     val deny = actions.firstOrNull { it.str("behavior") == "deny" }
     fun submit(accepted: Boolean) {
-        if (!connected || draft.pending) return
+        if (!connected) return
         val response = draft.response(req, if (accepted) confirm else deny ?: json("behavior" to "deny")) ?: return
-        draft.pending = true
         send(response)
     }
     @Composable fun More() {
@@ -114,7 +112,7 @@ internal fun QuestionCard(
 
 @Composable
 private fun QuestionButton(label: String, enabled: Boolean, click: () -> Unit) {
-    Button(
+    PaseoButton(
         modifier = Modifier.heightIn(min = 44.dp),
         onClick = click, enabled = enabled, style = CouiButtonStyle.Primary,
         colors = actionColors(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),

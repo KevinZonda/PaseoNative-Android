@@ -60,6 +60,8 @@ private val Entry.trigger: Boolean
 
 private val Entry.stamp
     get() = item.optJSONObject(STAMP)
+internal val Entry.seqEnd
+    get() = stamp?.optLong("seq", seq) ?: seq
 private val Entry.at
     get() = stamp?.str("time").orEmpty()
 

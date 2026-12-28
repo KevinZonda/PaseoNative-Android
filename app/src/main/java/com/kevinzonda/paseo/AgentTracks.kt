@@ -105,6 +105,34 @@ internal data class ChildSelection(val managed: List<String>, val provider: List
     val size get() = managed.size + provider.size
 }
 
+// The operation belongs to the selected parent, even while its directory is replaced by a detail page.
+internal class ChildOperation {
+    var busy by mutableStateOf(false)
+        private set
+    var message by mutableStateOf("")
+        private set
+
+    fun progress(archived: Int, total: Int) {
+        message = ui("正在归档…") + "  $archived / $total"
+    }
+
+    suspend fun execute(block: suspend () -> String) {
+        if (busy) return
+        busy = true
+        message = ""
+        try {
+            message = block()
+        } catch (e: CancellationException) {
+            message = ui("操作失败")
+            throw e
+        } catch (e: Exception) {
+            message = e.message ?: ui("操作失败")
+        } finally {
+            busy = false
+        }
+    }
+}
+
 internal fun finishedChildren(managed: List<Json>, provider: List<Json>, access: TrackAccess) =
     ChildSelection(
         if (access.archiveManaged) managed.filter { it.finishedManaged }.map { it.id } else emptyList(),

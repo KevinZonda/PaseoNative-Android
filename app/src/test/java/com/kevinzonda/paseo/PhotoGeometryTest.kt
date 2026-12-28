@@ -18,6 +18,28 @@ class PhotoGeometryTest {
         assertEquals(wide, dragCrop(full, wide, wide.bottomRight, Offset.Zero, 25f, 0f))
     }
 
+    @Test fun cropHandleKeepsTheOriginalFingerOffsetEvenAtAnEdge() {
+        val crop = Rect(0f, 0f, 300f, 300f)
+        val from = Offset(8f, 12f)
+        assertEquals(crop, dragCrop(full, crop, from, from, 25f, 0f))
+        assertEquals(Rect(30f, 40f, 300f, 300f), dragCrop(full, crop, from, Offset(38f, 52f), 25f, 0f))
+        assertEquals(Rect(20f, 20f, 300f, 300f), dragCrop(full, crop, -from, Offset(12f, 8f), 25f, 1f))
+    }
+
+    @Test fun bothArrowWingsTakePrecedenceOverTheMaskAtAnyAngle() {
+        val mask = PhotoMark(PhotoTool.Cover, listOf(full.topLeft, full.bottomRight), 0, 1f)
+        for (turn in 0..3) {
+            val arrow = PhotoMark(PhotoTool.Arrow,
+                listOf(full.center + Offset(-200f, 0f).quarter(turn), full.center), 0, 12f)
+            val frame = PhotoFrame(full, marks = listOf(mask, arrow))
+            for (y in listOf(-26.4f, 26.4f)) {
+                val wing = full.center + Offset(-48f, y).quarter(turn)
+                assertEquals(listOf(mask), frame.eraseTopAt(wing, 1f)?.marks)
+            }
+            assertEquals(listOf(arrow), frame.eraseTopAt(full.topLeft, 1f)?.marks)
+        }
+    }
+
     @Test fun inverseRotationMapsBackToTheSameImagePoint() {
         val point = Offset(64f, -162f)
         assertEquals(Offset(162f, 64f), point.quarter(1))

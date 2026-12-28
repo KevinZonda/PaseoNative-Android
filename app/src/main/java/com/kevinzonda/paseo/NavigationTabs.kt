@@ -14,7 +14,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.itos.coui.button.Button
+import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.menu.CouiMenuItem
 import com.itos.coui.menu.Menu
@@ -245,11 +245,12 @@ private fun RowScope.TabAction(
     enabled: Boolean,
     click: () -> Unit,
 ) {
-    Button(
+    PaseoButton(
         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         onClick = click,
         enabled = enabled,
         style = CouiButtonStyle.Secondary,
+        colors = CouiButtonDefaults.secondaryColors(),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
     ) {
         Icon(icon, null, Modifier.size(18.dp))

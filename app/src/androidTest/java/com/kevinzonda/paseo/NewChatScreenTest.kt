@@ -34,6 +34,25 @@ class NewChatScreenTest {
         }
     }
 
+    @Test fun missingDraftAttachmentsRequireReviewBeforeSending() {
+        compose.runOnIdle {
+            val draft = model.tabs.draft!!
+            val file = PendingFile.Document("original.txt", "text/plain", "test", byteArrayOf())
+            model.tabs.editDraft(draft.id, draft.fields().recordDraftAttachments(emptyList(), listOf(file)))
+        }
+        val warning = compose.onNodeWithText(ui("{0} 个附件未恢复，点按查看", 1))
+        warning.assertIsDisplayed().performClick()
+        compose.onNodeWithText("original.txt").assertIsDisplayed()
+        compose.onNodeWithText(ui("取消")).performClick()
+        warning.assertIsDisplayed().performClick()
+        compose.onNodeWithText(ui("忽略缺失附件")).performClick()
+        warning.assertDoesNotExist()
+        compose.runOnIdle {
+            Assert.assertTrue(model.tabs.draft!!.fields().missingDraftAttachments(emptyList()).isEmpty())
+            Assert.assertFalse(model.tabs.submitting)
+        }
+    }
+
     @Test fun attachmentOnlyDraftSurvivesCreationFailure() {
         val send = compose.onNodeWithContentDescription(ui("发送"))
         send.assertIsNotEnabled()

@@ -25,6 +25,29 @@ class SheetDismissTest {
         compose.waitForIdle()
     }
 
+    @Test fun closingNestedConfirmationKeepsParentEditorMounted() {
+        var level by mutableIntStateOf(2)
+        compose.setContent {
+            if (!mounted || level < 0) return@setContent
+            PaseoSheet(
+                { level = -1 }, "Labels", scrollable = true,
+                back = if (level > 0) sheetAction(I.ArrowBack, ui("返回")) { level-- } else null,
+                stepBackOnDismiss = true,
+            ) {
+                Text(when (level) { 2 -> "Delete"; 1 -> "Edit"; else -> "List" })
+            }
+        }
+        val close = compose.onNode(hasText(ui("关闭")) or hasContentDescription(ui("关闭")))
+        compose.onNodeWithText("Delete").assertIsDisplayed()
+        close.performClick()
+        compose.onNodeWithText("Edit").assertIsDisplayed()
+        close.performClick()
+        compose.onNodeWithText("List").assertIsDisplayed()
+        close.performClick()
+        compose.onNodeWithText("List").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(-1, level) }
+    }
+
     @Test fun submissionBlocksDismissalUntilTheResultIsShownAndAllowsReopening() {
         var open by mutableStateOf(false)
         var busy by mutableStateOf(false)

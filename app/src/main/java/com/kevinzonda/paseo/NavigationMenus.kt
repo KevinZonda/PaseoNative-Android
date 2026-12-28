@@ -98,6 +98,10 @@ internal fun NavigationMenus(
                         h.name,
                         m.hostStatus(h),
                         color = if (current) accent else ink,
+                        modifier = Modifier.semantics {
+                            selected = current
+                            onClick(label = if (current) ui("连接状态") else ui("切换主机"), action = null)
+                        },
                     ) {
                         if (current) setMenu("connection")
                         else guard {
@@ -287,14 +291,7 @@ internal fun NavigationMenus(
                             }
                     "archive" ->
                         if (online)
-                            Confirm(
-                                ui("归档会话？"),
-                                if (m.hasPendingFiles(a.id) || (a.id == m.agentId && m.uploading))
-                                    a.title + ui("\n归档会移除待发附件。")
-                                else a.title,
-                                dismiss,
-                                ui("归档"),
-                            ) {
+                            ArchiveConfirmation(m, setOf(a.id), ui("归档会话？"), a.title, dismiss) {
                                 m.act {
                                     m.client()
                                         .rpc(

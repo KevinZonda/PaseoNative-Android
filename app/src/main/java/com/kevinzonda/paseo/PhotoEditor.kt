@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -36,7 +37,8 @@ internal fun PhotoEditor(
     budget: Int,
     load: () -> PhotoSource,
     cancel: () -> Unit,
-    save: (PendingFile.Photo) -> Unit,
+    restore: () -> PhotoEdit? = { edit },
+    save: suspend (PendingFile.Photo) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -45,7 +47,8 @@ internal fun PhotoEditor(
     val state by produceState<PhotoWorkspace?>(null) {
         try {
             value = withContext(Dispatchers.IO) {
-                PhotoWorkspace(PhotoCanvas(edit?.source ?: load()), edit)
+                val previous = restore()
+                PhotoWorkspace(PhotoCanvas(previous?.source ?: load()), previous)
             }
         } catch (e: CancellationException) {
             throw e
@@ -221,7 +224,7 @@ private fun PhotoOptions(state: PhotoWorkspace, group: PhotoTool) {
             if (state.tool == PhotoTool.Cover) ColorChoices(state.color) { state.color = it }
         }
         PhotoTool.Text -> {
-            Option(ui("添加文字"), false) { state.editText(-1, state.frame.crop.center) }
+            Option(ui("添加文字"), false) { state.editText() }
             ColorChoices(state.color) { state.color = it }
         }
         else -> {
@@ -295,6 +298,7 @@ private fun LetteringSheet(state: PhotoWorkspace, initial: PhotoMark) {
 @Composable
 private fun PhotoDrawing(state: PhotoWorkspace, modifier: Modifier) {
     Canvas(modifier.clipToBounds().semantics { contentDescription = ui("图片编辑画布") }
+        .onSizeChanged { state.viewSize = it.toSize() }
         .pointerInput(state, state.tool) { photoGestures(state) }) {
         val scale = state.fitScale(size) * state.zoom
         val frame = state.frame

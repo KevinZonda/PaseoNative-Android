@@ -66,9 +66,8 @@ internal fun WorkspaceDrawer(
                     WorkspacePreview(m, file) { preview = null }
                 }
             }) {
-                Column(
-                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
-                ) {
+                DrawerBody { cramped ->
+                    val compact = cramped && position.tab == ExplorerTab.Files && cwd.isNotBlank()
                     var revision by remember { mutableIntStateOf(0) }
                     val changes = snapshot.changes
                     LaunchedEffect(changes, changes.files, changes.error, summary) {
@@ -89,7 +88,7 @@ internal fun WorkspaceDrawer(
                         }
                     }
                     val focus = LocalFocusManager.current
-                    Row(
+                    if (!compact) Row(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -107,7 +106,7 @@ internal fun WorkspaceDrawer(
                             Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                         }
                     }
-                    Box(
+                    if (!compact) Box(
                         Modifier.fillMaxWidth()
                             .height(1.dp)
                             .background(palette.outlineVariant.copy(alpha = .45f))
@@ -115,7 +114,7 @@ internal fun WorkspaceDrawer(
                     when {
                         cwd.isBlank() -> Empty(I.FolderOff, ui("此会话没有工作目录"))
                         position.tab == ExplorerTab.Files ->
-                            ExplorerFiles(m, client, cwd, snapshot, position, close) { preview = it }
+                            ExplorerFiles(m, client, cwd, snapshot, position, close, compact) { preview = it }
                         else -> ExplorerDiff(m, cwd, changes, position, client == null || !changes.fresh) {
                             if (client == null) m.retry() else revision++
                         }
@@ -123,6 +122,16 @@ internal fun WorkspaceDrawer(
                 }
             }
         }
+    }
+}
+
+// Keep the search field mounted while the IME animates. At landscape heights, the tabs,
+// toolbar and breadcrumb together can otherwise consume every pixel of the results list.
+@Composable
+private fun DrawerBody(content: @Composable (Boolean) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+        val cramped = maxHeight < 260.dp && WindowInsets.isImeVisible
+        Column(Modifier.fillMaxSize()) { content(cramped) }
     }
 }
 
@@ -197,6 +206,7 @@ private fun ExplorerFiles(
     snapshot: ExplorerSnapshot,
     state: ExplorerPosition,
     close: () -> Unit,
+    compact: Boolean,
     preview: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
@@ -226,28 +236,24 @@ private fun ExplorerFiles(
     LaunchedEffect(tree, state.expanded, state.hidden) {
         if (client == null) return@LaunchedEffect
         tree.load(state.expanded, state.hidden)
-        if (
-            !tree.canCreateAt(state.selected) ||
-                state.selected != "." &&
-                    rows.none {
-                        it is TreeRow.Item && it.entry.path == state.selected
-                    }
-        )
+        // A failed but still visible folder must not silently redirect new files to the root.
+        if (state.selected != "." && rows.none {
+                it is TreeRow.Item && it.entry.directory && it.entry.path == state.selected
+            })
             state.selected = "."
     }
-    Row(
+    if (!compact) Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ExplorerSortMenu(state, Modifier.weight(1f))
         if (m.info.workspaceAllows("workspace.write")) {
-            Action(I.NoteAdd, ui("新建文件"), tint = muted) {
-                if (client == null) m.error = ui("连接就绪后请重试")
-                else if (tree.canCreateAt(state.selected)) creating = "file"
+            val canCreate = client != null && tree.canCreateAt(state.selected)
+            Action(I.NoteAdd, ui("新建文件"), tint = muted, enabled = canCreate) {
+                creating = "file"
             }
-            Action(I.CreateNewFolder, ui("新建文件夹"), tint = muted) {
-                if (client == null) m.error = ui("连接就绪后请重试")
-                else if (tree.canCreateAt(state.selected)) creating = "directory"
+            Action(I.CreateNewFolder, ui("新建文件夹"), tint = muted, enabled = canCreate) {
+                creating = "directory"
             }
         }
         Action(
@@ -259,7 +265,7 @@ private fun ExplorerFiles(
         }
         Action(I.Refresh, if (client == null) ui("重新连接") else ui("刷新文件"), tint = muted, click = ::refresh)
     }
-    ExplorerSearch(query, cwd, state) { query = it }
+    ExplorerSearch(query, cwd, state, compact) { query = it }
     if (query.isNotBlank()) {
         SearchFiles(client, cwd, tree, query.trim(), revision, state.hidden, ::more) {
             if (it.directory) {
@@ -320,7 +326,9 @@ private fun ExplorerFiles(
 }
 
 @Composable
-internal fun ExplorerSearch(query: String, cwd: String, state: ExplorerPosition, change: (String) -> Unit) {
+internal fun ExplorerSearch(
+    query: String, cwd: String, state: ExplorerPosition, compact: Boolean = false, change: (String) -> Unit,
+) {
     val focus = LocalFocusManager.current
     SearchField(
         query,
@@ -330,6 +338,7 @@ internal fun ExplorerSearch(query: String, cwd: String, state: ExplorerPosition,
         onClearClick = { focus.clearFocus() },
         change = change,
     )
+    if (compact) return
     Spacer(Modifier.height(8.dp))
     val rootName = cwd.replace('\\', '/').trimEnd('/').substringAfterLast('/').ifBlank { cwd }
     Row(

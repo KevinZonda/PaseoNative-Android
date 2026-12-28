@@ -28,8 +28,11 @@ internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, men
     key(client, a.id, a.str("workspaceId")) {
         val parent = a.parentOn(m.info.str("serverId"))
         val session = m.agents.find { parent.isNotBlank() && it.id == parent }
+        val guard = navigationGuard(m)
         TaskDockSlot(session) {
-            TaskChip(I.AccountTree, ui("父会话"), m, backdrop) { if (session != null) m.open(session) }
+            TaskChip(I.AccountTree, ui("父会话"), m, backdrop) {
+                if (session != null && m.daemon === client && m.agentId == a.id) guard { m.open(session) }
+            }
         }
         WorkspaceSetupDock(m, m.space, backdrop)
         if (access.canListBackgroundWork(a)) TaskTrack(m, client, a, access, backdrop, menu, false)
@@ -116,12 +119,15 @@ private fun TaskTrack(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val close = { menu.value = "" }
+    val guard = navigationGuard(m)
     fun valid() = m.daemon === client && m.agentId == id && m.page == Page.Chat &&
         m.workspaceId == a.str("workspaceId")
     Sheet(if (heartbeat) ui("本会话定时任务") else ui("后台任务"), close) {
         if (heartbeat) Line(I.Schedule, ui("管理全部计划任务"), ui("新建或修改主机上的计划")) {
-            close()
-            m.navigate(Page.Schedules)
+            guard {
+                close()
+                m.navigate(Page.Schedules)
+            }
         }
         if (loading || busy) Spinner(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp)
         else Line(I.Refresh, if (error.isBlank()) ui("刷新") else ui("同步失败，点按重试"), error) { revision++ }
@@ -130,9 +136,8 @@ private fun TaskTrack(
             Empty(icon, if (heartbeat) ui("本会话暂无定时任务") else ui("暂无后台任务"))
         rows.forEach { task ->
             val paused = task.str("status") == "paused"
-            val cadence = task.obj("cadence")
             val detail = if (heartbeat) {
-                val timing = cadence.str("expression", ui("每 {0} 分钟", cadence.optLong("everyMs") / 60000))
+                val timing = ScheduleForm.from(task).cadenceLabel()
                 val next = localTime(task.str("nextRunAt"))
                 "$timing  " + if (paused) ui("已暂停") else if (next.isEmpty()) ui("已启用") else ui("下次 {0}", next)
             } else listOf(task.str("kind"), localTime(task.str("startedAt"))).filter(String::isNotBlank).joinToString("  ")

@@ -61,14 +61,12 @@ internal fun PluginGallery(m: PaseoModel) {
         }
         if (catalog && access.catalog) PluginCatalog(m) { catalog = false }
         if (source && access.installDirectory) {
-            PluginInstaller(m, access, { source = false }) {
-                source = false
-                ask(it)
-            }
+            PluginInstaller(m, access, { source = false }, ask)
         }
         pending?.let { op ->
             Confirm(ui("{0}？", op.label), ui("将影响主机 {0} 的所有客户端\n{1}", host, pluginDisplay(op.detail)), { pending = null }, op.label, dangerous = true) {
                 if (busy || client == null || m.daemon !== client || !access.manage) return@Confirm
+                source = false
                 busy = true
                 scope.launch {
                     try {

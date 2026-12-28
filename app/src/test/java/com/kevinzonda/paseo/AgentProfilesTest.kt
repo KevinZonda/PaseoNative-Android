@@ -65,6 +65,32 @@ class AgentProfilesTest {
         }
     }
 
+    @Test fun defaultProviderIsAlreadySelectedEvenBeforeTheDraftStoresItsId() {
+        val first = json("provider" to "first")
+        val second = json("provider" to "custom")
+        val available = listOf(first, second)
+        val draft = json("mode" to "review", "model" to "m", "thinking" to "high")
+        assertSame(first, draft.draftProvider(available))
+        assertSame(second, draft.withDraftProfile(profile, "A").draftProvider(available))
+        assertNull(draft.withDraftProfile(profile, "A").draftProvider(listOf(first)))
+        assertNull(draft.draftProvider(emptyList()))
+    }
+
+    @Test fun unattendedConfirmationChecksTheTargetProvidersEffectiveModeBeforeApplying() {
+        val provider = json("provider" to "custom", "defaultModeId" to "auto",
+            "modes" to JSONArray(listOf(json("id" to "review"), json("id" to "auto", "isUnattended" to true))))
+        val available = listOf(json("provider" to "other"), provider)
+        val before = json("provider" to "other", "mode" to "review", "prompt" to "message")
+        val candidate = before.withDraftProfile(profile.withSetting("modeId", " auto "), "A")
+        assertEquals("auto", candidate.unattendedDraftMode(candidate.draftProvider(available))?.id)
+        assertEquals("auto", before.withDraftProfile(profile.withSetting("modeId", null), "A")
+            .unattendedDraftMode(provider)?.id)
+        assertNull(before.withDraftProfile(profile, "A").unattendedDraftMode(provider))
+        assertEquals("other", before.str("provider"))
+        assertEquals("review", before.str("mode"))
+        assertFalse(before.has("profileHost"))
+    }
+
     @Test fun noFallbackOnMissingModeOrHostAndOrderPreservesUnpickedModels() {
         val draft = json("provider" to "custom", "mode" to "read-only", "profileHost" to "A")
         val provider = json("provider" to "custom", "models" to JSONArray(listOf("x", "y", "z").map { json("id" to it) }),

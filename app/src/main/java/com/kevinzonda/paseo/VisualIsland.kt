@@ -162,7 +162,9 @@ internal fun ChatIslandTitle(
 ) {
     val tabsLabel = ui("{0}，{1} 个标签", ui("工作区标签"), tabCount)
     Column(
-        modifier.fillMaxHeight().tactile(onTabs, ui("连接状态"), onConnection)
+        modifier.fillMaxHeight()
+            .tactile(onTabs, ui("连接状态"), onConnection)
+            .cancelClickOnDrag()
             .semantics {
                 role = Role.Button
                 stateDescription = tabsLabel

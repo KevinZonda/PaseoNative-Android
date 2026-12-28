@@ -11,7 +11,12 @@ internal const val SYNC_CHANNEL = "progress"
 private const val SYNC_ID = 105
 private const val STOP_ACTION = "stop-progress"
 
-internal data class TaskProgress(val tasks: List<String>, val reconnecting: Boolean)
+internal const val TRACKING_GRACE_MS = 60_000L
+internal data class TaskProgress(
+    val tasks: List<String>,
+    val reconnecting: Boolean,
+    val waitingHosts: List<String> = emptyList(),
+)
 
 // Only active user-requested task transfers share the existing authenticated socket. There
 // is no boot receiver, wake lock, extra session or sticky service after dismissal.
@@ -77,7 +82,7 @@ class TaskSyncService : Service() {
     private fun render(current: TaskProgress) {
         if (current == previous) return
         timer.removeCallbacks(timeout)
-        if (current.reconnecting) timer.postDelayed(timeout, 60_000)
+        if (current.reconnecting) timer.postDelayed(timeout, TRACKING_GRACE_MS)
         try {
             val note = build(current)
             if (previous == null) {
@@ -100,8 +105,11 @@ class TaskSyncService : Service() {
             Intent(this, TaskSyncService::class.java).setAction(STOP_ACTION),
             PendingIntent.FLAG_IMMUTABLE)
         val title = if (current.reconnecting) ui("正在重新连接主机") else ui("{0} 个任务运行中", current.tasks.size)
-        val detail = if (current.reconnecting) ui("连接中断，正在恢复进度同步")
-            else current.tasks.take(5).joinToString("\n")
+        val detail = buildList {
+            current.waitingHosts.take(3).forEach { add("$it  " + ui("正在重连")) }
+            if (current.reconnecting && isEmpty()) add(ui("连接中断，正在恢复进度同步"))
+            addAll(current.tasks.take(5 - size))
+        }.joinToString("\n")
         val builder = Notification.Builder(this, SYNC_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(title)
             .setContentText(detail.substringBefore('\n'))

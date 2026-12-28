@@ -187,6 +187,42 @@ class MultiHostTest {
         }
     }
 
+    @Test fun cancellingRouteEditorRetiresOnlyItsPendingSocket() {
+        val live = session("first")
+        val active = Socket(live)
+        val trial = live.testRoute(live.host.copy(endpoint = Endpoint("ws://localhost:2")))
+        val checking = live.PendingRoute(trial)
+        val verifying = Socket(trial)
+        val job = Job()
+        trial.loop = job
+        try {
+            assertEquals(trial.host.endpoint, checking.endpoint)
+            assertTrue(live.acceptsCandidate(trial, live.host))
+            checking.cancel()
+            assertNull(checking.endpoint)
+            assertTrue(job.isCancelled)
+            assertTrue(verifying.client.closed.isCompleted)
+            assertFalse(live.acceptsCandidate(trial, live.host))
+            assertSame(active.client, live.daemon)
+            assertFalse(active.client.closed.isCompleted)
+        } finally {
+            live.stop()
+        }
+    }
+
+    @Test fun explicitDialRestartsAutomaticFallbackButKeepsAnOnlineConnection() {
+        val live = session("first")
+        live.loop = Job()
+        try {
+            assertTrue(live.canReuseLoop(live.host, explicit = false))
+            assertFalse(live.canReuseLoop(live.host, explicit = true))
+            Socket(live)
+            assertTrue(live.canReuseLoop(live.host, explicit = true))
+        } finally {
+            live.stop()
+        }
+    }
+
     @Test fun disconnectCancelsBothPendingValidationAndLiveSession() {
         val live = session("first")
         val active = Socket(live)
@@ -204,17 +240,22 @@ class MultiHostTest {
         val original = live.host
         val target = original.copy(endpoint = Endpoint("ws://localhost:2"))
         val previous = live.testRoute(target)
+        val oldEditor = live.PendingRoute(previous)
         val obsolete = Socket(previous)
         val trial = live.testRoute(target)
+        val editor = live.PendingRoute(trial)
         val connected = Socket(trial)
         try {
             assertTrue(obsolete.client.closed.isCompleted)
+            oldEditor.cancel()
             live.releaseCandidate(previous)
             assertTrue(live.acceptsCandidate(trial, original))
             assertFalse(live.acceptsCandidate(previous, original))
             live.host = original.copy(name = "renamed")
             assertFalse(live.acceptsCandidate(trial, original))
             live.releaseCandidate(trial)
+            editor.cancel()
+            assertNull(editor.endpoint)
             live.stop()
             assertTrue(active.client.closed.isCompleted)
             assertFalse(connected.client.closed.isCompleted)

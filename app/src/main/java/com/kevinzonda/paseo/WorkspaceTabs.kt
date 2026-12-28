@@ -19,7 +19,9 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     var submitting by mutableStateOf(false)
     var uploadingDraft by mutableStateOf<String?>(null)
-    private val commands = mutableStateMapOf<Pair<String, String>, String>()
+    // The mode and draft belong to the same terminal, even while its view is disposed.
+    private data class TerminalInput(val text: String = "", val commandMode: Boolean = true)
+    private val commands = mutableStateMapOf<Pair<String, String>, TerminalInput>()
     private val exits = mutableStateMapOf<String, Boolean>()
     var terminalId by mutableStateOf("")
         private set
@@ -48,10 +50,21 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         commands.keys.filter { it.first == uid }.forEach { commands.remove(it) }
     }
 
-    fun command(id: String) = commands[host to id].orEmpty()
+    fun command(id: String) = commands[host to id]?.text.orEmpty()
+
+    fun commandMode(id: String) = commands[host to id]?.commandMode ?: true
+
+    fun commandMode(id: String, enabled: Boolean) {
+        updateInput(id, TerminalInput(command(id), enabled))
+    }
 
     fun command(id: String, text: String) {
-        if (text == "") commands.remove(host to id) else commands[host to id] = text
+        updateInput(id, TerminalInput(text, commandMode(id)))
+    }
+
+    private fun updateInput(id: String, input: TerminalInput) {
+        if (input.text.isEmpty() && input.commandMode) commands.remove(host to id)
+        else commands[host to id] = input
     }
 
     fun ended(id: String) = exits[id] == true
@@ -194,6 +207,12 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun switch(tab: WorkspaceTab) {
         val live = group.tabs.find { it.key == tab.key } ?: return
+        // A remembered tab can be selected while its page is not on screen (e.g. from Home).
+        if (live.key == group.selected && when (live.kind) {
+                TabKind.Agent -> m.page == Page.Chat && m.agentId == live.id
+                TabKind.Draft -> m.page == Page.NewChat
+                TabKind.Terminal -> m.page == Page.Terminal && terminalId == live.id
+            }) return
         if (live.kind == TabKind.Agent) {
             val agent = m.agents.find { it.id == live.id && it.str("workspaceId") == m.workspaceId }
             if (agent != null) m.open(agent) else m.error = ui("当前无法打开这条会话")

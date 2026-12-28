@@ -102,6 +102,19 @@ class DownloadNoticeTest {
         assertNotNull(app.contentResolver.openInputStream(file.uri)?.use { it.read() })
     }
 
+    @Test fun chosenDocumentUsesProviderNameAndNeverPointsToDownloads() {
+        val target = save("old")
+        val destination = DownloadDestination.Document("text/plain") { target.uri }
+        val result = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+            app.contentResolver.saveDocument("requested.txt", destination) { it.write("ok".toByteArray()) }
+        }
+        assertEquals(target.name, result.name)
+        assertEquals("ok", app.contentResolver.openInputStream(target.uri)?.bufferedReader()?.use { it.readText() })
+        show(result) { throw ActivityNotFoundException() }
+        compose.onNodeWithText(ui("打开")).performClick()
+        compose.onNodeWithText(ui("无法打开文件，请在所选位置查看")).assertIsDisplayed()
+    }
+
     @Test fun dismissAndReplacementNeverOpenAnOldFile() {
         val file = save("test")
         val model = show(file) { fail("unexpected file launch") }

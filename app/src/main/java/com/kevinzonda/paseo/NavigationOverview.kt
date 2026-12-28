@@ -234,14 +234,12 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
 
 @Composable
 internal fun SessionFilters(
+    choices: List<NavigationFilter>,
     counts: Map<NavigationFilter, Int>,
     filter: NavigationFilter,
     compactCreate: (() -> Unit)?,
     change: (NavigationFilter) -> Unit,
 ) {
-    val choices = if (NavigationFilter.Active in counts)
-        listOf(NavigationFilter.All, NavigationFilter.Active, NavigationFilter.Approval)
-    else listOf(NavigationFilter.All, NavigationFilter.Cached)
     @Composable
     fun RowScope.chips(minWidth: Dp? = null) {
         choices.forEach { option ->

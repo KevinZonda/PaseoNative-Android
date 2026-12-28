@@ -67,6 +67,63 @@ class DesignControlsTest {
         compose.runOnIdle { assertEquals(1, removed) }
     }
 
+    @Test fun switchDragsAreDirectionalAndDoNotRepeatAsRowClicks() {
+        val changes = mutableListOf<Int>()
+        compose.setContent {
+            if (visible) Column(Modifier.width(300.dp)) {
+                // Independent tracks so a previous spring never masks the next input.
+                repeat(4) { index ->
+                    var checked by remember { mutableStateOf(index < 2) }
+                    SwitchLine(I.Tune, "Setting $index", checked) {
+                        checked = it
+                        changes += index
+                    }
+                }
+            }
+        }
+        fun row(index: Int) = compose.onNodeWithText("Setting $index")
+        repeat(4) { index ->
+            row(index).performTouchInput {
+                val start = Offset(width * .81f, center.y)
+                val end = Offset(width * .91f, center.y)
+                down(if (index % 2 == 0) start else end)
+                moveTo(if (index % 2 == 0) end else start, 250)
+            }
+            // COUI settles from the thumb's rendered position. A single batched swipe
+            // delivers down, move and up in one frame without advancing Android's spring.
+            android.os.SystemClock.sleep(300)
+            row(index).performTouchInput { up() }
+        }
+        compose.waitUntil(3000) { changes.size >= 2 }
+        row(0).assertIsOn()
+        row(1).assertIsOff()
+        row(2).assertIsOn()
+        row(3).assertIsOff()
+        compose.runOnIdle { assertEquals(listOf(1, 2), changes.sorted()) }
+    }
+
+    @Test fun staticSheetKeepsButtonBoundsStableAndHonorsDismissLock() {
+        var locked by mutableStateOf(true)
+        compose.setContent {
+            if (visible) CompositionLocalProvider(LocalMotion provides false) {
+                PaseoSheet({ visible = false }, "Test", dismissEnabled = !locked) {
+                    Cta("Unlock") { locked = false }
+                }
+            }
+        }
+        val close = compose.onNode(hasText(ui("关闭")) or hasContentDescription(ui("关闭")))
+        close.assertIsNotEnabled().performTouchInput { click() }
+        val button = compose.onNodeWithText("Unlock")
+        val text = compose.onNodeWithText("Unlock", useUnmergedTree = true)
+        val bounds = text.fetchSemanticsNode().boundsInRoot
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(150)
+        assertEquals(bounds, text.fetchSemanticsNode().boundsInRoot)
+        button.performTouchInput { up() }
+        close.assertIsEnabled().performClick()
+        button.assertDoesNotExist()
+    }
+
     @Test fun scrollingCancelsPressedLine() {
         var tapped = 0
         compose.setContent {

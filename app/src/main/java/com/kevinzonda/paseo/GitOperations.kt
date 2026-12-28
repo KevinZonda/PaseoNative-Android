@@ -9,7 +9,13 @@ internal data class GitWrite(
     val stashes: List<GitStash>? = null,
     val pr: Json? = null,
     val commit: GitCommit? = null,
+    val creating: PrDraft? = null,
 )
+
+internal class GitDrafts {
+    val commit = GitCommitDraft()
+    val pr = PrDraft()
+}
 
 internal class GitCommit(val files: List<Json>, val draft: GitCommitDraft)
 
@@ -139,6 +145,7 @@ internal fun PaseoModel.writeGit(owner: WorkspaceKey, status: Json, write: GitWr
                 ui("Git 操作失败")
             }
             write.commit?.draft?.clear()
+            write.creating?.clear()
             if (valid()) error = result.str("url", ui("Git 操作完成"))
         } finally {
             explorer.gitWrites.remove(owner)

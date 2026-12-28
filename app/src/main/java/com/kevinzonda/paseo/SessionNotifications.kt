@@ -6,8 +6,8 @@ import androidx.core.net.toUri
 import android.os.SystemClock
 import org.json.JSONArray
 
-private const val MESSAGES = "attention"
-private const val ACTIONS = "attention.action"
+internal const val MESSAGES = "attention"
+internal const val ACTIONS = "attention.action"
 private const val OPEN = "com.kevinzonda.paseo.OPEN_ALERT"
 private const val TICKETS = "alert-tickets"
 private const val CHILD = 101
@@ -15,7 +15,7 @@ private const val SUMMARY = 102
 
 internal enum class NotificationAccess { Available, AppBlocked, ChannelsBlocked }
 
-private fun channelEnabled(importance: Int?) =
+internal fun channelEnabled(importance: Int?) =
     importance != null && importance != NotificationManager.IMPORTANCE_NONE
 
 internal fun notificationAccess(appEnabled: Boolean, messages: Int?, actions: Int?) = when {

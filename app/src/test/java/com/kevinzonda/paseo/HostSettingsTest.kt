@@ -77,6 +77,15 @@ class HostSettingsTest {
         assertFalse(matchesHostPatch(before, after, json("terminalProfiles" to JSONArray())))
     }
 
+    @Test fun previewingAllSkillsDoesNotReplaceTheCustomDraft() {
+        val available = listOf("a", "b", "c")
+        val choice = SkillChoice(false, setOf("a", "unavailable"))
+        val all = choice.copy(all = true)
+        assertEquals(available.toSet(), all.effective(available).selected)
+        assertEquals(choice, all.copy(all = false).effective(available))
+        assertEquals("all", all.effective(available).request().obj("selection").str("mode"))
+    }
+
     @Test fun skillsNeverConfirmRemovalsOnInitialRequest() {
         val status = Json("""{"selection":{"mode":"custom","skills":["a","b"]}}""")
         val draft = status.skillChoice().copy(selected = setOf("b"))

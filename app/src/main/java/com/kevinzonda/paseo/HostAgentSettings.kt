@@ -29,9 +29,19 @@ internal fun DraftProfilePicker(
         color = if (issue == null) ink else palette.error,
     ) { open = true }
     if (!open) return
-    fun choose(profile: Json?) {
-        if (m.tabs.draft?.id != tab.id || m.daemon !== client || m.tabs.submitting) return
-        m.tabs.editDraft(tab.id, data.withDraftProfile(profile, client?.host?.uid.orEmpty()))
+    var pending by remember(client, tab.id) { mutableStateOf<Pair<Json?, Json>?>(null) }
+    fun choose(profile: Json?, confirmedMode: String? = null) {
+        val live = m.tabs.draft?.takeIf { it.id == tab.id } ?: return
+        if (m.daemon !== client || m.tabs.submitting || (profile != null && !supported)) return
+        val next = live.fields().withDraftProfile(profile, client?.host?.uid.orEmpty())
+        val provider = next.draftProvider(available)
+        if (profileUnavailable(next, provider, client?.host?.uid) != null) return
+        val mode = next.unattendedDraftMode(provider)
+        if (mode != null && mode.id != confirmedMode) {
+            pending = profile to mode
+            return
+        }
+        m.tabs.editDraft(tab.id, next)
         open = false
     }
     Sheet(ui("Agent 配置"), { open = false }) {
@@ -46,14 +56,20 @@ internal fun DraftProfilePicker(
             val profiles = config.rows("agentProfiles")
             if (profiles.isEmpty()) Empty(I.Tune, ui("暂无配置"), ui("在设置中添加这台主机的 Agent 配置"))
             profiles.forEach { profile ->
-                val provider = available.find { it.str("provider") == profile.str("provider") }
-                val problem = profileUnavailable(Json().withDraftProfile(profile, client?.host?.uid.orEmpty()),
-                    provider, client?.host?.uid)
+                val candidate = Json().withDraftProfile(profile, client?.host?.uid.orEmpty())
+                val problem = profileUnavailable(candidate, candidate.draftProvider(available), client?.host?.uid)
                 Line(profile.profileIcon(), profile.str("name"), profile.summary() + problem?.let { "  $it" }.orEmpty(),
                     color = if (problem == null) profile.profileColor() else muted,
                     click = if (problem == null) ({ choose(profile) }) else null)
             }
         }
+    }
+    pending?.let { (profile, mode) ->
+        Confirm(
+            ui("切换到无人值守模式？"),
+            mode.str("label", mode.id) + "\n" + ui("该模式可能允许模型在无需逐项确认的情况下执行操作。"),
+            { pending = null }, ui("应用"), dangerous = true,
+        ) { choose(profile, mode.id) }
     }
 }
 

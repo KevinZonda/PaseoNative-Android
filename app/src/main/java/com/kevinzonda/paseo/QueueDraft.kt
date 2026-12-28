@@ -6,6 +6,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 
 /** Owned by one conversation. A withdraw may finish after its sheet or chat has gone away. */
 internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) {
+    // The retry ID and queue preference belong to the draft across page or pane changes.
+    val delivery = ComposerDelivery()
+    var preferQueue by mutableStateOf(false)
     var editor by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     var staged by mutableStateOf<Json?>(null)
     var withdrawing by mutableStateOf(false)
@@ -42,6 +45,7 @@ internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) 
         files.addAll(item.rows("attachments").map { PendingFile.Remote(it) })
         staged = item.optJSONObject("providerSwitch")
         recovered = null
+        preferQueue = true
         restored = true
     }
 }

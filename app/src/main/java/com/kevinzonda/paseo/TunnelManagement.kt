@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 private data class TunnelDraft(val script: String = "", val port: String = "")
 
@@ -57,12 +57,15 @@ internal fun TunnelManagement(m: PaseoModel, close: () -> Unit) {
 
 @Composable
 private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage: Boolean, close: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var refresh by remember { mutableIntStateOf(0) }
+    val owner = m.activeSession ?: return
+    val panel = rememberCoroutineScope()
+    val change = owner.tunnelChange
+    val busy = change?.pending == true
+    // Always re-read exposures after an attempted write, including a timeout or disconnect.
+    var revision by remember { mutableIntStateOf(0) }
+    val refresh = revision to change?.takeUnless { busy }
     var pending by remember { mutableStateOf<TunnelConfirmation?>(null) }
     var draft by remember { mutableStateOf<TunnelDraft?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
     var providers by remember(refresh) { mutableStateOf<List<Json>?>(null) }
     var exposures by remember(refresh) { mutableStateOf<List<Json>?>(null) }
     var services by remember(refresh) { mutableStateOf(emptyList<Json>()) }
@@ -115,13 +118,16 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
         close, title = if (current == null) ui("隧道管理") else ui("开启隧道"), scrollable = true,
         back = if (current == null) null else sheetAction(I.ArrowBack, ui("返回")) { draft = null },
         trailing = if (busy) null else sheetAction(I.Refresh, ui("刷新")) {
-            message = ""
-            refresh++
+            if (owner.tunnelChange?.pending != true) {
+                owner.tunnelChange = null
+                revision++
+            }
         },
     ) {
         TunnelHint(if (manage) hostName else ui("{0}（只读）", hostName))
-        if (busy) TunnelHint(ui("处理中…"))
-        listOf(message, listError, providerError, serviceError).filter { it.isNotBlank() }.forEach { TunnelHint(it) }
+        if (change != null) TunnelHint(change.target + "  " + change.status)
+        if (busy) TunnelHint(ui("关闭面板不会取消隧道操作，请返回隧道管理查看结果。"))
+        listOf(listError, providerError, serviceError).filter { it.isNotBlank() }.forEach { TunnelHint(it) }
         if (current != null) {
             TunnelEditor(current, workspace, workspaceName, providers.orEmpty(), canOpen) { pending = it }
         } else {
@@ -178,12 +184,15 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
             else ui("关闭后，现有链接将无法访问此服务。")
         Confirm(title, "$hostName  " + action.provider + "\n" + action.target + "\n\n$warning",
             { pending = null }, title, dangerous = true) {
-            if (busy) return@Confirm
-            busy = true
-            message = ""
+            if (owner.tunnelChange?.pending == true || owner.daemon !== client || owner !== m.activeSession) return@Confirm
+            val operation = HostWrite<Unit>("$title  " + action.target)
+            owner.tunnelChange = operation
             draft = null
-            scope.launch {
-                try {
+            m.hostAction(owner) { socket ->
+                operation.submit(
+                    ui("隧道操作结果未确认，请核对公网访问状态。"), ui("隧道操作失败"),
+                    disconnected = { owner.daemon !== socket || socket.closed.isCompleted },
+                ) {
                     // A service name can now point at another port after a restart.
                     val service = action.service
                     if (service != null) {
@@ -192,19 +201,15 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
                                 it.str("port") == service.port && it.isNull("tunnel")
                         }) { ui("服务已变化，请重新确认") }
                     }
-                    check(client === m.daemon && m.info.canManageTunnels() &&
-                        (workspace.isBlank() || (workspace == m.workspaceId && m.info.canListTunnelServices()))) {
+                    check(owner.daemon === client && owner.info.canManageTunnels() &&
+                        (workspace.isBlank() || owner.info.canListTunnelServices())) {
                         ui("当前连接不支持管理隧道")
                     }
                     // The daemon itself allows 30 seconds for provider startup.
                     client.rpc(action.request.type, action.request.fields, timeout = 45_000)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    message = e.message ?: ui("隧道操作失败")
-                } finally {
-                    busy = false
-                    refresh++
+                }
+                if (!panel.isActive && owner === m.activeSession && owner.tunnelChange === operation) {
+                    m.error = operation.target + "  " + operation.status
                 }
             }
         }

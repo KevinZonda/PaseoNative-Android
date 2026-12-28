@@ -56,6 +56,16 @@ internal fun Json.changeProfileProvider(provider: String): Json {
     }
 }
 
+internal fun Json.draftProvider(available: List<Json>): Json? =
+    available.find { it.str("provider") == str("provider") }
+        ?: available.firstOrNull()?.takeUnless { has("profileHost") }
+
+internal fun Json.unattendedDraftMode(provider: Json?): Json? {
+    provider ?: return null
+    val effective = str("mode", provider.str("defaultModeId"))
+    return provider.rows("modes").find { it.id == effective && it.optBoolean("isUnattended") }
+}
+
 internal fun Json.withDraftProfile(profile: Json?, host: String): Json {
     val launch = profile?.profileLaunch()
     return withSetting("profileName", profile?.str("name")).apply {

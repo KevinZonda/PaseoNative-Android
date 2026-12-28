@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.motion.couiPressMotion
 import com.itos.coui.motion.rememberCouiPressMotion
-import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
@@ -263,6 +262,7 @@ fun Line(
     color: Color = ink,
     end: (@Composable () -> Unit)? = null,
     unlimitedSubtitle: Boolean = false,
+    modifier: Modifier = Modifier,
     click: (() -> Unit)? = null,
 ) {
     val interaction = if (click == null) Modifier else {
@@ -271,7 +271,7 @@ fun Line(
             source, Modifier.clickable(source, indication = null, onClick = click), light = true,
         )
     }
-    LineContent(icon, label, subtitle, color, unlimitedSubtitle, interaction) {
+    LineContent(icon, label, subtitle, color, unlimitedSubtitle, modifier.then(interaction)) {
         if (end != null) end()
         else if (click != null) Icon(I.ChevronRight, null, Modifier.size(18.dp), tint = muted)
     }
@@ -291,13 +291,14 @@ internal fun SwitchLine(
     val gesture = Modifier.toggleable(
         value = checked, interactionSource = source, indication = null, enabled = enabled,
         role = Role.Switch, onValueChange = change,
-    )
+    ).cancelClickOnDrag()
     val interaction = if (enabled) Modifier.tactileFeedback(source, gesture, light = true) else gesture
     LineContent(icon, label, subtitle, if (enabled) ink else muted, unlimitedSubtitle, interaction) {
-        // The row owns input and accessibility, including taps over the switch itself.
+        // One row owns taps and accessibility. COUI handles thumb tracking and drag direction.
         com.itos.coui.switch.Switch(
             modifier = Modifier.clearAndSetSemantics {},
             checked = checked, enabled = enabled, onCheckedChange = null,
+            onDragCheckedChange = change,
         )
     }
 }
@@ -421,7 +422,7 @@ fun Field(
 
 @Composable
 fun Cta(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, click: () -> Unit) {
-    Button(
+    PaseoButton(
         modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
         onClick = click,
         enabled = enabled,

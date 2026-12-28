@@ -98,6 +98,16 @@ class AttachmentCompletionTest {
         assertEquals(name, finish(1).single().name)
     }
 
+    @Test fun doneRespectsDeselectInPreview() {
+        val (first, second) = show(2)
+        press(hasContentDescription(ui("选择 {0}", first)))
+        press(hasContentDescription(second))
+        press(hasContentDescription(ui("选择 {0}", second)))
+        press(hasContentDescription(ui("第 {0} 项，取消选择 {1}", 2, second)))
+        compose.onNodeWithContentDescription(ui("选择 {0}", second)).assertIsOff()
+        assertEquals(listOf(first), finish(1).map { it.name })
+    }
+
     @Test fun doneNeverCommitsAPartialSelectionAndAppendsInOrder() {
         remaining = 1
         val (first, second) = show(2)
@@ -124,7 +134,11 @@ class AttachmentCompletionTest {
             compose.onAllNodesWithContentDescription(ui("第 {0} 项，取消选择 {1}", 1, name))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        press(hasContentDescription(ui("第 {0} 项，取消选择 {1}", 1, name)))
+        compose.onNodeWithText(ui("完成 ({0})", 0)).assertIsNotEnabled()
+        press(hasContentDescription(ui("选择 {0}", name)))
         compose.runOnIdle { assertTrue(batches.isEmpty()) }
-        assertNotNull((finish(1).single() as PendingFile.Photo).edit)
+        val history = checkNotNull((finish(1).single() as PendingFile.Photo).edit)
+        assertNotEquals(history.frames.first().crop, history.frames.last().crop)
     }
 }

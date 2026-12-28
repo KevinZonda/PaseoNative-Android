@@ -7,6 +7,9 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 
 internal data class SkillChoice(val all: Boolean, val selected: Set<String>) {
+    // Keep the custom draft intact while previewing the host's current and future skills.
+    fun effective(available: List<String>) = if (all) copy(selected = available.toSet()) else this
+
     fun request(removals: List<String>? = null) = json(
         "selection" to if (all) json("mode" to "all")
             else json("mode" to "custom", "skills" to JSONArray(selected.sorted())),
@@ -48,7 +51,8 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
     val available = current.values("available")
     val installed = current.values("installed")
     val initial = current.skillChoice()
-    var choice by remember(current) { mutableStateOf(initial) }
+    var draftChoice by remember(current) { mutableStateOf(initial) }
+    val choice = draftChoice.effective(available)
 
     fun change(type: String, draft: SkillChoice? = null, removals: List<String>? = null): Unit = edits.run {
         val actual = read()
@@ -96,7 +100,7 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
     }
     Section(ui("要安装的技能"))
     Line(I.SelectAll, ui("全部技能"), ui("自动包含将来新增的技能"), end = {
-        if (editable) Toggle(ui("全部技能"), choice.all) { choice = SkillChoice(it, available.toSet()) }
+        if (editable) Toggle(ui("全部技能"), choice.all) { draftChoice = draftChoice.copy(all = it) }
         else Tag(if (choice.all) ui("全部") else ui("自选"))
     })
     (available + installed + choice.selected).distinct().forEach { name ->
@@ -108,7 +112,7 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
         }, end = {
             if (editable && !choice.all && (name in available || selected))
                 Toggle(name, selected) {
-                    choice = choice.copy(selected = if (it) choice.selected + name else choice.selected - name)
+                    draftChoice = choice.copy(selected = if (it) choice.selected + name else choice.selected - name)
                 }
             else if (selected) Tag(ui("已选"))
         })
@@ -116,7 +120,8 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
     if (info.hostAllows("daemon.manage"))
         Cta(ui("保存并应用选择"), editable && (choice != initial || state == "drift"), Modifier.padding(16.dp)) {
             val draft = choice
-            confirm(ui("应用 Skills 选择？"), ui("主机会同步所选技能，可能覆盖同名文件。如需删除目录，将另行确认。")) {
+            val summary = (if (draft.all) ui("全部技能") else ui("已选")) + "  " + draft.selected.size
+            confirm(ui("应用 Skills 选择？"), summary + "\n" + ui("主机会同步所选技能，可能覆盖同名文件。如需删除目录，将另行确认。")) {
                 change("agent.skills.save_selection.request", draft)
             }
         }

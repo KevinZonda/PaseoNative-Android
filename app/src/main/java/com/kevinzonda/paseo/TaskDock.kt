@@ -4,6 +4,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -70,6 +71,8 @@ internal fun TaskDockButton(
     val motion = LocalMotion.current
     val dark = LocalDark.current
     val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val tint = ink.copy(alpha = .10f)
     val (lightInput, drawLight) = rememberCouiSpotlight(
         interactive = motion, dark = dark, preset = SpotlightPreset.OpaqueMedium2,
         cancelOnConsumedMove = true,
@@ -88,8 +91,9 @@ internal fun TaskDockButton(
             .drawWithContent {
                 drawContent()
                 drawLight?.invoke(this)
+                if (!motion && pressed) drawRect(tint)
             }
-            .couiButtonFeedback(dark, source, pressFeedback = glass == 0)
+            .couiButtonFeedback(dark, source, pressFeedback = motion && glass == 0)
             .then(if (motion) Modifier.animateContentSize(tween(PaseoMotion.Move)) else Modifier)
             .padding(CouiButtonDefaults.contentPadding),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

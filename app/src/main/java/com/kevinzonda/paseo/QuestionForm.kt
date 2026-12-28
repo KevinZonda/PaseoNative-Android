@@ -2,6 +2,34 @@ package com.kevinzonda.paseo
 
 import androidx.compose.runtime.*
 
+// Keep only the chosen action name here. In particular, never retain any secret answers.
+internal class ApprovalSubmissions {
+    private val labels = mutableStateMapOf<AlertRoute, String>()
+
+    operator fun get(route: AlertRoute) = labels[route]
+
+    suspend fun submit(route: AlertRoute, label: String, work: suspend () -> Unit) {
+        if (route in labels) return
+        labels[route] = label
+        try {
+            work()
+        } finally {
+            labels.remove(route)
+        }
+    }
+}
+
+internal fun Json.approvalLabel(response: Json): String {
+    val id = response.str("selectedActionId")
+    val behavior = response.str("behavior")
+    val action = rows("actions").firstOrNull { it.id == id && it.str("behavior") == behavior }
+    return action?.str("label")?.takeIf { it.isNotBlank() } ?: when {
+        behavior != "allow" -> ui("拒绝")
+        response.has("updatedInput") -> ui("提交回答")
+        else -> ui("允许一次")
+    }
+}
+
 internal data class QuestionReply(
     val options: ApprovalAnswer = ApprovalAnswer(""),
     val writing: Boolean = false,
@@ -78,7 +106,6 @@ internal class QuestionDraft(
             step = value
             progress.index = value
         }
-    var pending by mutableStateOf(false)
     operator fun get(i: Int) = replies(i)[i] ?: QuestionReply()
     operator fun set(i: Int, reply: QuestionReply) { replies(i)[i] = reply }
 

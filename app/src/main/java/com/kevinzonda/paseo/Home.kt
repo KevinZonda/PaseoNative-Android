@@ -73,8 +73,12 @@ fun HostTools(m: PaseoModel, close: () -> Unit) {
     val info = m.info
     if (McpAccess(info).let { it.status || it.manage })
         Line(I.Dns, ui("MCP 服务器")) { tool = HostService.Mcp }
-    if (info.supportsTunnels())
-        Line(I.Share, ui("隧道管理")) { tool = HostService.Tunnels }
+    if (info.supportsTunnels()) {
+        val change = m.activeSession?.tunnelChange
+        Line(I.Share, ui("隧道管理"), change?.let { it.target + "  " + it.status }.orEmpty()) {
+            tool = HostService.Tunnels
+        }
+    }
     Line(I.Cloud, ui("Hub 管理")) { tool = HostService.Hub }
     if (info.hostAllows("daemon.read"))
         Line(I.GraphicEq, ui("本地语音模型")) { tool = HostService.Speech }
@@ -181,7 +185,14 @@ fun Hosts(m: PaseoModel) {
     val editing = m.hosts.find { it.uid == form.hostId }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    var trial by remember(m) { mutableStateOf<HostSession.PendingRoute?>(null) }
+    DisposableEffect(m) { onDispose { trial?.cancel() } }
+    fun connect(host: Host) {
+        trial?.cancel()
+        trial = m.connect(host, explicit = true)
+    }
     fun edit(next: RouteForm) {
+        trial?.cancel()
         form = next
         scope.launch { scroll.scrollTo(0) }
     }
@@ -267,7 +278,7 @@ fun Hosts(m: PaseoModel) {
                                     Action(I.DeleteOutline, ui("移除连接"), tint = muted) { removing = route }
                             },
                         ) {
-                            m.connect(editing.withRoute(route), explicit = true)
+                            connect(editing.withRoute(route))
                         }
                     }
                 }
@@ -275,7 +286,13 @@ fun Hosts(m: PaseoModel) {
             }
             if (m.active != null && m.hosts.none { it.uid == m.active?.uid })
                 LinkButton(onClick = { m.disconnect() }) { Text(ui("取消当前连接")) }
-            key(form) {
+            val checking = trial?.endpoint
+            if (checking != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Hint(ui("正在连接") + " " + checking.description, Modifier.weight(1f))
+                    LinkButton(onClick = { trial?.cancel() }) { Text(ui("取消")) }
+                }
+            } else key(form) {
                 RouteEditor(
                     form, editing, m,
                     camera = {
@@ -290,7 +307,7 @@ fun Hosts(m: PaseoModel) {
                         if (!e.relay && e.url.startsWith("ws:") &&
                             e.host !in setOf("localhost", "127.0.0.1", "[::1]")
                         ) pending = host
-                        else m.connect(host, explicit = true)
+                        else connect(host)
                     },
                 )
             }
@@ -330,7 +347,7 @@ fun Hosts(m: PaseoModel) {
             ui("使用明文连接？"), ui("此地址使用 ws，网络中的其他人可能读取密码和对话。建议使用配对链接或 wss。"),
             { pending = null }, ui("仍然连接"), dangerous = true,
         ) {
-            m.connect(h, explicit = true)
+            connect(h)
         }
     }
 }

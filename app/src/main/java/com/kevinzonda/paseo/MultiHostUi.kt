@@ -67,19 +67,26 @@ internal fun LazyListScope.otherHosts(
             if (w.id.isNotBlank()) item("$prefix/workspace/${w.id}") {
                 val name = if (project.nested) "${project.name}  ${w.title}" else project.name
                 Box(Modifier.navigationRow(this)) {
-                    Line(I.FolderOpen, name, w.workspaceWaitingLabel().orEmpty(), end = { Hint(displayCount(section.agents.size)) }) {
-                        guard {
-                            close()
-                            if (m.openOnHost(host, w.id) && !w.optBoolean("background")) {
-                                val recent = section.agents.firstOrNull { !it.optBoolean("background") }
-                                when {
-                                    m.tabs.canResumeForeground(w.id) -> m.tabs.resume(w.id)
-                                    recent != null -> m.openOnHost(host, w.id, recent.id)
-                                    section.agents.isEmpty() && owner.daemon != null -> m.navigate(Page.NewChat)
-                                }
+                    // With multiple search results, leave the matching rows visible for explicit selection.
+                    val match = section.agents.singleOrNull()
+                    fun openWorkspace() = guard {
+                        close()
+                        if (filtered && match != null) {
+                            m.openOnHost(host, w.id, match.id)
+                        } else if (m.openOnHost(host, w.id) && !w.optBoolean("background")) {
+                            val recent = section.agents.firstOrNull { !it.optBoolean("background") }
+                            when {
+                                !filtered && m.tabs.canResumeForeground(w.id) -> m.tabs.resume(w.id)
+                                recent != null -> m.openOnHost(host, w.id, recent.id)
+                                section.agents.isEmpty() && owner.daemon != null -> m.navigate(Page.NewChat)
                             }
                         }
                     }
+                    Line(
+                        I.FolderOpen, name, w.workspaceWaitingLabel().orEmpty(),
+                        end = { Hint(displayCount(section.agents.size)) },
+                        click = if (filtered && section.agents.size > 1) null else ::openWorkspace,
+                    )
                 }
             }
             items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->

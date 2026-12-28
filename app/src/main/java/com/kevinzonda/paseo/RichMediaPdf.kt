@@ -32,6 +32,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.shape.CouiShape
@@ -86,12 +89,19 @@ internal fun RichMediaPdf(bytes: ByteArray, title: String, fail: (String) -> Uni
     var rendered by remember { mutableIntStateOf(-1) }
     var bitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var full by remember { mutableStateOf(false) }
-    LaunchedEffect(bytes) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(bytes, lifecycle) {
         try {
-            readRichPdf(app, bytes, snapshotFlow { page }) { index, count, image ->
-                total = count
-                rendered = index
-                bitmap = image.asImageBitmap()
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    readRichPdf(app, bytes, snapshotFlow { page }) { index, count, image ->
+                        total = count
+                        rendered = index
+                        bitmap = image.asImageBitmap()
+                    }
+                } finally {
+                    bitmap = null
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

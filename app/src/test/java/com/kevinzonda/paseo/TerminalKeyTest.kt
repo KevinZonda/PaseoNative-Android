@@ -26,7 +26,19 @@ class TerminalKeyTest {
     @Test fun directEnterAndOtherKeysDoNotConsumeTheDraft() {
         val sent = mutableListOf<String>()
         sendTerminalKey("\r", null, "pwd", sent::add) { error("Cleared a hidden draft") }
-        sendTerminalKey("\t", "pwd", "pwd", sent::add) { error("Tab cleared the draft") }
-        assertEquals(listOf("\r", "\t"), sent)
+        sendTerminalKey("\t", null, "pwd", sent::add) { error("Tab cleared the draft") }
+        sendTerminalKey("\u001b[A", null, "pwd", sent::add) { error("History cleared the draft") }
+        assertEquals(listOf("\r", "\t", "\u001b[A"), sent)
+    }
+
+    @Test fun historyAndCompletionCannotPrefixTheLocalCommand() {
+        val sent = mutableListOf<String>()
+        var draft = "pwd"
+        for (key in listOf("\t", "\u001b", "\u001b[A", "\r"))
+            sendTerminalKey(key, draft, draft, sent::add) { draft = "" }
+        assertEquals(listOf("pwd\r"), sent)
+        assertEquals("", draft)
+        sendTerminalKey("\u0003", "ls", "ls", sent::add) { error("Interrupt cleared the draft") }
+        assertEquals(listOf("pwd\r", "\u0003"), sent)
     }
 }

@@ -30,6 +30,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val context = LocalContext.current
     val files = remember(tab.id) { m.filesFor("draft/${tab.id}") }
     val data = remember(tab.draft) { tab.fields() }
+    val missing = data.missingDraftAttachments(files)
+    var reviewMissing by remember { mutableStateOf(false) }
     val recovery = data.optJSONObject("creationRecovery")
     // IME callbacks can outlive a settings sheet. Merge into the current tab, never a captured snapshot.
     fun update(key: String, value: Any?) {
@@ -53,8 +55,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
         m.providers.filter { it.optBoolean("enabled", true) && it.str("status") != "unavailable" }
-    val provider = available.find { it.str("provider") == providerId }
-        ?: available.firstOrNull()?.takeUnless { data.has("profileHost") }
+    val provider = data.draftProvider(available)
     val profileIssue = profileUnavailable(data, provider, m.active?.uid)
     val models = provider?.orderedModels().orEmpty()
     val preferred = data.str("preferredModel")
@@ -94,6 +95,12 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         else -> null
     }
     fun current() = m.page == Page.NewChat && m.tabs.draft?.id == tab.id && !m.tabs.submitting && recovery == null
+    fun rememberAttachments(before: List<PendingFile>, ignoreMissing: Boolean = false) {
+        if (!current()) return
+        val fields = m.tabs.draft?.fields() ?: return
+        m.tabs.editDraft(tab.id, fields.recordDraftAttachments(before, files, ignoreMissing))
+        m.tabs.flush()
+    }
     fun change(value: TextFieldValue) {
         if (!current()) return
         if (value.text != editor.text) update("prompt", value.text)
@@ -101,6 +108,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     }
     fun send() {
         if (!current() || registering.value || !hasComposerInput(prompt, files)) return
+        if (missing.isNotEmpty()) {
+            reviewMissing = true
+            return
+        }
         val c = m.composerClient(sendingMessage = true) ?: return
         if (destination != null) {
             menu = destination
@@ -309,6 +320,18 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     current = { current() }, modeConfig = config,
                     openModel = { remoteMenu(if (it == "mode") "mode" else settings) },
                     cwd = placement.cwd, editable = !busy, uploading = uploading, viewport = viewport,
+                    reserved = if (missing.isEmpty()) 0.dp else 42.dp,
+                    notices = { resize ->
+                        if (missing.isNotEmpty()) Row(
+                            Modifier.fillMaxWidth().then(resize).height(42.dp)
+                                .tactile { reviewMissing = true }.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(ui("{0} 个附件未恢复，点按查看", missing.size), color = palette.error,
+                                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    onFilesChanged = { rememberAttachments(it) },
                 ) { size, _, voiceInput ->
                     val action = composerAction(
                         waiting = busy || registering.value, running = false,
@@ -318,6 +341,12 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     ComposerSendButton(action, size, null, singleRow) { send() }
                 }
             }
+        }
+    }
+    if (reviewMissing && missing.isNotEmpty() && !busy) {
+        Confirm(ui("请重新添加附件"), missing.joinToString("\n"),
+            { reviewMissing = false }, ui("忽略缺失附件")) {
+            rememberAttachments(files, ignoreMissing = true)
         }
     }
     if (menu == "connection") {
@@ -356,8 +385,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 ChoiceGroup {
                     available.forEach { p ->
                         val id = p.str("provider")
-                        ChoiceRow(p.str("label", id), id == provider?.str("provider"), p.providerStatusLabel()) {
-                            if (id != providerId && current()) {
+                        val selected = id == provider?.str("provider")
+                        ChoiceRow(p.str("label", id), selected, p.providerStatusLabel()) {
+                            if (!selected && current()) {
                                 val fields = m.tabs.draft?.fields() ?: return@ChoiceRow
                                 m.tabs.editDraft(tab.id, fields.withDraftProfile(null, "").put("provider", id))
                                 menu = "model"

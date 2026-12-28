@@ -54,6 +54,7 @@ private class McpSheet(val model: PaseoModel, val client: Daemon, val info: Json
     var message by mutableStateOf("")
     var secret by mutableStateOf<McpSecret?>(null)
     var edit by mutableStateOf<McpConfig?>(null)
+    var conflict by mutableStateOf<McpConfig?>(null)
     var grant by mutableStateOf<McpGrantForm?>(null)
     var pending by mutableStateOf<McpAction?>(null)
 
@@ -89,12 +90,13 @@ private class McpSheet(val model: PaseoModel, val client: Daemon, val info: Json
         if (busy || !connected) return
         busy = true
         message = ""
-        edit = null
         grant = null
         try {
             // Recheck the settings used in the warning, or the exact browser awaiting approval.
             action.before?.let {
-                if (client.rpc(STATUS).getJSONObject("status").mcpConfig() != it) {
+                val latest = client.rpc(STATUS).getJSONObject("status").mcpConfig()
+                if (latest != it) {
+                    conflict = latest
                     message = ui("主机设置已变化，请重新核对。")
                     return
                 }
@@ -109,6 +111,7 @@ private class McpSheet(val model: PaseoModel, val client: Daemon, val info: Json
             if (!connected) return
             val reply = client.rpc(action.request, action.fields)
             if (!connected) return
+            if (action.before != null) edit = null
             when (action.request) {
                 TOKEN -> secret = McpSecret(action.title, reply.getString("token"),
                     reply.obj("credential").str("expiresAt").takeIf { it.isNotEmpty() }?.let(Instant::parse))
@@ -196,7 +199,11 @@ private fun McpStatus(state: McpSheet, status: Json) {
             }
         }
         if (state.rights.network || state.rights.manage)
-            Line(I.Tune, ui("配置 MCP 服务器"), color = accent) { state.edit = config }
+            Line(I.Tune, ui("配置 MCP 服务器"), color = accent) {
+                state.message = ""
+                state.conflict = null
+                state.edit = config
+            }
     }
 }
 
@@ -209,10 +216,19 @@ private fun McpConfig.authSummary() = when {
 
 private fun List<String>.summary() = joinToString(", ").ifEmpty { ui("无权限") }
 
+private fun McpConfig.settingsSummary() = listOf(
+    if (enabled) ui("已启用") else ui("已停用"),
+    ui("公共网址") + "  " + publicUrl.trim().ifEmpty { ui("无") },
+    ui("公网隧道") + "  " + provider.ifEmpty { ui("无") },
+    authSummary(),
+    if (open) "" else ui("默认权限") + "  " + defaults.summary(),
+).filter(String::isNotBlank).joinToString("\n")
+
 @Composable
-private fun McpSettings(state: McpSheet, original: McpConfig) {
+private fun McpSettings(state: McpSheet, initial: McpConfig) {
     val rights = state.rights
-    var config by remember(original) { mutableStateOf(original) }
+    var original by remember(initial) { mutableStateOf(initial) }
+    var config by remember(initial) { mutableStateOf(initial) }
     val providers by produceState<List<Json>?>(null, state) {
         if (rights.network) {
             value = try {
@@ -223,7 +239,21 @@ private fun McpSettings(state: McpSheet, original: McpConfig) {
             }
         }
     }
-    Sheet(ui("配置 MCP 服务器"), { state.edit = null }) {
+    Sheet(ui("配置 MCP 服务器"), { state.edit = null }, dismissEnabled = !state.busy) {
+        if (state.busy) {
+            Hint(ui("正在核对并提交…"), Modifier.padding(20.dp))
+            return@Sheet
+        }
+        if (state.message.isNotEmpty()) Text(state.message, Modifier.padding(16.dp), color = palette.error)
+        state.conflict?.let { latest ->
+            Line(I.Settings, ui("主机当前设置"), latest.settingsSummary(), unlimitedSubtitle = true)
+            Cta(ui("保留我的修改并重新核对"), modifier = Modifier.padding(16.dp)) {
+                config = config.rebase(original, latest)
+                original = latest
+                state.conflict = null
+                state.message = ""
+            }
+        }
         if (rights.network) {
             McpSwitch(ui("启用 MCP 服务器"), config.enabled) { config = config.copy(enabled = it) }
             Field(config.publicUrl, ui("公共网址"), Modifier.padding(horizontal = 16.dp)) {
@@ -265,15 +295,8 @@ private fun McpSettings(state: McpSheet, original: McpConfig) {
         Hint(if (config.open) config.authSummary() else
             config.authSummary() + "\n" + ui("默认权限") + "  " + config.defaults.summary(), Modifier.padding(16.dp))
         if (problem.isNotEmpty()) Text(problem, Modifier.padding(16.dp), color = palette.error)
-        Cta(ui("保存"), problem.isEmpty() && patch.length() > 0, Modifier.padding(16.dp)) {
-            val summary = listOf(
-                if (config.enabled) ui("已启用") else ui("已停用"),
-                ui("公共网址") + "  " + config.publicUrl.trim().ifEmpty { ui("无") },
-                ui("公网隧道") + "  " + config.provider.ifEmpty { ui("无") },
-                config.authSummary(),
-                if (config.open) "" else ui("默认权限") + "  " + config.defaults.summary(),
-            )
-            state.pending = McpAction(ui("配置 MCP 服务器"), summary.filter(String::isNotBlank).joinToString("\n"),
+        Cta(ui("保存"), state.conflict == null && problem.isEmpty() && patch.length() > 0, Modifier.padding(16.dp)) {
+            state.pending = McpAction(ui("配置 MCP 服务器"), config.settingsSummary(),
                 "mcp_server.configure.request", patch, before = original)
         }
     }

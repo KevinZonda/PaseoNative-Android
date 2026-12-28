@@ -21,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import com.itos.coui.shape.CouiShape
 import java.net.URI
 import kotlinx.coroutines.CancellationException
@@ -104,7 +102,8 @@ internal fun RichMedia(
             }
             if (open) {
                 DisposableEffect(token) { onDispose { close() } }
-                LifecycleEventEffect(Lifecycle.Event.ON_STOP) { close() }
+                // Keep the user's explicit load and position. Readers suspend their native
+                // resources on stop without repeating the external request on return.
                 LoadedMedia(m, target, title)
             }
         }

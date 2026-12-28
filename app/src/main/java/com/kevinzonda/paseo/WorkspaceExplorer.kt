@@ -94,6 +94,7 @@ internal class ExplorerHistory {
         clearSnapshots(host)
         positions.keys.removeAll { it.host == host }
         reviews.keys.removeAll { it.owner.host == host }
+        gitDrafts.keys.removeAll { it.first.host == host }
         edits.keys.filter { it.first.host == host }.forEach { edits.remove(it) }
     }
 
@@ -103,6 +104,12 @@ internal class ExplorerHistory {
     private val reviews = mutableMapOf<ReviewKey, ReviewDraft>()
 
     fun review(key: ReviewKey) = reviews.getOrPut(key) { ReviewDraft() }
+
+    // A reconnect recreates GitDetails. Keep unsent text scoped to this checkout, not its socket.
+    private val gitDrafts = mutableMapOf<Pair<WorkspaceKey, String>, GitDrafts>()
+
+    fun gitDraft(owner: WorkspaceKey, branch: String) =
+        gitDrafts.getOrPut(owner to branch) { GitDrafts() }
 
     // A Git operation can outlive the surface that started it.
     val gitWrites = mutableStateMapOf<WorkspaceKey, Boolean>()
@@ -194,13 +201,14 @@ internal class WorkspaceTree(
     private val permits = Semaphore(4)
     private val folders = snapshot.folders
     // A new connection or manual refresh walks the current host, never cached children.
-    private val refreshed = mutableSetOf<String>()
+    // A refresh can return identical cached entries. Readiness must still recompose the toolbar.
+    private val refreshed = mutableStateSetOf<String>()
     val ready get() = root != null
 
     val root
         get() = folders["."]
 
-    fun canCreateAt(path: String) = path in refreshed && folders[path]?.error == null
+    fun canCreateAt(path: String) = path in refreshed && folders[path]?.let { it.error == null } == true
 
     fun cachedMatches(query: String): List<ExplorerEntry> =
         folders.values.asSequence().flatMap { it.entries.asSequence() }

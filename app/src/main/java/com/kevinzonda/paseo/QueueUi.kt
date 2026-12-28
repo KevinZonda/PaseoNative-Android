@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.backdrop.CouiBackdrop
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 
 private data class QueueBadge(val count: Int, val paused: Boolean, val error: Boolean, val sending: Boolean)
 
@@ -59,6 +60,7 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
     val client = m.daemon
     val route = Conversation(m.active?.uid ?: return, m.workspaceId, id)
     val draft = remember(route) { m.queueDraft(route) }
+    val sheet = rememberCoroutineScope()
     fun current() = m.daemon === client && m.agentId == id && m.workspaceId == route.workspace
     var busy by remember(client, route) { mutableStateOf(false) }
     var selected by remember(client, route) { mutableStateOf<Pair<String, String>?>(null) }
@@ -145,7 +147,8 @@ internal fun QueueSheet(m: PaseoModel, id: String, queue: LiveQueue, close: () -
                     if (m.daemon !== client) return@act
                     if (edit) {
                         draft.receive(p, id, message)
-                        if (current()) close()
+                        // The withdrawal outlives this sheet. A new menu may already own the close callback.
+                        if (sheet.isActive && current()) close()
                     } else check(p.optBoolean(if (push) "promoted" else "withdrawn")) { ui("消息已不在队列中") }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e

@@ -6,12 +6,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
@@ -170,6 +172,68 @@ class ComposerRowsTest {
         assertTrue("Unexpected inset changes after send: $sentInsets", sentInsets.distinct().size == 1)
         assertTrue("Draft: $draftInset; sent: $sentInsets", sentInsets.first() < draftInset)
         assertTrue(!input.justSent)
+    }
+
+    @Test fun stopIsSeparatedFromExpandAndDisabledWhileStopping() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        var mounted by mutableStateOf(true)
+        var stopping by mutableStateOf(false)
+        var requests = 0
+        compose.setContent {
+            if (mounted) ComposerSurface(
+                model, rememberCouiBackdrop(), Modifier.width(340.dp), rememberComposerInput("chat"),
+                TextFieldValue("draft"), {}, remember { mutableStateListOf() }, "", "",
+                online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
+                viewport = ChatViewport(600.dp, 0.dp, 60.dp, keyboard = false),
+                stopTask = { requests++; stopping = true }, stopping = stopping,
+            ) { size, _, _ -> Spacer(Modifier.size(size)) }
+        }
+        val stop = compose.onNodeWithContentDescription(ComposerAction.STOP.label)
+        val expand = compose.onNodeWithContentDescription(ui("展开输入框"))
+        val gap = expand.getUnclippedBoundsInRoot().left - stop.getUnclippedBoundsInRoot().right
+        assertTrue(gap >= 11.dp)
+        stop.performClick()
+        compose.onNodeWithContentDescription(ui("正在停止…")).assertIsNotEnabled()
+            .performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, requests)
+            stopping = false
+        }
+        stop.assertIsEnabled()
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+    }
+
+    @Test fun landscapeEditorKeepsTypingSpaceWithEveryAction() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val files = mutableStateListOf<PendingFile>(PendingFile.Photo("draft.png", "image/png", ""))
+        var mounted by mutableStateOf(true)
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                ComposerSurface(
+                    model, rememberCouiBackdrop(), Modifier.width(448.dp), rememberComposerInput("chat"),
+                    TextFieldValue("draft"), {}, files, "", "",
+                    online = false, waiting = false, current = { true }, openModel = {}, cwd = "",
+                    viewport = ChatViewport(180.dp, 0.dp, 60.dp, keyboard = true),
+                    stopTask = {}, jump = {}, pendingCount = 2,
+                ) { size, narrow, _ ->
+                    if (!narrow) {
+                        Spacer(Modifier.size(88.dp, size)) // send mode selector
+                        Spacer(Modifier.size(size)) // context meter
+                    }
+                    Spacer(Modifier.size(size)) // dictation
+                    ComposerSendButton(ComposerAction.QUEUE, size, null, singleRow = true) {}
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).assertWidthIsAtLeast(96.dp)
+        compose.onNodeWithContentDescription(ui("待处理 {0}", "2")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ComposerAction.QUEUE.label).assertIsDisplayed()
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
     }
 
     @Test fun stopAndSendAreSeparateWithTextAndPhoto() {

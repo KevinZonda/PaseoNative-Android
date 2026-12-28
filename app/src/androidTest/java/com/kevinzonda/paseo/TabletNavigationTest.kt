@@ -42,7 +42,7 @@ class TabletNavigationTest {
                 LocalWorkspaceLayout provides WorkspaceLayout(navigation = 268),
             ) {
                 Box(Modifier.width(248.dp)) {
-                    SessionFilters(counts, selected, if (compact) create else null) { selected = it }
+                    SessionFilters(counts.keys.toList(), counts, selected, if (compact) create else null) { selected = it }
                 }
             }
         }

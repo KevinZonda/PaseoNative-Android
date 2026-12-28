@@ -7,6 +7,50 @@ import androidx.core.content.edit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+internal data class HostTasks(val uid: String, val name: String, val tasks: List<String>, val offlineAt: Long? = null)
+
+// Retain only hosts with previously observed work. An offline cache alone must
+// neither start nor prolong tracking. Each disconnected host has its own deadline.
+internal class TrackedTasks {
+    private val busy = mutableSetOf<String>()
+    var nextExpiry: Long? = null
+        private set
+
+    fun update(hosts: List<HostTasks>, now: Long): TaskProgress? {
+        val running = mutableListOf<String>()
+        val waiting = mutableListOf<String>()
+        val previous = busy.toSet()
+        clear()
+        for (host in hosts) {
+            if (host.offlineAt == null) {
+                if (host.tasks.isEmpty()) continue
+                running.addAll(host.tasks)
+            } else {
+                val until = host.offlineAt + TRACKING_GRACE_MS
+                if (host.uid !in previous || until <= now) continue
+                waiting.add(host.name)
+                nextExpiry = minOf(nextExpiry ?: until, until)
+            }
+            busy.add(host.uid)
+        }
+        return if (busy.isEmpty()) null else TaskProgress(running, running.isEmpty(), waiting)
+    }
+
+    fun clear() {
+        busy.clear()
+        nextExpiry = null
+    }
+}
+
+internal enum class AlertStep { Wait, Connect, Open }
+
+internal fun AlertRoute.nextStep(visible: Boolean, busy: Boolean, active: String?, online: Boolean) = when {
+    !visible || busy -> AlertStep.Wait
+    host != active -> AlertStep.Connect
+    !online -> AlertStep.Wait
+    else -> AlertStep.Open
+}
+
 internal class NotificationController(private val model: PaseoModel) {
     private val app = model.getApplication<Application>()
     private val alerts = SessionNotifications(app, model.storage)
@@ -19,7 +63,8 @@ internal class NotificationController(private val model: PaseoModel) {
     val blockedAccess get() = access.takeIf { attempted && !canAlert }
     private var ticket by mutableStateOf<AlertRoute?>(null)
     private var checking: Job? = null
-    private var lastTasks = emptyList<String>()
+    private val tracked = TrackedTasks()
+    private val busy get() = model.uploading || model.sending || model.tabs.submitting || model.tabs.creatingTerminal
     private var syncRunning = false
     var tracking by mutableStateOf(model.prefs.getBoolean("tracking", false))
         private set
@@ -119,19 +164,31 @@ internal class NotificationController(private val model: PaseoModel) {
         scope.launch {
             snapshotFlow {
                 val permitted = model.notify && tracking && canAlert
-                val online = model.connections.any { it.daemon != null }
-                val rows = if (permitted && online) tasks() else emptyList()
-                SyncState(permitted, online, visible, rows)
-            }.collect { state -> updateSync(state) }
+                SyncState(permitted, visible, if (permitted) tasks() else emptyList())
+            }.collectLatest { state -> updateSync(state) }
         }
         scope.launch {
             snapshotFlow {
-                if (!visible || model.daemon == null || model.uploading || model.sending || model.tabs.submitting) null
-                else ticket
-            }.collect { route ->
-                if (route == null) return@collect
-                ticket = null
-                follow(route)
+                ticket?.let { it to it.nextStep(visible, busy, model.active?.uid, model.daemon != null) }
+            }.collect { pending ->
+                val (route, step) = pending ?: return@collect
+                when (step) {
+                    AlertStep.Wait -> Unit
+                    AlertStep.Connect -> {
+                        val saved = model.hosts.singleOrNull { it.uid == route.host }
+                        if (saved != null) model.connect(saved)
+                        // Switching hosts calls leaveHost(), which clears the old ticket.
+                        if (model.active?.uid == route.host) ticket = route
+                        else {
+                            ticket = null
+                            model.error = ui("提醒来自其他主机或已失效")
+                        }
+                    }
+                    AlertStep.Open -> {
+                        ticket = null
+                        follow(route)
+                    }
+                }
             }
         }
         scope.launch {
@@ -146,17 +203,17 @@ internal class NotificationController(private val model: PaseoModel) {
 
     private data class SyncState(
         val permitted: Boolean,
-        val online: Boolean,
         val visible: Boolean,
-        val tasks: List<String>,
+        val tasks: List<HostTasks>,
     )
 
-    private fun tasks(): List<String> {
+    private fun tasks(): List<HostTasks> {
         val hosts = model.connections
-        return hosts.flatMap { owner ->
-            if (owner.daemon == null) return@flatMap emptyList()
-            val prefix = if (hosts.size > 1) owner.host.name.replace('\n', ' ').take(30) + "  " else ""
-            owner.foregroundAgents.filter { it.busy && it.rows("pendingPermissions").isEmpty() }.map { a ->
+        return hosts.map { owner ->
+            val name = owner.host.name.replace('\n', ' ').take(30)
+            if (owner.daemon == null) return@map HostTasks(owner.host.uid, name, emptyList(), owner.disconnectedAt)
+            val prefix = if (hosts.size > 1) "$name  " else ""
+            val rows = owner.foregroundAgents.filter { it.busy && it.rows("pendingPermissions").isEmpty() }.map { a ->
                 val runningTool = if (owner.daemon === model.daemon && a.id == model.agentId)
                     model.entries.takeLast(12).lastOrNull {
                         it.type == "tool_call" && it.item.str("status") in listOf("running", "in_progress")
@@ -164,22 +221,30 @@ internal class NotificationController(private val model: PaseoModel) {
                 val activity = runningTool?.let { "  " + toolKind(it).label }.orEmpty()
                 prefix + a.title.replace('\n', ' ').take(60) + activity
             }
+            HostTasks(owner.host.uid, name, rows)
         }
     }
 
-    private fun updateSync(state: SyncState) {
+    private suspend fun updateSync(state: SyncState) {
         if (!state.permitted || !alerts.allowed(SYNC_CHANNEL)) return stopSync()
-        if (state.online) lastTasks = state.tasks
-        if (lastTasks.isEmpty()) return stopSync()
-        if (!syncRunning && (!state.visible || !state.online)) return
-        syncRunning = true
-        TaskSyncService.update(app, TaskProgress(lastTasks, !state.online), state.visible) {
-            track(false)
+        while (true) {
+            val expiring = tracked.nextExpiry
+            val now = connectionClock()
+            val progress = tracked.update(state.tasks, now)
+            if (progress == null) {
+                if (syncRunning && expiring != null && now >= expiring) track(false) else stopSync()
+                return
+            }
+            if (!syncRunning && (!state.visible || progress.reconnecting)) return
+            syncRunning = true
+            TaskSyncService.update(app, progress, state.visible) { track(false) }
+            val deadline = tracked.nextExpiry ?: return
+            delay(deadline - now)
         }
     }
 
     private fun stopSync() {
-        lastTasks = emptyList()
+        tracked.clear()
         if (syncRunning) TaskSyncService.update(app, null, false) {}
         syncRunning = false
     }
@@ -243,18 +308,11 @@ internal class NotificationController(private val model: PaseoModel) {
         val route = runCatching { alerts.consume(intent) }.getOrNull() ?: return
         if (!model.notify) return
         model.tabletLaunch.cancel()
-        if (route.host != model.active?.uid) {
-            val saved = model.hosts.singleOrNull { it.uid == route.host }
-            if (saved != null && !model.sending && !model.uploading && !model.tabs.submitting) {
-                model.connect(saved)
-                if (model.active?.uid != route.host) return
-                ticket = route
-                return
-            }
-            model.error = ui("提醒来自其他主机或已失效")
-            return
-        }
+        // Claim the one-use notification immediately, but defer the host switch
+        // until resumed and idle. A newer explicit tap supersedes an older one.
+        checking?.cancel()
         ticket = route
+        if (busy) model.error = ui("请等待当前操作完成")
     }
 
     private fun follow(route: AlertRoute) {
@@ -274,9 +332,12 @@ internal class NotificationController(private val model: PaseoModel) {
                 agent
             }
             if (model.daemon !== d || model.active?.uid != route.host || !model.notify ||
-                origin != Triple(model.page, model.workspaceId, model.agentId) ||
-                model.uploading || model.sending || model.tabs.submitting
+                origin != Triple(model.page, model.workspaceId, model.agentId)
             ) return@act
+            if (!visible || busy) {
+                ticket = route
+                return@act
+            }
             if (route.terminal) {
                 model.home()
                 model.workspaceId = route.space

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.*
 
 internal const val PUSH_HOSTS = "push-hosts"
 internal const val PUSH_NOTIFICATION = 104
+internal const val PUSH_ACTION_NOTIFICATION = 106
 
 internal class CloudPush(private val model: PaseoModel) {
     private val app = model.getApplication<Application>()
@@ -24,7 +25,7 @@ internal class CloudPush(private val model: PaseoModel) {
 
     fun events(uid: String): Set<PushEvent> = states[uid] ?: run {
         val saved = prefs.getStringSet("push-events/$uid", null)
-        PushEvent.entries.filterTo(mutableSetOf()) { saved?.contains(it.key) ?: it.initial }
+        PushEvent.entries.filterTo(mutableSetOf()) { it.selected(saved) }
     }
 
     fun change(uid: String, selected: Set<PushEvent>) {
@@ -41,7 +42,9 @@ internal class CloudPush(private val model: PaseoModel) {
                 return
             }
         } else {
-            app.getSystemService(NotificationManager::class.java).cancel(uid, PUSH_NOTIFICATION)
+            val manager = app.getSystemService(NotificationManager::class.java)
+            manager.cancel(uid, PUSH_NOTIFICATION)
+            manager.cancel(uid, PUSH_ACTION_NOTIFICATION)
         }
         hosts = if (value) hosts + uid else hosts - uid
         prefs.edit { putStringSet(PUSH_HOSTS, hosts) }

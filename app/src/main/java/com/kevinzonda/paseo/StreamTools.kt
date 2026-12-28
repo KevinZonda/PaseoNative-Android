@@ -71,7 +71,7 @@ internal fun toolKind(row: Entry): ToolKind =
 
 private fun Json.toolFilePath() = str("filePath", str("path")).replace('\\', '/')
 
-private fun toolSubject(row: Entry, kind: ToolKind): String {
+internal fun toolSubject(row: Entry, kind: ToolKind): String {
     val d = row.item.obj("detail")
     return when (kind) {
             ToolKind.Command -> d.str("command")
@@ -302,17 +302,34 @@ internal fun StreamToolGroup(
         rememberToolSweep(
             running = active != null,
             enabled = connected && LocalMotion.current,
-            bridge = turnActive && entries.last().toolStatus == "completed",
+            // Parallel calls keep their start position when a newer completion arrives.
+            bridge = active == null && turnActive && entries.maxBy { it.seqEnd }.toolStatus == "completed",
         ) {
             val kind = toolKind(first)
             kind.label.length + toolSubject(first, kind).trim().length
         }
     }
-    if (entries.size == 1) {
+    val single = entries.size == 1
+    if (single && inspector != null) {
         ToolEntry(first, connected, first.id == highlight, onSubagent, pin, inspector = inspector, groupSweep = sweep)
         return
     }
-    var expanded by rememberSaveable(group) { mutableStateOf(false) }
+    // A second live call moves the open inline reader under a group header. Keep the
+    // original composition, including its wrap, line numbers and expanded log state.
+    val startedSingle = remember(group) { single }
+    val firstExpanded = rememberSaveable(group) { mutableStateOf(single && first.id == highlight) }
+    val drawFirst by rememberUpdatedState<@Composable () -> Unit> {
+        ToolEntry(
+            first, connected, single && first.id == highlight, onSubagent, pin,
+            inDetails = !single, groupSweep = sweep, expandedState = firstExpanded,
+        )
+    }
+    val firstReader = remember(group) { movableContentOf { drawFirst() } }
+    if (single) {
+        firstReader()
+        return
+    }
+    var expanded by rememberSaveable(group) { mutableStateOf(firstExpanded.value) }
     var visible by rememberSaveable(group) { mutableIntStateOf(24) }
     // A search hit inside a collapsed group opens the right child, even when it was beyond
     // the display limit. Only the matching row appears first for precise search positioning.
@@ -335,7 +352,12 @@ internal fun StreamToolGroup(
             {
                 if (inspector != null) inspector.open(entries)
                 else {
-                    if (!expanded) focus = ""
+                    if (!expanded) {
+                        // Explicitly reopening a collapsed group starts at the summary,
+                        // unlike the automatic handoff from a single open reader.
+                        focus = ""
+                        firstExpanded.value = false
+                    }
                     expanded = !expanded
                 }
             },
@@ -364,7 +386,8 @@ internal fun StreamToolGroup(
                     }
                 } else {
                     entries.take(visible).forEach { e ->
-                        key(e.id) { ToolEntry(e, connected, false, onSubagent, pin, inDetails = true) }
+                        if (startedSingle && e.id == group) firstReader()
+                        else key(e.id) { ToolEntry(e, connected, false, onSubagent, pin, inDetails = true) }
                     }
                     if (entries.size > visible)
                         LinkButton(
@@ -391,9 +414,12 @@ internal fun ToolEntry(
     inspector: ToolInspector? = null,
     inDetails: Boolean = false,
     groupSweep: State<Float>? = null,
+    expandedState: MutableState<Boolean>? = null,
     onToggle: () -> Unit = {},
 ) {
-    var expanded by rememberSaveable(row.id) { mutableStateOf(highlighted && inspector == null) }
+    val expansion: MutableState<Boolean> = expandedState
+        ?: rememberSaveable(row.id) { mutableStateOf(highlighted && inspector == null) }
+    var expanded by expansion
     LaunchedEffect(highlighted, inspector) {
         // The sheet already opened at the requested id. Don't undo a manual collapse
         // when a lazy child is disposed and composed again.

@@ -7,6 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -118,6 +119,18 @@ class TaskDockTest {
         pill.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(200)
         assertEquals(rest, label.fetchSemanticsNode().boundsInRoot)
+        pill.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun reducedMotionGlassStillShowsPressedTint() {
+        show(motion = false, glass = 2)
+        val pill = compose.onNodeWithTag("pill0")
+        fun surfacePixel() = pill.captureToImage().asAndroidBitmap().let { it.getPixel(it.width / 2, it.height / 6) }
+        val normal = surfacePixel()
+        pill.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(200)
+        assertNotEquals(normal, surfacePixel())
         pill.performTouchInput { up() }
         compose.runOnIdle { assertEquals(1, clicks) }
     }

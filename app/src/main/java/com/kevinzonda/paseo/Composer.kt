@@ -95,7 +95,6 @@ internal fun Composer(
         }
     }
     var menu by remember { mutableStateOf("") }
-    var restored by rememberSaveable(key) { mutableStateOf(false) }
     val files = state.files
     val online = m.composerReady
     val waiting = m.sending || m.uploading || state.withdrawing
@@ -108,9 +107,11 @@ internal fun Composer(
     val supportsQueue = m.info.obj("features").opt("agentMessageQueue") == true
     val action = composerAction(
         waiting, a.busy, hasInput, m.sendBehavior,
-        switchProvider = staged != null, restored = restored || state.restored,
+        switchProvider = staged != null, restored = state.preferQueue,
     )
-    LaunchedEffect(key, hasInput) { if (!hasInput) restored = false }
+    LaunchedEffect(state, hasInput) {
+        if (!hasComposerInput(state.editor.text, state.files)) state.preferQueue = false
+    }
     LaunchedEffect(staged, a.str("provider"), waiting) {
         if (!waiting && staged != null && providerId == a.str("provider") && state.staged === staged)
             state.staged = null
@@ -124,27 +125,24 @@ internal fun Composer(
     LaunchedEffect(state.restored) {
         if (state.restored && current()) {
             state.restored = false
-            restored = true
             input.filesOpen = files.isNotEmpty()
             focus.requestFocus()
             keyboard?.show()
         }
     }
-    val delivery = remember(route) { ComposerDelivery() }
-    var sentOn by remember(route) { mutableStateOf<Daemon?>(null) }
+    val delivery = state.delivery
     val attempt = delivery.attempt
     val matches = attempt != null && attempt.matches(draft, files, staged)
     LaunchedEffect(attempt, matches, delivery.failed, waiting, m.daemon) {
         if (delivery.attempt !== attempt) return@LaunchedEffect
         // A disconnected request can return without a receipt. Keep its id for manual retry.
-        if (attempt != null && !waiting && sentOn != null && sentOn !== m.daemon) delivery.fail(attempt)
+        if (attempt != null && !waiting) delivery.fail(attempt)
         if (attempt != null && delivery.failed && !matches) delivery.clear(attempt)
-        if (attempt == null || delivery.failed) sentOn = null
     }
     fun stopCurrentTask() {
         if (current() && m.agent?.busy == true && !m.sending && !m.uploading &&
             !state.withdrawing && m.composerClient() != null)
-            m.agentAction("cancel_agent_request")
+            m.stopTask(route)
     }
     fun send(choice: ComposerAction) {
         if (!current() || m.sending || m.uploading || state.withdrawing || state.staged !== staged) return
@@ -158,7 +156,6 @@ internal fun Composer(
         Diagnostics.record(LogStep.Prepare, choice, files.size)
         val snapshot = editor.text
         val attached = files.toList()
-        sentOn = c
         val outgoing = delivery.begin(choice, snapshot, attached, staged)
         val uploadImages =
             m.info.obj("features").optBoolean("uploadedImageAttachments") &&
@@ -195,7 +192,7 @@ internal fun Composer(
                     failed = { delivery.fail(outgoing) },
                 ) accepted@{ receipt ->
                     if (delivery.attempt !== outgoing) return@accepted
-                    restored = false
+                    state.preferQueue = false
                     if (state.staged === staged) state.staged = null
                     if (editor.text == snapshot) {
                         editor = TextFieldValue()
@@ -232,6 +229,7 @@ internal fun Composer(
         modeConfig = config,
         openModel = { tab -> if (m.composerClient() != null) menu = tab },
         stopTask = if (a.busy) ::stopCurrentTask else null,
+        stopping = m.isStopping(route),
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
         viewport = viewport, jump = jump, pendingCount = pendingCount,
         reserved = (if (delivery.failed) 38.dp else 0.dp) +
@@ -312,11 +310,13 @@ internal fun ComposerSurface(
     jump: (() -> Unit)? = null,
     pendingCount: Int = 0,
     stopTask: (() -> Unit)? = null,
+    stopping: Boolean = false,
     agentId: String = "",
     editable: Boolean = true,
     uploading: Boolean = false,
     reserved: Dp = 0.dp,
     notices: @Composable (Modifier) -> Unit = {},
+    onFilesChanged: (List<PendingFile>) -> Unit = {},
     actions: @Composable RowScope.(Dp, Boolean, @Composable () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -350,9 +350,15 @@ internal fun ComposerSurface(
         // these constraints so a landscape keyboard never buries Send.
         val short = singleRow || maxHeight < 300.dp
         val compact = maxWidth < 340.dp
-        val narrow = singleRow && maxWidth < 420.dp
         val iconSize = if (compact && !singleRow) 38.dp else 44.dp
         val attachmentRow = (editable || uploading) && files.isNotEmpty()
+        // In landscape, reserve room for the caret before adding optional controls.
+        // Budget the full menu width and jump inset even while the latter animates.
+        val required = 96.dp + 12.dp + iconSize +
+            (if (attachmentRow) iconSize else 0.dp) + (if (stopTask != null) iconSize else 0.dp)
+        val narrow = singleRow && (maxWidth < 420.dp || maxWidth < required + 52.dp + 88.dp + iconSize * 3)
+        val compactJump = maxWidth >= 420.dp || (pendingCount > 0 && maxWidth >= 280.dp)
+        val voiceFits = !narrow || maxWidth >= required + iconSize + (if (compactJump) 52.dp else 0.dp)
         val attachmentHeight =
             when {
                 !attachmentRow -> 0.dp
@@ -403,7 +409,6 @@ internal fun ComposerSurface(
         // Keep the jump action outside the editor and the send target stationary.
         val surface = if (singleRow) {
             // A waiting approval still needs a way back while the keyboard is open.
-            val compactJump = pendingCount > 0 && maxWidth >= 280.dp
             val jumpInset = if (narrow && !compactJump) 0.dp else {
                 val inset by animateDpAsState(
                     if (jump == null) 0.dp else 52.dp,
@@ -448,10 +453,13 @@ internal fun ComposerSurface(
                     val index = files.indexOf(old)
                     check(current() && !waiting && index >= 0) { ui("会话已更改，请重新选择") }
                     result.checkFits(files, old)
+                    val before = files.toList()
                     files[index] = result
+                    onFilesChanged(before)
                 },
             ) {
-                files.remove(it)
+                val before = files.toList()
+                if (files.remove(it)) onFilesChanged(before)
                 if (files.isEmpty()) filesOpen = false
             }
             Box(resize) {
@@ -462,7 +470,7 @@ internal fun ComposerSurface(
                     }
             }
             // Starting or finishing a turn must not resize a one-line editor.
-            val stopSize = if (singleRow) iconSize else 38.dp
+            val stopSize = 44.dp
             val fieldModifier = resize
                 .padding(top = if (short) 0.dp else 5.dp, bottom = if (short) 0.dp else 4.dp)
                 .heightIn(min = if (agentId.isNotEmpty()) stopSize else 0.dp)
@@ -483,7 +491,7 @@ internal fun ComposerSurface(
                     { m.notices.input(); change(it) },
                     Modifier.weight(1f)
                         .focusRequester(focus)
-                        .padding(start = if (singleRow && !narrow) 2.dp else 9.dp, top = if (singleRow) 0.dp else 5.dp, end = 4.dp)
+                        .padding(start = if (singleRow) 3.dp else 9.dp, top = if (singleRow) 0.dp else 5.dp, end = 4.dp)
                         .then(if (singleRow) Modifier.heightIn(max = iconSize)
                             else Modifier.heightIn(min = minInput, max = maxInput)),
                     readOnly = !editable,
@@ -513,20 +521,22 @@ internal fun ComposerSurface(
                 // Keep Stop on the editor side of the dock even with a draft.
                 // The send target never turns into a cancel action after a receipt.
                 if (stopTask != null) {
-                    // Keep the draft's line breaks while Stop is unavailable during submission.
-                    if (waiting) Spacer(Modifier.size(stopSize))
+                    // Keep line breaks stable while a submission temporarily hides Stop.
+                    if (waiting && !stopping) Spacer(Modifier.size(stopSize))
                     else ComposerSendButton(ComposerAction.STOP, stopSize,
-                        choose = null, singleRow = true, send = stopTask)
+                        choose = null, singleRow = true, stopping = stopping, send = stopTask)
                 }
-                if (!singleRow && (!short || expanded))
+                if (!singleRow && (!short || expanded)) {
+                    if (stopTask != null) Spacer(Modifier.width(12.dp))
                     Action(
                         if (expanded) I.CloseFullscreen else I.OpenInFull,
                         if (expanded) ui("收起输入框") else ui("展开输入框"),
-                        Modifier.size(36.dp),
+                        Modifier.size(44.dp),
                         muted,
                     ) {
                         expanded = !expanded
                     }
+                }
             }, controls = {
                 if (!singleRow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
                 if (!singleRow) ComposerSelectors(
@@ -538,7 +548,7 @@ internal fun ComposerSurface(
                     if (m.showVoiceInput && client != null && online && editable && !waiting &&
                         LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))) {
                         key(input, client, agentId) {
-                            DictationButton(m, client, iconSize, editor, current, change, agentId)
+                            DictationButton(m, client, iconSize, editor, current, change, agentId, voiceFits)
                         }
                     }
                 }
@@ -558,6 +568,7 @@ internal fun ComposerSurface(
                 ui("会话已更改，请重新选择")
             }
             files.addAll(batch)
+            onFilesChanged(before)
             filesOpen = true
         }
     }
@@ -781,9 +792,10 @@ private fun ComposerSendControls(
 
 @Composable
 internal fun ComposerSendButton(
-    action: ComposerAction, size: Dp, choose: (() -> Unit)?, singleRow: Boolean, send: () -> Unit,
+    action: ComposerAction, size: Dp, choose: (() -> Unit)?, singleRow: Boolean,
+    stopping: Boolean = false, send: () -> Unit,
 ) {
-    val enabled = action != ComposerAction.BUSY && action != ComposerAction.EMPTY
+    val enabled = !stopping && action != ComposerAction.BUSY && action != ComposerAction.EMPTY
     val ms = if (LocalMotion.current) PaseoMotion.Fade else 0
     val bg by
         animateColorAsState(
@@ -805,17 +817,17 @@ internal fun ComposerSendButton(
         Modifier.size(size)
             .then(touch)
             .semantics {
-                contentDescription = action.label
+                contentDescription = if (stopping) ui("正在停止…") else action.label
                 role = Role.Button
                 if (!enabled) disabled()
-                if (action == ComposerAction.BUSY) liveRegion = LiveRegionMode.Polite
+                if (stopping || action == ComposerAction.BUSY) liveRegion = LiveRegionMode.Polite
             }
             .padding(if (singleRow) 5.dp else 0.dp)
             .background(bg, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
-            action,
+            if (stopping) ComposerAction.BUSY else action,
             transitionSpec = {
                 (fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = .68f)) togetherWith
                     (fadeOut(tween(ms / 2)) + scaleOut(tween(ms / 2), targetScale = .64f))
@@ -825,7 +837,7 @@ internal fun ComposerSendButton(
             if (state == ComposerAction.BUSY)
                 Spinner(
                     Modifier.size(19.dp),
-                    color = palette.onPrimary,
+                    color = if (stopping) palette.surface else palette.onPrimary,
                     strokeWidth = 2.dp,
                 )
             else

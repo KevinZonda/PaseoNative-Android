@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.*
@@ -69,6 +70,26 @@ class WorkspaceDrawerLayoutTest {
         clear.assertDoesNotExist()
         field.assertIsNotFocused()
         compose.runOnIdle { assertEquals("", query) }
+    }
+
+    @Test fun landscapeSearchLeavesRoomForAResultWithoutRestartingInput() {
+        var compact by mutableStateOf(false)
+        var query by mutableStateOf("source")
+        val state = ExplorerPosition()
+        compose.setContent {
+            if (visible) CompositionLocalProvider(LocalGlassLevel provides 0, LocalMotion provides false) {
+                Column(Modifier.width(300.dp).height(150.dp)) {
+                    ExplorerSearch(query, "/repo", state, compact) { query = it }
+                    Text("source.kt", Modifier.height(56.dp))
+                }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        compose.runOnIdle { compact = true }
+        field.assertIsFocused().assertTextContains("source")
+        compose.onNodeWithText(ui("搜索范围 ") + "repo").assertDoesNotExist()
+        compose.onNodeWithText("source.kt").assertIsDisplayed().assertHeightIsAtLeast(55.dp)
     }
 
     @Test fun sharedSearchKeepsClearAndCancelSeparate() {

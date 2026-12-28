@@ -47,15 +47,34 @@ class CloudPushProtocolTest {
 
     @Test fun onlyRecognizesBoundedAgentAndTerminalPayloadsFromTheSender() {
         val payload = json("serverId" to "s", "agentId" to "a")
-        fun parse(sender: String = "123") = pushServer(sender, "123", mapOf("body" to payload.toString()))
-        assertEquals("s", parse())
+        fun parse(sender: String = "123", title: String = "Agent finished") =
+            pushNotice(sender, "123", mapOf("body" to payload.toString(), "title" to title))
+        assertEquals(PushNotice("s", PushEvent.Finished), parse())
         assertNull(parse("other"))
+        assertNull(parse(title = "unrecognized"))
         payload.remove("agentId")
         assertNull(parse())
         payload.put("terminalId", "t")
-        assertEquals("s", parse())
-        payload.put("kind", "plugin")
         assertNull(parse())
-        assertNull(pushServer("123", "123", mapOf("body" to "{")))
+        assertEquals(PushNotice("s", PushEvent.TerminalFinished), parse(title = "Terminal finished"))
+        payload.put("kind", "plugin")
+        assertNull(parse(title = "Terminal finished"))
+        assertNull(pushNotice("123", "123", mapOf("body" to "{")))
+    }
+
+    @Test fun privatePushUsesItsOwnChannelAndLocalEventPreference() {
+        fun classify(title: String, target: String = "agentId") = pushNotice(
+            "123", "123", mapOf("body" to json("serverId" to "s", target to "a").toString(), "title" to title)
+        )!!.event
+        val review = classify("Agent needs permission")
+        assertEquals(ACTIONS, review.channel)
+        assertEquals(ACTIONS, classify("Agent needs attention").channel)
+        assertEquals(ACTIONS, classify("Terminal needs input", "terminalId").channel)
+        assertEquals(MESSAGES, classify("Terminal finished", "terminalId").channel)
+        assertEquals(MESSAGES, classify("Agent finished").channel)
+        assertFalse(review.selected(emptySet()))
+        assertTrue(review.selected(null))
+        assertTrue(review.selected(setOf("agentPermission")))
+        assertFalse(classify("Agent needs attention").selected(setOf("agentPermission")))
     }
 }

@@ -42,20 +42,31 @@ internal fun galleryAccess(images: Boolean, videos: Boolean, selected: Boolean) 
 internal fun pickerSlots(remaining: Int, selected: Int) =
     (remaining - selected).coerceIn(0, FILE_LIMIT)
 
-internal fun String.safeAttachmentName() =
-    substringAfterLast('/')
+internal fun String.safeAttachmentName(): String {
+    val name = substringAfterLast('/')
         .substringAfterLast('\\')
         .filterNot { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
         .trim()
-        .take(240)
         .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
+    // Leave room for provider-added duplicate suffixes. Android filesystems bound UTF-8
+    // bytes, so keep whole code points and reserve the real extension before shortening.
+    val limit = 240
+    val bytes = name.toByteArray()
+    if (bytes.size <= limit) return name
+    val dot = name.lastIndexOf('.')
+    val suffix = if (dot > 0 && name.length - dot in 2..25 &&
+        name.substring(dot + 1).all { it.isLetterOrDigit() }) name.substring(dot) else ""
+    var end = limit - suffix.toByteArray().size
+    while ((bytes[end].toInt() and 0xc0) == 0x80) end--
+    return bytes.decodeToString(0, end).trimEnd() + suffix
+}
 
 internal fun fileLimit(mime: String) = (if (mime in imageMimes) 3 else 16) * FILE_MIB
 
-private const val INLINE_IMAGE_LIMIT = 10 * FILE_MIB
+internal const val INLINE_IMAGE_LIMIT = 10 * FILE_MIB
 
-internal fun photoBudget(files: List<PendingFile>, replacing: PendingFile? = null): Int {
-    val used = files.filterIsInstance<PendingFile.Photo>().sumOf { if (it === replacing) 0 else it.data.length }
+internal fun photoBudget(files: List<PendingFile>, replacing: PendingFile? = null, reserved: Int = 0): Int {
+    val used = reserved + files.filterIsInstance<PendingFile.Photo>().sumOf { if (it === replacing) 0 else it.data.length }
     // Base64 expands each group of three input bytes to four characters.
     return minOf(fileLimit("image/png"), (INLINE_IMAGE_LIMIT - used).coerceAtLeast(0) / 4 * 3)
 }
@@ -119,7 +130,7 @@ internal data class GalleryItem(
     val mime: String,
     val size: Long,
     val durationMs: Long = 0,
-    val edited: PendingFile.Photo? = null,
+    val edited: PickerEdit? = null,
 ) {
     val video
         get() = mime.startsWith("video/")

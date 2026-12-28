@@ -105,11 +105,15 @@ internal fun WorkspaceLabels(m: PaseoModel, w: Json, dismiss: () -> Unit) {
         json("workspaceId" to w.id, "label" to label, "assigned" to assigned),
     )
 
-    Sheet(ui("工作区标签 ") + w.title, close) {
+    PaseoSheet(
+        dismiss, ui("工作区标签 ") + w.title, scrollable = true, dismissEnabled = !saving,
+        back = if (editing == null) null else sheetAction(I.ArrowBack, ui("返回"), close),
+        stepBackOnDismiss = true,
+    ) {
         val padding = Modifier.padding(16.dp)
         if (saving) {
             Hint(ui("正在保存…"), padding)
-            return@Sheet
+            return@PaseoSheet
         }
         if (error.isNotBlank()) Text(error, padding, color = palette.error)
         Request(m, c, w.id, revision, load = { it.rpc("workspace.label.list.request") }) { catalog ->

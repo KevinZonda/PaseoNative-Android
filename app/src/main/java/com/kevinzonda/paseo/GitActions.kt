@@ -31,7 +31,7 @@ private fun CommitSheet(
     draft: GitCommitDraft,
     submit: (GitWrite) -> Unit,
 ) {
-    Sheet(ui("暂存并提交全部改动"), draft::clear) {
+    Sheet(ui("暂存并提交全部改动"), { draft.branch = null }) {
         Line(I.AccountTree, branch, cwd, unlimitedSubtitle = true)
         if (draft.changed)
             Text(ui("改动已变化，请核对文件后重新提交。"), Modifier.padding(horizontal = 16.dp), color = palette.error)
@@ -86,7 +86,6 @@ internal fun GitActions(
             LinkButton(
                 onClick = {
                     if (op == "commit") {
-                        commitDraft.clear()
                         commitDraft.branch = current
                     }
                     else pending = PendingGit(
