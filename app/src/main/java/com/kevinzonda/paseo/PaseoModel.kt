@@ -38,6 +38,8 @@ enum class Page {
     NewChat,
     Hosts,
     Settings,
+    Appearance,
+    TabletLayout,
     Diagnostics,
     Files,
     Git,

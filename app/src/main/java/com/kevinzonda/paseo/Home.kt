@@ -409,7 +409,13 @@ fun Settings(m: PaseoModel) {
             Panel { Line(I.Dns, ui("主机"), m.active?.name ?: ui("未连接")) { m.navigate(Page.Hosts) } }
             DeviceAccessEntry(m)
             m.active?.let { host -> key(host.uid) { HostSettings(m, host) } }
-            Section(ui("消息发送"))
+            Section(ui("通用"))
+            Panel {
+                AppLanguageRow()
+                Line(I.Palette, ui("外观与显示"), ui("主题、玻璃效果和字号")) { m.navigate(Page.Appearance) }
+                TabletLayoutPreference { m.navigate(Page.TabletLayout) }
+            }
+            Section(ui("消息设置"))
             Panel {
                 SelectRow(ui("任务运行时的默认操作"), listOf(ui("排队"), ui("追加"), ui("中断")),
                     sendModes.indexOf(m.sendBehavior)) { index ->
@@ -425,30 +431,6 @@ fun Settings(m: PaseoModel) {
                     Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
                 VoiceInputSetting(m)
-            }
-            Section(ui("外观"))
-            Panel {
-                AppLanguageRow()
-                SelectRow(ui("主题"), listOf(ui("系统"), ui("浅色"), ui("深色")), m.theme) {
-                    m.theme = it
-                    m.prefs.edit().putInt("theme", it).apply()
-                }
-                SelectRow(ui("深色风格"), listOf(ui("暖灰"), ui("冷灰"), "OLED"), m.darkTone) {
-                    m.darkTone = it
-                    m.prefs.edit().putInt("darkTone", it).apply()
-                }
-                SelectRow(ui("玻璃"), listOf(ui("关"), ui("柔和"), ui("凝光")), m.glass) {
-                    m.glass = it
-                    m.prefs.edit().putInt("glass", it).apply()
-                }
-                SwitchLine(I.Animation, ui("按压与切换动效"), m.motion) {
-                    m.motion = it
-                    m.prefs.edit().putBoolean("motion", it).apply()
-                }
-                TabletLayoutPreference()
-                SidebarIconSetting(m)
-                ChatDisplayRow(m)
-                StreamFadeRow(m)
                 SwitchLine(
                     I.Image,
                     ui("自动预览图片"),
@@ -459,19 +441,6 @@ fun Settings(m: PaseoModel) {
                     m.autoPreviewImages = it
                     m.prefs.edit().putBoolean("autoPreviewImages", it).apply()
                 }
-                Line(I.FormatSize, ui("消息字号"), end = { Text("${m.font.toInt()} sp") })
-                com.itos.coui.slider.Slider(
-                    value = m.font,
-                    onValueChange = { m.font = it },
-                    showTickMarks = true,
-                    modifier =
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp).semantics {
-                            contentDescription = ui("消息字号")
-                        },
-                    valueRange = 13f..22f,
-                    steps = 8,
-                    onValueChangeFinished = { m.prefs.edit().putFloat("font", m.font).apply() },
-                )
             }
             m.active?.let { h ->
                 Section(ui("离线会话"))

@@ -2571,4 +2571,16 @@
     <string name="ui_tablet_composer_limit">"Maximum composer width"</string>
     <string name="ui_tablet_preview">"Pane preview (dp)"</string>
     <string name="ui_tablet_orientation_hint">"Currently {0}. Landscape and portrait settings are saved separately."</string>
+    <string name="ui_settings_general">"General"</string>
+    <string name="ui_settings_messaging">"Messaging"</string>
+    <string name="ui_appearance_display">"Appearance &amp; display"</string>
+    <string name="ui_appearance_summary">"Theme, glass effects and text size"</string>
+    <string name="ui_appearance_colors">"Colors"</string>
+    <string name="ui_appearance_materials">"Materials &amp; motion"</string>
+    <string name="ui_appearance_messages">"Messages &amp; sidebar"</string>
+    <string name="ui_appearance_preview_prompt">"What changed?"</string>
+    <string name="ui_appearance_preview_reply">"A new live preview."</string>
+    <string name="ui_tablet_pane_widths">"Pane widths"</string>
+    <string name="ui_tablet_content_widths">"Content widths"</string>
+    <string name="ui_tablet_enlarge_window">"Enlarge the window to adjust the tablet layout."</string>
 </resources>

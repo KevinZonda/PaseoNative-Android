@@ -58,16 +58,65 @@ class TabletSizingTest {
         assertEquals(Dp.Infinity, TabletSizing(prefs, false, 800).composerLimit)
     }
 
-    private fun openSettings(sizing: TabletSizing, layout: WorkspaceLayout = workspaceLayout(sizing.windowWidth, 800, 1f)) {
+    private fun openSettings(sizing: TabletSizing, height: Int = if (sizing.landscape) 800 else 1280) {
+        var open by mutableStateOf(false)
         compose.setContent {
             if (visible) CouiTheme {
                 CompositionLocalProvider(
                     LocalTabletSizing provides sizing,
-                    LocalWorkspaceLayout provides layout,
-                ) { TabletLayoutPreference() }
+                    LocalWorkspaceLayout provides workspaceLayout(sizing.windowWidth, height, 1f),
+                ) {
+                    if (open) TabletLayoutForm(height)
+                    else TabletLayoutPreference { open = true }
+                }
             }
         }
         compose.onNodeWithText(ui("平板布局")).performClick()
+    }
+
+    @Test fun orientationSelectorUsesRotatedBoundsAndOnlyResetsTheChosenOrientation() {
+        val land = TabletSizing(prefs, true, 1280)
+        land.update(TabletColumn.Chat, 928)
+        openSettings(land)
+        compose.onNodeWithText(ui("竖屏")).performClick()
+        compose.onNodeWithContentDescription("${ui("会话")} 268 dp").assertExists()
+        compose.onNodeWithContentDescription("${ui("消息")} 488 dp").assertExists()
+        compose.onAllNodesWithText(ui("铺满")).onFirst().performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(Dp.Infinity, TabletSizing(prefs, false, 800).chatLimit)
+            assertEquals(928.dp, land.chatLimit)
+        }
+        compose.onNodeWithText(ui("恢复默认布局")).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(726.dp, TabletSizing(prefs, false, 800).chatLimit)
+            assertEquals(928.dp, TabletSizing(prefs, true, 1280).chatLimit)
+        }
+        compose.onNodeWithText(ui("横屏")).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("${ui("会话")} 300 dp").assertExists()
+        compose.onNodeWithText("928 dp").assertExists()
+    }
+
+    @Test fun narrowWindowHidesEntryAndDisablesAnOpenPageUntilWideAgain() {
+        val land = TabletSizing(prefs, true, 1280)
+        var sizing by mutableStateOf<TabletSizing?>(null)
+        var open by mutableStateOf(false)
+        compose.setContent {
+            if (visible) CouiTheme {
+                CompositionLocalProvider(LocalTabletSizing provides sizing) {
+                    if (open) TabletLayoutForm(800)
+                    else TabletLayoutPreference { open = true }
+                }
+            }
+        }
+        compose.onNodeWithText(ui("平板布局")).assertDoesNotExist()
+        compose.runOnIdle { sizing = land }
+        compose.onNodeWithText(ui("平板布局")).performClick()
+        compose.onNodeWithText(TabletColumn.Chat.label).assertExists()
+        compose.runOnIdle { sizing = null }
+        compose.onNodeWithText(ui("请放大窗口以调整平板布局。")).assertIsDisplayed()
+        compose.onNodeWithText(TabletColumn.Chat.label).assertDoesNotExist()
+        compose.runOnIdle { sizing = land }
+        compose.onNodeWithText(TabletColumn.Chat.label).assertExists()
     }
 
     @Test fun returningFromFillRestoresCustomChatWidth() {
@@ -83,7 +132,8 @@ class TabletSizingTest {
     @Test fun shortWideWindowKeepsChatAndComposerControlsWithoutSidebarSettings() {
         val sizing = TabletSizing(prefs, true, 1280)
         sizing.update(TabletColumn.Composer, 560)
-        openSettings(sizing, workspaceLayout(1280, 479, 1f))
+        openSettings(sizing, height = 479)
+        compose.onNodeWithText(ui("竖屏")).assertDoesNotExist()
         compose.onNodeWithText(ui("分栏预览（dp）")).assertDoesNotExist()
         compose.onNodeWithText(TabletColumn.Left.label).assertDoesNotExist()
         compose.onNodeWithText(TabletColumn.Right.label).assertDoesNotExist()

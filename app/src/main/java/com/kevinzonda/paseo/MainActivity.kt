@@ -141,6 +141,8 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
                         Page.Home -> Home(m)
                         Page.Hosts -> Hosts(m)
                         Page.Settings -> Settings(m)
+                        Page.Appearance -> AppearanceSettings(m)
+                        Page.TabletLayout -> TabletLayoutSettings(m)
                         Page.Diagnostics -> DiagnosticsScreen(m)
                         Page.Chat -> Chat(m)
                         Page.NewChat -> NewChat(m)

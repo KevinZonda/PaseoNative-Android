@@ -24,9 +24,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.slider.Slider
+import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.SelectRow
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.ui
+import com.kevinzonda.paseo.ui.Screen
 import kotlin.math.roundToInt
 
 internal enum class TabletColumn(val range: IntRange) {
@@ -67,6 +69,8 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
     var dragging by mutableStateOf<TabletColumn?>(null)
     val chatLimit get() = limit(TabletColumn.Chat, DEFAULT_CHAT_WIDTH)
     val composerLimit get() = limit(TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH)
+
+    fun rotated(windowHeight: Int) = TabletSizing(prefs, !landscape, windowHeight)
 
     private fun limit(column: TabletColumn, automatic: Int) = when (val value = get(column)) {
         FILL -> Dp.Infinity
@@ -176,29 +180,66 @@ internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, wid
 }
 
 @Composable
-internal fun TabletLayoutPreference() {
+internal fun TabletLayoutPreference(onClick: () -> Unit) {
     val sizing = LocalTabletSizing.current ?: return
-    var open by rememberSaveable { mutableStateOf(false) }
     val orientation = if (sizing.landscape) ui("横屏") else ui("竖屏")
-    Line(I.ViewSidebar, ui("平板布局"), orientation) { open = true }
-    if (!open) return
-    val layout = LocalWorkspaceLayout.current
-    PaseoSheet({ open = false }, ui("平板布局"), scrollable = true) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Line(I.ViewSidebar, ui("平板布局"), orientation, click = onClick)
+}
+
+@Composable
+internal fun TabletLayoutSettings(m: PaseoModel) {
+    // Measure the workspace before Screen consumes the system bars and the title.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val windowHeight = maxHeight.value.toInt()
+        Screen(m, ui("平板布局")) { TabletLayoutForm(windowHeight) }
+    }
+}
+
+@Composable
+internal fun TabletLayoutForm(windowHeight: Int) {
+    val current = LocalTabletSizing.current
+    if (current == null) {
+        // A fold or a freeform window resize can remove tablet mode while this page is open.
+        Empty(I.ViewSidebar, ui("请放大窗口以调整平板布局。"))
+        return
+    }
+    val rotated = workspaceLayout(windowHeight, current.windowWidth, LocalDensity.current.fontScale)
+    val canRotate = windowHeight != current.windowWidth &&
+        wideWorkspace(windowHeight, current.windowWidth, rotated.split)
+    var selection by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val alternate = canRotate && (selection ?: current.landscape) != current.landscape
+    val sizing = if (alternate) remember(current, windowHeight) { current.rotated(windowHeight) } else current
+    val layout = if (alternate) rotated else LocalWorkspaceLayout.current
+    val orientations = listOf(ui("横屏"), ui("竖屏"))
+    val index = if (sizing.landscape) 0 else 1
+    Form {
+        if (canRotate) SelectRow("", orientations, index, inset = 0.dp) { selection = it == 0 }
+        key(sizing) {
             val chat = rememberWidth(sizing, TabletColumn.Chat, DEFAULT_CHAT_WIDTH)
             val composer = rememberWidth(sizing, TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH)
             if (layout.split) {
-                Hint(ui("当前为{0}，横竖屏分别保存。拖动分隔线调整宽度，双击恢复自动。空间不足时会暂时缩窄侧栏。", orientation))
                 val fileWidth = layout.fileWidth(sizing.windowWidth, false)
                 val left = rememberWidth(sizing, TabletColumn.Left, layout.navigation)
                 val right = rememberWidth(sizing, TabletColumn.Right, fileWidth)
-                PanePreview(sizing.windowWidth, layout.inspector > 0, left, right, chat, composer)
-                WidthControl(sizing, TabletColumn.Left, layout.navigation, left)
-                WidthControl(sizing, TabletColumn.Right, fileWidth, right)
-            } else Hint(ui("当前为{0}，横竖屏分别保存。", orientation))
-            WidthControl(sizing, TabletColumn.Chat, DEFAULT_CHAT_WIDTH, chat)
-            WidthControl(sizing, TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH, composer)
-            LinkButton({ sizing.reset() }, Modifier.align(Alignment.CenterHorizontally)) {
+                Panel {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PanePreview(sizing.windowWidth, layout.inspector > 0, left, right, chat, composer)
+                        Hint(ui("当前为{0}，横竖屏分别保存。拖动分隔线调整宽度，双击恢复自动。空间不足时会暂时缩窄侧栏。", orientations[index]))
+                    }
+                }
+                Section(ui("分栏宽度"))
+                Panel {
+                    WidthControl(sizing, TabletColumn.Left, layout.navigation, left)
+                    WidthControl(sizing, TabletColumn.Right, fileWidth, right)
+                }
+            } else Hint(ui("当前为{0}，横竖屏分别保存。", orientations[index]), Modifier.padding(6.dp))
+            Section(ui("内容宽度"))
+            Panel {
+                WidthControl(sizing, TabletColumn.Chat, DEFAULT_CHAT_WIDTH, chat)
+                WidthControl(sizing, TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH, composer)
+            }
+            LinkButton({ sizing.reset() }, Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
                 Text(ui("恢复默认布局"))
             }
         }
@@ -276,7 +317,7 @@ private fun WidthControl(sizing: TabletSizing, column: TabletColumn, automatic: 
         FILL -> 2
         else -> 1
     }
-    Column {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(column.label, Modifier.weight(1f), color = ink, fontSize = 16.sp)
             if (value != FILL) Text("${preview.floatValue.roundToInt()} dp", color = muted, fontSize = 14.sp)

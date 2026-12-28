@@ -24,6 +24,18 @@ class ModelControllersTest {
         }
     }
 
+    @Test fun bothDisplayPagesAreAvailableOfflineAndReturnToSettings() = withModel { model ->
+        model.navigate(Page.Settings)
+        for (page in listOf(Page.Appearance, Page.TabletLayout)) {
+            model.navigate(page)
+            assertEquals(page, model.page)
+            model.back()
+            assertEquals(Page.Settings, model.page)
+        }
+        model.back()
+        assertEquals(Page.Home, model.page)
+    }
+
     @Test fun outgoingChatKeepsSelectionUntilBothPanesAreGone() = withModel { model ->
         model.agentId = "agent"
         model.navigate(Page.Chat)
