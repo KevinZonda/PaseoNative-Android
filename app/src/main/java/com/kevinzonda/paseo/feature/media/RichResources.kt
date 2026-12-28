@@ -7,14 +7,16 @@ import androidx.compose.runtime.setValue
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.FILE_PREVIEW_LIMIT
+import com.kevinzonda.paseo.core.protocol.HostFileMissing
+import com.kevinzonda.paseo.core.protocol.RICH_MAX_BYTES
+import com.kevinzonda.paseo.core.protocol.workspacePath
 import com.kevinzonda.paseo.core.storage.Storage
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.feature.composer.fileLimit
 import com.kevinzonda.paseo.feature.composer.imageMimes
-import com.kevinzonda.paseo.feature.files.FILE_PREVIEW_LIMIT
 import com.kevinzonda.paseo.feature.files.FileReadingPositions
 import com.kevinzonda.paseo.feature.files.isHtmlDocument
-import com.kevinzonda.paseo.feature.files.workspacePath
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import java.io.File
@@ -325,7 +327,7 @@ private suspend fun readResource(
                             } else {
                                 val bytes =
                                     try {
-                                        socket.richTransfers.read(base, path, limit)
+                                        socket.richTransfers.readPreview(base, path, limit)
                                     } catch (e: IOException) {
                                         // A failed refresh must not erase a previous chat snapshot.
                                         if (image == null) cache.forget(uid, link.cwd, key)

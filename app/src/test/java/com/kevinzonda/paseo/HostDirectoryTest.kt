@@ -1,6 +1,8 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.HostDirectory
+import com.kevinzonda.paseo.core.protocol.validFolderName
 import com.kevinzonda.paseo.feature.workspace.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*

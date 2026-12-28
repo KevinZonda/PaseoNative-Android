@@ -4,7 +4,6 @@ import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.feature.tools.*
-import org.json.JSONArray
 
 internal data class CommandWorkspace(
     val host: Host,
@@ -102,23 +101,3 @@ internal fun centerActions(
     add(CenterAction(ui("主机管理"), Page.Hosts, ui("连接")))
     add(CenterAction(ui("设置"), Page.Settings, ui("偏好")))
 }
-
-internal fun archivedWorkspaceQuery(query: String, before: Json?) =
-    json("limit" to 50, "query" to query.ifBlank { null }, "before" to before)
-
-internal fun archivedSessionQuery(workspace: String, query: String, cursor: String?) =
-    json(
-        "filter" to json(
-            "workspaceId" to workspace,
-            "archivedOnly" to true,
-            "excludeSubagents" to true,
-        ),
-        "search" to query.ifBlank { null },
-        "sort" to JSONArray().put(json("key" to "archived_at", "direction" to "desc")),
-        "page" to json("limit" to 50, "cursor" to cursor),
-    )
-
-internal fun archivedSessions(data: Json, workspace: String) =
-    data.rows("entries").map { it.obj("agent") }.filter {
-        it.id.isNotBlank() && it.str("workspaceId") == workspace && it.str("archivedAt").isNotBlank()
-    }

@@ -1,7 +1,6 @@
-package com.kevinzonda.paseo.feature.tools
+package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.core.protocol.hostAllows
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import java.util.concurrent.CopyOnWriteArraySet
@@ -11,15 +10,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-
-internal fun Json.canManageTunnels() =
-    obj("features").optBoolean("tunnelProviders") && hostAllows("tunnel.manage")
-
-internal fun Json.supportsTunnels() =
-    obj("features").optBoolean("tunnelProviders") && (hostAllows("tunnel.manage") || hostAllows("daemon.read"))
-
-internal fun Json.canListTunnelServices() =
-    supportsTunnels() && obj("features").optBoolean("workspaceScriptTunnels") && hostAllows("workspace.read")
 
 private val tunnelHostLabel = Regex("[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
 private val tunnelIpLiteral = Regex("[0-9a-fA-F:.]+")

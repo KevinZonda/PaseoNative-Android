@@ -8,7 +8,6 @@ import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.workspace.HostDirectory
 import com.kevinzonda.paseo.stamp
 import com.kevinzonda.paseo.title
 import com.kevinzonda.paseo.ui

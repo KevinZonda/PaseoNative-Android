@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.workspace.localBranch
 import com.kevinzonda.paseo.ui
 import org.json.JSONArray
 
@@ -20,6 +19,13 @@ internal fun Json.requireUnusedLocalBranch(name: String) {
 
 internal suspend fun Daemon.worktrees(root: String) =
     rpc("checkout.worktrees.list.request", json("cwd" to root))
+
+internal fun localBranch(ref: String): String {
+    val name = ref.trim()
+    return if (name.startsWith("refs/remotes/"))
+        name.removePrefix("refs/remotes/").substringAfter('/')
+    else name.removePrefix("refs/heads/")
+}
 
 internal fun Json.branchOptions(checkout: Boolean): List<String> {
     val refs = rows("branchDetails").flatMap { row ->

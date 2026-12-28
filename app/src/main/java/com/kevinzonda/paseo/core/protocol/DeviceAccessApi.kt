@@ -1,9 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.host.DeviceInvite
-import com.kevinzonda.paseo.feature.host.matchesConnection
-import com.kevinzonda.paseo.feature.host.offeredInviteAddress
 import com.kevinzonda.paseo.id
 import java.time.Instant
 import kotlinx.coroutines.NonCancellable

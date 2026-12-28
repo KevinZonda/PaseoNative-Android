@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.discardVersion
 import com.kevinzonda.paseo.feature.files.ExplorerHistory
 import com.kevinzonda.paseo.feature.files.WorkspaceKey
 import com.kevinzonda.paseo.feature.git.*

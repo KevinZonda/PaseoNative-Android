@@ -2,11 +2,12 @@ package com.kevinzonda.paseo.feature.git
 
 import androidx.compose.runtime.*
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.DiscardVersion
 import com.kevinzonda.paseo.core.protocol.commitFiles
+import com.kevinzonda.paseo.core.protocol.workspacePath
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.displayCount
 import com.kevinzonda.paseo.feature.files.WorkspaceKey
-import com.kevinzonda.paseo.feature.files.workspacePath
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import org.json.JSONArray
@@ -22,9 +23,6 @@ internal data class ReviewKey(
 internal fun Json.reviewBaseRef(): String? =
     (if (has("comparisonBaseRef")) str("comparisonBaseRef") else str("baseRefExact", str("baseRef")))
         .takeIf { it.isNotBlank() }
-
-internal fun reviewCompare(mode: String, baseRef: String?): Json =
-    json("mode" to mode, "baseRef" to baseRef?.takeIf { mode == "base" && it.isNotBlank() })
 
 internal data class ReviewLine(
     val path: String,
@@ -171,18 +169,6 @@ internal fun discardPaths(info: Json, mode: String, file: Json): List<String>? {
 // diff JSON. Capture a lightweight host revision for each path before showing confirmation.
 internal fun Json.needsDiscardRevision() =
     str("status", "ok") != "ok" || rows("hunks").isEmpty()
-
-internal data class DiscardVersion(val revision: String?)
-
-internal fun discardVersion(path: String, version: Json): DiscardVersion {
-    if (version.str("path") == path) {
-        when (version.str("status")) {
-            "missing" -> return DiscardVersion(null)
-            "ready" -> version.str("revision").takeIf { it.isNotBlank() }?.let { return DiscardVersion(it) }
-        }
-    }
-    error(ui("无法核对文件版本，请在主机上检查后再放弃改动"))
-}
 
 internal fun verifiedDiscard(
     info: Json,

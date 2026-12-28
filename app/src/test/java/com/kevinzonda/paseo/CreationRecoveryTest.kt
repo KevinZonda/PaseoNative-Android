@@ -4,11 +4,11 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.CreationProgress
 import com.kevinzonda.paseo.core.protocol.InterruptedCreation
 import com.kevinzonda.paseo.core.protocol.query
 import com.kevinzonda.paseo.core.protocol.recovered
 import com.kevinzonda.paseo.core.protocol.recoveryProgress
-import com.kevinzonda.paseo.feature.composer.CreationProgress
 import com.kevinzonda.paseo.feature.workspace.TabBook
 import com.kevinzonda.paseo.feature.workspace.TabKind
 import com.kevinzonda.paseo.feature.workspace.WorkspaceTab

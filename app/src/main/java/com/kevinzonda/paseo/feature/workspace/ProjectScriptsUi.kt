@@ -10,7 +10,10 @@ import androidx.compose.ui.unit.sp
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.problem
+import com.kevinzonda.paseo.core.protocol.ProjectConfigFailure
 import com.kevinzonda.paseo.core.protocol.ProjectScriptSnapshot
+import com.kevinzonda.paseo.core.protocol.ProjectScripts
+import com.kevinzonda.paseo.core.protocol.ScriptEntry
 import com.kevinzonda.paseo.core.protocol.readProjectScripts
 import com.kevinzonda.paseo.core.protocol.writeProjectScripts
 import com.kevinzonda.paseo.design.*

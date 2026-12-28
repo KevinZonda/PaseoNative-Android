@@ -17,6 +17,7 @@ import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
+import com.kevinzonda.paseo.core.protocol.DiscardVersion
 import com.kevinzonda.paseo.core.protocol.discardReviewedFile
 import com.kevinzonda.paseo.core.protocol.discardVersions
 import com.kevinzonda.paseo.core.protocol.readReviewDiff
@@ -287,7 +288,8 @@ internal fun ReviewFiles(
                     if (!current()) return@act
                     val actual = if (expected.isEmpty()) expected else client.discardVersions(cwd, paths)
                     if (!current()) return@act
-                    client.discardReviewedFile(m.info, scope, file, fresh, expected, actual)
+                    // Recheck the diff and revisions immediately before the destructive write.
+                    client.discardReviewedFile(verifiedDiscard(m.info, scope, file, fresh, expected, actual))
                     if (current()) m.error = ui("已放弃所选文件的改动")
                 } finally {
                     m.explorer.gitWrites.remove(scope.owner)

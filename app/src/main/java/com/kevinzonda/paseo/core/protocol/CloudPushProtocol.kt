@@ -1,9 +1,10 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.notifications.ACTIONS
-import com.kevinzonda.paseo.feature.notifications.MESSAGES
 import org.json.JSONArray
+
+internal const val MESSAGES = "attention"
+internal const val ACTIONS = "attention.action"
 
 internal fun validPushConfig(sender: String, app: String, project: String, apiKey: String, expo: String) =
     sender.matches(Regex("[0-9]+")) && app.matches(Regex("1:$sender:android:[a-fA-F0-9]+")) &&

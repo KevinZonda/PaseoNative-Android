@@ -1,10 +1,12 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.FILE_PREVIEW_LIMIT
+import com.kevinzonda.paseo.core.protocol.RICH_MAX_BYTES
+import com.kevinzonda.paseo.core.protocol.RichTransfers
+import com.kevinzonda.paseo.core.protocol.exceedsPreview
 import com.kevinzonda.paseo.core.storage.DeviceCipher
-import com.kevinzonda.paseo.feature.files.FILE_PREVIEW_LIMIT
 import com.kevinzonda.paseo.feature.files.PreviewTooLarge
-import com.kevinzonda.paseo.feature.files.exceedsPreview
 import com.kevinzonda.paseo.feature.media.*
 import java.io.IOException
 import java.net.InetAddress
@@ -244,7 +246,7 @@ class RichResourcesTest {
             else reads.response(id, json("error" to "File is too large to display"))
         }
         for (path in listOf("known", "unknown")) {
-            val result = runCatching { reads.read("cwd", path, FILE_PREVIEW_LIMIT) }
+            val result = runCatching { reads.readPreview("cwd", path, FILE_PREVIEW_LIMIT) }
             assertTrue(result.exceptionOrNull() is PreviewTooLarge)
         }
     }

@@ -4,16 +4,28 @@ import androidx.compose.runtime.*
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.rows
+import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.archiveSelected
-import com.kevinzonda.paseo.core.protocol.availableForArchive
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.QueueDraft
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.navigation.navigationGuard
+import com.kevinzonda.paseo.navigation.navigationStatus
 import com.kevinzonda.paseo.title
 import com.kevinzonda.paseo.ui
+
+internal fun Json.availableForArchive(workspace: String) =
+    id.isNotBlank() && str("workspaceId") == workspace && str("archivedAt").isBlank() &&
+        !optBoolean("internal") && !optBoolean("background") && !optBoolean("nextTurnPending") &&
+        navigationStatus(this) in setOf("idle", "completed")
+
+internal fun checkedArchiveIds(workspace: String, selected: Set<String>, agents: List<Json>): Set<String> {
+    val known = agents.filter { it.availableForArchive(workspace) }.map { it.id }.toSet()
+    check(selected.isNotEmpty() && known.containsAll(selected)) { ui("会话状态已变化，请重新选择") }
+    return selected
+}
 
 internal fun archiveWarning(host: String, ids: Set<String>, drafts: Map<Conversation, QueueDraft>): String {
     val affected = mutableSetOf<String>()
@@ -84,7 +96,7 @@ internal fun ArchiveSelection(m: PaseoModel, workspace: Json, dismiss: () -> Uni
             dismiss()
             m.act {
                 if (m.daemon !== c) return@act
-                val failed = c.archiveSelected(workspace.id, choice, m.agents)
+                val failed = c.archiveSelected(checkedArchiveIds(workspace.id, choice, m.agents))
                 if (m.daemon !== c) return@act
                 m.refresh(c)
                 if (failed.isNotEmpty() && m.daemon === c)

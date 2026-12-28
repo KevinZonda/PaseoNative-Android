@@ -2,6 +2,7 @@ package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.chat.*
 import org.json.JSONArray
 import org.junit.Assert.*

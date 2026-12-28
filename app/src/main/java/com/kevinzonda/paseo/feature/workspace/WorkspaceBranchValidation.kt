@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.localBranch
 import com.kevinzonda.paseo.core.protocol.validateBranch
 import com.kevinzonda.paseo.design.Hint
 import com.kevinzonda.paseo.ui

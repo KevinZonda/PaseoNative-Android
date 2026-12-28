@@ -1,4 +1,4 @@
-package com.kevinzonda.paseo.feature.workspace
+package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
@@ -6,7 +6,6 @@ import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.problem
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
-import com.kevinzonda.paseo.core.protocol.writeRequest
 import com.kevinzonda.paseo.ui
 import java.io.IOException
 import org.json.JSONArray

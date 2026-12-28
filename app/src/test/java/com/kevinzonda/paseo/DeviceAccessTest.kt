@@ -4,10 +4,10 @@ import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.AccessChange
 import com.kevinzonda.paseo.core.protocol.AccessGrant
 import com.kevinzonda.paseo.core.protocol.AccessOperation
+import com.kevinzonda.paseo.core.protocol.DeviceInvite
 import com.kevinzonda.paseo.core.protocol.hostAccess
-import com.kevinzonda.paseo.feature.host.DeviceInvite
-import com.kevinzonda.paseo.feature.host.inviteAddress
-import com.kevinzonda.paseo.feature.host.offeredInviteAddress
+import com.kevinzonda.paseo.core.protocol.inviteAddress
+import com.kevinzonda.paseo.core.protocol.offeredInviteAddress
 import java.time.Instant
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -122,6 +122,7 @@ class DeviceAccessTest {
         val offer = json("relayEnabled" to true, "url" to invite.link)
         assertEquals(inviteAddress(relay), offeredInviteAddress(relay, offer))
         assertNull(offeredInviteAddress(relay.copy(id = "unrelated"), offer))
+        assertNull(offeredInviteAddress(relay.copy(key = ByteArray(32).b64()), offer))
         assertNull(offeredInviteAddress(relay, offer.put("relayEnabled", false)))
         assertEquals("tcp://host.example:443?ssl=true&", inviteAddress(Endpoint("wss://host.example/ws")))
         assertNull(inviteAddress(Endpoint("ws://localhost:6767/ws")))

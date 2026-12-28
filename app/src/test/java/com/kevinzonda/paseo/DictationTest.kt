@@ -7,9 +7,9 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.bytes64
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
-import com.kevinzonda.paseo.feature.composer.DictationEvents
+import com.kevinzonda.paseo.core.protocol.DictationEvents
+import com.kevinzonda.paseo.core.protocol.allowsDictation
 import com.kevinzonda.paseo.feature.composer.DictationTake
-import com.kevinzonda.paseo.feature.composer.allowsDictation
 import com.kevinzonda.paseo.feature.composer.insertDictation
 import java.io.IOException
 import kotlinx.coroutines.*

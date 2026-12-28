@@ -1,83 +1,10 @@
 package com.kevinzonda.paseo.feature.chat
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.Entry
+import com.kevinzonda.paseo.core.protocol.pluginRowId
+import com.kevinzonda.paseo.core.storage.History
 import com.kevinzonda.paseo.id
-import org.json.JSONArray
-
-private fun Json.pluginRowId(): String? {
-    if (str("type") != "plugin") return null
-    val plugin = str("pluginId")
-    val id = str("id")
-    if (plugin.isBlank() || id.isBlank()) return null
-    return "plugin:${plugin.length}:$plugin:$id"
-}
-
-/**
- * Persist both the rendered rows and the last daemon-confirmed page cursor. Live deltas can be
- * displayed immediately offline, then reprojected authoritatively on reconnect.
- */
-internal data class History(
-    val epoch: String,
-    val checkpoint: Long,
-    val head: Long,
-    val older: Json?,
-    val entries: List<Entry>,
-    val savedAt: Long = System.currentTimeMillis(),
-) {
-    fun encode() =
-        json(
-            "epoch" to epoch,
-            "checkpoint" to checkpoint,
-            "head" to head,
-            "older" to older,
-            "time" to savedAt,
-            "rows" to
-                JSONArray(
-                    entries.map { row ->
-                        val item =
-                            if (row.item.optString("text", "") == row.text) row.item
-                            else Json(row.item.toString()).put("text", row.text)
-                        json("id" to row.id, "turn" to row.turn, "seq" to row.seq, "item" to item)
-                    }
-                ),
-        )
-
-    companion object {
-        fun decode(j: Json) =
-            History(
-                j.getString("epoch"),
-                j.getLong("checkpoint"),
-                j.getLong("head"),
-                j.optJSONObject("older"),
-                decodeEntries(j.getJSONArray("rows")),
-                j.getLong("time"),
-            )
-
-        // Older caches stored a separate sequence-keyed row per plugin update. Keep the first
-        // anchor and the newest payload, just as we do for live updates.
-        private fun decodeEntries(rows: JSONArray): List<Entry> {
-            val entries = linkedMapOf<String, Entry>()
-            for (row in rows.objects()) {
-                val item = row.getJSONObject("item")
-                val id = item.pluginRowId() ?: row.getString("id")
-                val anchor = entries[id]?.seq ?: row.getLong("seq")
-                entries[id] = Entry(id, item, row.getString("turn"), anchor)
-            }
-            return entries.values.toList()
-        }
-    }
-}
-
-data class Entry(
-    val id: String,
-    val item: Json,
-    val turn: String,
-    val seq: Long,
-    val text: String = if (item.isNull("text")) "" else item.getString("text"),
-) {
-    val type = item.str("type")
-    val callId = item.str("callId", item.str("toolCallId"))
-}
 
 /**
  * Join projected history and incoming stream deltas by epoch and sequence, including events which

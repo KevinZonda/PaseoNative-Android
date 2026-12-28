@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.itos.coui.theme.CouiTheme
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.LocalGlassLevel
 import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.navigation.*

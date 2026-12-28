@@ -1,12 +1,18 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.tools.pluginCatalogSummary
-import com.kevinzonda.paseo.feature.tools.pluginIdPattern
-import com.kevinzonda.paseo.feature.tools.pluginRead
-import com.kevinzonda.paseo.feature.tools.singlePlugin
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
+import kotlinx.coroutines.CancellationException
+
+private suspend fun Daemon.pluginRead(type: String, fields: Json = Json()): Json =
+    try {
+        rpc(type, fields, timeout = 120000)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        error(redactPluginSecrets(e.message ?: ui("加载失败")))
+    }
 
 internal suspend fun Daemon.installedPlugins(): List<Json> = pluginRead("plugin.list.request").rows("plugins")
 

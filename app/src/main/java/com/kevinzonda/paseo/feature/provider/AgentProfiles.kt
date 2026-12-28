@@ -6,6 +6,7 @@ import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
+import com.kevinzonda.paseo.core.network.withSetting
 import com.kevinzonda.paseo.core.protocol.canListProviderOptions
 import com.kevinzonda.paseo.core.protocol.controlChoice
 import com.kevinzonda.paseo.feature.composer.findComposerModel
@@ -19,7 +20,6 @@ internal fun Json.agentSettingsPermission(permission: String) =
 internal fun Json.supportsAgentProfiles() =
     obj("features").optBoolean("agentProfiles") && obj("features").optBoolean("agentConfigApply")
 
-internal fun Json.withSetting(key: String, value: Any?): Json = Json(toString()).put(key, value)
 
 // Only agentProfiles is replaced wholesale. Rebase unrelated edits on the latest host list.
 internal fun profilePatch(config: Json, original: Json?, replacement: Json?): Json {

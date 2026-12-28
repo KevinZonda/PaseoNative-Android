@@ -4,6 +4,11 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.ProjectAccess
+import com.kevinzonda.paseo.core.protocol.projectIconFields
+import com.kevinzonda.paseo.core.protocol.projectRenameFields
+import com.kevinzonda.paseo.core.protocol.projectSuggestions
+import com.kevinzonda.paseo.core.protocol.requireProjectAccepted
 import com.kevinzonda.paseo.feature.workspace.*
 import org.json.JSONArray
 import org.junit.Assert.*

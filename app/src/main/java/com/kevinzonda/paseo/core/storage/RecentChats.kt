@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo.core.storage
 
-import com.kevinzonda.paseo.feature.chat.History
 
 /** Main-thread snapshots only. An incomplete stream must never replace a confirmed cursor. */
 internal class RecentChats {

@@ -2,11 +2,45 @@ package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.cwd
-import com.kevinzonda.paseo.design.Icon
-import com.kevinzonda.paseo.feature.files.workspacePath
-import com.kevinzonda.paseo.feature.workspace.*
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
+
+internal class ProjectAccess(info: Json) {
+    private val features = info.obj("features")
+    private val read = info.workspaceAllows("workspace.read")
+    val manage = read && info.workspaceAllows("workspace.manage")
+    val list = read && features.optBoolean("projectList")
+    val suggestions = read && features.optBoolean("projectSuggestions")
+    val add = manage && features.optBoolean("projectAdd")
+    val icon = manage && features.optBoolean("projectCustomIcon")
+    val remove = manage && features.optBoolean("projectRemove")
+    val inspect = features.optBoolean("workspaceArchiveWarnings")
+}
+
+internal fun projectRenameFields(id: String, name: String) =
+    json("projectId" to id, "customName" to (name.trim().takeIf { it.isNotEmpty() } ?: Json.NULL))
+
+internal fun projectIconFields(id: String, png: ByteArray?): Json {
+    val source = if (png == null) json("type" to "automatic") else {
+        require(png.size in 1..512 * 1024) { ui("图标过大或为空") }
+        json("type" to "upload", "data" to png.b64())
+    }
+    return json("projectId" to id, "source" to source)
+}
+
+internal fun projectSuggestions(response: Json, projects: List<Json>): List<Json> {
+    val known = projects.mapTo(mutableSetOf()) { it.str("projectRootPath") }
+    return response.rows("suggestions").filter {
+        val path = it.str("rootPath")
+        path.isNotBlank() && known.add(path)
+    }
+}
+
+internal fun Json.requireProjectAccepted(id: String) {
+    check(str("projectId") == id && optBoolean("accepted") && problem() == null) {
+        problem() ?: ui("主机未确认项目变更")
+    }
+}
 
 internal suspend fun Daemon.listProjects() =
     rpc("project.list.request").rows("projects")

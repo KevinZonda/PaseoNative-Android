@@ -2,6 +2,7 @@ package com.kevinzonda.paseo.feature.chat
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.composer.ImageSend
 import com.kevinzonda.paseo.feature.media.hasCopyableMarkdown
 import com.kevinzonda.paseo.id

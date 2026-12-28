@@ -3,9 +3,9 @@ package com.kevinzonda.paseo.feature.subagent
 import androidx.compose.runtime.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.ChildOperation
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.providerSubagents
 import com.kevinzonda.paseo.core.protocol.subagentTimeline
-import com.kevinzonda.paseo.feature.chat.Entry
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import java.time.Instant

@@ -2,10 +2,10 @@ package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.terminalCreationFields
+import com.kevinzonda.paseo.core.protocol.terminalDefaultColors
 import com.kevinzonda.paseo.core.protocol.terminalKeys
 import com.kevinzonda.paseo.core.protocol.terminalPaletteClaim
 import com.kevinzonda.paseo.core.protocol.terminalResize
-import com.kevinzonda.paseo.feature.terminal.terminalDefaultColors
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

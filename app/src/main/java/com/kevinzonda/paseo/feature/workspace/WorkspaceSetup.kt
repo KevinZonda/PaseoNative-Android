@@ -12,6 +12,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.itos.coui.backdrop.CouiBackdrop
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.canObserveSetup
 import com.kevinzonda.paseo.core.protocol.observeWorkspaceSetup
 import com.kevinzonda.paseo.core.protocol.runWorkspaceSetup
 import com.kevinzonda.paseo.core.protocol.workspaceAllows

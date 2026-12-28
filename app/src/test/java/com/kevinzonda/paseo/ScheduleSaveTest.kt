@@ -3,7 +3,7 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
-import com.kevinzonda.paseo.feature.composer.RequestTimeout
+import com.kevinzonda.paseo.core.protocol.RequestTimeout
 import com.kevinzonda.paseo.feature.tools.ScheduleForm
 import com.kevinzonda.paseo.feature.tools.ScheduleResult
 import com.kevinzonda.paseo.feature.tools.ScheduleSave

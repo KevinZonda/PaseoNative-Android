@@ -53,7 +53,7 @@ internal fun PluginDirectory(
         }
         selected?.let { p ->
             Sheet(p.listingText("name"), { selected = null }) {
-                Hint(pluginDisplay(index.obj("registry").str("url")), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Hint(redactPluginSecrets(index.obj("registry").str("url")), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 Request(client, p.id, load = {
                     it.registryPlugin(p.id)
                 }) { detail ->
@@ -75,7 +75,7 @@ private fun ListingDetails(p: Json, installed: Boolean, canInstall: Boolean, ask
     val notes = review.rows("notes")
     val requirements = p.obj("requirements")
     val description = "${p.id}  @${p.obj("author").str("github")}\n$source\n$version"
-    SelectionContainer { Hint(pluginDisplay(description)) }
+    SelectionContainer { Hint(redactPluginSecrets(description)) }
     Text(p.listingText("description"), Modifier.padding(vertical = 10.dp))
     if (requirements.length() > 0)
         Hint(ui("需要 Paseo {0} 和 App {1}", requirements.str("paseo", "—"), requirements.str("app", "—")))
@@ -115,7 +115,7 @@ internal fun PluginUpdates(client: Daemon, ask: (PluginChange) -> Unit) {
                     }
                 }
                 Panel {
-                    Line(I.Extension, preview.id, pluginDisplay(status), end = {
+                    Line(I.Extension, preview.id, redactPluginSecrets(status), end = {
                         if (change != null) LinkButton({ ask(change) }) { Text(ui("更新")) }
                     })
                 }

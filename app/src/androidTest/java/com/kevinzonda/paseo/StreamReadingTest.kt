@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.storage.ReadingSpot
 import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.feature.media.RichMarkdown

@@ -1,7 +1,7 @@
 package com.kevinzonda.paseo.feature.host
 
 import androidx.compose.runtime.*
-import com.kevinzonda.paseo.feature.composer.RequestTimeout
+import com.kevinzonda.paseo.core.protocol.RequestTimeout
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.CancellationException
 

@@ -8,7 +8,6 @@ import com.kevinzonda.paseo.feature.composer.composerRequest
 import com.kevinzonda.paseo.feature.composer.withSwitchSetting
 import com.kevinzonda.paseo.feature.provider.addProfileToLaunch
 import com.kevinzonda.paseo.feature.provider.withDraftProfile
-import com.kevinzonda.paseo.feature.provider.withSetting
 import com.kevinzonda.paseo.feature.workspace.TabKind
 import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
 import kotlinx.coroutines.runBlocking

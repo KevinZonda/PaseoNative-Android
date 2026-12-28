@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.opening
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.feature.chat.*

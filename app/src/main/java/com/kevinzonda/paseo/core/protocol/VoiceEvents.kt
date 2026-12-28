@@ -1,8 +1,6 @@
-package com.kevinzonda.paseo.feature.tools
+package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.core.protocol.converse
-import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.ui
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
@@ -10,9 +8,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-internal fun Json.allowsVoice(agentId: String) = agentId.isNotBlank() && workspaceAllows("workspace.write") &&
-    obj("capabilities").obj("voice").obj("voice").optBoolean("enabled", true)
 
 internal data class VoiceState(
     val connected: Boolean = false,

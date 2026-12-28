@@ -1,6 +1,9 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.archivedSessionQuery
+import com.kevinzonda.paseo.core.protocol.archivedSessions
+import com.kevinzonda.paseo.core.protocol.archivedWorkspaceQuery
 import com.kevinzonda.paseo.navigation.*
 import org.json.JSONArray
 import org.junit.Assert.*

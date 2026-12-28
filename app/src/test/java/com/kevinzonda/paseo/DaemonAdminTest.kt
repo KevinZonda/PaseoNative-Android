@@ -4,6 +4,10 @@ import com.kevinzonda.paseo.core.network.Endpoint
 import com.kevinzonda.paseo.core.network.Host
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.keepsHostPassword
+import com.kevinzonda.paseo.core.protocol.daemonMetrics
+import com.kevinzonda.paseo.core.protocol.passwordFields
+import com.kevinzonda.paseo.core.protocol.validDaemonPassword
 import com.kevinzonda.paseo.feature.host.*
 import org.json.JSONArray
 import org.junit.Assert.*

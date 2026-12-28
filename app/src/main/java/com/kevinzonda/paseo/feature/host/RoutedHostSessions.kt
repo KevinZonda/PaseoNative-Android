@@ -5,17 +5,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.withHostChannel
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.feature.chat.Timeline
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.title
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+internal suspend fun RoutedHostClient.messages(agent: String): List<Entry> {
+    val page = projectedTimeline(agent)
+    val timeline = Timeline()
+    check(timeline.replace(page))
+    return timeline.snapshot().filter {
+        it.text.isNotBlank() && (it.type == "user_message" || it.type == "assistant_message")
+    }
+}
 
 /** A transient view. Never put a downstream host or its pages in local host storage. */
 @Composable

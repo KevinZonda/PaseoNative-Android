@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.PaseoMotion
 import com.kevinzonda.paseo.feature.media.LocalTranscriptMarkdown

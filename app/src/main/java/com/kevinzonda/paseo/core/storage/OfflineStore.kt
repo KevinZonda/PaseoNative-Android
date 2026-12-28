@@ -4,7 +4,6 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
-import com.kevinzonda.paseo.feature.chat.History
 import com.kevinzonda.paseo.id
 import java.io.ByteArrayOutputStream
 import java.io.File

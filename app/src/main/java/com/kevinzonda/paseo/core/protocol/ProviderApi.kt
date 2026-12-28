@@ -1,8 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.provider.ProviderUpdate
-import com.kevinzonda.paseo.feature.provider.withSetting
 import com.kevinzonda.paseo.ui
 import org.json.JSONArray
 

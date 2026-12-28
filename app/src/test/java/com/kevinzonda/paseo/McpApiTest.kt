@@ -3,8 +3,8 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.network.withSetting
 import com.kevinzonda.paseo.core.protocol.*
-import com.kevinzonda.paseo.feature.provider.withSetting
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.junit.Assert.*

@@ -1,7 +1,8 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.core.protocol.RICH_MAX_BYTES
+import com.kevinzonda.paseo.core.storage.History
 import com.kevinzonda.paseo.feature.chat.Timeline
 import com.kevinzonda.paseo.feature.chat.streamRows
 import com.kevinzonda.paseo.feature.media.*

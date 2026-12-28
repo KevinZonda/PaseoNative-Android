@@ -5,8 +5,6 @@ import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.*
-import com.kevinzonda.paseo.feature.notifications.ACTIONS
-import com.kevinzonda.paseo.feature.notifications.MESSAGES
 import org.junit.Assert.*
 import org.junit.Test
 

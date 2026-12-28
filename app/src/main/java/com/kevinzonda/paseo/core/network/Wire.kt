@@ -1,8 +1,5 @@
 package com.kevinzonda.paseo.core.network
 
-import com.kevinzonda.paseo.feature.host.connectionParams
-import com.kevinzonda.paseo.feature.host.readPairingOffer
-import com.kevinzonda.paseo.feature.host.routes
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import java.net.URI
@@ -14,6 +11,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 typealias Json = JSONObject
+
+internal fun Json.withSetting(key: String, value: Any?): Json = Json(toString()).put(key, value)
 
 fun json(vararg fields: Pair<String, Any?>) =
     Json().apply { fields.forEach { (k, v) -> put(k, v) } }
@@ -162,6 +161,8 @@ data class Host(
     val daemonKey: String = endpoint.key,
     val hostname: String = "",
 ) {
+    internal val routes: List<Endpoint> get() = listOf(endpoint) + alternatives
+
     // A relay's DNS name identifies the transport, not the paired computer.
     val name: String = alias.ifBlank {
         hostname.ifBlank {

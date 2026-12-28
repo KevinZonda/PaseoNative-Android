@@ -3,7 +3,8 @@ package com.kevinzonda.paseo.feature.workspace
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.archiveWorkspace
-import com.kevinzonda.paseo.core.protocol.inspectWorkspaceArchive
+import com.kevinzonda.paseo.core.protocol.checkoutStatus
+import com.kevinzonda.paseo.core.protocol.inspectWorkspaceArchives
 import com.kevinzonda.paseo.core.protocol.listTerminals
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.protocol.workspaceHasNoSessions
@@ -61,6 +62,15 @@ internal fun legacyArchiveRisk(checkout: Json): WorkspaceArchiveRisk {
         add(ui("该主机不支持完整的归档检查，请先备份重要文件。"))
     }
     return WorkspaceArchiveRisk(messages, dirty, destructive = dirty || ahead > 0)
+}
+
+private suspend fun Daemon.inspectWorkspaceArchive(workspace: Json, supported: Boolean): WorkspaceArchiveRisk {
+    if (supported) return workspaceArchiveRisk(inspectWorkspaceArchives(listOf(workspace.id)), workspace.id)
+    val checkout = if (workspace.str("workspaceKind") == "worktree") {
+        check(workspace.cwd.isNotBlank()) { ui("工作树路径不可用") }
+        checkoutStatus(workspace.cwd)
+    } else Json()
+    return legacyArchiveRisk(checkout)
 }
 
 internal fun workspaceRunningTasks(workspace: String, agents: List<Json>) = agents.filter {

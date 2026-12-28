@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import com.kevinzonda.paseo.core.protocol.HostDirectory
+import com.kevinzonda.paseo.core.protocol.validFolderName
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.Options
 import com.kevinzonda.paseo.ui

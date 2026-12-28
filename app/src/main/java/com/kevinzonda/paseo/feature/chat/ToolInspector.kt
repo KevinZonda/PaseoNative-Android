@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.sheet.CouiSheetDefaults
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.I
 import com.kevinzonda.paseo.design.PaseoSheet
 import com.kevinzonda.paseo.design.sheetAction

@@ -33,6 +33,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.ComposerSuggestion
+import com.kevinzonda.paseo.core.protocol.allowsDictation
 import com.kevinzonda.paseo.core.protocol.composerSuggestions
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
@@ -823,7 +824,7 @@ private fun ComposerSuggestions(
         delay(150)
         if (!current()) return@LaunchedEffect
         try {
-            rows = client.composerSuggestions(agentId, cwd, token)
+            rows = client.composerSuggestions(agentId, cwd, command, request)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*

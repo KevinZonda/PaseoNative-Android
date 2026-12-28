@@ -2,11 +2,13 @@ package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.FILE_PREVIEW_LIMIT
 import com.kevinzonda.paseo.core.protocol.WorkspacePathSuggestion
+import com.kevinzonda.paseo.core.protocol.WorkspaceWriteConflict
+import com.kevinzonda.paseo.core.protocol.ensureWorkspaceWrite
 import com.kevinzonda.paseo.core.protocol.workspaceFileSnapshot
 import com.kevinzonda.paseo.core.protocol.workspacePathSuggestions
-import com.kevinzonda.paseo.feature.files.FILE_PREVIEW_LIMIT
-import com.kevinzonda.paseo.feature.media.tooLarge
+import com.kevinzonda.paseo.core.protocol.workspaceWriteRequest
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
@@ -22,6 +24,26 @@ class FileApiTest {
             listOf(WorkspacePathSuggestion("src", true), WorkspacePathSuggestion("src/code.kt", false)),
             reply.workspacePathSuggestions(),
         )
+    }
+
+    @Test fun onlyConfirmedWritesSucceedAndConflictsStayDistinguishable() {
+        fun result(status: String) = json("result" to json("status" to status, "error" to "write rejected"))
+        result("written").ensureWorkspaceWrite()
+        assertThrows(WorkspaceWriteConflict::class.java) { result("conflict").ensureWorkspaceWrite() }
+        val failure = assertThrows(java.io.IOException::class.java) { result("error").ensureWorkspaceWrite() }
+        assertEquals("write rejected", failure.message)
+    }
+
+    @Test fun saveKeepsTheEditedVersionEvenWhenFileMetadataChanges() {
+        val base = json("modifiedAt" to "before", "revision" to "r1")
+        val request = workspaceWriteRequest("/repo", "note.txt", "new", base)
+        base.put("modifiedAt", "after").put("revision", "")
+        assertEquals("before", request.getString("expectedModifiedAt"))
+        assertEquals("r1", request.getString("expectedRevision"))
+        assertEquals("new", request.getString("content"))
+        val legacy = workspaceWriteRequest("/repo", "note.txt", "next", base)
+        assertFalse(legacy.has("expectedRevision"))
+        assertEquals("after", legacy.getString("expectedModifiedAt"))
     }
 
     @Test fun previewAcceptsBothOversizeResponsesAndNeverEnablesEditingPartialText() {

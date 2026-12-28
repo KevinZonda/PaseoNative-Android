@@ -3,25 +3,8 @@ package com.kevinzonda.paseo.core.network
 import com.google.crypto.tink.subtle.Ed25519Sign
 import com.kevinzonda.paseo.BuildConfig
 import com.kevinzonda.paseo.core.protocol.*
-import com.kevinzonda.paseo.feature.chat.ArchiveEvents
-import com.kevinzonda.paseo.feature.composer.CreationProgress
-import com.kevinzonda.paseo.feature.composer.DictationEvents
-import com.kevinzonda.paseo.feature.composer.RequestTimeout
-import com.kevinzonda.paseo.feature.host.*
-import com.kevinzonda.paseo.feature.media.BLOCK_CLIP_LIMIT
-import com.kevinzonda.paseo.feature.media.RichTransfers
-import com.kevinzonda.paseo.feature.provider.ProviderCatalog
-import com.kevinzonda.paseo.feature.provider.ProviderUpdateEvents
-import com.kevinzonda.paseo.feature.tools.PluginStreams
-import com.kevinzonda.paseo.feature.tools.TunnelEvents
-import com.kevinzonda.paseo.feature.tools.VoiceEvents
-import com.kevinzonda.paseo.feature.tools.pluginInputFrame
-import com.kevinzonda.paseo.feature.workspace.ProjectEvents
-import com.kevinzonda.paseo.feature.workspace.canObserveSetup
-import com.kevinzonda.paseo.feature.workspace.ensureProjectConfigResult
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
-import com.kevinzonda.paseo.ui.Request
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -370,20 +353,9 @@ class Daemon(
                     p.ensureProjectConfigResult()
                 // Project removal returns a structured warning or a partial list of removals.
                 // An undo from this or another device cancels the pending archive.
-            val canceledArchive = type == "archive_workspace_request" && p.optBoolean("canceled")
-            if (type != "project.remove.request" && !canceledArchive) p.problem()?.let { throw IOException(it) }
-                if (type == "fs.file.write.request") {
-                    val result = p.getJSONObject("result")
-                    when (result.str("status")) {
-                        "written" -> Unit
-                        "conflict" -> throw IOException(
-                            if (fields.optString("content").length > BLOCK_CLIP_LIMIT)
-                                ui("主机文件已更改。请将本地修改另存为副本后重新打开文件。")
-                            else ui("主机文件已更改。请复制本地修改后重新打开文件。")
-                        )
-                        else -> throw IOException(result.str("error", ui("写入未成功")))
-                    }
-                }
+                val canceledArchive = type == "archive_workspace_request" && p.optBoolean("canceled")
+                if (type != "project.remove.request" && !canceledArchive) p.problem()?.let { throw IOException(it) }
+                if (type == "fs.file.write.request") p.ensureWorkspaceWrite()
                 catalog?.decode(p) ?: p
             } finally {
                 if (scoped) scopedUsage.remove(id)

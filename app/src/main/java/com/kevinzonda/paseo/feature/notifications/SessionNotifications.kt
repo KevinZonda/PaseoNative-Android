@@ -10,11 +10,13 @@ import com.kevinzonda.paseo.core.network.objects
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.core.network.values
+import com.kevinzonda.paseo.core.protocol.ACTIONS
+import com.kevinzonda.paseo.core.protocol.MESSAGES
 import com.kevinzonda.paseo.core.storage.Storage
 import org.json.JSONArray
 
-internal const val MESSAGES = "attention"
-internal const val ACTIONS = "attention.action"
+
+
 private const val OPEN = "com.kevinzonda.paseo.OPEN_ALERT"
 private const val TICKETS = "alert-tickets"
 private const val CHILD = 101

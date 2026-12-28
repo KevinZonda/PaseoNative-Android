@@ -5,7 +5,7 @@ import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
-import com.kevinzonda.paseo.feature.composer.RequestTimeout
+import com.kevinzonda.paseo.core.protocol.RequestTimeout
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.CancellationException
 

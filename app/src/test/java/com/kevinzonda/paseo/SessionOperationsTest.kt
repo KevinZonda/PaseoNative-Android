@@ -4,11 +4,12 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.CreationProgress
 import com.kevinzonda.paseo.core.protocol.archiveFailures
-import com.kevinzonda.paseo.core.protocol.archiveSelection
+import com.kevinzonda.paseo.core.protocol.archiveRequest
 import com.kevinzonda.paseo.core.protocol.checkedResume
 import com.kevinzonda.paseo.core.protocol.resumableHandle
-import com.kevinzonda.paseo.feature.composer.CreationProgress
+import com.kevinzonda.paseo.feature.chat.checkedArchiveIds
 import com.kevinzonda.paseo.feature.host.WorkerAction
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -33,12 +34,12 @@ class SessionOperationsTest {
         val agent = json("id" to "a", "workspaceId" to "w", "status" to "idle")
         val rows = listOf(agent)
         val ids = setOf("a")
-        assertEquals(0, archiveSelection("w", ids, rows).getJSONArray("terminalIds").length())
-        assertThrows(IllegalStateException::class.java) { archiveSelection("different", ids, rows) }
+        assertEquals(0, archiveRequest(checkedArchiveIds("w", ids, rows)).getJSONArray("terminalIds").length())
+        assertThrows(IllegalStateException::class.java) { checkedArchiveIds("different", ids, rows) }
         agent.put("waitingOn", 1)
-        assertThrows(IllegalStateException::class.java) { archiveSelection("w", ids, rows) }
+        assertThrows(IllegalStateException::class.java) { checkedArchiveIds("w", ids, rows) }
         agent.put("waitingOn", 0).put("background", true)
-        assertThrows(IllegalStateException::class.java) { archiveSelection("w", ids, rows) }
+        assertThrows(IllegalStateException::class.java) { checkedArchiveIds("w", ids, rows) }
         assertEquals(ids, Json().archiveFailures(ids))
         assertTrue(json("agents" to JSONArray().put(json("agentId" to "a", "archivedAt" to "now")))
             .archiveFailures(ids).isEmpty())

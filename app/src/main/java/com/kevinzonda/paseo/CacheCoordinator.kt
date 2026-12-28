@@ -1,12 +1,9 @@
-package com.kevinzonda.paseo.core.storage
+package com.kevinzonda.paseo
 
 import androidx.lifecycle.viewModelScope
-import com.kevinzonda.paseo.PaseoModel
-import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.core.storage.*
 import com.kevinzonda.paseo.feature.host.HostSession
-import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.navigation.foregroundSpaces
-import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.*
 
 internal class CacheCoordinator(private val model: PaseoModel, app: android.app.Application) {

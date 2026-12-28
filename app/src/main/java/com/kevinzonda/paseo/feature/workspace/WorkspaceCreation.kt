@@ -2,6 +2,7 @@ package com.kevinzonda.paseo.feature.workspace
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.addProject
+import com.kevinzonda.paseo.core.protocol.localBranch
 import com.kevinzonda.paseo.core.protocol.requireExistingBranch
 import com.kevinzonda.paseo.core.protocol.validateBranch
 import com.kevinzonda.paseo.core.protocol.worktrees
@@ -128,13 +129,6 @@ internal class DraftPlacement(val workspace: Json?, data: Json, private val info
             }
         }
     }
-}
-
-internal fun localBranch(ref: String): String {
-    val name = ref.trim()
-    return if (name.startsWith("refs/remotes/"))
-        name.removePrefix("refs/remotes/").substringAfter('/')
-    else name.removePrefix("refs/heads/")
 }
 
 internal fun Json.otherWorktrees() =

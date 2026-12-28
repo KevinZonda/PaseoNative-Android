@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.itos.coui.theme.LocalCouiTextStyle
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.forkAttachment
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.ImageBubbleMedia

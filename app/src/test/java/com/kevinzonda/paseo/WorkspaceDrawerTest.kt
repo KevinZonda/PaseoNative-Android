@@ -1,7 +1,10 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.ExplorerEntry
 import com.kevinzonda.paseo.core.protocol.findWorkspaceFiles
+import com.kevinzonda.paseo.core.protocol.normalizeEntries
+import com.kevinzonda.paseo.core.protocol.workspacePath
 import com.kevinzonda.paseo.feature.files.*
 import com.kevinzonda.paseo.ui.PanelSide
 import com.kevinzonda.paseo.ui.panelDestination

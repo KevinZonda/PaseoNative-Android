@@ -13,10 +13,6 @@ import kotlinx.coroutines.channels.Channel
 internal fun Json.canWriteTerminal() =
     workspaceAllows("workspace.read") && workspaceAllows("workspace.write")
 
-// Match the bundled screen.js theme for applications that query the PTY palette.
-internal fun terminalDefaultColors() =
-    json("background" to "#101216", "foreground" to "#e7e9f2", "cursor" to "#9cbcff")
-
 internal fun Json.terminalDirectory(workspaceId: String, subscription: String): List<Json>? {
     if (str("workspaceId", workspaceId) != workspaceId || str("subscriptionId") != subscription ||
         optJSONArray("terminals") == null) return null
@@ -55,8 +51,3 @@ internal suspend fun Daemon.observeWorkspaceTerminals(workspace: Json, show: (Li
         else release(subscription)
     }
 }
-
-internal fun terminalRestoreOptions(cols: Int, rows: Int, writable: Boolean) =
-    json("mode" to "visible-snapshot", "scrollbackLines" to 500).apply {
-        if (writable) put("size", json("cols" to cols, "rows" to rows))
-    }

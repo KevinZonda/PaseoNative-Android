@@ -1,15 +1,14 @@
 package com.kevinzonda.paseo.core.protocol
 
-import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.cwd
-import com.kevinzonda.paseo.feature.files.*
-import com.kevinzonda.paseo.feature.media.richCwd
-import com.kevinzonda.paseo.feature.media.tooLarge
 import com.kevinzonda.paseo.ui
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal const val FILE_PREVIEW_LIMIT = 2 * 1024 * 1024
+
+internal fun exceedsPreview(size: Long) = size > FILE_PREVIEW_LIMIT
 
 // Files opened in the editor always use the bounded, non-binary preview protocol.
 // Known media uses the authenticated transfer path instead.
@@ -44,6 +43,54 @@ internal suspend fun Daemon.readWorkspaceFile(cwd: String, path: String): Worksp
         if (e.message?.contains("too large", ignoreCase = true) != true) throw e
         WorkspaceFileSnapshot(Json(), tooLarge = true)
     }
+
+internal fun workspacePath(raw: String, cwd: String): String? {
+    val root = cwd.replace('\\', '/').trimEnd('/') + "/"
+    val normalized = raw.replace('\\', '/').trimEnd('/')
+    val windows = root.getOrNull(1) == ':' || root.startsWith("//")
+    val path =
+        if (normalized.startsWith(root, ignoreCase = windows)) normalized.drop(root.length)
+        else normalized.removePrefix("./")
+    if (
+        path.isEmpty() ||
+            path.startsWith('/') ||
+            path.getOrNull(1) == ':' ||
+            path.any { it == '\u0000' } ||
+            path.split('/').any { it.isEmpty() || it == "." || it == ".." }
+    )
+        return null
+    return path
+}
+
+internal data class ExplorerEntry(
+    val path: String,
+    val directory: Boolean,
+    val size: Long,
+    val modified: String,
+) {
+    val name = path.substringAfterLast('/')
+    val parent = path.substringBeforeLast('/', ".")
+    val hidden = path.split('/').any { it.startsWith('.') }
+
+    fun asJson() =
+        json("path" to path, "name" to name, "kind" to if (directory) "directory" else "file")
+}
+
+internal fun normalizeEntries(rows: List<Json>, cwd: String, parent: String? = null) =
+    rows
+        .mapNotNull { row ->
+            val path = workspacePath(row.str("path"), cwd) ?: return@mapNotNull null
+            if (parent != null && path.substringBeforeLast('/', ".") != parent)
+                return@mapNotNull null
+            if (row.str("kind") !in listOf("file", "directory")) return@mapNotNull null
+            ExplorerEntry(
+                path,
+                row.str("kind") == "directory",
+                row.optLong("size"),
+                row.str("modifiedAt"),
+            )
+        }
+        .distinctBy { it.path }
 
 internal suspend fun Daemon.listWorkspaceEntries(cwd: String, path: String, tree: Boolean): List<ExplorerEntry> {
     val fields = if (tree) json("cwd" to cwd, "path" to path, "mode" to "list")
@@ -87,37 +134,27 @@ internal suspend fun Daemon.findWorkspaceFiles(
     return if (includeDirectories) entries else entries.filterNot { it.directory }
 }
 
-// Freeze the revision the user edited before starting a write, even across a reconnect.
-internal fun FileDraft.writeRequest(cwd: String, path: String) = json(
+internal fun workspaceWriteRequest(cwd: String, path: String, content: String, base: Json) = json(
     "cwd" to cwd,
     "path" to path,
-    "content" to field.text.toString(),
+    "content" to content,
     "expectedModifiedAt" to base.getString("modifiedAt"),
     "expectedRevision" to base.str("revision").ifBlank { null },
 )
 
-internal fun PaseoModel.saveWorkspaceFile(key: Pair<WorkspaceKey, String>, draft: FileDraft) {
-    val (owner, path) = key
-    val client = daemon
-    val edits = explorer.edits
-    if (client == null || rich.refused || client.host.uid != owner.host ||
-        active?.uid != owner.host || workspaceId != owner.workspace ||
-        richCwd != owner.cwd || edits[key] !== draft || draft.saving
-    ) {
-        error = ui("请先连接并授权当前主机")
-        return
+internal class WorkspaceWriteConflict : IOException()
+
+internal fun Json.ensureWorkspaceWrite() {
+    val result = getJSONObject("result")
+    when (result.str("status")) {
+        "written" -> Unit
+        "conflict" -> throw WorkspaceWriteConflict()
+        else -> throw IOException(result.str("error", ui("写入未成功")))
     }
-    val request = draft.writeRequest(owner.cwd, path)
-    draft.saving = true
-    act {
-        try {
-            client.rpc("fs.file.write.request", request)
-            // The response may arrive after this screen closed or the editor changed.
-            if (edits[key] === draft) edits.remove(key)
-        } finally {
-            draft.saving = false
-        }
-    }
+}
+
+internal suspend fun Daemon.writeWorkspaceFile(request: Json) {
+    rpc("fs.file.write.request", request)
 }
 
 internal enum class EntryOperation(val method: String) {

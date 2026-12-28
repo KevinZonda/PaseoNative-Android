@@ -23,6 +23,8 @@ import com.itos.coui.segmentbutton.SegmentedControl
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
+import com.kevinzonda.paseo.core.protocol.ExplorerEntry
+import com.kevinzonda.paseo.core.protocol.exceedsPreview
 import com.kevinzonda.paseo.core.protocol.findWorkspaceFiles
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.design.*

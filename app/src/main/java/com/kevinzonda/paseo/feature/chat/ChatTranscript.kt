@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import com.kevinzonda.paseo.busy
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.composer.QueueDraft
 
 internal enum class TranscriptActivity { Loading, Running, Image, None }

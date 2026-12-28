@@ -78,10 +78,10 @@ private fun GitDetails(m: PaseoModel, cwd: String) {
                 Empty(I.Folder, ui("当前目录不是 Git 仓库"))
                 return@Request
             }
-            val submit: (GitWrite) -> Unit = { write ->
-                m.writeGit(owner, status, write) { refresh++ }
-            }
             val drafts = m.explorer.gitDraft(owner, status.str("currentBranch"))
+            val submit: (GitWrite) -> Unit = { write ->
+                m.writeGit(owner, status, write, drafts) { refresh++ }
+            }
             Panel(Modifier.padding(horizontal = 14.dp)) {
                 Line(
                     I.AccountTree,
@@ -196,6 +196,6 @@ private fun PullRequest(
     }
     if (confirm)
         Confirm(ui("发布拉取请求？"), ui("主机可能会推送当前分支并在远程仓库创建 PR。\n{0}", draft.title), { confirm = false }, ui("发布")) {
-            submit(GitWrite.createPr(draft))
+            submit(GitWrite.createPr(draft.title, draft.body, draft.base))
         }
 }

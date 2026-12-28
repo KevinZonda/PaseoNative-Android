@@ -5,6 +5,9 @@ import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.PluginAccess
+import com.kevinzonda.paseo.core.protocol.pluginCatalogSummary
+import com.kevinzonda.paseo.core.protocol.redactPluginSecrets
+import com.kevinzonda.paseo.core.protocol.singlePlugin
 import com.kevinzonda.paseo.feature.tools.*
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -80,9 +83,9 @@ class PluginSourcesTest {
         val text = pluginSourceDescription(status)
         assertTrue(text.contains("host/repo") && text.contains("123456"))
         for (value in listOf("user", "pass", "secret")) assertFalse(text.contains(value))
-        assertFalse(pluginDisplay("Authorization: Bearer abc123 api_key=abc123").contains("abc123"))
-        assertFalse(pluginDisplay("""{"access_token":"abc123","password":"abc123 test"}""").contains("abc123"))
-        assertFalse(pluginDisplay("Authorization: Basic abc123").contains("abc123"))
+        assertFalse(redactPluginSecrets("Authorization: Bearer abc123 api_key=abc123").contains("abc123"))
+        assertFalse(redactPluginSecrets("""{"access_token":"abc123","password":"abc123 test"}""").contains("abc123"))
+        assertFalse(redactPluginSecrets("Authorization: Basic abc123").contains("abc123"))
     }
 
     @Test fun catalogKeepsOnlyCompatibilityMetadataAndValidHashes() {

@@ -2,7 +2,6 @@ package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
-import com.kevinzonda.paseo.feature.tools.VoiceState
 
 internal suspend fun Daemon.converse(
     agentId: String,

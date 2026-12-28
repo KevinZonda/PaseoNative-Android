@@ -3,31 +3,39 @@ package com.kevinzonda.paseo.core.protocol
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.id
-import com.kevinzonda.paseo.navigation.archivedSessionQuery
-import com.kevinzonda.paseo.navigation.archivedSessions
-import com.kevinzonda.paseo.navigation.archivedWorkspaceQuery
-import com.kevinzonda.paseo.navigation.navigationStatus
 import com.kevinzonda.paseo.ui
 import org.json.JSONArray
 
-internal fun Json.availableForArchive(workspace: String) =
-    id.isNotBlank() && str("workspaceId") == workspace && str("archivedAt").isBlank() &&
-        !optBoolean("internal") && !optBoolean("background") && !optBoolean("nextTurnPending") &&
-        navigationStatus(this) in setOf("idle", "completed")
+internal fun archivedWorkspaceQuery(query: String, before: Json?) =
+    json("limit" to 50, "query" to query.ifBlank { null }, "before" to before)
 
-internal fun archiveSelection(workspace: String, selected: Set<String>, agents: List<Json>): Json {
-    val known = agents.filter { it.availableForArchive(workspace) }.map { it.id }.toSet()
-    check(selected.isNotEmpty() && known.containsAll(selected)) { ui("会话状态已变化，请重新选择") }
-    return json("agentIds" to JSONArray(selected.toList()), "terminalIds" to JSONArray())
-}
+internal fun archivedSessionQuery(workspace: String, query: String, cursor: String?) =
+    json(
+        "filter" to json(
+            "workspaceId" to workspace,
+            "archivedOnly" to true,
+            "excludeSubagents" to true,
+        ),
+        "search" to query.ifBlank { null },
+        "sort" to JSONArray().put(json("key" to "archived_at", "direction" to "desc")),
+        "page" to json("limit" to 50, "cursor" to cursor),
+    )
+
+internal fun archivedSessions(data: Json, workspace: String) =
+    data.rows("entries").map { it.obj("agent") }.filter {
+        it.id.isNotBlank() && it.str("workspaceId") == workspace && it.str("archivedAt").isNotBlank()
+    }
+
+internal fun archiveRequest(selected: Set<String>) =
+    json("agentIds" to JSONArray(selected.toList()), "terminalIds" to JSONArray())
 
 internal fun Json.archiveFailures(selected: Set<String>): Set<String> {
     val finished = rows("agents").filter { it.str("archivedAt").isNotBlank() }.map { it.str("agentId") }
     return (selected - finished) + rows("failedAgents").map { it.str("agentId") }.filter { it in selected }
 }
 
-internal suspend fun Daemon.archiveSelected(workspace: String, selected: Set<String>, agents: List<Json>): Set<String> {
-    val body = archiveSelection(workspace, selected, agents)
+internal suspend fun Daemon.archiveSelected(selected: Set<String>): Set<String> {
+    val body = archiveRequest(selected)
     return rpc("close_items_request", body, 90000).archiveFailures(selected)
 }
 

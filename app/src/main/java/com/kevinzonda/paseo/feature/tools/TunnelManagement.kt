@@ -23,6 +23,15 @@ import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 
+internal fun Json.canManageTunnels() =
+    obj("features").optBoolean("tunnelProviders") && hostAllows("tunnel.manage")
+
+internal fun Json.supportsTunnels() =
+    obj("features").optBoolean("tunnelProviders") && (hostAllows("tunnel.manage") || hostAllows("daemon.read"))
+
+internal fun Json.canListTunnelServices() =
+    supportsTunnels() && obj("features").optBoolean("workspaceScriptTunnels") && hostAllows("workspace.read")
+
 private data class TunnelDraft(val script: String = "", val port: String = "")
 
 private data class TunnelConfirmation(

@@ -3,6 +3,7 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.HostDirectory
 import com.kevinzonda.paseo.core.protocol.requireExistingBranch
 import com.kevinzonda.paseo.core.protocol.requireUnusedLocalBranch
 import com.kevinzonda.paseo.feature.workspace.*

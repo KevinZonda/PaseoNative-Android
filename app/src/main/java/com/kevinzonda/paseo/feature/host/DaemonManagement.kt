@@ -179,7 +179,7 @@ private fun DaemonControls(m: PaseoModel, owner: HostSession, client: Daemon, in
                 val latest = DaemonAdmin(m.info)
                 if (operation == AdminChange.Reload) {
                     check(latest.reload)
-                    note = client.reloadHostConfig()
+                    note = reloadSummary(client.reloadHostConfig())
                     if (latest.status) readStatus()
                 } else {
                     check(latest.canToggle(tail))

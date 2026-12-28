@@ -6,6 +6,8 @@ import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.HostDirectory
+import com.kevinzonda.paseo.core.protocol.validFolderName
 import com.kevinzonda.paseo.ui
 import java.net.URI
 

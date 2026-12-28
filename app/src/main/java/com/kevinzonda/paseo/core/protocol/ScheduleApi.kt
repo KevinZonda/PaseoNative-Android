@@ -1,8 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.tools.scheduleRoots
-import com.kevinzonda.paseo.feature.tools.scheduleRuns
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 
@@ -24,6 +22,13 @@ internal suspend fun Daemon.readHostSchedules(strict: Boolean = false): List<Jso
     val reply = rpc("schedule/list")
     return if (strict) reply.getJSONArray("schedules").objects() else reply.rows("schedules")
 }
+
+internal fun scheduleRoots(projects: List<Json>) =
+    projects.filter { it.str("projectRootPath").isNotBlank() }
+        .distinctBy { it.str("projectRootPath").trim() }
+
+// schedule/logs returns chronological order.
+internal fun scheduleRuns(response: Json) = response.rows("runs").asReversed()
 
 internal suspend fun Daemon.scheduleHistory(id: String): List<Json> =
     scheduleRuns(rpc("schedule/logs", json("scheduleId" to id)))

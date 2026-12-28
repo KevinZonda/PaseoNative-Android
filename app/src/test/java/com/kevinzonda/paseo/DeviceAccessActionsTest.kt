@@ -2,8 +2,6 @@ package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.*
-import com.kevinzonda.paseo.feature.host.AccessConnection
-import com.kevinzonda.paseo.feature.host.matchesConnection
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

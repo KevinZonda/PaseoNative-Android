@@ -2,12 +2,9 @@ package com.kevinzonda.paseo.core.network
 
 import com.kevinzonda.paseo.core.protocol.canReadHostDirectory
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
-import com.kevinzonda.paseo.feature.chat.Entry
-import com.kevinzonda.paseo.feature.chat.Timeline
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.title
 import com.kevinzonda.paseo.ui
-import com.kevinzonda.paseo.ui.Request
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
@@ -198,16 +195,12 @@ internal class RoutedHostClient(
         return page.rows("entries").map { it.obj("agent") }.filter { it.id.isNotBlank() }
     }
 
-    suspend fun messages(agent: String): List<Entry> {
+    suspend fun projectedTimeline(agent: String): Json {
         val page = request("fetch_agent_timeline_request", json(
             "agentId" to agent, "direction" to "tail", "limit" to 80, "projection" to "projected",
         ))
         check(page.str("agentId") == agent)
-        val timeline = Timeline()
-        check(timeline.replace(page))
-        return timeline.snapshot().filter {
-            it.text.isNotBlank() && (it.type == "user_message" || it.type == "assistant_message")
-        }
+        return page
     }
 
     // Physical socket callbacks are ordered. Only a negotiated link acknowledges each delivered

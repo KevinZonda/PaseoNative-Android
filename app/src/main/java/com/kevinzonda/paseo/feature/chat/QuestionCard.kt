@@ -28,6 +28,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui

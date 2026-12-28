@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.feature.subagent.Subagents

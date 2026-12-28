@@ -84,6 +84,25 @@ dependencies {
     testImplementation("org.json:json:20250517")
 }
 
+// Keep the single-module app's transport, protocol and storage independent of screens.
+val checkCoreImports by tasks.registering {
+    group = "verification"
+    description = "Check that core Kotlin sources do not import app screens or PaseoModel."
+    val sources = fileTree("src/main/java/com/kevinzonda/paseo/core") { include("**/*.kt") }
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        val forbidden = Regex("""^\s*import\s+com\.kevinzonda\.paseo\.(?:(?:feature|navigation|design|ui)\.|PaseoModel\b)""")
+        val violations = sources.files.flatMap { source ->
+            source.readLines().mapIndexedNotNull { index, line ->
+                if (forbidden.containsMatchIn(line)) "${source.name}:${index + 1} $line" else null
+            }
+        }
+        check(violations.isEmpty()) { violations.sorted().joinToString("\n") }
+    }
+}
+
+tasks.named("check") { dependsOn(checkCoreImports) }
+
 tasks.withType<Test>().configureEach {
     inputs.property("liveDaemon", providers.environmentVariable("PN_FIXTURE").orElse(""))
     inputs.property("demoScenes", providers.environmentVariable("PN_DEMO").orElse(""))

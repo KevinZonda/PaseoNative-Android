@@ -1,9 +1,10 @@
 package com.kevinzonda.paseo.core.preference
 
 import androidx.compose.runtime.*
-import com.kevinzonda.paseo.feature.chat.DefaultStreamFadeMs
-import com.kevinzonda.paseo.feature.chat.streamFadeOptions
-import com.kevinzonda.paseo.feature.composer.sendModes
+
+internal val sendModes = listOf("queue", "steer", "interrupt")
+internal const val DefaultStreamFadeMs = 240
+internal val streamFadeOptions = listOf(0, 90, 140, DefaultStreamFadeMs)
 
 internal class AppearanceSettings(private val prefs: android.content.SharedPreferences) {
     var darkTone by mutableIntStateOf(prefs.getInt("darkTone", 0))

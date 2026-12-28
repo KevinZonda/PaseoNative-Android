@@ -8,13 +8,13 @@ import androidx.compose.ui.*
 import androidx.compose.ui.unit.*
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.exceedsPreview
 import com.kevinzonda.paseo.core.protocol.findWorkspaceFiles
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.RestoreWorkspaceDialog
 import com.kevinzonda.paseo.feature.files.DownloadInstead
 import com.kevinzonda.paseo.feature.files.FilesScreen
-import com.kevinzonda.paseo.feature.files.exceedsPreview
 import com.kevinzonda.paseo.feature.host.foregroundAgents
 import com.kevinzonda.paseo.feature.tools.RestoreAgentDialog
 import com.kevinzonda.paseo.ui.Request

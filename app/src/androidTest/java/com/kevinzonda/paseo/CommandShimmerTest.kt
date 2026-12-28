@@ -16,6 +16,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.LocalActivityClock
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion

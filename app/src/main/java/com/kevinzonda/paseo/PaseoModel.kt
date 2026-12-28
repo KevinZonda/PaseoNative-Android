@@ -8,7 +8,6 @@ import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.preference.AppearanceSettings
 import com.kevinzonda.paseo.core.preference.ChatDisplay
 import com.kevinzonda.paseo.core.protocol.fetchAgent
-import com.kevinzonda.paseo.core.storage.CacheCoordinator
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.core.storage.ReadingSpot
 import com.kevinzonda.paseo.core.storage.Storage

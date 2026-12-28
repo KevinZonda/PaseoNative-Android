@@ -33,6 +33,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.bytes64
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
+import com.kevinzonda.paseo.core.protocol.HostFileMissing
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.files.mediaDownload
 import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout

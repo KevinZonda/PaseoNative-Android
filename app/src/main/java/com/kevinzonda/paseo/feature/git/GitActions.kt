@@ -63,7 +63,7 @@ private fun CommitSheet(
                     }
                     Field(draft.message, ui("提交说明"), Modifier.padding(12.dp), multi = true) { draft.message = it }
                     Cta(ui("提交"), draft.message.isNotBlank(), Modifier.padding(12.dp)) {
-                        submit(GitWrite.commit(files, draft))
+                        submit(GitWrite.commit(files, draft.message))
                     }
                 }
             }

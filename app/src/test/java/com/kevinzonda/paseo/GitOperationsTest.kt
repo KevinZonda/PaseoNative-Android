@@ -29,6 +29,26 @@ class GitOperationsTest {
         "headRefName" to "feature", "baseRefName" to "main", "forgeSpecific" to facts,
     )
 
+    @Test fun commitAndPrWritesKeepOnlyConfirmedFields() {
+        val files = listOf(json("path" to "a.kt"))
+        val commit = GitWrite.commit(files, "  first change  ")
+        assertEquals("checkout_commit_request", commit.type)
+        assertTrue(commit.commits)
+        assertFalse(commit.createsPr)
+        assertEquals(files, commit.commitFiles)
+        assertEquals("first change", commit.args.getString("message"))
+        assertTrue(commit.args.getBoolean("addAll"))
+
+        val request = GitWrite.createPr("title", " ", " main ")
+        assertEquals("checkout_pr_create_request", request.type)
+        assertTrue(request.createsPr)
+        assertFalse(request.commits)
+        assertEquals("title", request.args.getString("title"))
+        assertFalse(request.args.has("body"))
+        assertEquals("main", request.args.getString("baseRef"))
+        assertFalse(GitWrite.createPr("title", "body", " ").args.has("baseRef"))
+    }
+
     @Test fun mergeKeepsExactBaseAndRequiresCleanTargetInBothDirections() {
         val base = checkout.gitBase()!!
         assertEquals("main", base.target)

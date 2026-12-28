@@ -16,7 +16,6 @@ import com.kevinzonda.paseo.core.protocol.performSchedule
 import com.kevinzonda.paseo.core.protocol.readHostSchedules
 import com.kevinzonda.paseo.core.protocol.scheduleHistory
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.chat.History
 import com.kevinzonda.paseo.navigation.OtherHostSchedules
 import com.kevinzonda.paseo.ui.Request
 import com.kevinzonda.paseo.ui.Screen

@@ -4,7 +4,7 @@ import androidx.compose.runtime.*
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
-import com.kevinzonda.paseo.feature.chat.Entry
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.chat.Timeline
 import com.kevinzonda.paseo.feature.chat.streamTurnEvent
 import com.kevinzonda.paseo.id

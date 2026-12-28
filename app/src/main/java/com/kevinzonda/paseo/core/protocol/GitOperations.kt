@@ -1,64 +1,52 @@
 package com.kevinzonda.paseo.core.protocol
 
-import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
-import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.problem
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
-import com.kevinzonda.paseo.cwd
-import com.kevinzonda.paseo.feature.files.WorkspaceKey
-import com.kevinzonda.paseo.feature.git.GitCommitDraft
-import com.kevinzonda.paseo.feature.git.PrDraft
-import com.kevinzonda.paseo.feature.git.reviewWriteAllowed
-import com.kevinzonda.paseo.feature.workspace.localBranch
-import com.kevinzonda.paseo.feature.workspace.workspaceAccess
-import com.kevinzonda.paseo.title
-import com.kevinzonda.paseo.ui
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal data class GitWrite(
     val type: String,
     val args: Json = Json(),
     val stashes: List<GitStash>? = null,
     val pr: Json? = null,
-    val commit: GitCommit? = null,
-    val creating: PrDraft? = null,
+    val commitFiles: List<Json>? = null,
 ) {
+    val commits get() = type == COMMIT
+    val createsPr get() = type == CREATE_PR
+    val switchesBranch get() = type == SWITCH
+    val renamesBranch get() = type == RENAME
+
     companion object {
-        fun commit(files: List<Json>, draft: GitCommitDraft) = GitWrite(
-            "checkout_commit_request", json("message" to draft.message.trim(), "addAll" to true),
-            commit = GitCommit(files, draft),
+        private const val COMMIT = "checkout_commit_request"
+        private const val CREATE_PR = "checkout_pr_create_request"
+        private const val SWITCH = "checkout_switch_branch_request"
+        private const val RENAME = "checkout.rename_branch.request"
+
+        fun commit(files: List<Json>, message: String) = GitWrite(
+            COMMIT, json("message" to message.trim(), "addAll" to true),
+            commitFiles = files,
         )
 
         fun pull() = GitWrite("checkout_pull_request")
         fun push() = GitWrite("checkout_push_request")
-        fun rename(branch: String) = GitWrite("checkout.rename_branch.request", json("branch" to branch.trim()))
-        fun switch(branch: String) = GitWrite("checkout_switch_branch_request", json("branch" to branch))
+        fun rename(branch: String) = GitWrite(RENAME, json("branch" to branch.trim()))
+        fun switch(branch: String) = GitWrite(SWITCH, json("branch" to branch))
         fun stash(branch: String) = GitWrite("stash_save_request", json("branch" to branch))
         fun restore(stash: GitStash, stashes: List<GitStash>) =
             GitWrite("stash_pop_request", json("stashIndex" to stash.index), stashes)
 
-        fun createPr(draft: PrDraft) = GitWrite(
-            "checkout_pr_create_request",
+        fun createPr(title: String, body: String, base: String) = GitWrite(
+            CREATE_PR,
             json(
-                "title" to draft.title,
-                "body" to draft.body.ifBlank { null },
-                "baseRef" to draft.base.trim().ifBlank { null },
+                "title" to title,
+                "body" to body.ifBlank { null },
+                "baseRef" to base.trim().ifBlank { null },
             ),
-            creating = draft,
         )
     }
 }
-
-internal class GitDrafts {
-    val commit = GitCommitDraft()
-    val pr = PrDraft()
-}
-
-internal class GitCommit(val files: List<Json>, val draft: GitCommitDraft)
 
 internal fun Json.commitFiles(): List<Json>? {
     if (problem() != null || optBoolean("diffTooLarge") || optBoolean("truncated")) return null
@@ -123,66 +111,4 @@ internal fun Json.sameCheckout(other: Json) = other.optBoolean("isGit") &&
 internal fun Json.gitRemote(action: String): String {
     val key = action + "Remote"
     return if (has(key)) str(key) else if (optBoolean("hasRemote")) "origin" else ""
-}
-
-// All Git mutations use the same workspace lock as review discard. RPCs act on
-// the current checkout and stash indexes can shift while the dialog is open.
-internal fun PaseoModel.writeGit(owner: WorkspaceKey, status: Json, write: GitWrite, refresh: () -> Unit) {
-    val client = daemon ?: return
-    val cwd = owner.cwd
-    if (owner in explorer.gitWrites) return
-    fun valid() = daemon === client && client.host.uid == owner.host && workspaceId == owner.workspace &&
-        (space?.cwd ?: agent?.cwd) == cwd && info.reviewWriteAllowed()
-    explorer.gitWrites[owner] = true
-    act {
-        try {
-            val changed = ui("改动已变化，请刷新后重新确认")
-            check(valid()) { changed }
-            if (write.pr != null && info.obj("features").optBoolean("checkoutRefresh"))
-                client.refreshGit(cwd)
-            val latest = client.checkoutStatus(cwd)
-            if (!status.sameCheckout(latest)) {
-                write.commit?.draft?.changed = true
-                error(changed)
-            }
-            if (info.workspaceAccess("read") &&
-                write.type in listOf("checkout_switch_branch_request", "checkout.rename_branch.request")
-            ) {
-                val branch = write.args.getString("branch")
-                val validation = client.validateBranch(cwd, branch)
-                if (write.type == "checkout_switch_branch_request") validation.requireExistingBranch(branch)
-                else validation.requireUnusedLocalBranch(branch)
-            }
-            write.stashes?.let {
-                check(it == client.listGitStashes(cwd)) { changed }
-            }
-            write.pr?.let {
-                val result = client.pullRequestStatus(cwd)
-                check(result.enabled && result.status != null &&
-                    write.matchesPr(result.status, latest, info.obj("features"))) { changed }
-            }
-            if (write.type == "checkout_commit_request") {
-                val commit = checkNotNull(write.commit)
-                check(valid() && commit.draft.branch == latest.str("currentBranch")) { changed }
-                // addAll has no atomic expected-snapshot parameter. Recheck under the
-                // workspace lock immediately before sending the mutation.
-                val fresh = client.readReviewDiff(cwd, "uncommitted", info)
-                if (!withContext(Dispatchers.Default) { fresh.matchesCommit(commit.files) }) {
-                    commit.draft.changed = true
-                    return@act
-                }
-            }
-            check(valid()) { changed }
-            val result = client.rpc(write.type, write.args.put("cwd", cwd), 180000)
-            check(result.optBoolean("success", write.type == "checkout_pr_create_request")) {
-                ui("Git 操作失败")
-            }
-            write.commit?.draft?.clear()
-            write.creating?.clear()
-            if (valid()) error = result.str("url", ui("Git 操作完成"))
-        } finally {
-            explorer.gitWrites.remove(owner)
-            refresh()
-        }
-    }
 }

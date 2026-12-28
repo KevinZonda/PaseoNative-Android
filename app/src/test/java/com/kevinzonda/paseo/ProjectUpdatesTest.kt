@@ -3,6 +3,8 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.ProjectEvents
+import com.kevinzonda.paseo.core.protocol.canObserveSetup
 import com.kevinzonda.paseo.feature.workspace.*
 import kotlinx.coroutines.*
 import org.json.JSONArray

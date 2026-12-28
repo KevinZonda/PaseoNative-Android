@@ -12,9 +12,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-internal const val DefaultStreamFadeMs = 240
-internal val streamFadeOptions = listOf(0, 90, 140, DefaultStreamFadeMs)
-
 @Composable
 internal fun rememberStreamFade(text: String, duration: Int, newBlock: Boolean): StreamFade? {
     if (duration == 0) return null

@@ -25,12 +25,12 @@ import com.kevinzonda.paseo.core.network.Endpoint
 import com.kevinzonda.paseo.core.network.Host
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.core.preference.sendModes
+import com.kevinzonda.paseo.core.preference.streamFadeOptions
 import com.kevinzonda.paseo.core.protocol.McpAccess
 import com.kevinzonda.paseo.core.protocol.hostAllows
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.chat.streamFadeOptions
 import com.kevinzonda.paseo.feature.composer.hasAttachmentPermission
-import com.kevinzonda.paseo.feature.composer.sendModes
 import com.kevinzonda.paseo.feature.host.*
 import com.kevinzonda.paseo.feature.notifications.CloudPushSettings
 import com.kevinzonda.paseo.feature.notifications.NotificationAccess

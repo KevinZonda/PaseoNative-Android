@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo.feature.media
 
+import com.kevinzonda.paseo.core.protocol.RICH_MAX_BYTES
 import com.kevinzonda.paseo.core.storage.DeviceCipher
 import java.io.File
 import java.io.FileOutputStream

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.view.View
 import android.webkit.*
+import com.kevinzonda.paseo.core.protocol.FILE_PREVIEW_LIMIT
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun isHtmlDocument(name: String, mime: String = ""): Boolean =

@@ -2,6 +2,7 @@ package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.opening
+import com.kevinzonda.paseo.feature.host.messages
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.junit.Assert.*
@@ -122,13 +123,15 @@ class HostChannelsTest {
                             "item" to json("type" to kind, "text" to kind)))
                     }
                     channels.text(envelope("fetch_agent_timeline_response", json(
-                        "requestId" to request.str("requestId"), "agentId" to request.str("agentId"),
+                        "requestId" to request.str("requestId"), "agentId" to "chat",
                         "epoch" to "epoch", "entries" to entries, "endCursor" to json("seq" to 3),
                     )))
                 }
             }
         }, {})
         val messages = channels.use(info(), target(), { _, _ -> json("routeId" to "通道") }) {
+            val wrongAgent = runCatching { it.projectedTimeline("other") }.exceptionOrNull()
+            assertTrue(wrongAgent is IllegalStateException)
             it.messages("chat")
         }
         assertEquals(listOf("user_message", "assistant_message"), messages.map { it.text })

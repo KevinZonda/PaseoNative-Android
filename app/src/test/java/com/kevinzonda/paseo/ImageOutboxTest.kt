@@ -3,6 +3,7 @@ package com.kevinzonda.paseo
 import androidx.compose.ui.text.input.TextFieldValue
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.feature.composer.*

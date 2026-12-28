@@ -18,13 +18,7 @@ internal fun ScheduleForm.cadenceLabel(): String {
 internal fun Json.schedulePermission(vararg choices: String) =
     !has("permissions") || values("permissions").any { it in choices }
 
-internal fun scheduleRoots(projects: List<Json>) =
-    projects.filter { it.str("projectRootPath").isNotBlank() }
-        .distinctBy { it.str("projectRootPath").trim() }
-
-// schedule/logs returns chronological order. Resolve only against this host's live directory.
-internal fun scheduleRuns(response: Json) = response.rows("runs").asReversed()
-
+// Resolve only against this host's live directory.
 internal fun scheduleRunAgent(run: Json, agents: List<Json>): Json? {
     val id = run.str("agentId").ifBlank { return null }
     val workspace = run.str("workspaceId")

@@ -4,8 +4,8 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.network.withSetting
 import com.kevinzonda.paseo.feature.host.*
-import com.kevinzonda.paseo.feature.provider.withSetting
 import java.time.Instant
 import org.json.JSONArray
 import org.junit.Assert.*

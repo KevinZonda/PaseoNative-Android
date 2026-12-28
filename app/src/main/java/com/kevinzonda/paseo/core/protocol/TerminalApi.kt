@@ -2,14 +2,21 @@ package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.cwd
-import com.kevinzonda.paseo.feature.terminal.terminalDefaultColors
-import com.kevinzonda.paseo.feature.terminal.terminalRestoreOptions
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+// Match the bundled screen.js theme for applications that query the PTY palette.
+internal fun terminalDefaultColors() =
+    json("background" to "#101216", "foreground" to "#e7e9f2", "cursor" to "#9cbcff")
+
+internal fun terminalRestoreOptions(cols: Int, rows: Int, writable: Boolean) =
+    json("mode" to "visible-snapshot", "scrollbackLines" to 500).apply {
+        if (writable) put("size", json("cols" to cols, "rows" to rows))
+    }
 
 internal suspend fun Daemon.listTerminals(workspaceId: String, cwd: String? = null): Json =
     rpc("list_terminals_request", json("workspaceId" to workspaceId, "cwd" to cwd))

@@ -25,7 +25,7 @@ import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.theme.LocalCouiTextStyle
 import com.kevinzonda.paseo.PaseoModel
-import com.kevinzonda.paseo.core.protocol.downloadParent
+import com.kevinzonda.paseo.core.protocol.FILE_PREVIEW_LIMIT
 import com.kevinzonda.paseo.core.protocol.downloadSize
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.design.*
@@ -164,12 +164,14 @@ private fun DownloadPrompt(m: PaseoModel, link: RichLink, dismiss: () -> Unit, d
     val socket = m.daemon
     val target = link.target
     val path = target.path
-    val parent = link.downloadParent
+    val parent = path.substringBeforeLast('/', ".")
     var size by remember(socket, link) { mutableStateOf<Long?>(null) }
     LaunchedEffect(socket, link) {
         if (socket == null || !link.matches(m) || m.rich.refused) return@LaunchedEffect
         try {
-            size = socket.downloadSize(link)
+            // Never list outside the workspace, even if the host permits the download.
+            if (!target.outside && socket.host.uid == link.uid && link.cwd.isNotBlank())
+                size = socket.downloadSize(link.cwd, path)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -26,9 +26,6 @@ internal val Endpoint.kind: RouteKind
 internal val Endpoint.description: String
     get() = kind.label + " " + URI(url).rawAuthority
 
-internal fun sameDaemonKey(a: String, b: String): Boolean =
-    runCatching { a.bytes64().contentEquals(b.bytes64()) }.getOrDefault(false)
-
 // Construct the same URI as the CLI and use the pairing parser for all field validation.
 internal fun manualRelay(
     authority: String, serverId: String, key: String, route: String, tls: Boolean,
@@ -43,22 +40,12 @@ internal fun manualRelay(
     })
 }
 
-internal val Host.routes: List<Endpoint> get() = listOf(endpoint) + alternatives
-
 // A display edit never authorizes a different pairing, route, invitation or credential.
 internal fun Host.sameConnection(other: Host) =
     this === other || copy(alias = other.alias, hostname = other.hostname) == other
 
 // A new alias is a user edit and must not be overwritten by an older pending trial.
 internal fun Host.sameSettings(other: Host) = alias == other.alias && sameConnection(other)
-
-// Older hosts can omit hostname. Keep the last known name for the same verified server.
-internal fun Host.reportedHostname(info: Json): String? {
-    if (endpoint.id.isBlank() || info.str("serverId") != endpoint.id) return null
-    return (info.opt("hostname") as? String)?.trim()?.takeIf {
-        it.isNotEmpty() && it.length <= 255 && it.none(Char::isISOControl)
-    }
-}
 
 internal fun Host.withServerInfo(info: Json): Host =
     reportedHostname(info)?.takeUnless { it == hostname }?.let { copy(hostname = it) } ?: this
@@ -95,14 +82,4 @@ internal fun Host.withoutRoute(route: Endpoint): Host {
     require(route in routes && remaining.isNotEmpty())
     val current = if (route == endpoint) remaining.first() else endpoint
     return copy(endpoint = current, alternatives = remaining - current)
-}
-
-// Only persist a route after successful authentication. Tickets are single-use. Passwords
-// belong to their own entry and must never be tried against an alternative address.
-internal fun Host.authenticated(serverId: String, key: String): Host {
-    if (serverId.isBlank() || (endpoint.id.isNotBlank() && endpoint.id != serverId))
-        throw Refused(ui("主机身份不匹配，已取消连接"))
-    if (daemonKey.isNotEmpty() && key.isNotEmpty() && !sameDaemonKey(key, daemonKey))
-        throw Refused(ui("主机身份不匹配，已取消连接"))
-    return copy(endpoint = endpoint.copy(id = serverId, invite = ""), daemonKey = key.ifBlank { daemonKey })
 }

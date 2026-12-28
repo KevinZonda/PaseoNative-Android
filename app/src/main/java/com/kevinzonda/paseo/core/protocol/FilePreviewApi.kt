@@ -1,9 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.cwd
-import com.kevinzonda.paseo.feature.files.workspacePath
-import com.kevinzonda.paseo.feature.media.RichLink
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -53,19 +50,14 @@ internal fun downloadSize(rows: List<Json>, cwd: String, path: String): Long? =
     rows.firstOrNull { it.str("kind") == "file" && workspacePath(it.str("path"), cwd) == path }
         ?.optLong("size", -1L)?.takeIf { it >= 0 }
 
-internal val RichLink.downloadParent get() = target.path.substringBeforeLast('/', ".")
-
-// Sizes come from directory listings. Never list outside the workspace or fetch
-// file contents before the user has confirmed the download.
-internal suspend fun Daemon.downloadSize(link: RichLink): Long? {
-    if (link.target.outside || host.uid != link.uid || link.cwd.isBlank()) return null
-    val path = link.target.path
+// Only inspect directory metadata before the user confirms a download.
+internal suspend fun Daemon.downloadSize(cwd: String, path: String): Long? {
     val result = rpc(
         "file_explorer_request",
-        json("cwd" to link.cwd, "path" to link.downloadParent, "mode" to "list"),
+        json("cwd" to cwd, "path" to path.substringBeforeLast('/', "."), "mode" to "list"),
         timeout = 5000,
     )
     return withContext(Dispatchers.Default) {
-        downloadSize(result.obj("directory").rows("entries"), link.cwd, path)
+        downloadSize(result.obj("directory").rows("entries"), cwd, path)
     }
 }

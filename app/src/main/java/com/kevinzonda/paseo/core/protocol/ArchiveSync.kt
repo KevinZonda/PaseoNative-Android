@@ -1,4 +1,4 @@
-package com.kevinzonda.paseo.feature.chat
+package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.id

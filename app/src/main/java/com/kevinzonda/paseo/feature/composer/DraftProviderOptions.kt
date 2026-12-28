@@ -9,6 +9,7 @@ import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.network.withSetting
 import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.design.Hint

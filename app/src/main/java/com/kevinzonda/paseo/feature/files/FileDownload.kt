@@ -22,14 +22,15 @@ import androidx.compose.ui.unit.sp
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.AppNotice
 import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.protocol.workspacePath
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.composer.FILE_MIB
 import com.kevinzonda.paseo.feature.composer.safeAttachmentName
 import com.kevinzonda.paseo.feature.media.RichLink
 import com.kevinzonda.paseo.feature.media.RichTarget
 import com.kevinzonda.paseo.feature.media.richCwd
 import com.kevinzonda.paseo.feature.media.richHostPath
+import com.kevinzonda.paseo.feature.media.withPreviewErrors
 import com.kevinzonda.paseo.ui
 import java.io.File
 import java.io.IOException
@@ -39,10 +40,6 @@ import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 import java.nio.file.StandardOpenOption
 import kotlinx.coroutines.*
-
-internal const val FILE_PREVIEW_LIMIT = 2 * FILE_MIB
-
-internal fun exceedsPreview(size: Long) = size > FILE_PREVIEW_LIMIT
 
 internal class PreviewTooLarge : IOException(ui("文件超过 2 MB，不支持预览"))
 
@@ -124,8 +121,10 @@ internal fun PaseoModel.downloadFile(
         try {
             val saved = withContext(Dispatchers.IO) {
                 val transfer: suspend (OutputStream) -> Unit = { stream ->
-                    socket.richTransfers.download(cwd, relative, stream) { done, total ->
-                        task.percent = if (total == 0L) 100 else (100.0 * done / total).toInt()
+                    withPreviewErrors {
+                        socket.richTransfers.download(cwd, relative, stream) { done, total ->
+                            task.percent = if (total == 0L) 100 else (100.0 * done / total).toInt()
+                        }
                     }
                 }
                 if (destination is DownloadDestination.Document) {

@@ -1,13 +1,13 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.CreationProgress
 import com.kevinzonda.paseo.core.protocol.InterruptedCreation
 import com.kevinzonda.paseo.core.protocol.observeInterruptedCreation
 import com.kevinzonda.paseo.core.protocol.recovered
 import com.kevinzonda.paseo.core.protocol.recoveryProgress
-import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.core.storage.History
 import com.kevinzonda.paseo.feature.chat.Timeline
-import com.kevinzonda.paseo.feature.composer.CreationProgress
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue

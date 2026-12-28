@@ -4,8 +4,6 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.ui
 
-internal val sendModes = listOf("queue", "steer", "interrupt")
-
 internal data class SendReceipt(val queued: Boolean, val disposition: String)
 
 internal fun sendReceipt(reply: Json, agent: String, key: String): SendReceipt {

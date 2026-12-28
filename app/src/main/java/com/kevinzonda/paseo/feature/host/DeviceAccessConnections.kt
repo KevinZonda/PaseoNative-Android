@@ -6,8 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.SelectRow
 import com.kevinzonda.paseo.core.network.Json
-import com.kevinzonda.paseo.core.network.str
-import com.kevinzonda.paseo.core.network.values
 import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.id
@@ -16,44 +14,7 @@ import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.OptionPicker
 import com.kevinzonda.paseo.ui.PickerOption
 
-internal data class AccessConnection(
-    val id: String,
-    val account: String,
-    val principal: String,
-    val credential: String,
-    val connected: String,
-    val name: String,
-    val transport: String,
-    val permissions: Set<String>,
-    val current: Boolean,
-) {
-    val description get() = name + "  " + account + "  " + id.takeLast(6)
-
-    fun allowed(access: HostAccess) = access.manager && !current && account.isNotBlank() &&
-        (account != "owner" || access.currentId == "owner") &&
-        (principal != "owner" || access.currentId == "owner") &&
-        permissions.isNotEmpty() && access.held.containsAll(permissions) &&
-        access.people.any { it.id == account && it.devices.none { d -> d.current && d.id == credential } }
-
-    companion object {
-        fun read(row: Json): AccessConnection? {
-            if (row.optInt("socketCount") <= 0 || row.str("sessionId").isBlank() ||
-                row.str("principalId").isBlank() || row.str("connectedAt").isBlank()) return null
-            return AccessConnection(
-                row.str("sessionId"), row.str("accountId", row.str("principalId")), row.str("principalId"),
-                row.str("credentialId"), row.str("connectedAt"), row.str("name", row.str("clientType")),
-                row.str("transport"), row.values("permissions").toSet(), row.opt("isCurrentSession") != false,
-            )
-        }
-    }
-}
-
-internal fun AccessChange.matchesConnection(sessions: List<Json>, workspaces: List<Json>): Boolean {
-    val expected = session ?: return false
-    val actual = sessions.singleOrNull { it.str("sessionId") == id } ?: return false
-    return AccessConnection.read(actual) == expected &&
-        (workspaceId == null || workspaces.singleOrNull { it.id == workspaceId }?.title == subject)
-}
+internal val AccessConnection.description get() = name + "  " + account + "  " + id.takeLast(6)
 
 @Composable
 internal fun AccessSessions(

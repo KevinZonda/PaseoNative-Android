@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo.feature.media
 
 import android.graphics.BitmapFactory
+import com.kevinzonda.paseo.core.protocol.HostFileMissing
 import com.kevinzonda.paseo.ui
 import java.io.IOException
 

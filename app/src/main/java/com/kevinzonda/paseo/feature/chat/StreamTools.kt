@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.RichCodeBlock
 import com.kevinzonda.paseo.navigation.StatusDot

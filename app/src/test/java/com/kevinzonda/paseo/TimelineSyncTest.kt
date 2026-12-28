@@ -3,8 +3,8 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
-import com.kevinzonda.paseo.feature.chat.Entry
-import com.kevinzonda.paseo.feature.chat.History
+import com.kevinzonda.paseo.core.protocol.Entry
+import com.kevinzonda.paseo.core.storage.History
 import com.kevinzonda.paseo.feature.chat.Timeline
 import com.kevinzonda.paseo.feature.chat.TimelineMatches
 import org.json.JSONArray

@@ -4,11 +4,11 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.network.withSetting
 import com.kevinzonda.paseo.feature.composer.ComposerModel
 import com.kevinzonda.paseo.feature.provider.checkConfigReply
 import com.kevinzonda.paseo.feature.provider.liveSelectionRequest
 import com.kevinzonda.paseo.feature.provider.matchesLiveAgent
-import com.kevinzonda.paseo.feature.provider.withSetting
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test

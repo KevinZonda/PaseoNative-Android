@@ -81,19 +81,19 @@ internal fun PluginGallery(m: PaseoModel) {
             PluginInstaller(client, host, access, { source = false }, ask)
         }
         pending?.let { op ->
-            Confirm(ui("{0}？", op.label), ui("将影响主机 {0} 的所有客户端\n{1}", host, pluginDisplay(op.detail)), { pending = null }, op.label, dangerous = true) {
+            Confirm(ui("{0}？", op.label), ui("将影响主机 {0} 的所有客户端\n{1}", host, redactPluginSecrets(op.detail)), { pending = null }, op.label, dangerous = true) {
                 if (busy || client == null || !current() || !access.manage) return@Confirm
                 source = false
                 busy = true
                 scope.launch {
                     try {
                         val result = client.applyPluginChange(op)
-                        if (current()) m.error = pluginDisplay(result)
+                        if (current()) m.error = redactPluginSecrets(result)
                         if (op.installs) tab = PluginTab.Installed
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (current()) m.error = pluginDisplay(e.message ?: ui("操作失败"))
+                        if (current()) m.error = redactPluginSecrets(e.message ?: ui("操作失败"))
                     } finally {
                         busy = false
                         refresh++
@@ -157,7 +157,7 @@ private fun PluginDetails(
     }
     Sheet(plugin.str("name", id), close) {
         Hint(
-            pluginDisplay(listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
+            redactPluginSecrets(listOf(id, plugin.str("description"), plugin.str("path"), plugin.str("error"))
                 .filter(String::isNotBlank).joinToString("\n")),
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -186,7 +186,7 @@ private fun PluginDetails(
                         "${it.str("timestamp")} ${it.str("stream")}  ${it.str("message")}"
                     }
                     SelectionContainer(Modifier.padding(horizontal = 16.dp)) {
-                        Hint(pluginDisplay(text.takeLast(16000)).ifBlank { ui("暂无日志") })
+                        Hint(redactPluginSecrets(text.takeLast(16000)).ifBlank { ui("暂无日志") })
                     }
                 }
             }

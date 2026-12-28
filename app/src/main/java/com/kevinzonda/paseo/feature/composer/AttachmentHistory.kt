@@ -10,9 +10,9 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.Entry
+import com.kevinzonda.paseo.core.storage.History
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.chat.Entry
-import com.kevinzonda.paseo.feature.chat.History
 import com.kevinzonda.paseo.feature.media.RichKind
 import com.kevinzonda.paseo.feature.media.openRichLink
 import com.kevinzonda.paseo.feature.media.richCwd

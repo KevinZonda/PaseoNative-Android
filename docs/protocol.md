@@ -55,7 +55,7 @@
 
 | 类型 | 实现 |
 | --- | --- |
-| `abort_request` | [VoiceEvents.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/VoiceEvents.kt) |
+| `abort_request` | [VoiceEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/VoiceEvents.kt) |
 | `access.account.avatar.get.request` | [DeviceAccessApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccessApi.kt) |
 | `access.account.avatar.set.request` | [DeviceAccess.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccess.kt) |
 | `access.account.revoke.request` | [DeviceAccess.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccess.kt) |
@@ -70,7 +70,7 @@
 | `access.session.evict.request` | [DeviceAccess.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccess.kt) |
 | `access.session.set_scope.request` | [DeviceAccess.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccess.kt) |
 | `access.status.get.request` | [DeviceAccessApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccessApi.kt) |
-| `agent.archive.sync.request` | [ArchiveSync.kt](../app/src/main/java/com/kevinzonda/paseo/feature/chat/ArchiveSync.kt)（动态） |
+| `agent.archive.sync.request` | [ArchiveSync.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ArchiveSync.kt)（动态） |
 | `agent.background_work.list.request` | [AgentApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/AgentApi.kt) |
 | `agent.background_work.stop.request` | [AgentApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/AgentApi.kt) |
 | `agent.config.apply.request` | [ProviderLiveConfig.kt](../app/src/main/java/com/kevinzonda/paseo/feature/provider/ProviderLiveConfig.kt) |
@@ -97,7 +97,7 @@
 | `agent_permission_response` | [ConversationController.kt](../app/src/main/java/com/kevinzonda/paseo/feature/chat/ConversationController.kt) |
 | `archive_agent_request` | [AgentApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/AgentApi.kt)、[SessionActionsApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/SessionActionsApi.kt) |
 | `archive_workspace_request` | [WorkspaceApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/WorkspaceApi.kt)、[Daemon.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/Daemon.kt) |
-| `audio_played` | [VoiceEvents.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/VoiceEvents.kt) |
+| `audio_played` | [VoiceEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/VoiceEvents.kt) |
 | `authentication.cancel.request` | [Authentication.kt](../app/src/main/java/com/kevinzonda/paseo/feature/host/Authentication.kt) |
 | `authentication.disconnect.request` | [Authentication.kt](../app/src/main/java/com/kevinzonda/paseo/feature/host/Authentication.kt) |
 | `authentication.input.request` | [Authentication.kt](../app/src/main/java/com/kevinzonda/paseo/feature/host/Authentication.kt) |
@@ -143,10 +143,10 @@
 | `daemon.update.request` | [HostDaemonApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/HostDaemonApi.kt)、[Daemon.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/Daemon.kt) |
 | `delete_agent_request` | [ChatLifecycleApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ChatLifecycleApi.kt) |
 | `diagnostics.request` | [HostDaemonApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/HostDaemonApi.kt) |
-| `dictation_stream_cancel` | [Dictation.kt](../app/src/main/java/com/kevinzonda/paseo/feature/composer/Dictation.kt) |
-| `dictation_stream_chunk` | [Dictation.kt](../app/src/main/java/com/kevinzonda/paseo/feature/composer/Dictation.kt) |
-| `dictation_stream_finish` | [Dictation.kt](../app/src/main/java/com/kevinzonda/paseo/feature/composer/Dictation.kt) |
-| `dictation_stream_start` | [Dictation.kt](../app/src/main/java/com/kevinzonda/paseo/feature/composer/Dictation.kt) |
+| `dictation_stream_cancel` | [DictationEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DictationEvents.kt) |
+| `dictation_stream_chunk` | [DictationEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DictationEvents.kt) |
+| `dictation_stream_finish` | [DictationEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DictationEvents.kt) |
+| `dictation_stream_start` | [DictationEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DictationEvents.kt) |
 | `directory_suggestions_request` | [FileApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/FileApi.kt)、[HostDirectory.kt](../app/src/main/java/com/kevinzonda/paseo/feature/workspace/HostDirectory.kt) |
 | `fetch_agent_history_request` | [SessionArchiveApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/SessionArchiveApi.kt) |
 | `fetch_agent_request` | [AgentApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/AgentApi.kt)、[EntityApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/EntityApi.kt)、[HostChannels.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/HostChannels.kt) |
@@ -207,7 +207,7 @@
 | `plugin.reload.request` | [PluginApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginApi.kt)（动态） |
 | `plugin.remove.request` | [PluginProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginProtocol.kt) |
 | `plugin.rpc.invoke.request` | [PluginApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginApi.kt)、[Daemon.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/Daemon.kt)、[PluginProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginProtocol.kt) |
-| `plugin.rpc.subscribe.request` | [PluginStreams.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/PluginStreams.kt) |
+| `plugin.rpc.subscribe.request` | [PluginStreams.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginStreams.kt) |
 | `plugin.set_required.request` | [PluginApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginApi.kt)（动态） |
 | `plugin.source.install.request` | [PluginProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginProtocol.kt) |
 | `plugin.source.status.request` | [PluginApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/PluginApi.kt) |
@@ -268,8 +268,8 @@
 | `subscription.release.request` | [DeviceAccessApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/DeviceAccessApi.kt)、[Daemon.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/Daemon.kt) |
 | `terminal.rename.request` | [TerminalApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TerminalApi.kt) |
 | `terminal_input` | [TerminalApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TerminalApi.kt) |
-| `tunnel.exposure.close.request` | [Tunnels.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/Tunnels.kt) |
-| `tunnel.exposure.open.request` | [Tunnels.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/Tunnels.kt) |
+| `tunnel.exposure.close.request` | [TunnelProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TunnelProtocol.kt) |
+| `tunnel.exposure.open.request` | [TunnelProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TunnelProtocol.kt) |
 | `tunnel.exposures.list.request` | [TunnelApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TunnelApi.kt) |
 | `tunnel.providers.list.request` | [TunnelApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TunnelApi.kt) |
 | `unsubscribe_checkout_diff_request` | [GitApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/GitApi.kt) |
@@ -278,10 +278,10 @@
 | `update_agent_request` | [SessionActionsApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/SessionActionsApi.kt) |
 | `usage.list_reports.request` | [HostUsageApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/HostUsageApi.kt)、[Daemon.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/Daemon.kt)、[ProviderApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ProviderApi.kt) |
 | `validate_branch_request` | [WorkspaceRefsApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/WorkspaceRefsApi.kt) |
-| `voice_audio_chunk` | [VoiceEvents.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/VoiceEvents.kt) |
+| `voice_audio_chunk` | [VoiceEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/VoiceEvents.kt) |
 | `workspace.archive.inspect.request` | [WorkspaceApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/WorkspaceApi.kt) |
 | `workspace.archive.list.request` | [SessionArchiveApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/SessionArchiveApi.kt) |
-| `workspace.archive.sync.request` | [ArchiveSync.kt](../app/src/main/java/com/kevinzonda/paseo/feature/chat/ArchiveSync.kt)（动态） |
+| `workspace.archive.sync.request` | [ArchiveSync.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ArchiveSync.kt)（动态） |
 | `workspace.archive.undo.request` | [SessionArchiveApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/SessionArchiveApi.kt) |
 | `workspace.base_branch.set.request` | [EntityApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/EntityApi.kt) |
 | `workspace.clear_attention.request` | [WorkspaceApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/WorkspaceApi.kt) |
@@ -300,10 +300,10 @@
 | `workspace.script.list.request` | [ToolsApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ToolsApi.kt) |
 | `workspace.script.start.request` | [ToolsApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ToolsApi.kt)（动态） |
 | `workspace.script.stop.request` | [ToolsApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ToolsApi.kt)（动态） |
-| `workspace.script.tunnel.close.request` | [Tunnels.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/Tunnels.kt) |
-| `workspace.script.tunnel.open.request` | [Tunnels.kt](../app/src/main/java/com/kevinzonda/paseo/feature/tools/Tunnels.kt) |
+| `workspace.script.tunnel.close.request` | [TunnelProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TunnelProtocol.kt) |
+| `workspace.script.tunnel.open.request` | [TunnelProtocol.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/TunnelProtocol.kt) |
 | `workspace.setup.run.request` | [WorkspaceApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/WorkspaceApi.kt) |
-| `workspace.setup.subscribe.request` | [ProjectEvents.kt](../app/src/main/java/com/kevinzonda/paseo/feature/workspace/ProjectEvents.kt) |
+| `workspace.setup.subscribe.request` | [ProjectEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ProjectEvents.kt) |
 | `workspace.title.set.request` | [WorkspaceApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/WorkspaceApi.kt) |
-| `workspace_setup_status_request` | [ProjectEvents.kt](../app/src/main/java/com/kevinzonda/paseo/feature/workspace/ProjectEvents.kt) |
+| `workspace_setup_status_request` | [ProjectEvents.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ProjectEvents.kt) |
 | `write_project_config_request` | [ProjectApi.kt](../app/src/main/java/com/kevinzonda/paseo/core/protocol/ProjectApi.kt)、[Daemon.kt](../app/src/main/java/com/kevinzonda/paseo/core/network/Daemon.kt) |

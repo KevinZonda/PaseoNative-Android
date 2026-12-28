@@ -1,11 +1,20 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.tools.pluginDisplay
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
-import com.kevinzonda.paseo.uiLocale
 import org.json.JSONArray
+
+internal val pluginIdPattern = Regex("[a-z][a-z0-9-]*")
+private val urlCredentials = Regex("""(?i)([a-z][a-z0-9+.-]{0,20}://)[^/\s]+@""")
+private val urlQuery = Regex("""(?i)([a-z][a-z0-9+.-]{0,20}://[^\s?#]+)[?#][^\s]*""")
+private val secrets = Regex("""(?i)\b(authorization|(?:access[_-]?)?token|api[_-]?key|password|secret)["']?\s*[:=]\s*(?:["'][^"'\r\n]*["']|(?:(?:bearer|basic)\s+)?[^\s,;]+)""")
+
+internal fun redactPluginSecrets(text: String): String {
+    val remote = urlCredentials.replace(text) { it.groupValues[1] + "…@" }
+    val safe = urlQuery.replace(remote) { it.groupValues[1] + "?…" }
+    return secrets.replace(safe) { it.groupValues[1] + "=…" }
+}
 
 internal class PluginAccess(info: Json) {
     private val features = info.obj("features")
@@ -22,28 +31,23 @@ internal class PluginAccess(info: Json) {
 internal val Json.listingId: String
     get() = obj("installation").obj("identity").obj("registry").id
 
-internal fun Json.listingText(key: String): String {
-    val translations = obj(if (key == "readme") "overviewTranslations" else "translations")
-    fun localized(language: String) =
-        if (key == "readme") translations.str(language) else translations.obj(language).str(key)
-    if (uiLocale.language == "en") return localized("en").ifBlank { str(key) }
-    return localized("zh-CN").ifBlank { localized("zh").ifBlank { str(key) } }
+// Never cache, render or execute clientBundle. A catalog response may include executable JS.
+internal fun pluginCatalogSummary(reply: Json): Json {
+    val rows = JSONArray()
+    reply.rows("plugins").forEach { item ->
+        if (!pluginIdPattern.matches(item.id)) return@forEach
+        val hash = item.str("clientBundleHash").takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
+        val requirements = item.obj("requirements")
+        rows.put(json("id" to item.id, "hash" to hash, "paseo" to requirements.str("paseo", "—"),
+            "app" to requirements.str("app", "—")))
+    }
+    return json("plugins" to rows)
 }
 
-internal fun Json.pluginVersion(): String =
-    str("version", str("commit", str("currentRevision"))).let {
-        if (it.matches(Regex("[0-9a-f]{40,64}"))) it.take(7) else it
-    }
-
-internal fun filterPlugins(plugins: List<Json>, query: String, category: String = ""): List<Json> {
-    val needle = query.trim()
-    return plugins.filter { p ->
-        (category.isEmpty() || category in p.values("categories")) &&
-            (needle.isEmpty() || listOf(
-                p.id, p.str("name"), p.str("description"), p.listingText("name"),
-                p.listingText("description"), p.obj("author").str("name"), p.obj("author").str("github"),
-            ).any { it.contains(needle, ignoreCase = true) })
-    }
+internal fun Json.singlePlugin(id: String): Json {
+    val item = rows("plugins").singleOrNull()
+    check(item != null && item.id == id && pluginIdPattern.matches(id)) { ui("主机返回了其他插件") }
+    return item
 }
 
 internal data class PluginChange(val label: String, val detail: String, val type: String, val fields: Json) {
@@ -78,7 +82,7 @@ internal data class PluginChange(val label: String, val detail: String, val type
 internal val pluginTrust get() = ui("插件能在主机上运行代码并访问主机数据。请仅使用可信来源。")
 
 internal fun installChange(source: String, description: String = source) = PluginChange(
-    ui("安装"), "$pluginTrust\n${pluginDisplay(description)}", "plugin.source.install.request", json("source" to source)
+    ui("安装"), "$pluginTrust\n${redactPluginSecrets(description)}", "plugin.source.install.request", json("source" to source)
 )
 
 // Preserve the full host proposal for the server-side installation/revision comparison.

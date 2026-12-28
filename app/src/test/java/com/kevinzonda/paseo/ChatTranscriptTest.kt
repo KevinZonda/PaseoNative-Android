@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.chat.*
 import org.junit.Assert.assertEquals
 import org.junit.Test

@@ -11,7 +11,6 @@ import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.design.*
-import com.kevinzonda.paseo.feature.workspace.HostDirectory
 import com.kevinzonda.paseo.feature.workspace.HostDirectoryPicker
 import com.kevinzonda.paseo.feature.workspace.listHostFolders
 import com.kevinzonda.paseo.feature.workspace.suggestHostFolders
@@ -131,12 +130,12 @@ internal fun PluginSourcePanel(client: Daemon, id: String, access: PluginAccess,
                             result.obj("proposal").obj("target").str("kind") == kind
                         }
                         if (change != null) {
-                            Hint(pluginDisplay(change.detail))
+                            Hint(redactPluginSecrets(change.detail))
                             Cta(ui("更新")) { ask(change) }
                         } else Hint(when (result.str("outcome")) {
                             "current" -> ui("已是最新")
                             "installed-newer" -> ui("已安装更高版本")
-                            else -> pluginDisplay(result.str("error", ui("无法验证更新方案，请刷新")))
+                            else -> redactPluginSecrets(result.str("error", ui("无法验证更新方案，请刷新")))
                         })
                     }
                 }

@@ -1,11 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.cwd
-import com.kevinzonda.paseo.feature.workspace.WorkspaceArchiveRisk
-import com.kevinzonda.paseo.feature.workspace.legacyArchiveRisk
-import com.kevinzonda.paseo.feature.workspace.workspaceArchiveRisk
-import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import org.json.JSONArray
 
@@ -99,15 +94,6 @@ internal fun Json.confirmsEmptyWorkspace(): Boolean {
     val page = obj("pageInfo")
     return problem() == null && optJSONArray("entries")?.length() == 0 &&
         page.opt("hasMore") == false && page.isNull("nextCursor") && page.optInt("totalCount", 0) == 0
-}
-
-internal suspend fun Daemon.inspectWorkspaceArchive(workspace: Json, supported: Boolean): WorkspaceArchiveRisk {
-    if (supported) return workspaceArchiveRisk(inspectWorkspaceArchives(listOf(workspace.id)), workspace.id)
-    val checkout = if (workspace.str("workspaceKind") == "worktree") {
-        check(workspace.cwd.isNotBlank()) { ui("工作树路径不可用") }
-        checkoutStatus(workspace.cwd)
-    } else Json()
-    return legacyArchiveRisk(checkout)
 }
 
 internal suspend fun Daemon.archiveWorkspace(workspaceId: String, force: Boolean) =

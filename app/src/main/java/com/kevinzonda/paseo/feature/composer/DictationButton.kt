@@ -22,6 +22,8 @@ import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.Dialog
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Daemon
+import com.kevinzonda.paseo.core.protocol.DICTATION_RATE
+import com.kevinzonda.paseo.core.protocol.allowsDictation
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.tools.VoicePanel

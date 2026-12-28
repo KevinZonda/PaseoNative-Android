@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.PaseoMotion
 import com.kevinzonda.paseo.id

@@ -8,6 +8,7 @@ import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.HostDirectory
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.host.HostWrite
 import com.kevinzonda.paseo.navigation.foregroundSpaces

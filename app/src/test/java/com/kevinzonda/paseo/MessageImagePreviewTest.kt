@@ -3,8 +3,10 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.protocol.FILE_PREVIEW_LIMIT
+import com.kevinzonda.paseo.core.protocol.HostFileMissing
+import com.kevinzonda.paseo.core.protocol.RichTransfers
 import com.kevinzonda.paseo.core.storage.DeviceCipher
-import com.kevinzonda.paseo.feature.files.FILE_PREVIEW_LIMIT
 import com.kevinzonda.paseo.feature.files.PreviewTooLarge
 import com.kevinzonda.paseo.feature.media.*
 import java.io.IOException
@@ -76,7 +78,7 @@ class MessageImagePreviewTest {
             transfers.response(request.str("requestId"), reply)
         }
         val data = retryMissingImage(target, { elapsed += it }) {
-            transfers.read(cwd, target.path, FILE_PREVIEW_LIMIT)
+            transfers.readPreview(cwd, target.path, FILE_PREVIEW_LIMIT)
         }
         assertArrayEquals(byteArrayOf(97), data!!.bytes)
         assertTrue(attempts in 2..8)

@@ -1,7 +1,6 @@
-package com.kevinzonda.paseo.feature.tools
+package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.core.protocol.opening
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import java.io.IOException

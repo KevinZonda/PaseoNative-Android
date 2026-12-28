@@ -1,7 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.git.*
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -67,6 +66,9 @@ internal class PrCheckDetails(val details: Json?)
 internal suspend fun Daemon.pullRequestCheck(request: Pair<String, Json>): PrCheckDetails =
     PrCheckDetails(rpc(request.first, request.second).optJSONObject("details"))
 
+internal fun reviewCompare(mode: String, baseRef: String?): Json =
+    json("mode" to mode, "baseRef" to baseRef?.takeIf { mode == "base" && it.isNotBlank() })
+
 internal suspend fun Daemon.subscribeWorkspaceDiff(cwd: String) =
     rpc("subscribe_checkout_diff_request", json("cwd" to cwd, "compare" to reviewCompare("uncommitted", null)))
 
@@ -84,6 +86,18 @@ internal suspend fun Daemon.readReviewDiff(cwd: String, mode: String, info: Json
     }
 }
 
+internal data class DiscardVersion(val revision: String?)
+
+internal fun discardVersion(path: String, version: Json): DiscardVersion {
+    if (version.str("path") == path) {
+        when (version.str("status")) {
+            "missing" -> return DiscardVersion(null)
+            "ready" -> version.str("revision").takeIf { it.isNotBlank() }?.let { return DiscardVersion(it) }
+        }
+    }
+    error(ui("无法核对文件版本，请在主机上检查后再放弃改动"))
+}
+
 internal suspend fun Daemon.discardVersions(cwd: String, paths: List<String>): Map<String, DiscardVersion> =
     paths.associateWith { path ->
         // A one-shot subscription supplies metadata without reading an entire large file.
@@ -97,13 +111,13 @@ internal suspend fun Daemon.discardVersions(cwd: String, paths: List<String>): M
         }
     }
 
-// Keep validation adjacent to the destructive write, after the caller has verified
-// the active workspace and re-read both the diff and any opaque file revisions.
-internal suspend fun Daemon.discardReviewedFile(
-    info: Json, key: ReviewKey, file: Json, snapshot: Json,
-    expected: Map<String, DiscardVersion>, actual: Map<String, DiscardVersion>,
-) {
-    val fields = verifiedDiscard(info, key, file, snapshot, expected, actual)
+internal suspend fun Daemon.discardReviewedFile(fields: Json) {
     val result = rpc("checkout.discard_changes.request", fields, 180000)
     check(result.optBoolean("success")) { ui("主机未能放弃改动") }
+}
+
+internal suspend fun Daemon.executeGitWrite(cwd: String, write: GitWrite): Json {
+    val result = rpc(write.type, write.args.put("cwd", cwd), 180000)
+    check(result.optBoolean("success", write.createsPr)) { ui("Git 操作失败") }
+    return result
 }

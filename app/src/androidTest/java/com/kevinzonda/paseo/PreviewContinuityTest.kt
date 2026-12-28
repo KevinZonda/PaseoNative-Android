@@ -11,7 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.kevinzonda.paseo.feature.host.DeviceInvite
+import com.kevinzonda.paseo.core.protocol.DeviceInvite
 import com.kevinzonda.paseo.feature.host.ShareDeviceInvite
 import com.kevinzonda.paseo.feature.media.RichMediaPdf
 import com.kevinzonda.paseo.feature.media.RichMediaPlayer

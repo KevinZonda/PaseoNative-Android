@@ -1,8 +1,6 @@
 package com.kevinzonda.paseo.core.protocol
 
 import com.kevinzonda.paseo.core.network.*
-import com.kevinzonda.paseo.feature.tools.TunnelRequest
-import com.kevinzonda.paseo.feature.tools.runningTunnelService
 import com.kevinzonda.paseo.ui
 
 internal val TunnelRequest.opening get() = type.endsWith(".open.request")

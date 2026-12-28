@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.Settings
-import com.kevinzonda.paseo.feature.chat.History
 import com.kevinzonda.paseo.feature.chat.Search
 import com.kevinzonda.paseo.feature.tools.Archive
 

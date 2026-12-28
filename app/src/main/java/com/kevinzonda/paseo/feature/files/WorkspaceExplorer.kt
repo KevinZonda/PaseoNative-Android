@@ -3,6 +3,7 @@ package com.kevinzonda.paseo.feature.files
 import androidx.compose.runtime.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.*
+import com.kevinzonda.paseo.feature.git.GitDrafts
 import com.kevinzonda.paseo.feature.git.ReviewDraft
 import com.kevinzonda.paseo.feature.git.ReviewKey
 import com.kevinzonda.paseo.ui
@@ -121,54 +122,6 @@ internal class ExplorerHistory {
 
     var feed: ExplorerChanges? = null
 }
-
-internal fun workspacePath(raw: String, cwd: String): String? {
-    val root = cwd.replace('\\', '/').trimEnd('/') + "/"
-    val normalized = raw.replace('\\', '/').trimEnd('/')
-    val windows = root.getOrNull(1) == ':' || root.startsWith("//")
-    val path =
-        if (normalized.startsWith(root, ignoreCase = windows)) normalized.drop(root.length)
-        else normalized.removePrefix("./")
-    if (
-        path.isEmpty() ||
-            path.startsWith('/') ||
-            path.getOrNull(1) == ':' ||
-            path.any { it == '\u0000' } ||
-            path.split('/').any { it.isEmpty() || it == "." || it == ".." }
-    )
-        return null
-    return path
-}
-
-internal data class ExplorerEntry(
-    val path: String,
-    val directory: Boolean,
-    val size: Long,
-    val modified: String,
-) {
-    val name = path.substringAfterLast('/')
-    val parent = path.substringBeforeLast('/', ".")
-    val hidden = path.split('/').any { it.startsWith('.') }
-
-    fun asJson() =
-        json("path" to path, "name" to name, "kind" to if (directory) "directory" else "file")
-}
-
-internal fun normalizeEntries(rows: List<Json>, cwd: String, parent: String? = null) =
-    rows
-        .mapNotNull { row ->
-            val path = workspacePath(row.str("path"), cwd) ?: return@mapNotNull null
-            if (parent != null && path.substringBeforeLast('/', ".") != parent)
-                return@mapNotNull null
-            if (row.str("kind") !in listOf("file", "directory")) return@mapNotNull null
-            ExplorerEntry(
-                path,
-                row.str("kind") == "directory",
-                row.optLong("size"),
-                row.str("modifiedAt"),
-            )
-        }
-        .distinctBy { it.path }
 
 internal fun sortedEntries(
     entries: List<ExplorerEntry>,
