@@ -8,21 +8,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kevinzonda.paseo.core.network.Endpoint
 import com.kevinzonda.paseo.core.network.Host
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.Text
 import com.kevinzonda.paseo.feature.chat.ChildDirectory
+import com.kevinzonda.paseo.feature.composer.PendingFile
+import com.kevinzonda.paseo.navigation.DraftActions
 import com.kevinzonda.paseo.navigation.LocalSessionFilter
 import com.kevinzonda.paseo.navigation.NavigationFilter
 import com.kevinzonda.paseo.navigation.NavigationHeading
@@ -31,6 +38,7 @@ import com.kevinzonda.paseo.navigation.NavigationWorkspace
 import com.kevinzonda.paseo.navigation.workspaceRows
 import com.kevinzonda.paseo.navigation.workspaceSummary
 import com.kevinzonda.paseo.feature.workspace.TabKind
+import com.kevinzonda.paseo.feature.workspace.TabBook
 import com.kevinzonda.paseo.feature.workspace.WorkspaceGroup
 import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
 import org.junit.After
@@ -59,6 +67,9 @@ class NavigationGuardTest {
                 tabs.newDraft()
                 val first = tabs.draft!!.id
                 tabs.newDraft()
+                assertEquals(first, tabs.draft!!.id)
+                tabs.editDraft(first, tabs.draft!!.fields().put("prompt", "keep"))
+                tabs.newDraft()
                 tabs.switch(tabs.draft!!)
                 assertTrue(tabs.canReturnToTab)
                 tabs.back()
@@ -69,6 +80,114 @@ class NavigationGuardTest {
                 tabs.back()
                 assertEquals(first, tabs.draft!!.id)
             } finally {
+                model.tabs.detach()
+                model.storage.save("work-tabs/$host", "")
+            }
+        }
+    }
+
+    @Test fun draftActionsStayInTheirWorkspaceAndProtectFilesAndForks() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        compose.runOnIdle {
+            val model = PaseoModel(app)
+            val host = uuid()
+            val tabs = model.tabs
+            tabs.attach(host)
+            try {
+                model.workspaceId = "other"
+                tabs.newDraft()
+                val attached = tabs.draft!!
+                model.filesFor("draft/${attached.id}").add(PendingFile.Photo("a.jpg", "image/jpeg", "data"))
+                tabs.newDraft()
+                val empty = tabs.draft!!
+                assertNotEquals(attached, empty)
+                model.forkContext = json("source" to "agent")
+                tabs.newDraft()
+                val fork = tabs.draft!!
+                assertNotEquals(empty, fork)
+                tabs.newDraft()
+                assertEquals(empty, tabs.draft)
+                model.home()
+                model.workspaceId = "active"
+                tabs.newDraft()
+                val active = tabs.draft!!
+                model.uploading = true
+                tabs.clearEmptyDrafts("other")
+                assertEquals(3, tabs.size("other"))
+                model.uploading = false
+                tabs.renameDraft("other", fork.key, "Keep")
+                assertEquals(empty, tabs.selected("other"))
+                tabs.closeDraft("other", attached)
+                tabs.clearEmptyDrafts("other")
+                assertEquals(listOf(attached.key, fork.key), tabs.groupFor("other").tabs.map { it.key })
+                assertEquals("Keep", tabs.selected("other")!!.fields().str("title"))
+                assertEquals(active, tabs.draft)
+                assertEquals(Page.NewChat, model.page)
+                tabs.detach()
+                tabs.attach(host)
+                assertEquals("Keep", tabs.selected("other")!!.title)
+                assertEquals(active, tabs.draft)
+            } finally {
+                tabs.detach()
+                model.storage.save("work-tabs/$host", "")
+            }
+        }
+    }
+
+    @Test fun sidebarLongPressAndOverflowManageDraftsWithoutSwitching() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val host = uuid()
+        val section = NavigationWorkspace(json("id" to "w", "title" to "Workspace"), emptyList())
+        val saved = WorkspaceTab(TabKind.Draft, "saved", draft = json("prompt" to "My text").toString())
+        val book = TabBook().enter("w", saved).enter("w", WorkspaceTab(TabKind.Draft, "a"))
+            .enter("w", WorkspaceTab(TabKind.Draft, "b"))
+        val model = compose.runOnIdle {
+            PaseoModel(app).apply {
+                storage.save("work-tabs/$host", book.encode())
+                tabs.attach(host)
+                tabs.resume("w")
+            }
+        }
+        val target = mutableStateOf("")
+        try {
+            compose.setContent {
+                if (mounted.value) {
+                    val summary = workspaceSummary(section, model.tabs.group)
+                    if (summary != null) LazyColumn(Modifier.width(300.dp)) {
+                        workspaceRows(
+                            section, summary, grouped = false, expanded = true, selected = true, online = false,
+                            closing = null, toggle = {}, switch = { model.tabs.switch(it) },
+                            draftActions = { target.value = it.key }, open = {}, more = {}, create = {},
+                        )
+                    }
+                    if (target.value.isNotEmpty()) DraftActions(model, "w", target.value, { target.value = "" }, {})
+                }
+            }
+            compose.onNodeWithText("My text").performTouchInput { longClick() }
+            compose.runOnIdle { assertEquals("b", model.tabs.draft!!.id) }
+            compose.onNodeWithText(ui("清理空白草稿")).performClick()
+            compose.runOnIdle {
+                assertEquals(listOf(saved), model.tabs.group.tabs)
+                assertEquals(saved, model.tabs.draft)
+            }
+            compose.onNodeWithContentDescription(ui("草稿操作")).performClick()
+            compose.onNodeWithText(ui("重命名")).performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("Notes")
+            compose.onNodeWithText(ui("确定")).performClick()
+            compose.onNodeWithText("Notes").performTouchInput { longClick() }
+            compose.onNodeWithText(ui("关闭草稿")).performClick()
+            compose.onNodeWithText(ui("取消")).performClick()
+            compose.runOnIdle { assertEquals("My text", model.tabs.draft!!.fields().str("prompt")) }
+            compose.onNodeWithContentDescription(ui("草稿操作")).performClick()
+            compose.onNodeWithText(ui("关闭草稿")).performClick()
+            compose.onNodeWithText(ui("丢弃并关闭")).performClick()
+            compose.runOnIdle {
+                assertEquals(0, model.tabs.size("w"))
+                assertEquals(Page.Home, model.page)
+            }
+        } finally {
+            compose.runOnIdle {
+                mounted.value = false
                 model.tabs.detach()
                 model.storage.save("work-tabs/$host", "")
             }
@@ -91,7 +210,7 @@ class NavigationGuardTest {
                 }
                 workspaceRows(
                     section, summary, grouped = true, expanded = true, selected = true, online = false,
-                    closing = null, toggle = {}, switch = {}, open = {}, more = {}, create = {},
+                    closing = null, toggle = {}, switch = {}, draftActions = {}, open = {}, more = {}, create = {},
                 )
             }
         }

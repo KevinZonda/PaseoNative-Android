@@ -10,6 +10,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WorkspaceTabTest {
+    @Test fun onlyUntouchedDraftDefaultsAreSafeToReuseOrClear() {
+        val blank = WorkspaceTab(TabKind.Draft, "empty")
+        assertTrue(blank.hasOnlyDraftDefaults())
+        val inherited = json("provider" to "codex", "preferredModel" to "fast", "message" to "id",
+            "title" to "", "prompt" to "  ", "fork" to null)
+        assertTrue(blank.copy(draft = inherited.toString()).hasOnlyDraftDefaults())
+        assertFalse(blank.copy(title = "Keep").hasOnlyDraftDefaults())
+        assertFalse(blank.copy(kind = TabKind.Agent).hasOnlyDraftDefaults())
+        assertFalse(blank.copy(kind = TabKind.Terminal).hasOnlyDraftDefaults())
+        for (key in listOf("prompt", "title", "draftAttachmentNames", "fork", "model", "mode",
+                "thinking", "custom", "profileHost", "creationRecovery", "futureField")) {
+            val data = blank.fields().put(key, if (key == "mode") "" else "keep")
+            assertFalse(key, blank.copy(draft = data.toString()).hasOnlyDraftDefaults())
+        }
+    }
+
     private val agent = WorkspaceTab(TabKind.Agent, "same")
     private val terminal = WorkspaceTab(TabKind.Terminal, "same", "PowerShell")
     private val draft =

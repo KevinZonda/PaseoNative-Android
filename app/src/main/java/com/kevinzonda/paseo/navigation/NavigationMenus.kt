@@ -67,10 +67,55 @@ internal fun SessionFilterButton(
 }
 
 @Composable
+internal fun DraftActions(
+    m: PaseoModel,
+    workspace: String,
+    draftKey: String,
+    dismiss: () -> Unit,
+    workspaceActions: () -> Unit,
+) {
+    val group = m.tabs.groupFor(workspace)
+    val tab = group.tabs.find { it.kind == TabKind.Draft && it.key == draftKey }
+    if (tab == null) {
+        LaunchedEffect(workspace, draftKey) { dismiss() }
+        return
+    }
+    var action by remember(workspace, draftKey) { mutableStateOf("") }
+    when (action) {
+        "rename" -> Prompt(ui("重命名"), tab.title, ui("会话标题（可选）"), dismiss) {
+            m.tabs.renameDraft(workspace, draftKey, it)
+        }
+        "discard" -> Confirm(
+            ui("丢弃草稿？"),
+            ui("将移除 {0} 个未发送的会话草稿。已有会话和终端会保留。", 1),
+            dismiss, ui("丢弃并关闭"), dangerous = true,
+        ) { m.tabs.closeDraft(workspace, tab, confirmed = true) }
+        else -> Sheet(ui("草稿操作"), dismiss) {
+            Line(I.Edit, ui("重命名")) { action = "rename" }
+            Line(I.Close, ui("关闭草稿")) {
+                if (m.tabs.isEmptyDraft(tab)) {
+                    dismiss()
+                    m.tabs.closeDraft(workspace, tab)
+                } else action = "discard"
+            }
+            val count = group.tabs.count(m.tabs::isEmptyDraft)
+            if (count > 0) {
+                Line(I.DeleteOutline, ui("清理空白草稿"), ui("此工作区有 {0} 个空白草稿", count), color = palette.error) {
+                    dismiss()
+                    m.tabs.clearEmptyDrafts(workspace)
+                }
+            }
+            Line(I.FolderOpen, ui("工作区操作"), click = workspaceActions)
+        }
+    }
+}
+
+@Composable
 internal fun NavigationMenus(
     m: PaseoModel,
     menu: String,
     target: Json?,
+    draftKey: String,
     filter: NavigationFilter,
     changeFilter: (NavigationFilter) -> Unit,
     setMenu: (String) -> Unit,
@@ -83,6 +128,11 @@ internal fun NavigationMenus(
     val dismiss = { setMenu("") }
     val online = m.daemon != null
     when (menu) {
+        "draft" -> if (target != null) {
+            DraftActions(m, target.id, draftKey, dismiss) {
+                setMenu(if (online) "workspace" else "connection")
+            }
+        }
         "filter" ->
             Sheet(ui("筛选会话"), dismiss) {
                 m.filterCounts().forEach { (option, count) ->

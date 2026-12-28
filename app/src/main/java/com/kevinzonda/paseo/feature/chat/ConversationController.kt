@@ -36,6 +36,9 @@ internal class ConversationController(private val model: PaseoModel) {
     internal fun filesFor(key: String) =
         filesByChat.getOrPut(model.active?.uid.orEmpty() to key) { mutableStateListOf() }
 
+    internal fun hasFiles(key: String) =
+        filesByChat[model.active?.uid.orEmpty() to key]?.isNotEmpty() == true
+
     internal fun discardFiles(key: String) {
         filesByChat.remove(model.active?.uid.orEmpty() to key)
     }

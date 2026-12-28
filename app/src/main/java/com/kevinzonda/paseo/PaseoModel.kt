@@ -113,6 +113,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal fun queueDraft(key: Conversation) = conversation.queueDraft(key)
     internal fun hasPendingFiles(agent: String) = conversation.hasPendingFiles(agent)
     internal fun filesFor(key: String) = conversation.filesFor(key)
+
+    internal fun hasFiles(key: String) = conversation.hasFiles(key)
     internal fun discardFiles(key: String) = conversation.discardFiles(key)
     internal fun archiveWarning(ids: Set<String>) = conversation.archiveWarning(ids)
     internal fun withdrawingFrom(ids: Set<String>) = conversation.withdrawingFrom(ids)

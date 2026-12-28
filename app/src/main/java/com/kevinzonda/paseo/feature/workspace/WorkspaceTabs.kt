@@ -243,7 +243,17 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         m.enterWorkspacePage(if (live.kind == TabKind.Terminal) Page.Terminal else Page.NewChat)
     }
 
+    fun isEmptyDraft(tab: WorkspaceTab) =
+        tab.hasOnlyDraftDefaults() && !m.hasFiles("draft/${tab.id}")
+
     fun newDraft() {
+        if (m.forkContext == null) {
+            val empty = draft?.takeIf(::isEmptyDraft) ?: group.tabs.lastOrNull(::isEmptyDraft)
+            if (empty != null) {
+                switch(empty)
+                return
+            }
+        }
         rememberReturn()
         val recent = m.agent ?: m.foregroundAgents
             .filter { it.str("workspaceId") == m.workspaceId && it.str("archivedAt").isBlank() }
@@ -267,6 +277,16 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
             book.enter(m.workspaceId, old.copy(title = data.str("title"), draft = data.toString())),
             true,
         )
+    }
+
+    fun renameDraft(workspace: String, key: String, title: String) {
+        if (!m.canSwitch()) return
+        val current = book[workspace]
+        val tabs = current.tabs.map { tab ->
+            if (tab.kind != TabKind.Draft || tab.key != key) tab
+            else tab.copy(title = title, draft = tab.fields().put("title", title).toString())
+        }
+        update(book.put(workspace, current.copy(tabs = tabs)))
     }
 
     fun moveDraft(id: String, workspace: String, placement: Json? = null) {
@@ -365,18 +385,33 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         }
     }
 
-    fun close(keys: Set<String>) {
+    fun closeDraft(workspace: String, tab: WorkspaceTab, confirmed: Boolean = false) {
+        if (!m.canSwitch() || tab.kind != TabKind.Draft || tab !in book[workspace].tabs) return
+        if (!confirmed && !isEmptyDraft(tab)) return
+        close(workspace, setOf(tab.key))
+    }
+
+    fun clearEmptyDrafts(workspace: String) {
+        if (!m.canSwitch()) return
+        val keys = book[workspace].tabs.filter(::isEmptyDraft).mapTo(mutableSetOf()) { it.key }
+        if (keys.isNotEmpty()) close(workspace, keys)
+    }
+
+    fun close(keys: Set<String>) = close(m.workspaceId, keys)
+
+    private fun close(workspace: String, keys: Set<String>) {
         if (submitting || m.uploading || m.sending) {
             m.error = ui("请等待发送完成")
             return
         }
-        val current = group
+        val current = book[workspace]
         current.tabs
             .filter { it.key in keys && it.kind == TabKind.Draft }
             .forEach { m.discardFiles("draft/${it.id}") }
         val next = current.close(keys)
-        update(book.put(m.workspaceId, next))
-        if (current.selected !in keys) return
+        update(book.put(workspace, next))
+        if (workspace != m.workspaceId || current.selected !in keys) return
+        if (current.current?.kind == TabKind.Draft && m.page != Page.NewChat) return
         val chosen = next.current
         if (chosen != null) {
             if (chosen.kind == TabKind.Agent && m.agents.none { it.id == chosen.id }) m.home()

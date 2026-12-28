@@ -80,6 +80,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
     var menu by remember(host.uid) { mutableStateOf("") }
     var target by remember(host.uid) { mutableStateOf<Json?>(null) }
+    var draftKey by remember(host.uid) { mutableStateOf("") }
     val current =
         m.agentId.ifBlank {
             m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
@@ -386,6 +387,11 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                             }
                                         },
                                         open = ::open,
+                                        draftActions = { tab ->
+                                            target = w
+                                            draftKey = tab.key
+                                            menu = "draft"
+                                        },
                                         more = { agent ->
                                             target = agent ?: w
                                             menu = when {
@@ -508,6 +514,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         m,
         menu,
         target,
+        draftKey,
         filter,
         changeFilter = { filter = it },
         setMenu = {

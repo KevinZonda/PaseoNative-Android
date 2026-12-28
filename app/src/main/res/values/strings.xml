@@ -401,6 +401,7 @@
     <string name="ui_clear">"Clear"</string>
     <string name="ui_clear_diagnostics">"Clear diagnostics?"</string>
     <string name="ui_clear_diagnostics_2">"Clear diagnostics"</string>
+    <string name="ui_clear_empty_drafts">"Clear blank drafts"</string>
     <string name="ui_clear_file_search">"Clear file search"</string>
     <string name="ui_clear_key">"Clear key"</string>
     <string name="ui_clear_offline_chats">"Clear offline chats"</string>
@@ -425,6 +426,7 @@
     <string name="ui_close_and_keep_restoring">"Close and keep restoring"</string>
     <string name="ui_close_attachment_picker">"Close attachment picker"</string>
     <string name="ui_close_attachments">"Close attachments"</string>
+    <string name="ui_close_draft">"Close draft"</string>
     <string name="ui_close_file_panel">"Close file panel"</string>
     <string name="ui_close_image">"Close image"</string>
     <string name="ui_close_other_tabs">"Close other tabs"</string>
@@ -735,6 +737,8 @@
     <string name="ui_downloading_2">"Downloading {0}"</string>
     <string name="ui_downloading_update">"Downloading update"</string>
     <string name="ui_draft">"Draft"</string>
+    <string name="ui_draft_actions">"Draft actions"</string>
+    <string name="ui_draft_count_in_workspace">"Blank drafts in this workspace: {0}"</string>
     <string name="ui_draft_changed_select_again">"Draft changed. Select again."</string>
     <string name="ui_draft_changed_the_transcript_was_not_inserted">"Draft changed. The transcript was not inserted."</string>
     <string name="ui_draft_not_saved_check_device_storage">"Draft not saved. Check device storage."</string>

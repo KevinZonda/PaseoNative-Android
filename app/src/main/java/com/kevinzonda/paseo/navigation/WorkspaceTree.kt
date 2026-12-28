@@ -92,6 +92,7 @@ internal fun LazyListScope.workspaceRows(
     closing: AnimationState<Float, AnimationVector1D>?,
     toggle: () -> Unit,
     switch: (WorkspaceTab) -> Unit,
+    draftActions: (WorkspaceTab) -> Unit,
     open: (Json) -> Unit,
     more: (Json?) -> Unit,
     create: () -> Unit,
@@ -109,6 +110,7 @@ internal fun LazyListScope.workspaceRows(
         val split = LocalWorkspaceLayout.current.split
         val namedWorkspace = multi && (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title))
         val workspaceTitle = namedWorkspace || (multi && showing)
+        val draft = current?.takeIf { !workspaceTitle && it.kind == TabKind.Draft }
         val label = when {
             namedWorkspace -> if (split && grouped) workspaceIdentity(workspace) else workspace.title
             showing && multi -> ui("工作区标签")
@@ -122,8 +124,8 @@ internal fun LazyListScope.workspaceRows(
             Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(12.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
-                    onLongClickLabel = ui("工作区操作"),
-                    onLongClick = { more(null) },
+                    onLongClickLabel = if (draft != null) ui("草稿操作") else ui("工作区操作"),
+                    onLongClick = { if (draft != null) draftActions(draft) else more(null) },
                     onClick = {
                         if (current != null) switch(current) else if (agent != null) open(agent)
                     },
@@ -188,7 +190,9 @@ internal fun LazyListScope.workspaceRows(
                     Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
                 }
             }
-            if (!multi && agent != null) {
+            if (draft != null) {
+                Action(I.MoreVert, ui("草稿操作"), Modifier.size(NavigationActionWidth), muted) { draftActions(draft) }
+            } else if (!multi && agent != null) {
                 Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted) { more(agent) }
             } else if (grouped) {
                 Action(I.MoreVert, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted) { more(null) }
@@ -222,7 +226,11 @@ internal fun LazyListScope.workspaceRows(
                 drawPath(path, color, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
             }.padding(start = TabIndent).clip(CouiShape(10.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
-                .clickable { switch(tab) }.semantics { this.selected = active }
+                .combinedClickable(
+                    onLongClickLabel = if (tab.kind == TabKind.Draft) ui("草稿操作") else null,
+                    onLongClick = if (tab.kind == TabKind.Draft) ({ draftActions(tab) }) else null,
+                    onClick = { switch(tab) },
+                ).semantics { this.selected = active }
                 .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -232,7 +240,10 @@ internal fun LazyListScope.workspaceRows(
             Text(tabTitle(tab, agent, group), Modifier.weight(1f).padding(end = 9.dp),
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (active) accent else ink, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
-            if (agent != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth, 44.dp), muted) { more(agent) }
+            if (tab.kind == TabKind.Draft)
+                Action(I.MoreVert, ui("草稿操作"), Modifier.size(NavigationActionWidth, 44.dp), muted) { draftActions(tab) }
+            else if (agent != null)
+                Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth, 44.dp), muted) { more(agent) }
         }
     }
     if (summary.history.isNotEmpty()) {

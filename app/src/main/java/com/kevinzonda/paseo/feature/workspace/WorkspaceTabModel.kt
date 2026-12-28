@@ -26,6 +26,20 @@ internal data class WorkspaceTab(
 
     fun fields() = if (draft.isEmpty()) Json() else Json(draft)
 
+    // Only defaults inherited by newDraft and empty text fields can be discarded automatically.
+    // Preserve unknown fields so a newer draft format is safe on older clients.
+    fun hasOnlyDraftDefaults(): Boolean {
+        if (kind != TabKind.Draft || title.isNotBlank()) return false
+        val data = fields()
+        return data.keys().asSequence().all { key ->
+            when (key) {
+                "message", "provider", "preferredModel" -> true
+                "prompt", "title" -> data.str(key).isBlank()
+                else -> false
+            }
+        }
+    }
+
     companion object {
         fun decode(obj: Json): WorkspaceTab? {
             val kind = TabKind.entries.find { it.name == obj.str("kind") } ?: return null
