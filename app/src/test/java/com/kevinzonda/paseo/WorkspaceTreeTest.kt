@@ -11,6 +11,16 @@ class WorkspaceTreeTest {
     private val last = json("id" to "b", "updatedAt" to "2026-01-02")
     private val space = NavigationWorkspace(json("id" to "w"), listOf(first, last))
 
+    @Test fun onlyUntitledEmptyDraftsGetNumbersInVisualOrder() {
+        val a = WorkspaceTab(TabKind.Draft, "a", draft = json("provider" to "codex").toString())
+        val b = WorkspaceTab(TabKind.Draft, "b", draft = json("prompt" to "  ").toString())
+        val tabs = listOf(a, WorkspaceTab(TabKind.Agent, "a"), a.copy(id = "c", title = "新建会话"),
+            WorkspaceTab(TabKind.Terminal, "a"), b)
+        assertEquals(listOf(a.key, b.key), blankDraftKeys(tabs))
+        val edited = a.copy(draft = json("prompt" to "Review tests").toString())
+        assertEquals(listOf(b.key), blankDraftKeys(WorkspaceGroup(tabs).select(edited).tabs))
+    }
+
     @Test fun onlyOpenTabsCountAndTypesDoNotCollide() {
         val chat = WorkspaceTab(TabKind.Agent, "a")
         val terminal = WorkspaceTab(TabKind.Terminal, "a")

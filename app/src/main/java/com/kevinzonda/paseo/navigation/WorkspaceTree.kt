@@ -17,10 +17,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.PopupPositionProvider
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
@@ -257,6 +259,55 @@ private fun TabMark(tab: WorkspaceTab, agent: Json?, online: Boolean) {
     }
 }
 
+internal fun blankDraftKeys(tabs: List<WorkspaceTab>) = tabs.mapNotNull { tab ->
+    if (tab.kind == TabKind.Draft && tab.title.isBlank() && tab.fields().str("prompt").isBlank())
+        tab.key else null
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun BlankDraftTab(active: Boolean, number: Int?, context: String, onClick: () -> Unit) {
+    val label = ui("新建会话") + (number?.let { " $it" } ?: "")
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    val position = remember(gap) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
+            ) = IntOffset(
+                (anchorBounds.center.x - popupContentSize.width / 2)
+                    .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                anchorBounds.bottom + gap,
+            )
+        }
+    }
+    BasicTooltipBox(
+        positionProvider = position,
+        state = rememberBasicTooltipState(),
+        focusable = false,
+        tooltip = {
+            Text(label, Modifier.background(ink, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                color = palette.surface, fontSize = 13.sp)
+        },
+    ) {
+        val tint = if (active) accent else muted
+        Row(
+            Modifier.clip(CircleShape).background(if (active) accent.copy(.115f) else Color.Transparent)
+                .clickable(role = Role.Tab, onClick = onClick)
+                .semantics {
+                    selected = active
+                    contentDescription = if (context.isBlank()) label else "$label · $context"
+                }
+                .heightIn(min = 42.dp).widthIn(min = 44.dp).padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        ) {
+            Icon(I.EditNote, null, Modifier.size(19.dp), tint)
+            if (number != null) Text(number.toString(), Modifier.clearAndSetSemantics {},
+                fontSize = 12.sp, fontWeight = FontWeight.Medium, color = tint)
+        }
+    }
+}
+
 @Composable
 internal fun WorkspaceTabStrip(
     m: PaseoModel,
@@ -270,7 +321,8 @@ internal fun WorkspaceTabStrip(
     val selected = group.tabs.indexOfFirst { it.key == group.selected }.coerceAtLeast(0)
     val state = rememberLazyListState(selected)
     val agents = remember(m.agents) { m.agents.associateBy { it.id } }
-    LaunchedEffect(group.selected, selected, showContext, state.layoutInfo.viewportSize.width) {
+    val blanks = remember(group.tabs) { blankDraftKeys(group.tabs) }
+    LaunchedEffect(group.selected, selected, showContext, blanks, state.layoutInfo.viewportSize.width) {
         val layout = state.layoutInfo
         val item = layout.visibleItemsInfo.find { it.index == selected }
         if (item == null || item.offset < layout.viewportStartOffset ||
@@ -283,6 +335,14 @@ internal fun WorkspaceTabStrip(
         items(group.tabs, key = { it.key }) { tab ->
             val active = tab.key == group.selected && (m.page != Page.Terminal || m.tabs.terminalId.isNotEmpty())
             val withContext = active && showContext
+            val blank = blanks.indexOf(tab.key)
+            if (blank >= 0) {
+                BlankDraftTab(
+                    active, if (blanks.size > 1) blank + 1 else null,
+                    if (withContext) listOf(workspaceLabel, host).filter { it.isNotBlank() }.distinct().joinToString(" · ") else "",
+                ) { guard { m.tabs.switch(tab) } }
+                return@items
+            }
             val agent = if (tab.kind == TabKind.Agent) agents[tab.id] else null
             Row(
                 Modifier.clip(CircleShape).background(if (active) accent.copy(.115f) else Color.Transparent)

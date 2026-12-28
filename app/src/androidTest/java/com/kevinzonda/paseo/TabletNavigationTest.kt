@@ -20,6 +20,7 @@ import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.feature.host.HostSession
 import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.navigation.BlankDraftTab
 import com.kevinzonda.paseo.navigation.LocalSessionFilter
 import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import com.kevinzonda.paseo.navigation.NavigationDock
@@ -39,6 +40,34 @@ class TabletNavigationTest {
     @After fun disposeControls() {
         compose.runOnIdle { visible = false }
         compose.waitForIdle()
+    }
+
+    @Test fun blankDraftShowsItsLabelOnlyOnLongPressAndKeepsTapSeparate() {
+        var taps = 0
+        val label = ui("新建会话")
+        compose.setContent {
+            if (visible) BlankDraftTab(active = false, number = null, context = "") { taps++ }
+        }
+        val tab = compose.onNodeWithContentDescription(label)
+        compose.onNodeWithText(label).assertDoesNotExist()
+        tab.assertHasClickAction().assertWidthIsEqualTo(44.dp).performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, taps) }
+        tab.performTouchInput { longClick() }
+        compose.onNodeWithText(label).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, taps) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun numberedBlankDraftShowsItsLabelOnMouseHover() {
+        val label = ui("新建会话") + " 2"
+        compose.setContent {
+            if (visible) BlankDraftTab(active = true, number = 2, context = "Repo") {}
+        }
+        val tab = compose.onNodeWithContentDescription("$label · Repo")
+        tab.assertIsSelected().performMouseInput { enter(center) }
+        compose.onNodeWithText(label).assertIsDisplayed()
+        tab.performMouseInput { exit() }
+        compose.onNodeWithText(label).assertDoesNotExist()
     }
 
     @Test fun sidebarSearchRestoresTheListAndCanContinueInCommands() {
