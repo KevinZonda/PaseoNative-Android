@@ -56,6 +56,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     var filter by LocalSessionFilter.current
     val split = LocalWorkspaceLayout.current.split
     val compact = split && WindowInsets.isImeVisible
+    val dockVisible = !compact && (!searching || split)
+    val dockSize = if (split) 48.dp else 52.dp
     val motion = LocalMotion.current && !split
     val tabletWarning = split && remember(m.reports) {
         navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
@@ -158,9 +160,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .couiBackdrop(backdrop)
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
-                .padding(bottom = if (split && !compact) 74.dp else 0.dp)
         ) {
-            if (split && !compact) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
+            if (split && !compact) NavigationHeader(m, host) { menu = "hosts" }
             AnimatedContent(
                 targetState = searching || split,
                 transitionSpec = {
@@ -199,7 +200,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
                 state = list,
-                contentPadding = PaddingValues(bottom = if (split || searching) 12.dp else PhoneDockSize + 32.dp),
+                contentPadding = PaddingValues(bottom = if (dockVisible) dockSize + 32.dp else 12.dp),
             ) {
                 if (m.cacheError)
                     item("cacheWarning") {
@@ -417,7 +418,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
         AnimatedVisibility(
-            visible = !compact && (!searching || split),
+            visible = dockVisible,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = if (motion) fadeIn(tween(170)) + slideInVertically(tween(190)) { it / 3 }
                 else EnterTransition.None,
@@ -425,7 +426,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 else ExitTransition.None,
         ) {
             Box(contentAlignment = Alignment.BottomCenter) {
-                if (!split) Box(Modifier.fillMaxWidth().height(88.dp).background(
+                Box(Modifier.fillMaxWidth().height(dockSize + 36.dp).background(
                     Brush.verticalGradient(
                         0f to palette.background.copy(0f),
                         .38f to palette.background.copy(.72f),
@@ -433,8 +434,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     )
                 ))
                 NavigationDock(
-                    m,
-                    backdrop,
+                    backdrop = backdrop,
+                    glass = m.glass,
+                    size = dockSize,
                     search = { guard { showPage(Page.CommandCenter) } },
                     settings = { guard { showPage(Page.Settings) } },
                     more = { menu = "more" },

@@ -11,7 +11,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.navigation.NavigationDock
 import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import com.kevinzonda.paseo.navigation.NavigationFilter
 import com.kevinzonda.paseo.navigation.SessionFilters
@@ -28,6 +30,35 @@ class TabletNavigationTest {
     @After fun disposeControls() {
         compose.runOnIdle { visible = false }
         compose.waitForIdle()
+    }
+
+    @Test fun narrowTabletDockKeepsFourDistinctActions() {
+        val taps = mutableListOf<String>()
+        compose.setContent {
+            if (visible) CompositionLocalProvider(
+                LocalMotion provides false,
+                LocalWorkspaceLayout provides WorkspaceLayout(navigation = 268),
+            ) {
+                Box(Modifier.width(268.dp)) {
+                    NavigationDock(
+                        backdrop = rememberCouiBackdrop(), glass = 0, size = 48.dp,
+                        search = { taps.add("search") }, settings = { taps.add("settings") },
+                        more = { taps.add("more") }, create = { taps.add("create") },
+                    )
+                }
+            }
+        }
+        val bounds = listOf("搜索与命令", "设置", "更多操作", "新建会话").map { label ->
+            val action = compose.onNodeWithContentDescription(ui(label))
+            action.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            action.performClick()
+            action.fetchSemanticsNode().boundsInRoot
+        }
+        bounds.zipWithNext().forEach { (a, b) ->
+            assertTrue(a.right <= b.left || b.right <= a.left)
+            assertEquals(a.center.y, b.center.y, 1f)
+        }
+        compose.runOnIdle { assertEquals(listOf("search", "settings", "more", "create"), taps) }
     }
 
     @Test fun largeCountsStayOnOneLineWithMenuAndCompactCreatePinned() {

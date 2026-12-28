@@ -207,7 +207,7 @@ internal fun NavigationUsage(m: PaseoModel, compact: Boolean, close: () -> Unit)
 }
 
 @Composable
-internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more: () -> Unit) {
+internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 9.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -237,9 +237,6 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
                 }
             }
         }
-        Action(I.MoreHoriz, ui("更多操作"),
-            Modifier.size(48.dp),
-            click = more)
     }
 }
 
@@ -302,47 +299,41 @@ internal fun SessionFilters(
     }
 }
 
-internal val PhoneDockSize = 52.dp
-
 @Composable
 internal fun NavigationDock(
-    m: PaseoModel, backdrop: CouiBackdrop,
-    search: () -> Unit, settings: () -> Unit, more: () -> Unit,
+    backdrop: CouiBackdrop,
+    glass: Int,
+    size: Dp,
+    search: () -> Unit,
+    settings: () -> Unit,
+    more: () -> Unit,
     create: () -> Unit,
 ) {
     val label = ui("新建会话")
-    val action = create
-    val icon = I.Add
-    val split = LocalWorkspaceLayout.current.split
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (split) 12.dp else 8.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (split) {
-            Row(
-                Modifier.fillMaxWidth().height(50.dp).background(accent, CircleShape).tactile(action),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
+        NavigationIsland(backdrop, glass, height = size) {
+            IslandAction(I.Search, ui("搜索与命令"), click = search)
+            IslandAction(I.Settings, ui("设置"), click = settings)
+            IslandAction(I.MoreHoriz, ui("更多操作"), click = more)
+        }
+        if (useFloatingControls()) {
+            Fab(
+                modifier = Modifier.size(size),
+                backdrop = backdrop,
+                // The glow extends past the drawer backdrop into the navigation bar inset.
+                foregroundComposition = true,
+                onClick = create,
+                contentColor = palette.onPrimary,
             ) {
-                Icon(icon, null, Modifier.size(21.dp), palette.onPrimary)
-                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = palette.onPrimary)
+                Icon(I.Add, label, Modifier.size(26.dp), tint = palette.onPrimary)
             }
         } else {
-            NavigationIsland(backdrop, m.glass, height = PhoneDockSize) {
-                IslandAction(I.Search, ui("搜索与命令"), click = search)
-                IslandAction(I.Settings, ui("设置"), click = settings)
-                IslandAction(I.MoreHoriz, ui("更多操作"), click = more)
-            }
-            if (useFloatingControls())
-                Fab(modifier = Modifier.size(PhoneDockSize), backdrop = backdrop,
-                    // The glow extends past the drawer backdrop into the navigation bar inset.
-                    foregroundComposition = true,
-                    onClick = action, contentColor = palette.onPrimary) {
-                    Icon(icon, label, Modifier.size(26.dp), tint = palette.onPrimary)
-                }
-            else Action(icon, label, Modifier.size(PhoneDockSize).background(accent, CircleShape),
-                tint = palette.onPrimary, click = action)
+            Action(I.Add, label, Modifier.size(size).background(accent, CircleShape),
+                tint = palette.onPrimary, click = create)
         }
     }
 }
