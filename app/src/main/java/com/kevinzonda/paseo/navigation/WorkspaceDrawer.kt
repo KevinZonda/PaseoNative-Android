@@ -28,8 +28,6 @@ import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.files.*
 import com.kevinzonda.paseo.feature.git.ReviewFiles
-import com.kevinzonda.paseo.feature.git.WorkspaceChangeSummary
-import com.kevinzonda.paseo.feature.git.changeSummary
 import com.kevinzonda.paseo.feature.media.*
 import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlinx.coroutines.*
@@ -48,7 +46,6 @@ internal fun FilePanelWidthAction() {
 @Composable
 internal fun WorkspaceDrawer(
     m: PaseoModel,
-    summary: MutableState<WorkspaceChangeSummary?>,
     close: () -> Unit,
 ) {
     val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
@@ -59,7 +56,6 @@ internal fun WorkspaceDrawer(
     ) {
         LaunchedEffect(owner) {
             m.explorer.clearSnapshots(owner.host)
-            summary.value = null
         }
         Empty(I.CloudOff, ui("请先连接并授权当前主机"))
         return
@@ -82,9 +78,6 @@ internal fun WorkspaceDrawer(
                     val compact = cramped && position.tab == ExplorerTab.Files && cwd.isNotBlank()
                     var revision by remember { mutableIntStateOf(0) }
                     val changes = snapshot.changes
-                    LaunchedEffect(changes, changes.files, changes.error, summary) {
-                        summary.value = if (changes.error == null) changeSummary(changes.files) else null
-                    }
                     val lifecycle = LocalLifecycleOwner.current.lifecycle
                     LaunchedEffect(client, revision, lifecycle) {
                         if (client == null || cwd.isBlank()) return@LaunchedEffect

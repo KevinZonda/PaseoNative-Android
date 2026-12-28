@@ -12,12 +12,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.rows
+import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.Composer
@@ -25,7 +24,6 @@ import com.kevinzonda.paseo.feature.composer.QueueDock
 import com.kevinzonda.paseo.feature.composer.rememberLiveQueue
 import com.kevinzonda.paseo.feature.files.ExplorerTab
 import com.kevinzonda.paseo.feature.files.WorkspaceKey
-import com.kevinzonda.paseo.feature.git.WorkspaceChangeSummary
 import com.kevinzonda.paseo.feature.git.WorkspaceChangesChip
 import com.kevinzonda.paseo.feature.git.workspaceLineSummary
 import com.kevinzonda.paseo.feature.subagent.SubagentDock
@@ -42,22 +40,6 @@ fun Chat(m: PaseoModel) {
         m.mountChat()
         onDispose { m.unmountChat() }
     }
-    val change by remember(m) {
-        derivedStateOf {
-            m.entries.lastOrNull { entry ->
-                entry.type == "tool_call" && when (toolKind(entry)) {
-                    ToolKind.Write, ToolKind.Edit -> true
-                    else -> false
-                }
-            }
-        }
-    }
-    // Keep only totals after closing the drawer. A new edit, workspace snapshot or
-    // host invalidates them without fetching another copy of the diff.
-    val summary = remember(m.active?.uid, m.space, m.workspaceId, a.id, change, a.busy) {
-        mutableStateOf(workspaceLineSummary(m.space))
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { summary.value = null }
     val owner = m.active?.uid to a.id
     val drawer = rememberSidePanel(m.tabletWorkspace, owner)
     val split = LocalWorkspaceLayout.current.split
@@ -80,14 +62,14 @@ fun Chat(m: PaseoModel) {
                 if (!split) scope.launch { drawer.close() }
             }
             CompositionLocalProvider(LocalInsertReview provides insert) {
-                WorkspaceDrawer(m, summary) { scope.launch { drawer.close() } }
+                WorkspaceDrawer(m) { scope.launch { drawer.close() } }
             }
         },
     ) {
         key(m.active?.uid, a.id) {
             if (split) BackPane(enabled = m.page == Page.Chat, close = m::back) {
-                Conversation(m, a, drawer, change?.id, summary)
-            } else Conversation(m, a, drawer, change?.id, summary)
+                Conversation(m, a, drawer)
+            } else Conversation(m, a, drawer)
         }
     }
 }
@@ -97,8 +79,6 @@ private fun Conversation(
     m: PaseoModel,
     a: Json,
     drawer: SidePanelState,
-    changesRow: String?,
-    summary: State<WorkspaceChangeSummary?>,
 ) {
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
@@ -255,13 +235,6 @@ private fun Conversation(
                                     toggleTurn = toggleTurn,
                                 )
                             }
-                            // Keep the chip with the summary throughout a turn disclosure. Moving
-                            // it to a nested tool would resize the very row we are pinning.
-                            if (!singleRow && !m.rich.refused && changesRow != null && !it.nested &&
-                                (it.containsId(changesRow) || it.turnSummary?.tools?.any { tool -> tool.id == changesRow } == true)
-                            ) {
-                                Box(Modifier.chatColumn()) { WorkspaceChangesChip(summary.value, ::reviewChanges) }
-                            }
                         }
                     }
                     if (tailAnchor) item { Spacer(Modifier.height(spacing)) }
@@ -334,6 +307,13 @@ private fun Conversation(
                 QueueDock(m, queue, backdrop) { menu.value = "queue" }
                 TaskDockRow {
                     SubagentDock(m, a, backdrop)
+                    if (!m.rich.refused && m.info.workspaceAllows("workspace.read")) {
+                        key(m.workspaceId) {
+                            TaskDockSlot(workspaceLineSummary(m.space)) { summary ->
+                                WorkspaceChangesChip(summary, backdrop, ::reviewChanges)
+                            }
+                        }
+                    }
                     AgentTaskTracks(m, a, backdrop, menu)
                 }
             }

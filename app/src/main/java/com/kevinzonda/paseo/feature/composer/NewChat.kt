@@ -21,7 +21,6 @@ import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.*
-import com.kevinzonda.paseo.feature.git.WorkspaceChangeSummary
 import com.kevinzonda.paseo.feature.host.ConnectionSheet
 import com.kevinzonda.paseo.feature.host.DraftProfilePicker
 import com.kevinzonda.paseo.feature.provider.*
@@ -134,7 +133,6 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         filesEnabled = canBrowse,
         filesContent = {
             if (canBrowse) {
-                val summary = remember { mutableStateOf<WorkspaceChangeSummary?>(null) }
                 val insert: (String) -> Unit = { text ->
                     controller.change(controller.editor.insertReview(text))
                     scope.launch {
@@ -143,7 +141,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     }
                 }
                 CompositionLocalProvider(LocalInsertReview provides insert) {
-                    WorkspaceDrawer(m, summary) { scope.launch { drawer.close() } }
+                    WorkspaceDrawer(m) { scope.launch { drawer.close() } }
                 }
             }
         },

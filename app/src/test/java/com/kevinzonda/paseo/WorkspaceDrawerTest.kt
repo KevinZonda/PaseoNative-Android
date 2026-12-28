@@ -3,7 +3,6 @@ package com.kevinzonda.paseo
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.findWorkspaceFiles
 import com.kevinzonda.paseo.feature.files.*
-import com.kevinzonda.paseo.feature.git.changeSummary
 import com.kevinzonda.paseo.ui.PanelSide
 import com.kevinzonda.paseo.ui.panelDestination
 import kotlinx.coroutines.*
@@ -127,6 +126,21 @@ class WorkspaceDrawerTest {
     }
 
     @Test
+    fun uncommittedFeedDeduplicatesPathsAndKeepsRenamesAndBinaries() {
+        val feed = ExplorerChanges()
+        val files = JSONArray()
+            .put(json("path" to "a.kt"))
+            .put(json("path" to "b.kt", "oldPath" to "before.kt"))
+            .put(json("path" to "image.png", "status" to "binary"))
+            .put(json("path" to "a.kt"))
+        feed.start(json("subscriptionId" to "a", "files" to files))
+        val rows = checkNotNull(feed.files)
+        assertEquals(listOf("a.kt", "b.kt", "image.png"), rows.map { it.str("path") })
+        assertEquals("before.kt", rows[1].str("oldPath"))
+        assertEquals("binary", rows[2].str("status"))
+    }
+
+    @Test
     fun earlyUpdatesAndSubscriptionsDoNotLeak() {
         val feed = ExplorerChanges()
         fun snapshot(id: String, file: String) =
@@ -184,10 +198,8 @@ class WorkspaceDrawerTest {
                         while (feed.files == null && feed.error == null) delay(50)
                     }
                     assertNull(feed.error)
-                    assertTrue(feed.files!!.any { it.str("path") == "README.md" })
-                    val summary = checkNotNull(changeSummary(feed.files))
-                    assertEquals(feed.files!!.size, summary.files)
-                    assertTrue(summary.additions >= 2L)
+                    val readme = checkNotNull(feed.files).single { it.str("path") == "README.md" }
+                    assertTrue(readme.getLong("additions") >= 2L)
                 } finally {
                     watch.cancelAndJoin()
                 }
