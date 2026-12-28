@@ -109,11 +109,19 @@ internal fun RichMarkdown(
         val estimatedLines = (1 + text.length / 45).coerceAtMost(12)
         // Compose trims leading on single lines. The distance between baselines would
         // reserve extra space and move every preceding row when the parser catches up.
-        val style = TextStyle(fontSize = size.sp, lineHeight = (size * 1.54f).sp)
+        val style = TextStyle(
+            fontSize = size.sp, lineHeight = (size * 1.54f).sp,
+            fontWeight = FontWeight.Normal, textAlign = TextAlign.Start,
+        )
         val line = with(LocalDensity.current) {
-            if (estimatedLines == 1) rememberTextMeasurer(cacheSize = 1)
-                .measure(text, style, maxLines = 1).size.height.toDp()
-            else style.lineHeight.toDp()
+            if (estimatedLines == 1) {
+                // Match the explicit size span in MarkdownLine. On scaled displays,
+                // Android rounds sp differently on a span than on an unstyled string.
+                val sample = remember(text, size) {
+                    buildAnnotatedString { withStyle(SpanStyle(fontSize = size.sp)) { append(text) } }
+                }
+                rememberTextMeasurer(cacheSize = 1).measure(sample, style, maxLines = 1).size.height.toDp()
+            } else style.lineHeight.toDp()
         }
         val height = maxOf(line * estimatedLines, with(LocalDensity.current) { restorePx.toDp() } + line)
         val tint = muted.copy(alpha = .10f)
