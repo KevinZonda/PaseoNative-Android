@@ -14,6 +14,7 @@ internal class AppearanceSettings(private val prefs: android.content.SharedPrefe
         prefs.getString("sendBehavior", null)?.takeIf { it in sendModes } ?: "queue"
     )
     var showVoiceInput by mutableStateOf(prefs.getBoolean("showVoiceInput", true))
+    var sidebarProviderIcons by mutableStateOf(prefs.getBoolean("sidebarProviderIcons", true))
     var motion by mutableStateOf(prefs.getBoolean("motion", true))
     private val chatDisplayState = mutableStateOf(prefs.readChatDisplay())
     val chatDisplay by chatDisplayState

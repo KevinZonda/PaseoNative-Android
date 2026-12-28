@@ -115,6 +115,7 @@ internal fun LazyListScope.workspaceRows(
     more: (Json?) -> Unit,
     create: () -> Unit,
     narrow: Boolean = false,
+    showProvider: Boolean = true,
 ) {
     val workspace = section.workspace
     val prefix = "workspace/" + workspace.id
@@ -157,6 +158,7 @@ internal fun LazyListScope.workspaceRows(
             Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
                 when {
                     expanded || summary.empty -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
+                    !workspaceTitle && status != null -> SidebarSessionIcon(indicator, status, online, showProvider)
                     status != null -> StatusDot(status, size = 16.dp, animate = online)
                     current != null -> TabMark(current, agent, online)
                 }
@@ -223,7 +225,7 @@ internal fun LazyListScope.workspaceRows(
     }
     summary.recent?.let { recent ->
         item("$prefix/recent/${recent.id}") {
-            NavigationSession(recent, selected, online, { open(recent) }, { more(recent) }, closing, TabIndent)
+            NavigationSession(recent, selected, online, showProvider, { open(recent) }, { more(recent) }, closing, TabIndent)
         }
     }
     val children = group.tabs
@@ -258,7 +260,8 @@ internal fun LazyListScope.workspaceRows(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
-                TabMark(tab, agent, online)
+                if (agent != null) SidebarSessionIcon(agent, navigationStatus(agent), online, showProvider)
+                else TabMark(tab, agent, online)
             }
             Text(tabTitle(tab, agent, group), Modifier.weight(1f).padding(end = 9.dp),
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -274,20 +277,35 @@ internal fun LazyListScope.workspaceRows(
             Hint(ui("其他会话"), Modifier.navigationRow(this, closing).padding(start = 36.dp, top = 8.dp))
         }
         items(summary.history, key = { "$prefix/history/" + it.id }) { a ->
-            NavigationSession(a, false, online, { open(a) }, { more(a) }, closing, startPadding = TabIndent)
+            NavigationSession(a, false, online, showProvider, { open(a) }, { more(a) }, closing, startPadding = TabIndent)
         }
+    }
+}
+
+@Composable
+internal fun SidebarSessionIcon(agent: Json, status: String, online: Boolean, showProvider: Boolean) {
+    val provider = agent.str("provider")
+    if (showProvider && provider.isNotBlank()) {
+        ProviderMark(provider, status.takeUnless { it == "idle" }, online)
+    } else {
+        StatusDot(status, size = 16.dp, animate = online)
+    }
+}
+
+@Composable
+private fun ProviderMark(provider: String, status: String?, online: Boolean) {
+    Box(Modifier.size(19.dp)) {
+        ProviderIcon(provider, size = 18.dp)
+        if (status != null) StatusDot(status,
+            Modifier.align(Alignment.BottomEnd).offset(2.dp, 1.dp).background(palette.surface, CircleShape),
+            9.dp, animate = online)
     }
 }
 
 @Composable
 private fun TabMark(tab: WorkspaceTab, agent: Json?, online: Boolean) {
     when (tab.kind) {
-        TabKind.Agent -> Box(Modifier.size(19.dp)) {
-            ProviderIcon(agent?.str("provider").orEmpty(), size = 18.dp)
-            if (agent != null) StatusDot(navigationStatus(agent),
-                Modifier.align(Alignment.BottomEnd).offset(2.dp, 1.dp).background(palette.surface, CircleShape),
-                9.dp, animate = online)
-        }
+        TabKind.Agent -> ProviderMark(agent?.str("provider").orEmpty(), agent?.let(::navigationStatus), online)
         TabKind.Draft -> Icon(I.EditNote, ui("新会话草稿"), Modifier.size(18.dp), muted)
         TabKind.Terminal -> Icon(I.Terminal, ui("终端"), Modifier.size(18.dp), muted)
     }

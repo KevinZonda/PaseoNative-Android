@@ -345,6 +345,9 @@
     <string name="ui_chat_changed_select_again">"Chat changed. Select again."</string>
     <string name="ui_chat_details">"Chat details"</string>
     <string name="ui_chat_display">"Chat display"</string>
+    <string name="ui_sidebar_session_icons">"Sidebar session icons"</string>
+    <string name="ui_provider_icon">"Provider icon"</string>
+    <string name="ui_progress_icon">"Progress icon"</string>
     <string name="ui_chat_id">"Chat ID"</string>
     <string name="ui_chat_moved_or_request_already_handled">"Chat moved or request already handled"</string>
     <string name="ui_chat_name">"Chat name"</string>

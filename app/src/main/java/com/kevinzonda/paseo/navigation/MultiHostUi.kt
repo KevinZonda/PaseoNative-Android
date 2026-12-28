@@ -107,6 +107,7 @@ internal fun LazyListScope.otherHosts(
             if (showing) items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
                 NavigationSession(
                     agent, false, owner.daemon != null,
+                    showProvider = m.sidebarProviderIcons,
                     startPadding = 23.dp,
                     open = {
                         guard {

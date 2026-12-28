@@ -374,6 +374,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 val summary = workspaceSummary(section, m.tabs.groupFor(w.id))
                                 workspaceRows(
                                     section, summary, grouped = project.workspaces.size > 1,
+                                    showProvider = m.sidebarProviderIcons,
                                     narrow = narrow,
                                     expanded = w.id in expandedSpaces,
                                     selected = w.id == m.workspaceId && drawer,
@@ -453,6 +454,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     a,
                                     a.id == current,
                                     online,
+                                    showProvider = m.sidebarProviderIcons,
                                     closing = closing,
                                     open = { open(a) },
                                     more = {
@@ -561,6 +563,7 @@ internal fun LazyItemScope.NavigationSession(
     a: Json,
     selected: Boolean,
     online: Boolean,
+    showProvider: Boolean,
     open: () -> Unit,
     more: (() -> Unit)? = null,
     closing: AnimationState<Float, AnimationVector1D>? = null,
@@ -583,7 +586,7 @@ internal fun LazyItemScope.NavigationSession(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
-            StatusDot(status, size = 14.dp, animate = online)
+            SidebarSessionIcon(a, status, online, showProvider)
         }
         Text(
             a.title,

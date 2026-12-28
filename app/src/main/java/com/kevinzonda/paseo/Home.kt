@@ -437,6 +437,7 @@ fun Settings(m: PaseoModel) {
                     m.prefs.edit().putBoolean("motion", it).apply()
                 }
                 TabletLayoutPreference()
+                SidebarIconSetting(m)
                 ChatDisplayRow(m)
                 StreamFadeRow(m)
                 SwitchLine(
@@ -546,6 +547,18 @@ internal fun VoiceInputSetting(m: PaseoModel) {
     SwitchLine(I.GraphicEq, label, m.showVoiceInput, subtitle = ui("在输入框中显示听写和语音对话入口。")) {
         m.showVoiceInput = it
         m.prefs.edit().putBoolean("showVoiceInput", it).apply()
+    }
+}
+
+@Composable
+internal fun SidebarIconSetting(m: PaseoModel) {
+    SelectRow(
+        ui("侧边栏会话图标"),
+        listOf(ui("供应商图标"), ui("进度图标")),
+        if (m.sidebarProviderIcons) 0 else 1,
+    ) { index ->
+        m.sidebarProviderIcons = index == 0
+        m.prefs.edit().putBoolean("sidebarProviderIcons", m.sidebarProviderIcons).apply()
     }
 }
 
