@@ -18,6 +18,8 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     var older by mutableStateOf(false)
     var loading by mutableStateOf(false)
     var paging by mutableStateOf(false)
+    var pagingFailed by mutableStateOf(false)
+        private set
     private var selection: Job? = null
     private var timeline = Timeline()
     internal var timelineEpoch by mutableStateOf("")
@@ -56,6 +58,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         older = false
         loading = false
         paging = false
+        pagingFailed = false
         timeline = Timeline()
         timelineEpoch = ""
     }
@@ -203,6 +206,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         timeline = target
         loading = true
         paging = false
+        pagingFailed = false
         val token = model.selected?.cacheGeneration
         val c = model.daemon
         // Paint the correct conversation before queuing any disk or network work. Keep
@@ -271,17 +275,30 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         }
     }
 
-    fun more() {
+    fun more(inlineErrors: Boolean = false) {
         val cursor = timeline.cursor ?: return
-        if (paging || loading || model.daemon == null) return
+        val client = model.daemon ?: return
+        if (paging || loading) return
+        val agent = model.agentId
+        pagingFailed = false
         paging = true
         val target = timeline
         model.act {
             try {
-                val result = model.client().timelinePage(model.agentId, TimelinePage.Before, cursor)
-                if (target === timeline) {
-                    if (target.prepend(result)) publish(true) else watch(model.agentId, true)
+                val result = client.timelinePage(agent, TimelinePage.Before, cursor)
+                if (target !== timeline || model.daemon !== client || model.agentId != agent) return@act
+                if (target.prepend(result)) {
+                    publish(true)
+                } else {
+                    // Refresh an invalid cursor once, but never loop on a stale host response.
+                    watch(agent, true)
+                    pagingFailed = true
                 }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (target !== timeline || model.daemon !== client || model.agentId != agent) return@act
+                pagingFailed = true
+                if (!inlineErrors) throw e
             } finally {
                 if (target === timeline) paging = false
             }

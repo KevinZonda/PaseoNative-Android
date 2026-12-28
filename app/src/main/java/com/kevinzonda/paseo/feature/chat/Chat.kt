@@ -265,16 +265,16 @@ private fun Conversation(
                         }
                     }
                     if (tailAnchor) item { Spacer(Modifier.height(spacing)) }
-                    if (m.older)
+                    if (connected && m.older && !m.loading && (m.paging || m.pagingFailed))
                         item("more") {
-                            LinkButton(
-                                onClick = { m.more() },
-                                enabled = connected && !m.paging,
-                                modifier = Modifier.fillMaxWidth().padding(bottom = spacing),
+                            Box(
+                                Modifier.fillMaxWidth().padding(bottom = spacing).heightIn(min = 44.dp),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    if (connected && m.paging) ui("正在加载…") else ui("加载更早的消息")
-                                )
+                                if (m.paging) Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else LinkButton(onClick = { m.more(inlineErrors = true) }) {
+                                    Text(ui("点按重试"))
+                                }
                             }
                         }
                 }

@@ -193,6 +193,11 @@ class Timeline {
                 page.optBoolean("staleCursor")
         )
             return false
+        // A repeated cursor would otherwise trigger the same automatic request indefinitely.
+        if (page.optBoolean("hasOlder")) {
+            val next = page.optJSONObject("startCursor")?.optLong("seq", Long.MAX_VALUE) ?: Long.MAX_VALUE
+            require(next < (cursor?.optLong("seq") ?: Long.MAX_VALUE)) { "History cursor did not advance" }
+        }
         install(page, true)
         return true
     }

@@ -84,6 +84,24 @@ class TimelineSyncTest {
         assertNull(t.cursor)
     }
 
+    @Test fun repeatedOrMissingBeforeCursorDoesNotChangeThePageBeingRead() {
+        val timeline = Timeline()
+        timeline.replace(page(8, 9, row(8), row(9)))
+        val original = timeline.snapshot()
+        for (invalid in listOf(
+            page(8, 9, row(7)),
+            page(9, 9, row(7)),
+            page(7, 7, row(7)).apply { remove("startCursor") },
+        )) {
+            assertThrows(IllegalArgumentException::class.java) { timeline.prepend(invalid) }
+            assertEquals(original, timeline.snapshot())
+            assertEquals(8L, timeline.cursor!!.getLong("seq"))
+        }
+        assertTrue(timeline.prepend(page(1, 7, row(1), row(7))))
+        assertEquals(listOf(1L, 7L, 8L, 9L), timeline.snapshot().map { it.seq })
+        assertNull(timeline.cursor)
+    }
+
     private fun response() = json("agentId" to "a", "epoch" to "e")
 
     @Test

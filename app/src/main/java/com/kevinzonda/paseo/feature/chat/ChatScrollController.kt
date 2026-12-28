@@ -53,6 +53,30 @@ internal class ChatFollowState(initial: Boolean) {
     }
 }
 
+// In the reversed list, higher indices are older. Wait for the new page to be
+// measured before checking the edge again, especially after a fast response.
+@Composable
+internal fun PrefetchOlderMessages(
+    list: LazyListState,
+    itemCount: Int,
+    before: Long,
+    load: () -> Unit,
+) {
+    val request by rememberUpdatedState(load)
+    LaunchedEffect(list, itemCount, before) {
+        snapshotFlow {
+            val layout = list.layoutInfo
+            if (layout.totalItemsCount != itemCount || layout.viewportSize.height == 0) return@snapshotFlow false
+            // A page of filtered tool calls may not produce any visible rows.
+            val oldest = layout.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow itemCount == 0
+            itemCount - 1 - oldest <= 3 &&
+                // Don't page at the newest message unless the viewport still needs filling.
+                (list.canScrollBackward || !list.canScrollForward)
+        }.first { it }
+        request()
+    }
+}
+
 // A controller belongs to the mounted conversation, including across socket reconnects.
 // Remember only follow mode across recreation. Paragraph offsets live in the model.
 internal class ChatScrollController(
@@ -119,6 +143,17 @@ internal class ChatScrollController(
     @Composable
     fun TrackPosition(rows: List<StreamRow>, turns: TurnExpansion, leadingItems: Int, running: Boolean) {
         val spot = pendingSpot
+        if (LocalPageActive.current && current && model.page == Page.Chat && model.daemon != null &&
+            model.older && !model.loading && !model.paging && !model.pagingFailed &&
+            (!restoring || rows.isEmpty()) && !jumping
+        ) {
+            model.timelineBefore?.let { cursor ->
+                PrefetchOlderMessages(list, rows.size + leadingItems, cursor) {
+                    if (current && model.page == Page.Chat && model.timelineBefore == cursor)
+                        model.more(inlineErrors = true)
+                }
+            }
+        }
         LaunchedEffect(spot, rows.size, leadingItems, turns.keys) {
             if (!current || spot == null || rows.isEmpty()) return@LaunchedEffect
             val index = rows.indexOfFirst { it.containsId(spot.row) }

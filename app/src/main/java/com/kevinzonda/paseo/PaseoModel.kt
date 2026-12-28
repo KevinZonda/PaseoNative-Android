@@ -192,6 +192,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     val older get() = stream.older
     val loading get() = stream.loading
     val paging get() = stream.paging
+    internal val pagingFailed get() = stream.pagingFailed
     internal val timelineEpoch get() = stream.timelineEpoch
     internal val timelineRevision get() = stream.timelineRevision
     internal val timelineBefore get() = stream.timelineBefore
@@ -203,7 +204,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal fun savePosition(id: String, spot: ReadingSpot?) = stream.savePosition(id, spot)
     internal fun releaseTimeline() = stream.release()
     fun watch(id: String, fresh: Boolean = false) = stream.watch(id, fresh)
-    fun more() = stream.more()
+    fun more(inlineErrors: Boolean = false) = stream.more(inlineErrors)
 
     internal fun saveDirectory(owner: HostSession? = selected) = cache.saveDirectory(owner)
     internal suspend fun restoreDirectory(owner: HostSession) = cache.restoreDirectory(owner)
