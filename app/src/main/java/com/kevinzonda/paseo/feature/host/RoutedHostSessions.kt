@@ -82,7 +82,7 @@ internal fun RoutedHostSessions(client: Daemon, info: Json, host: Json?) {
                     else -> entries.forEachIndexed { index, entry ->
                         val label = if (entry.type == "user_message") ui("用户消息 #{0}", index + 1)
                             else ui("助手消息 #{0}", index + 1)
-                        Section(label)
+                        PanelSection(label)
                         Text(entry.text, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                     }
                 }

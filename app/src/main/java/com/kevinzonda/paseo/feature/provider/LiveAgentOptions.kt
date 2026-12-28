@@ -1,9 +1,6 @@
 package com.kevinzonda.paseo.feature.provider
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.AppNotice
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
@@ -68,14 +65,14 @@ internal fun LiveAgentOptions(m: PaseoModel, config: ComposerModel, draft: Queue
             }
         }
         if (info.canApplyProfiles()) {
-            Section(ui("Agent 配置"))
+            PanelSection(ui("Agent 配置"))
             Request(m, client, load = { it.readHostSettings() }) { data ->
                 val profiles = data.rows("agentProfiles").filter { profile ->
                     if (profile.str("provider") == provider) profile.liveProfilePatch(config.modes).length() > 0
                     else info.workspaceAllows("workspace.write") && info.obj("features").optBoolean("providerSwitching") &&
                         m.providers.any { it.str("provider") == profile.str("provider") && it.canSwitchTo() }
                 }
-                if (profiles.isEmpty()) Hint(ui("没有适用于当前会话的配置"), Modifier.padding(16.dp))
+                if (profiles.isEmpty()) PanelHint(ui("没有适用于当前会话的配置"))
                 profiles.forEach { profile ->
                     val detail = listOf("provider", "model", "modeId", "thinkingOptionId")
                         .map { profile.str(it) }.filter { it.isNotBlank() }.joinToString("  ")

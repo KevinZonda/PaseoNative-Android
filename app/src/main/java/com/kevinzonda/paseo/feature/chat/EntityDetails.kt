@@ -45,7 +45,7 @@ internal fun EntityDetailsEntry(m: PaseoModel, entity: Json, agent: Boolean) {
                             .filter { it.isNotBlank() }.joinToString("\n")) }
                         if (!agent) WorkspaceBaseEntry(m, item, busy) { revision++ }
                         if (m.info.obj("features").optBoolean("entityMetadata")) {
-                            Section(ui("插件元数据"))
+                            PanelSection(ui("插件元数据"), inset = 0.dp)
                             SelectionContainer { Text(metadata.toString(2)) }
                             if (m.info.canEditMetadata(agent)) {
                                 Hint(ui("输入 JSON 对象。仅替换提供的顶层字段，设为 null 可删除该字段。"))

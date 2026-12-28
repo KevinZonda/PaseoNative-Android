@@ -125,7 +125,7 @@ private fun ServiceLoginDialog(login: ServiceLogin, close: () -> Unit) {
                         Hint(ui("关闭窗口后，主机仍会继续登录。"))
                     }
                     if ((!observing || login.lost) && source.loginAvailable() && login.pending.isEmpty()) {
-                        Section(ui("登录方式"))
+                        PanelSection(ui("登录方式"), inset = 0.dp)
                         source.rows("methods").forEach { method ->
                             Line(I.Lock, method.str("label"), color = accent) {
                                 scope.launch { login.start(method.id) }

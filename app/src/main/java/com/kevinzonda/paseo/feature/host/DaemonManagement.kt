@@ -218,7 +218,7 @@ private fun PasswordDialog(
         Panel {
             Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Section(action)
+                PanelSection(action, inset = 0.dp)
                 Hint(host.name + "  " + host.endpoint.host)
                 if (host.routes.any { !it.relay && it.url.startsWith("ws://") })
                     Hint(ui("此直连地址不加密，请仅在受信任的网络中使用。"))

@@ -114,8 +114,24 @@ fun Hint(text: String, modifier: Modifier = Modifier, textAlign: TextAlign = Tex
 
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier) {
+    GroupTitle(title, modifier.padding(start = 6.dp, top = 19.dp, bottom = 9.dp))
+}
+
+// Match the content inside a panel. A column that already supplies the inset passes zero.
+@Composable
+internal fun PanelSection(title: String, modifier: Modifier = Modifier, inset: Dp = 16.dp) {
+    GroupTitle(title, modifier.padding(start = inset, end = inset, top = 12.dp, bottom = 4.dp))
+}
+
+@Composable
+internal fun PanelHint(text: String) {
+    Hint(text, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+}
+
+@Composable
+internal fun GroupTitle(title: String, modifier: Modifier) {
     com.itos.coui.text.Text(
-        modifier = modifier.padding(start = 6.dp, top = 19.dp, bottom = 9.dp),
+        modifier = modifier,
         text = title,
         kind = CouiTextKind.GroupTitle,
         color = muted,
@@ -135,6 +151,8 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
         content = content,
     )
 }
+
+internal val LineInset = 17.dp
 
 @Composable
 fun Line(
@@ -199,7 +217,7 @@ private fun LineContent(
         Modifier.fillMaxWidth()
             .then(interaction)
             .heightIn(min = 54.dp)
-            .padding(horizontal = 17.dp, vertical = 12.dp),
+            .padding(horizontal = LineInset, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(21.dp), tint = if (color == ink) muted else color)

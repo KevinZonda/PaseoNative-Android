@@ -118,16 +118,16 @@ internal fun DaemonLifecycle(m: PaseoModel, host: Host) {
     var pending by remember(c, m.info) { mutableStateOf<WorkerAction?>(null) }
     var running by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    Section("Daemon " + m.info.str("version"))
-    if (message.isNotBlank()) Text(message, Modifier.padding(12.dp))
+    PanelSection("Daemon " + m.info.str("version"))
+    if (message.isNotBlank()) Text(message, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     if (running) {
-        BusyLine(Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+        BusyLine(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         return
     }
     if (c == null || !m.info.hostAllows("daemon.read")) return
-    if (m.info.optBoolean("desktopManaged")) Hint(ui("此主机由桌面应用管理，请在电脑端更新。"), Modifier.padding(12.dp))
+    if (m.info.optBoolean("desktopManaged")) PanelHint(ui("此主机由桌面应用管理，请在电脑端更新。"))
     if (!m.info.obj("features").optBoolean("daemonStatusRpc"))
-        Hint(ui("主机不支持验证进程状态，无法远程重启或更新。"), Modifier.padding(12.dp))
+        PanelHint(ui("主机不支持验证进程状态，无法远程重启或更新。"))
     for (action in WorkerAction.entries.filter { it.supported(m.info) }) {
         Line(if (action == WorkerAction.Stop) I.Stop else I.Refresh, action.title, color = palette.error) {
             pending = action

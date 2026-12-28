@@ -250,8 +250,7 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
             Modifier.fillMaxWidth().padding(start = 19.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Balance Section's 19/9 dp vertical padding beside the refresh action.
-            Section(ui("账号额度"), Modifier.weight(1f).padding(bottom = 10.dp))
+            GroupTitle(ui("账号额度"), Modifier.weight(1f))
             if (loading)
                 Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)

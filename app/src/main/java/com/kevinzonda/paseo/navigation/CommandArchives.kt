@@ -1,10 +1,7 @@
 package com.kevinzonda.paseo.navigation
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.rows
@@ -14,7 +11,8 @@ import com.kevinzonda.paseo.core.protocol.workspaceArchives
 import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.design.I
 import com.kevinzonda.paseo.design.Line
-import com.kevinzonda.paseo.design.Section
+import com.kevinzonda.paseo.design.LineInset
+import com.kevinzonda.paseo.design.PanelSection
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.title
 import com.kevinzonda.paseo.ui
@@ -112,7 +110,7 @@ internal fun LazyListScope.archiveSection(
     val name = source.client.host.name
     val label = if (sessions) ui("当前工作区的归档会话") else ui("归档工作区")
     val visible = if (compact) source.rows.take(3) else source.rows
-    if (visible.isNotEmpty()) item { Section("$label  $name", Modifier.padding(horizontal = 12.dp)) }
+    if (visible.isNotEmpty()) item { PanelSection("$label  $name", inset = LineInset) }
     items(visible) { row ->
         val detail =
             if (sessions) listOf(row.str("provider"), row.cwd)

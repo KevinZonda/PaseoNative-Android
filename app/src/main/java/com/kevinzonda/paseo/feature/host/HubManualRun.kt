@@ -97,13 +97,13 @@ private fun HubRunForm(origin: String, change: () -> Unit) {
             }
         }
     }
-    Section(ui("手动触发工作流"))
+    PanelSection(ui("手动触发工作流"))
     Field(trigger, ui("触发器名称")) { if (!busy) trigger = it }
-    Hint(ui("也可直接输入名称。仅支持配置了 manual.run 的触发器。"), Modifier.padding(12.dp))
+    PanelHint(ui("也可直接输入名称。仅支持配置了 manual.run 的触发器。"))
     Field(project, ui("项目标识（默认 default）")) { if (!busy) project = it }
     Spacer(Modifier.height(8.dp))
     Field(input, ui("参数和提示词（可选）"), multi = true) { if (!busy) input = it }
-    Hint(ui("参数按 name=value 格式写在提示词前，用空格分隔。"), Modifier.padding(12.dp))
+    PanelHint(ui("参数按 name=value 格式写在提示词前，用空格分隔。"))
     if (error.isNotBlank()) Text(error, Modifier.padding(12.dp), color = palette.error)
     val result = receipt
     when {

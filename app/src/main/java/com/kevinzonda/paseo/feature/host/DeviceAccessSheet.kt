@@ -191,7 +191,7 @@ private fun AccessContents(state: AccessSheetState) {
     }
     access.people.forEach { person ->
         val self = person.id == access.currentId
-        Section(if (self) ui("我的账号") else ui("共享账号"))
+        PanelSection(if (self) ui("我的账号") else ui("共享账号"), inset = LineInset)
         Line(I.Person, person.name, person.role + "  " + person.id.takeLast(6))
         if (self) {
             RenameAccessPerson(person, access, ask)
@@ -219,7 +219,7 @@ private fun AccessContents(state: AccessSheetState) {
     }
     if (!access.manager) return
     AccessSessions(state.sessions, access, state.m.spaces, ask)
-    Section(ui("待使用的邀请"))
+    PanelSection(ui("待使用的邀请"))
     val active = access.invitations.filter { it.expiresAt > now }
     if (active.isEmpty()) Hint(ui("暂无有效邀请"), Modifier.padding(horizontal = 16.dp))
     active.forEach { item ->
@@ -248,7 +248,7 @@ private fun InviteAccessPerson(access: HostAccess, ask: (AccessChange) -> Unit) 
     val grants = access.grants.sortedBy { it == AccessGrant.Owner }
     var selected by remember(grants) { mutableIntStateOf(0) }
     var name by remember { mutableStateOf("") }
-    Section(ui("邀请新成员"))
+    PanelSection(ui("邀请新成员"))
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Field(name, ui("成员名称（最多 128 个字符）")) { name = it.take(128) }
         if (grants.size > 1) SelectRow(ui("授权角色"), grants.map { it.title }, selected, inset = 0.dp) { selected = it }

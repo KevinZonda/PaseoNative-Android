@@ -113,15 +113,15 @@ internal fun McpManagement(m: PaseoModel, close: () -> Unit) {
         if (state.rights.status) {
             val status = state.status
             when {
-                state.statusFailed -> Hint(ui("无法读取 MCP 服务器状态。"))
-                status == null -> Hint(ui("正在加载…"))
+                state.statusFailed -> PanelHint(ui("无法读取 MCP 服务器状态。"))
+                status == null -> PanelHint(ui("正在加载…"))
                 else -> McpStatus(state, status)
             }
         }
         when {
             !state.rights.manage -> Hint(ui("此设备没有管理 MCP 授权的权限。"), Modifier.padding(16.dp))
-            state.accessFailed -> Hint(ui("无法读取 MCP 授权列表。"))
-            else -> state.access?.let { McpCredentials(state, it) } ?: Hint(ui("正在加载…"))
+            state.accessFailed -> PanelHint(ui("无法读取 MCP 授权列表。"))
+            else -> state.access?.let { McpCredentials(state, it) } ?: PanelHint(ui("正在加载…"))
         }
         Line(I.Refresh, ui("重新读取")) {
             state.message = ""
@@ -221,7 +221,7 @@ private fun McpSettings(state: McpSheet, initial: McpConfig) {
                 config = config.copy(publicUrl = it)
             }
             Hint(ui("例如 https://mcp.example.com，留空可清除。"), Modifier.padding(16.dp))
-            Section(ui("公网隧道"))
+            PanelSection(ui("公网隧道"))
             ChoiceGroup {
                 ChoiceRow(ui("不使用隧道"), config.provider.isEmpty()) { config = config.copy(provider = "") }
                 providers?.forEach { provider ->
@@ -234,15 +234,15 @@ private fun McpSettings(state: McpSheet, initial: McpConfig) {
                     } else Line(I.Devices, label, available.str("reason"))
                 }
             }
-            if (providers == null) Hint(ui("正在加载…"))
-            if (providers?.isEmpty() == true) Hint(ui("未获取到隧道提供方。"))
-            if (config.provider.isNotBlank()) Hint(ui("当前隧道 {0}", config.provider))
+            if (providers == null) PanelHint(ui("正在加载…"))
+            if (providers?.isEmpty() == true) PanelHint(ui("未获取到隧道提供方。"))
+            if (config.provider.isNotBlank()) PanelHint(ui("当前隧道 {0}", config.provider))
         }
-        Section(ui("身份验证"))
+        PanelSection(ui("身份验证"))
         if (rights.manage) {
             McpSwitch(ui("Bearer 令牌"), config.bearer) { config = config.copy(bearer = it) }
             if (rights.oauth) McpSwitch(ui("OAuth 登录"), config.oauth) { config = config.copy(oauth = it) }
-            Section(ui("未启用身份验证时的默认权限"))
+            PanelSection(ui("未启用身份验证时的默认权限"))
             McpGrantChoices(rights, config.defaults, allowNone = true) {
                 config = config.copy(defaults = it?.permissions?.toList().orEmpty())
             }
@@ -318,7 +318,7 @@ private fun McpCredentials(state: McpSheet, access: Json) {
             }
         }
     }
-    Section(ui("MCP 授权"))
+    PanelSection(ui("MCP 授权"))
     if (canGrant) {
         Line(I.Add, ui("创建令牌"), color = accent) { state.grant = McpGrantForm(McpOperation.Token, ui("创建令牌")) }
         if (state.rights.oauth && state.status?.obj("auth")?.optBoolean("oauth") != false) {
@@ -326,9 +326,9 @@ private fun McpCredentials(state: McpSheet, access: Json) {
                 state.grant = McpGrantForm(McpOperation.Code, ui("创建一次性批准码"))
             }
         }
-    } else Hint(ui("此设备无法授予预设权限。"))
+    } else PanelHint(ui("此设备无法授予预设权限。"))
     val credentials = access.rows("credentials")
-    if (credentials.isEmpty()) Hint(ui("暂无 MCP 凭据。"), Modifier.padding(16.dp))
+    if (credentials.isEmpty()) PanelHint(ui("暂无 MCP 凭据。"))
     credentials.forEach { item ->
         val expiry = item.str("expiresAt")
         val used = item.str("lastUsedAt")
@@ -361,8 +361,8 @@ private fun McpGrantEditor(state: McpSheet, form: McpGrantForm) {
                 if (it.length <= 100 && !it.contains('\u0000')) label = it
             }
             if (state.status?.obj("auth")?.optBoolean("bearerTokens") == false)
-                Hint(ui("启用 Bearer 验证后才能使用令牌。"))
-            Section(ui("有效期"))
+                PanelHint(ui("启用 Bearer 验证后才能使用令牌。"))
+            PanelSection(ui("有效期"))
             ChoiceGroup {
                 listOf(1, 7, 30, 90, 0).forEach { value ->
                     ChoiceRow(mcpDuration(value), days == value) { days = value }
@@ -372,7 +372,7 @@ private fun McpGrantEditor(state: McpSheet, form: McpGrantForm) {
         form.approval?.let {
             Line(I.Security, ui("请确认登录页上的验证码与此处一致。"), it.browser(), unlimitedSubtitle = true)
         }
-        Section(ui("授予权限"))
+        PanelSection(ui("授予权限"))
         McpGrantChoices(state.rights, grant.permissions.toList(), allowNone = false) {
             if (it != null) grant = it
         }

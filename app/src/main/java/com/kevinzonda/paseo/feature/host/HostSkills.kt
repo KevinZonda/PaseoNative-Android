@@ -67,7 +67,7 @@ internal fun HostSkills(edits: HostEdits) = with(edits) {
             }
         }
     }
-    Section(ui("要安装的技能"))
+    PanelSection(ui("要安装的技能"), inset = LineInset)
     Line(I.SelectAll, ui("全部技能"), ui("自动包含将来新增的技能"), end = {
         if (editable) Toggle(ui("全部技能"), choice.all) { draftChoice = draftChoice.copy(all = it) }
         else Tag(if (choice.all) ui("全部") else ui("自选"))

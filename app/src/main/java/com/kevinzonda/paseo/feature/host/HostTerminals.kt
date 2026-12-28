@@ -66,7 +66,7 @@ internal fun HostTerminalSettings(edits: HostEdits, config: Json) = with(edits) 
         var name by remember { mutableStateOf(base?.str("name").orEmpty()) }
         var command by remember { mutableStateOf(base?.str("command").orEmpty()) }
         val args = remember { base?.values("args").orEmpty().toMutableStateList() }
-        Section(if (base == null) ui("新建终端配置") else ui("编辑终端配置"))
+        PanelSection(if (base == null) ui("新建终端配置") else ui("编辑终端配置"))
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(name, ui("名称")) { if (!busy) name = it }
             Field(command, ui("可执行文件或路径")) { if (!busy) command = it }
@@ -115,8 +115,8 @@ internal fun TerminalProfiles(
     move: (Int, Int) -> Unit,
     remove: (Int) -> Unit,
 ) {
-    Section(ui("启动配置"), Modifier.padding(start = 11.dp))
-    Hint(ui("进入工作区终端，打开终端列表即可选择配置。"), Modifier.padding(horizontal = 17.dp).padding(bottom = 6.dp))
+    PanelSection(ui("启动配置"), inset = LineInset)
+    Hint(ui("进入工作区终端，打开终端列表即可选择配置。"), Modifier.padding(horizontal = LineInset).padding(bottom = 6.dp))
     profiles.forEachIndexed { i, profile ->
         val title = profile.str("name")
         val command = profile.str("command")
@@ -180,7 +180,7 @@ internal fun TerminalProfileLauncher(m: PaseoModel, c: Daemon, workspace: String
                 val command = launch.str("command")
                 val preview = JSONArray(listOf(command) + launch.values("args")).toString()
                 val cwd = m.space?.cwd.orEmpty()
-                Section(ui("即将在 {0} 执行", c.host.name))
+                PanelSection(ui("即将在 {0} 执行", c.host.name))
                 val inset = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 Text(cwd, inset)
                 Text(preview, inset)

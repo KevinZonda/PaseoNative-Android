@@ -61,7 +61,7 @@ internal fun AccessSessions(
 ) {
     val online = rows.orEmpty().mapNotNull(AccessConnection::read)
     if (online.isEmpty()) return
-    Section(ui("在线连接"))
+    PanelSection(ui("在线连接"), inset = LineInset)
     var expanded by remember { mutableStateOf<AccessConnection?>(null) }
     for (session in online) key(session) {
         val account = access.people.firstOrNull { it.id == session.account }?.name ?: session.account

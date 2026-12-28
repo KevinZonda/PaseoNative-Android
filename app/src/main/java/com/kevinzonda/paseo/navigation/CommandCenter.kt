@@ -110,7 +110,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 if (index == 0 || index == visibleChats.size) {
                     val heading = if (result.agent == null) ui("工作区 {0}", displayCount(spaces.size))
                         else ui("会话 {0}", displayCount(chats.size))
-                    Section(heading, Modifier.padding(horizontal = 12.dp))
+                    PanelSection(heading, inset = LineInset)
                 }
                 val space = result.workspace
                 val agent = result.agent
@@ -138,7 +138,7 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
             if (all && results.size > 5)
                 item { Line(I.ExpandMore, ui("查看全部结果")) { tab = CenterTab.Workspaces } }
 
-            if (actions.isNotEmpty()) item { Section(ui("操作"), Modifier.padding(horizontal = 12.dp)) }
+            if (actions.isNotEmpty()) item { PanelSection(ui("操作"), inset = LineInset) }
             items(if (all) actions.take(4) else actions) { action ->
                 val page = action.page
                 val context = when (page) {
@@ -205,7 +205,7 @@ private fun CommandFiles(m: PaseoModel, client: Daemon?, work: Json, close: () -
                 Action(I.ArrowBack, ui("返回搜索"), click = close)
                 SearchField(query, ui("搜索文件"), Modifier.weight(1f), autoFocus = LocalPageActive.current) { query = it }
             }
-            Section("${m.active?.name.orEmpty()}  ${work.title}", Modifier.padding(horizontal = 12.dp))
+            PanelSection("${m.active?.name.orEmpty()}  ${work.title}", inset = LineInset)
             if (client == null) {
                 Line(I.Refresh, ui("重新连接"), m.status) { m.retry() }
                 return@Column

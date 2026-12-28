@@ -49,7 +49,7 @@ private fun tunnelAddress(host: String, port: String) =
     if (':' in host && !host.startsWith("[")) "[$host]:$port" else "$host:$port"
 
 @Composable
-private fun TunnelHint(text: String) = Hint(text, Modifier.padding(horizontal = 17.dp, vertical = 8.dp))
+private fun TunnelHint(text: String) = Hint(text, Modifier.padding(horizontal = LineInset, vertical = 8.dp))
 
 @Composable
 internal fun TunnelManagement(m: PaseoModel, close: () -> Unit) {
@@ -135,7 +135,7 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
         if (current != null) {
             TunnelEditor(current, workspace, workspaceName, providers.orEmpty(), canOpen) { pending = it }
         } else {
-            Section(ui("主机隧道"), Modifier.padding(horizontal = 11.dp))
+            PanelSection(ui("主机隧道"), inset = LineInset)
             if (exposures == null && listError.isBlank()) TunnelHint(ui("加载中…"))
             if (exposures?.isEmpty() == true) TunnelHint(ui("暂无隧道"))
             if (canOpen) Line(I.Add, ui("开启隧道")) { draft = TunnelDraft() }
@@ -159,7 +159,7 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
                     exposures.orEmpty().none { it.id == service.serviceTunnelId(workspace) }
             }
             if (canOpen && available.isNotEmpty()) {
-                Section(ui("工作区服务 {0}", workspaceName), Modifier.padding(horizontal = 11.dp))
+                PanelSection(ui("工作区服务 {0}", workspaceName), inset = LineInset)
                 available.forEach { service ->
                     val name = service.str("scriptName")
                     val port = service.str("port")
@@ -168,7 +168,7 @@ private fun TunnelPanel(m: PaseoModel, client: Daemon, workspace: String, manage
                     }
                 }
             }
-            Section(ui("隧道提供方"), Modifier.padding(horizontal = 11.dp))
+            PanelSection(ui("隧道提供方"), inset = LineInset)
             if (providers == null && providerError.isBlank()) TunnelHint(ui("加载中…"))
             if (providers?.isEmpty() == true) TunnelHint(ui("主机未配置隧道提供方"))
             providers.orEmpty().forEach { provider ->
@@ -234,15 +234,15 @@ private fun TunnelEditor(
         service -> serviceTunnel(workspace, draft.script, provider.id)
         else -> openTunnel(provider.id, host, port)
     }
-    Section(ui("隧道目标"), Modifier.padding(horizontal = 11.dp))
+    PanelSection(ui("隧道目标"))
     if (service) Line(I.Terminal, target)
     else {
-        Field(host, ui("目标主机"), Modifier.padding(horizontal = 12.dp)) { host = it.trim() }
+        Field(host, ui("目标主机"), Modifier.padding(horizontal = 16.dp)) { host = it.trim() }
         Spacer(Modifier.height(8.dp))
-        Field(port, ui("端口"), Modifier.padding(horizontal = 12.dp)) { port = it.trim() }
+        Field(port, ui("端口"), Modifier.padding(horizontal = 16.dp)) { port = it.trim() }
         if (port.isNotBlank() && request == null) TunnelHint(ui("请输入有效主机名或 IP，端口范围为 1–65535"))
     }
-    Section(ui("隧道提供方"), Modifier.padding(horizontal = 11.dp))
+    PanelSection(ui("隧道提供方"))
     ChoiceGroup {
         available.forEach {
             ChoiceRow(it.providerName(), it.id == selected, it.str("description")) { selected = it.id }

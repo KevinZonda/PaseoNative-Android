@@ -55,7 +55,7 @@ internal fun DraftProfilePicker(
         if (applied) {
             Line(I.Close, ui("清除配置"), ui("恢复当前提供方的默认设置")) { choose(null) }
             if (data.str("profilePrompt").isNotBlank()) {
-                Section(ui("系统提示词"))
+                PanelSection(ui("系统提示词"))
                 Text(data.str("profilePrompt"), Modifier.padding(horizontal = 16.dp))
             }
         }

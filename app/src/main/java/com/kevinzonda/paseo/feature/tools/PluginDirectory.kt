@@ -78,7 +78,7 @@ private fun ListingDetails(p: Json, installed: Boolean, canInstall: Boolean, ask
     Text(p.listingText("description"), Modifier.padding(vertical = 10.dp))
     if (requirements.length() > 0)
         Hint(ui("需要 Paseo {0} 和 App {1}", requirements.str("paseo", "—"), requirements.str("app", "—")))
-    Section(ui("审核 {0}", review.str("status", ui("未提供审核信息"))))
+    PanelSection(ui("审核 {0}", review.str("status", ui("未提供审核信息"))), inset = 0.dp)
     (notes + review.rows("capabilities")).forEach {
         Text(it.str("summary"))
         if (it.str("details").isNotBlank()) Hint(it.str("details"))
@@ -91,7 +91,7 @@ private fun ListingDetails(p: Json, installed: Boolean, canInstall: Boolean, ask
     }
     val overview = p.listingText("readme")
     if (overview.isNotBlank()) {
-        Section(ui("说明"))
+        PanelSection(ui("说明"), inset = 0.dp)
         SelectionContainer { Text(overview) }
     }
 }

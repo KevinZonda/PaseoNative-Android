@@ -56,12 +56,12 @@ internal fun ProjectActions(m: PaseoModel, project: Json? = null, selected: ((Js
             } else {
                 Sheet(label, close) {
                     Request(m, c, c.projects.revision, load = { it.listProjects() }) { projects ->
-                        if (projects.isEmpty()) Hint(ui("暂无项目"))
+                        if (projects.isEmpty()) PanelHint(ui("暂无项目"))
                         projects.forEach { row ->
                             Line(I.Folder, row.str("projectDisplayName"), row.str("projectRootPath")) { target = row }
                         }
                         if (access.suggestions) {
-                            Section(ui("最近会话中的项目"))
+                            PanelSection(ui("最近会话中的项目"))
                             val draftId = m.tabs.draft?.id
                             ProjectSuggestions(m, c, projects) { added ->
                                 if (open && target == null && draftId == m.tabs.draft?.id && !m.tabs.submitting &&
@@ -84,7 +84,7 @@ private fun ProjectSuggestions(m: PaseoModel, c: Daemon, projects: List<Json>, s
     var candidate by remember { mutableStateOf<Json?>(null) }
     Request(m, c, load = { it.suggestProjects() }) { response ->
         val rows = response.excluding(projects)
-        if (rows.isEmpty()) Hint(ui("暂无新项目建议"))
+        if (rows.isEmpty()) PanelHint(ui("暂无新项目建议"))
         if (adding) BusyLine()
         else rows.forEach { row ->
             val title = row.str("displayName", row.str("rootPath"))

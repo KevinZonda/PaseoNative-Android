@@ -228,7 +228,7 @@ internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
             }
             groups.forEach { (index, rows) ->
                 item {
-                    Section(listOf(ui("等待批准"), ui("正在运行"), ui("等待中"), ui("需要关注"), ui("其他会话"))[index] + " " + rows.size)
+                    PanelSection(listOf(ui("等待批准"), ui("正在运行"), ui("等待中"), ui("需要关注"), ui("其他会话"))[index] + " " + rows.size, inset = LineInset)
                 }
                 items(rows, key = { it.id }) { a ->
                     val space = m.spaces.firstOrNull { it.id == a.str("workspaceId") }

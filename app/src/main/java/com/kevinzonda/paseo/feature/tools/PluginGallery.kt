@@ -182,7 +182,7 @@ private fun PluginDetails(
                 change(PluginAction.Remove, ui("卸载"), if (plugin.pluginSourceKind !in listOf("git", "npm")) ui("保留本地目录。") else ui("将删除主机上下载的插件。"))
             }
         }
-        Section(ui("设置与插件页面"), Modifier.padding(horizontal = 12.dp))
+        PanelSection(ui("设置与插件页面"))
         Column(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

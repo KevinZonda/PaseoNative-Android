@@ -113,7 +113,7 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                     token("outputTokens")?.let { ui("输出") to it },
                 )
             if (lines.isNotEmpty()) {
-                Section(ui("最近一轮的 token 用量"))
+                PanelSection(ui("最近一轮的 token 用量"), inset = 0.dp)
                 lines.forEach { (label, value) -> UsageLine(label, value) }
             }
             val cost =
@@ -121,7 +121,7 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                     it.isFinite() && it >= 0
                 }
             if (cost != null || metrics.isNotEmpty()) {
-                Section(ui("本次会话"))
+                PanelSection(ui("本次会话"), inset = 0.dp)
                 if (cost != null && metrics.none { it.str("label").equals("cost", true) })
                     UsageLine(
                         ui("费用"),

@@ -173,9 +173,9 @@ internal fun WorkspacePlacementSheet(
                         }
                         val spaces = m.spaces.foregroundSpaces().filter { it.str("archivingAt").isBlank() }
                             .sortedByDescending { it.str("activityAt", it.str("updatedAt")) }
-                        if (spaces.isNotEmpty()) Section(ui("最近使用"))
+                        if (spaces.isNotEmpty()) PanelSection(ui("最近使用"), inset = LineInset)
                         spaces.forEachIndexed { index, w ->
-                            if (index == 5) Section(ui("其他工作区"))
+                            if (index == 5) PanelSection(ui("其他工作区"), inset = LineInset)
                             Line(I.FolderOpen, w.title, w.cwd) { move(w.id) }
                         }
                     }

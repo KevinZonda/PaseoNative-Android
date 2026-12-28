@@ -182,7 +182,7 @@ fun Search(m: PaseoModel) {
             if (target != null) Line(I.Close, ui("正在定位消息，点按取消")) { target = null }
             LazyColumn(Modifier.padding(horizontal = 12.dp)) {
                 item {
-                    Section(if (query.isEmpty()) ui("对话提纲") else ui("匹配 ") + displayCount(matches.size) + ui(" 条"))
+                    PanelSection(if (query.isEmpty()) ui("对话提纲") else ui("匹配 ") + displayCount(matches.size) + ui(" 条"), inset = LineInset)
                 }
                 if (failed) item {
                     Line(I.Refresh, ui("未能搜索完整历史，点按重试")) { retry++ }

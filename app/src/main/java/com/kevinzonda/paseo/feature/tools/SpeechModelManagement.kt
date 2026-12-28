@@ -86,11 +86,11 @@ private fun SpeechModelList(catalog: SpeechModelCatalog, host: String, manage: B
     models?.let { entries ->
         if (entries.isEmpty()) Hint(ui("此主机没有可用的本地语音模型"), Modifier.padding(12.dp))
         entries.groupBy { it.kind }.forEach { (kind, group) ->
-            Section(when (kind) {
+            PanelSection(when (kind) {
                 "stt" -> ui("语音识别")
                 "tts" -> ui("语音合成")
                 else -> kind
-            })
+            }, inset = LineInset)
             Panel {
                 group.forEach { model ->
                     key(model.id) {

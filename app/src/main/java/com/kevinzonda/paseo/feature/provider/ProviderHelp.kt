@@ -53,7 +53,7 @@ internal fun Json.providerLoginLink(info: Json): ProviderLoginLink? {
 internal fun ProviderIssues(m: PaseoModel, cwd: String?) {
     val issues = m.providers.filter { it.hasProviderIssue() }
     if (issues.isEmpty()) return
-    Section(ui("排查提供方问题"))
+    PanelSection(ui("排查提供方问题"), inset = LineInset)
     issues.forEach { entry -> key(entry.str("provider")) { ProviderHelp(m, entry, cwd) } }
 }
 
@@ -113,7 +113,7 @@ internal fun ProviderActions(
         if (host.info.canEditAuthentication()) SelectedServiceLogin(host, onChanged)
     }
     if (entry.str("signInCommand").isNotBlank()) {
-        Section(ui("主机登录命令"))
+        PanelSection(ui("主机登录命令"))
         SelectionContainer { Text(entry.str("signInCommand"), Modifier.padding(horizontal = 16.dp)) }
     }
     ProviderMaintenance(m, client, entry, writer)

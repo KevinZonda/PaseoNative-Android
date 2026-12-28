@@ -52,7 +52,7 @@ private fun CommitSheet(
                 files == null -> Empty(I.ErrorOutline, diff.problem() ?: ui("当前主机未返回文件列表"))
                 files.isEmpty() -> Empty(I.DoneAll, ui("没有改动"))
                 else -> {
-                    Section(ui("已更改 {0} 个文件", displayCount(files.size)))
+                    PanelSection(ui("已更改 {0} 个文件", displayCount(files.size)))
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
                         items(files, key = { it.str("path") }) { file ->
                             val path = file.str("path")
@@ -163,7 +163,7 @@ internal fun GitActions(
                 if (current.isNotBlank())
                     Line(I.AccountTree, ui("重命名当前分支"), current) { page = "rename" }
             }
-            Section(ui("贮藏记录"))
+            PanelSection(ui("贮藏记录"), inset = LineInset)
             Request(m, cwd, load = { it.listGitStashes(cwd) }) { stashes ->
                 if (stashes.isEmpty()) Empty(I.Archive, ui("暂无贮藏"))
                 stashes.forEach { stash ->

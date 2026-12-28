@@ -174,7 +174,7 @@ private fun CheckDetails(m: PaseoModel, details: Json) {
             unlimitedSubtitle = true, click = m.prLink(it.str("url")))
     }
     details.obj("pipeline").rows("stages").forEach { stage ->
-        Section(stage.str("name"))
+        PanelSection(stage.str("name"), inset = LineInset)
         stage.rows("jobs").forEach {
             CheckLine(it.str("name"), it.str("status"), click = m.prLink(it.str("url")))
         }

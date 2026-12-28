@@ -154,7 +154,7 @@ private fun HubRelationship(info: Json, status: Json, busy: Boolean, ask: (HubAc
         if (url.isNotBlank() && !validHubUrl(url))
             Hint(ui("请输入 HTTP 或 HTTPS 地址，去掉凭据、查询参数和片段。"), Modifier.padding(12.dp))
     }
-    Section(ui("授予 Hub 的权限"))
+    PanelSection(ui("授予 Hub 的权限"))
     if (editable) {
         Panel {
             ChoiceGroup(multiple = true) {
@@ -168,7 +168,7 @@ private fun HubRelationship(info: Json, status: Json, busy: Boolean, ask: (HubAc
     }
     val readOnly = if (editable) initial - info.hubOptions(initial).toSet() else initial
     if (readOnly.isNotEmpty() || !editable)
-        Hint(readOnly.joinToString("\n", transform = ::hubPermissionName).ifBlank { ui("无") }, Modifier.padding(12.dp))
+        PanelHint(readOnly.joinToString("\n", transform = ::hubPermissionName).ifBlank { ui("无") })
     if (enroll) {
         val title = ui("连接 Hub")
         Cta(title, !busy && validHubUrl(url) && token.isNotBlank()) {

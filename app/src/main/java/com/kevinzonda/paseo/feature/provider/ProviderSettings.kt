@@ -128,7 +128,7 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
     val shown = if (edits.has("shownModels")) edits.values("shownModels") else entry.values("shownModels")
     val visible = visibleProviderFields(instance.rows("fields"), settings)
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Section(ui("基本信息"))
+        PanelSection(ui("基本信息"), inset = 0.dp)
         Field(edits.optString("label", label), ui("显示名称")) { edit("label", it) }
         Field(edits.optString("description", entry.str("description")), ui("提供方说明"), multi = true) {
             edit("description", it)
@@ -140,19 +140,19 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
                 edit("command", JSONArray(it.lines()))
             }
         }
-        if (visible.isNotEmpty()) {
-            Section(ui("实例设置"))
-            visible.forEach { field ->
-                key(field.str("key")) {
-                    ProviderField(field, settings, secrets, instance, { name, value ->
-                        edit("instanceSettings", settings.withSetting(name, value))
-                    }) { name, value -> secrets = secrets.withSetting(name, value) }
-                }
+    }
+    if (visible.isNotEmpty()) {
+        PanelSection(ui("实例设置"))
+        visible.forEach { field ->
+            key(field.str("key")) {
+                ProviderField(field, settings, secrets, instance, { name, value ->
+                    edit("instanceSettings", settings.withSetting(name, value))
+                }) { name, value -> secrets = secrets.withSetting(name, value) }
             }
         }
-        val env = edits.optJSONObject("env") ?: original?.obj("env") ?: Json()
-        EnvironmentSettings(env) { edit("env", it) }
     }
+    val env = edits.optJSONObject("env") ?: original?.obj("env") ?: Json()
+    EnvironmentSettings(env) { edit("env", it) }
     if (writer.features.optBoolean("providerShownModels") && entry.orderedModels().isNotEmpty()) {
         Line(I.Memory, ui("优先显示的模型"), if (shown.isEmpty()) ui("按默认顺序") else shown.joinToString(ui("、"))) {
             models = true
@@ -204,11 +204,13 @@ private fun ProviderEditor(writer: AgentSettingsWriter, entry: Json, back: () ->
 @Composable
 private fun EnvironmentSettings(env: Json, change: (Json) -> Unit) {
     var adding by remember { mutableStateOf(false) }
-    Section(ui("环境变量"))
-    Hint(ui("环境变量写入主机的配置文件，值在这里隐藏。"))
+    PanelSection(ui("环境变量"))
+    PanelHint(ui("环境变量写入主机的配置文件，值在这里隐藏。"))
     env.keys().asSequence().toList().sorted().forEach { name ->
         Line(I.Tune, name, end = { Action(I.DeleteOutline, ui("移除 {0}", name)) { change(env.withSetting(name, null)) } })
-        Field(env.optString(name), ui("变量值"), secret = true) { change(env.withSetting(name, it)) }
+        Field(env.optString(name), ui("变量值"), Modifier.padding(horizontal = 16.dp), secret = true) {
+            change(env.withSetting(name, it))
+        }
     }
     Line(I.Add, ui("添加变量")) { adding = true }
     if (adding) {
@@ -230,30 +232,37 @@ private fun ProviderField(field: Json, values: Json, secrets: Json, snapshot: Js
     edit: (String, Any?) -> Unit, secret: (String, Any?) -> Unit) {
     val name = field.str("key")
     val label = field.str("label", name)
-    when (field.str("type")) {
-        "toggle", "select" -> SettingControl(field, values.opt(name)) { edit(name, it) }
-        "text" -> {
-            Hint(label)
-            Field(values.optString(name), field.str("placeholder", label)) { edit(name, it.ifEmpty { null }) }
-        }
-        "secret" -> {
-            val stored = snapshot.obj("secretStatus").optBoolean(name)
-            val clear = secrets.has(name) && secrets.isNull(name)
-            Hint(label + if (clear) ui("（保存后清除）") else if (stored) ui("（已设置）") else ui("（未设置）"))
-            Field(secrets.str(name), ui("留空保持原值"), secret = true) { secret(name, it.ifEmpty { null }) }
-            if (stored) LinkButton(onClick = { secret(name, if (clear) null else JSONObject.NULL) }) {
-                Text(if (clear) ui("撤销清除") else ui("清除密钥"))
+    val type = field.str("type")
+    // SettingControl owns its row inset. Text inputs and their labels share a padded column.
+    if (type == "toggle" || type == "select") {
+        SettingControl(field, values.opt(name)) { edit(name, it) }
+        return
+    }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (type) {
+            "text" -> {
+                Hint(label)
+                Field(values.optString(name), field.str("placeholder", label)) { edit(name, it.ifEmpty { null }) }
             }
-        }
-        "directory" -> {
-            val dir = values.obj(name)
-            val modes = listOf("", "managed", "custom")
-            SelectRow(label, listOf(ui("默认"), ui("托管"), ui("自定义")), modes.indexOf(dir.str("mode")), inset = 0.dp) {
-                edit(name, modes[it].takeIf(String::isNotEmpty)?.let { mode -> json("mode" to mode) })
+            "secret" -> {
+                val stored = snapshot.obj("secretStatus").optBoolean(name)
+                val clear = secrets.has(name) && secrets.isNull(name)
+                Hint(label + if (clear) ui("（保存后清除）") else if (stored) ui("（已设置）") else ui("（未设置）"))
+                Field(secrets.str(name), ui("留空保持原值"), secret = true) { secret(name, it.ifEmpty { null }) }
+                if (stored) LinkButton(onClick = { secret(name, if (clear) null else JSONObject.NULL) }) {
+                    Text(if (clear) ui("撤销清除") else ui("清除密钥"))
+                }
             }
-            if (dir.str("mode") == "custom")
-                Field(dir.optString("path"), ui("主机上的目录")) { edit(name, dir.withSetting("path", it)) }
-            if (dir.str("mode") == "managed") Hint(snapshot.str("managedDirPath"))
+            "directory" -> {
+                val dir = values.obj(name)
+                val modes = listOf("", "managed", "custom")
+                SelectRow(label, listOf(ui("默认"), ui("托管"), ui("自定义")), modes.indexOf(dir.str("mode")), inset = 0.dp) {
+                    edit(name, modes[it].takeIf(String::isNotEmpty)?.let { mode -> json("mode" to mode) })
+                }
+                if (dir.str("mode") == "custom")
+                    Field(dir.optString("path"), ui("主机上的目录")) { edit(name, dir.withSetting("path", it)) }
+                if (dir.str("mode") == "managed") Hint(snapshot.str("managedDirPath"))
+            }
         }
     }
 }

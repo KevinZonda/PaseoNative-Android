@@ -193,9 +193,9 @@ internal fun HostEdits.setting(
 
 @Composable
 private fun HostEdits.instructions(label: String, name: String, initial: String, allowBlank: Boolean) {
-    Section(label)
+    PanelSection(label)
     if (!info.hostAllows("daemon.manage")) {
-        Hint(initial.ifBlank { ui("未设置") }, Modifier.padding(12.dp))
+        PanelHint(initial.ifBlank { ui("未设置") })
         return
     }
     val current = config ?: return
