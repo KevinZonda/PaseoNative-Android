@@ -16,6 +16,7 @@ import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.host.foregroundAgents
 import com.kevinzonda.paseo.feature.subagent.ChildLine
 import com.kevinzonda.paseo.feature.subagent.childTitle
+import com.kevinzonda.paseo.feature.subagent.rememberChildClock
 import com.kevinzonda.paseo.navigation.navigationGuard
 import com.kevinzonda.paseo.navigation.navigationStatus
 import com.kevinzonda.paseo.navigation.navigationStatusLabel
@@ -57,6 +58,7 @@ internal fun ChildDirectory(
         }
     if (operation.message.isNotBlank()) Hint(operation.message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
     if (children.isEmpty() && managed.isEmpty() && !state.loading) Empty(I.AccountTree, ui("暂无子代理"))
+    val clock = rememberChildClock()
     LazyColumn(
         if (pane) Modifier.fillMaxSize()
         else Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .62f).dp),
@@ -75,7 +77,7 @@ internal fun ChildDirectory(
             }) { if (!operation.busy) guard { m.open(child) } }
         }
         items(children, key = { "provider/${it.id}" }) { child ->
-            ChildLine(state, child, client != null) {
+            ChildLine(state, child, client != null, clock) {
                 if (client != null && !busy && child.id in done.provider)
                     Action(I.Archive, ui("归档 {0}", child.childTitle)) {
                         archive = ChildSelection(emptyList(), listOf(child.id))

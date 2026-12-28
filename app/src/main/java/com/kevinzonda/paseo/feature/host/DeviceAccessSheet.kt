@@ -4,10 +4,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.design.*
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.conflate
@@ -135,12 +139,23 @@ internal fun DeviceAccessEntry(m: PaseoModel) {
 @Composable
 private fun AccessContents(state: AccessSheetState) {
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(state) {
-        while (isActive) {
-            delay(1000)
-            now = Instant.now()
-            if (state.invite?.expiry?.let { it <= now } == true) state.invite = null
+    LaunchedEffect(lifecycle, state.data, state.invite) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = Instant.now()
+                if (state.invite?.expiry?.let { it <= now } == true) state.invite = null
+                if (state.invite != null) {
+                    // A visible invitation QR code needs to track wall-clock changes closely.
+                    delay(1_000)
+                } else {
+                    val next = state.data?.invitations?.asSequence()?.map { it.expiresAt }
+                        ?.filter { it > now }?.minOrNull() ?: break
+                    val remaining = Duration.between(now, next).coerceAtMost(Duration.ofMinutes(1))
+                    delay(remaining.toMillis().coerceAtLeast(1L))
+                }
+            }
         }
     }
     if (state.busy) {

@@ -1,6 +1,8 @@
 package com.kevinzonda.paseo.feature.composer
 
 import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.syncQueue
@@ -12,6 +14,8 @@ import com.kevinzonda.paseo.ui
 import java.io.IOException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
 // Events arrive on the model's main dispatcher. A predictive transition may still own
 // a second screen, and a daemon can reuse a subscription ID after reconnecting.
@@ -26,10 +30,10 @@ internal class LiveQueueEvents {
         active.filter { it.client === client && it.id == id }.forEach { it.refresh() }
     }
 
-    suspend fun watch(queue: LiveQueue) {
+    suspend fun watch(queue: LiveQueue, lifecycle: StateFlow<Lifecycle.State>? = null) {
         active.add(queue)
         try {
-            queue.watch()
+            queue.watch(lifecycle)
         } finally {
             active.remove(queue)
         }
@@ -106,7 +110,26 @@ internal class LiveQueue(val client: Daemon?, val id: String, previous: LiveQueu
         early.clear()
     }
 
-    internal suspend fun watch() {
+    // A snapshot-only host has no push channel. Stop its timer while hidden and
+    // poll immediately on return, even if the previous interval hadn't elapsed.
+    // Explicit refreshes (e.g. after a send) and live subscriptions stay active.
+    private suspend fun awaitSnapshotRefresh(lifecycle: StateFlow<Lifecycle.State>?) = coroutineScope {
+        val timer = launch {
+            if (lifecycle == null) delay(5_000)
+            else {
+                withTimeoutOrNull(5_000) { lifecycle.first { !it.isAtLeast(Lifecycle.State.STARTED) } }
+                lifecycle.first { it.isAtLeast(Lifecycle.State.STARTED) }
+            }
+            refresh()
+        }
+        try {
+            refreshes.receive()
+        } finally {
+            timer.cancel()
+        }
+    }
+
+    internal suspend fun watch(lifecycle: StateFlow<Lifecycle.State>?) {
         val owner = client ?: return
         var subscribe = true
         try {
@@ -139,7 +162,7 @@ internal class LiveQueue(val client: Daemon?, val id: String, previous: LiveQueu
                     loading = false
                 }
                 if (!subscribe && items.isNotEmpty() && error.isEmpty()) {
-                    withTimeoutOrNull(5_000) { refreshes.receive() }
+                    awaitSnapshotRefresh(lifecycle)
                 } else refreshes.receive()
             }
         } finally {
@@ -159,8 +182,9 @@ internal fun rememberLiveQueue(m: PaseoModel, id: String): LiveQueue {
     val previous = remember(route, supported, m.rich.refused) { object { var queue: LiveQueue? = null } }
     val queue = remember(client, previous) { LiveQueue(client, id, previous.queue) }
     SideEffect { previous.queue = queue }
-    LaunchedEffect(queue) {
-        if (client != null) m.queueEvents.watch(queue)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(queue, lifecycle) {
+        if (client != null) m.queueEvents.watch(queue, lifecycle.currentStateFlow)
     }
     return queue
 }

@@ -1,10 +1,12 @@
 package com.kevinzonda.paseo
 
+import androidx.lifecycle.Lifecycle
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.feature.composer.LiveQueue
 import com.kevinzonda.paseo.feature.composer.LiveQueueEvents
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -141,6 +143,40 @@ class LiveQueueTest {
         } finally {
             socket.client.close()
             other.client.close()
+            watch.cancelAndJoin()
+        }
+    }
+
+    @Test fun snapshotPollingResumesImmediatelyAndAcceptsExplicitRefreshWhileHidden() = runBlocking {
+        val lifecycle = MutableStateFlow(Lifecycle.State.RESUMED)
+        val events = LiveQueueEvents()
+        val socket = Socket()
+        val queue = LiveQueue(socket.client, "agent")
+        val watch = launch { events.watch(queue, lifecycle) }
+        suspend fun reply() {
+            val request = socket.next("agent.queue.sync.request")
+            socket.reply(request, json("snapshot" to snapshot().obj("snapshot")))
+            while (queue.loading) yield()
+            yield() // Let the fallback timer start observing the current lifecycle.
+        }
+        try {
+            withTimeout(3_000) {
+                reply()
+                // A dialog opening over a still-visible activity must not cause a poll.
+                lifecycle.value = Lifecycle.State.STARTED
+                yield()
+                lifecycle.value = Lifecycle.State.CREATED
+                yield()
+                assertNull(withTimeoutOrNull(100) { socket.next("agent.queue.sync.request") })
+                events.refresh(socket.client, "agent")
+                reply()
+                lifecycle.value = Lifecycle.State.STARTED
+                // A normal poll takes five seconds, longer than the whole test.
+                reply()
+                assertEquals(2, queue.items.size)
+            }
+        } finally {
+            socket.client.close()
             watch.cancelAndJoin()
         }
     }

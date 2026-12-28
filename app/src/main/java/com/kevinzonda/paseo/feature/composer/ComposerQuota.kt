@@ -18,6 +18,9 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
@@ -77,13 +80,20 @@ internal fun resetCountdown(resetsAt: String, now: Instant): String? {
 @Composable
 private fun QuotaReset(resetsAt: String) {
     val stamp = localTimestamp(resetsAt) ?: return
-    val now by
-        produceState(Instant.now(), resetsAt) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(Instant.now(), lifecycle, resetsAt) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val reset = Instant.parse(resetsAt)
             while (true) {
                 value = Instant.now()
-                delay(15000)
+                val remaining = java.time.Duration.between(value, reset).seconds
+                if (remaining <= 0) break
+                // Only the minute, or the hour for multi-day windows, can change.
+                val step = if (remaining >= 86_400) 3_600L else 60L
+                delay(minOf(remaining, remaining % step + 1) * 1_000L)
             }
         }
+    }
     val countdown = resetCountdown(resetsAt, now) ?: return
     Hint("$countdown  $stamp")
 }

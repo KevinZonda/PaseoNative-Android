@@ -14,6 +14,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.itos.coui.backdrop.CouiBackdrop
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
@@ -28,6 +31,8 @@ import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.feature.host.foregroundAgents
 import com.kevinzonda.paseo.feature.provider.ProviderIcon
 import com.kevinzonda.paseo.navigation.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -204,7 +209,7 @@ private fun SubagentPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ProviderIcon(child.str("provider", parent.str("provider")))
-                        ChildProgress(state, child, client != null,
+                        ChildProgress(state, child, client != null, rememberChildClock(),
                             Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp))
                         if (client != null && !pane)
                             Action(I.Refresh, ui("刷新执行记录"), tint = muted, click = state::refreshDetail)
@@ -275,8 +280,50 @@ private fun SubagentPanel(
     )
 }
 
+// Share one timer across mounted running children. Completed and disconnected
+// children neither keep it running nor recompose on its ticks.
+internal class ChildClock(
+    private val scope: CoroutineScope,
+    private val lifecycle: Lifecycle,
+    private val wallTime: () -> Long = System::currentTimeMillis,
+) {
+    private var now by mutableLongStateOf(wallTime())
+    private var readers = 0
+    private var ticker: Job? = null
+
+    @Composable
+    fun read(): Long {
+        DisposableEffect(this) {
+            if (++readers == 1) ticker = scope.launch {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        now = wallTime()
+                        delay(1_000)
+                    }
+                }
+            }
+            onDispose {
+                if (--readers == 0) {
+                    ticker?.cancel()
+                    ticker = null
+                }
+            }
+        }
+        return now
+    }
+}
+
 @Composable
-internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Composable () -> Unit) {
+internal fun rememberChildClock(): ChildClock {
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return remember(scope, lifecycle) { ChildClock(scope, lifecycle) }
+}
+
+@Composable
+internal fun ChildLine(
+    state: Subagents, child: Json, online: Boolean, clock: ChildClock, end: @Composable () -> Unit,
+) {
     val nested = state.find(child.str("parentSubagentId"))
     Row(
         Modifier.fillMaxWidth()
@@ -308,7 +355,7 @@ internal fun ChildLine(state: Subagents, child: Json, online: Boolean, end: @Com
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            ChildProgress(state, child, online)
+            ChildProgress(state, child, online, clock)
         }
         end()
     }
@@ -319,16 +366,11 @@ private fun ChildProgress(
     state: Subagents,
     child: Json,
     online: Boolean,
+    clock: ChildClock,
     modifier: Modifier = Modifier,
 ) {
-    var now by remember(child.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(online, child.runningChild, child.str("createdAt")) {
-        if (online && child.runningChild && child.str("createdAt").isNotEmpty())
-            while (true) {
-                now = System.currentTimeMillis()
-                delay(1000)
-            }
-    }
+    val ticking = online && child.runningChild && child.str("createdAt").isNotEmpty()
+    val now = if (ticking) clock.read() else System.currentTimeMillis()
     val status = child.str("status")
     val text =
         when (status) {

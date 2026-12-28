@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
@@ -174,10 +177,13 @@ private fun LoginProgress(login: ServiceLogin, attempt: Json, scope: CoroutineSc
     Text(label)
     if (attempt.str("state") != "waiting" || login.lost) return
     var live by remember(attempt) { mutableStateOf(attempt.liveChallenge()) }
-    LaunchedEffect(attempt) {
-        while (live) {
-            delay(1000)
-            live = attempt.liveChallenge()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(attempt, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (live) {
+                live = attempt.liveChallenge()
+                if (live) delay(1_000)
+            }
         }
     }
     if (!live) {
