@@ -23,6 +23,17 @@ import com.itos.coui.shape.CouiShape
 import kotlinx.coroutines.*
 
 @Composable
+internal fun FilePanelWidthAction() {
+    if (LocalTabletPaneTabs.current) return
+    val expanded = LocalExpandPanel.current ?: return
+    Action(
+        if (expanded.value) I.CloseFullscreen else I.OpenInFull,
+        if (expanded.value) ui("还原文件栏") else ui("加宽文件栏"),
+        tint = muted,
+    ) { expanded.value = !expanded.value }
+}
+
+@Composable
 internal fun WorkspaceDrawer(
     m: PaseoModel,
     summary: MutableState<WorkspaceChangeSummary?>,
@@ -45,7 +56,11 @@ internal fun WorkspaceDrawer(
         key(owner) {
             val position = remember { m.explorer.position(owner) }
             val snapshot = remember { m.explorer.snapshot(owner) }
-            var preview by rememberSaveable { mutableStateOf<String?>(null) }
+            // Keep an open tablet file (including a draft) when rotation narrows the
+            // window below the split breakpoint. Phone-only drawers stay independent.
+            val tabletFile = position.tabletPreview
+            var preview by if (LocalExpandPanel.current != null || tabletFile.value != null)
+                tabletFile else rememberSaveable { mutableStateOf<String?>(null) }
             FileNavigation(preview, { preview = null }, { file ->
                 Box(Modifier.fillMaxSize().keepPanelStill()) {
                     WorkspacePreview(m, file) { preview = null }
@@ -87,14 +102,10 @@ internal fun WorkspaceDrawer(
                             focus.clearFocus()
                             position.tab = ExplorerTab.entries[it]
                         }
-                        LocalExpandPanel.current?.let { expanded ->
-                            Action(
-                                if (expanded.value) I.CloseFullscreen else I.OpenInFull,
-                                if (expanded.value) ui("还原文件栏") else ui("加宽文件栏"),
-                                tint = muted,
-                            ) { expanded.value = !expanded.value }
+                        if (!LocalTabletPaneTabs.current) {
+                            FilePanelWidthAction()
+                            Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                         }
-                        Action(I.Close, ui("关闭文件面板"), tint = muted, click = close)
                     }
                     Box(
                         Modifier.fillMaxWidth()
@@ -557,6 +568,7 @@ private fun WorkspacePreview(m: PaseoModel, path: String, exit: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            FilePanelWidthAction()
             Action(I.Download, ui("下载文件")) { m.downloadFile(m.richCwd, path) }
         }
         if (target.kind == RichKind.IMAGE)

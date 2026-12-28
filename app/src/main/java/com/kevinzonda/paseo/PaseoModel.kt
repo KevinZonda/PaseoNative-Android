@@ -45,6 +45,7 @@ internal data class AppNotice(
 )
 
 class PaseoModel(app: Application) : AndroidViewModel(app) {
+    internal val tabletWorkspace by lazy { TabletWorkspace(app) }
     val storage = Storage(app)
     internal var download by mutableStateOf<FileDownload?>(null)
     internal val rich = RichResources(app, storage)
@@ -79,6 +80,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var forkContext by mutableStateOf<Json?>(null)
     var insertText by mutableStateOf("")
     internal val tabs = WorkspaceTabs(this)
+    internal val tabletLaunch = TabletLaunch()
     // Keep pending attachments local to their conversation, never in shared preferences.
     private val filesByChat =
         mutableMapOf<
@@ -279,6 +281,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
             saveHistory()
         }
     }
+
+    internal fun readingSpot(id: String) = lastSpot.takeIf { openedKey?.agent == id }
 
     internal fun savePosition(id: String, spot: ReadingSpot?) {
         val key = openedKey ?: return
@@ -593,6 +597,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     fun connect(initial: Host, explicit: Boolean = false) {
         if (!canSwitch()) return
+        val firstPairing = explicit && active == null && hosts.isEmpty() && page == Page.Hosts
         val current = pool[initial.uid]
         if (explicit && current != null && current.host != initial && current.daemon != null) {
             error = ui("正在连接")
@@ -602,6 +607,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (current != null && current.host != initial && current === selected) detach()
         val owner = start(initial, explicit = explicit)
         if (owner === selected) home() else select(owner)
+        if (firstPairing) tabletLaunch.firstPairing()
     }
 
     fun retry() {
@@ -983,7 +989,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         if (immediate) saveHistory() else scheduleSave()
     }
 
-    fun open(a: Json) {
+    fun open(a: Json) = openChat(a, acknowledge = true)
+
+    internal fun openChat(a: Json, acknowledge: Boolean) {
         if (active == null) return
         if (a.id.isBlank()) return
         leavingChat = false
@@ -999,7 +1007,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         navigate(Page.Chat)
         watch(a.id)
         if (daemon == null) return
-        if (a.optBoolean("requiresAttention"))
+        if (acknowledge && a.optBoolean("requiresAttention"))
             act {
                 client()
                     .send("clear_agent_attention", json("agentId" to a.id, "requestId" to uuid()))

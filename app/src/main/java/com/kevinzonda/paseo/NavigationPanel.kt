@@ -31,6 +31,7 @@ fun NavigationDrawerContent(m: PaseoModel, visible: Boolean = true, close: () ->
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: () -> Unit) {
     val online = m.daemon != null
@@ -39,6 +40,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     var searching by rememberSaveable { mutableStateOf(false) }
     var filter by LocalSessionFilter.current
     val split = LocalWorkspaceLayout.current.split
+    val compact = split && WindowInsets.isImeVisible
     val motion = LocalMotion.current && !split
     val tabletWarning = split && remember(m.reports) {
         navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
@@ -80,6 +82,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         end()
         m.navigate(to)
     }
+    fun create() = guard { showPage(Page.NewChat) }
     fun toggle(key: String) {
         folded = if (key in folded) folded - key else folded + key
         saveNavigationFolds(m, host.uid, folded)
@@ -136,9 +139,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .couiBackdrop(backdrop)
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
-                .padding(bottom = if (split) 74.dp else 0.dp)
+                .padding(bottom = if (split && !compact) 74.dp else 0.dp)
         ) {
-            if (split) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
+            if (split && !compact) NavigationHeader(m, host, { menu = "hosts" }, { menu = "more" })
             AnimatedContent(
                 targetState = searching || split,
                 transitionSpec = {
@@ -159,7 +162,11 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         autoFocus = searching, onCancel = ::hideSearch,
                     ) { query = it }
                     Spacer(Modifier.height(6.dp))
-                    SessionFilters(m, filter, query) { filter = it }
+                    // Keep the search field mounted during IME transitions so it retains focus.
+                    val counts by remember(m, query) {
+                        derivedStateOf { navigationCounts(m.connections, query).toMap() }
+                    }
+                    SessionFilters(counts, filter, if (compact) ::create else null) { filter = it }
                 } else ControlSurface(Modifier) { header ->
                     PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
                 }
@@ -384,7 +391,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
         AnimatedVisibility(
-            visible = !searching || split,
+            visible = !compact && (!searching || split),
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = if (motion) fadeIn(tween(170)) + slideInVertically(tween(190)) { it / 3 }
                 else EnterTransition.None,
@@ -405,7 +412,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     search = { guard { showPage(Page.CommandCenter) } },
                     settings = { guard { showPage(Page.Settings) } },
                     more = { menu = "more" },
-                    create = { guard { showPage(Page.NewChat) } },
+                    create = ::create,
                 )
             }
         }

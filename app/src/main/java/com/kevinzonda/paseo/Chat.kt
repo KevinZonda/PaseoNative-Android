@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.itos.coui.backdrop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 
 private val Entry.sentKey get() = item.str("clientMessageId").ifEmpty { item.str("messageId") }
 
@@ -84,7 +85,8 @@ fun Chat(m: PaseoModel) {
         mutableStateOf(workspaceLineSummary(m.space))
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { summary.value = null }
-    val drawer = rememberSidePanel()
+    val owner = m.active?.uid to a.id
+    val drawer = rememberSidePanel(m.tabletWorkspace, owner)
     val split = LocalWorkspaceLayout.current.split
     val scope = rememberCoroutineScope()
     SidePanel(
@@ -97,6 +99,8 @@ fun Chat(m: PaseoModel) {
             }
         },
         drawerState = drawer,
+        workspace = m.tabletWorkspace,
+        owner = owner,
         filesContent = {
             val insert: (String) -> Unit = { text ->
                 m.insertText = text
@@ -185,7 +189,9 @@ private fun Conversation(
             }
         }
     val pendingQuestions = drafts.filterValues { it.simple }.keys
-    val turns = rememberTurnExpansion(a.id)
+    val visit = LocalTabletPanels.current?.visit
+    val turns = rememberTurnExpansion(a.id, visit?.turns.orEmpty())
+    if (visit != null) SideEffect { visit.turns = turns.keys }
     val inspector = rememberToolInspector(a.id)
     val entries = chatEntries(m.entries, m.sendingMessageId)
     val lastEntry = entries.lastOrNull()
@@ -219,7 +225,24 @@ private fun Conversation(
             list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
         )
     }
-    val pendingSpot = m.restoreSpot
+    val reading = remember(list) { StreamReading() }
+    // The model survives rotation even when the navigation host recreates its
+    // saveable state. A warm conversation switch also supplies m.restoreSpot.
+    var resume by remember(list) { mutableStateOf(m.readingSpot(a.id)) }
+    val pendingSpot = m.restoreSpot ?: resume
+    val restoring by rememberUpdatedState(pendingSpot != null)
+    LaunchedEffect(list) {
+        var width = 0
+        snapshotFlow { list.layoutInfo.viewportSize.width }.collectLatest { next ->
+            val previousWidth = width
+            width = next
+            if (previousWidth == 0 || next == 0) return@collectLatest
+            // Let an animated drawer finish resizing before measuring the anchor.
+            delay(100)
+            if (!following && !restoring && !list.isScrollInProgress && m.jumpTo.isEmpty())
+                resume = m.readingSpot(a.id)
+        }
+    }
     // One tail insertion after hydration. No replay for history, re-entry of a lazy
     // item, or a streamed delta that reuses its row ID. Never animate item placement
     // here: the transcript pins the header of each expanding command separately.
@@ -249,18 +272,19 @@ private fun Conversation(
             // A freshly composed list may still have the empty placeholder's item count.
             // Wait for the hydrated rows before restoring the stable anchor and offset.
             snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size + leadingItems }
-            list.scrollToItem(index + leadingItems, spot.offset)
+            val row = rows[index]
+            reading.restore(list, index + leadingItems, spot.copy(row = row.id), row.type == "assistant_message")
             following = false
         }
+        resume = null
         if (m.restoreSpot == spot) m.restoreSpot = null
     }
     fun saveReadingPosition(atEnd: Boolean) {
-        if (m.page != Page.Chat || origin != m.active?.uid || m.restoreSpot != null) return
-        val id = list.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.index == list.firstVisibleItemIndex }?.key as? String
+        if (m.page != Page.Chat || origin != m.active?.uid || restoring) return
         if (atEnd) m.savePosition(a.id, null)
-        else if (id != null && (id.startsWith("turn-summary:") || m.entries.any { it.id == id }))
-            m.savePosition(a.id, ReadingSpot(id, list.firstVisibleItemScrollOffset))
+        else reading.capture(list) { id ->
+            id.startsWith("turn-summary:") || m.entries.any { it.id == id }
+        }?.let { m.savePosition(a.id, it) }
     }
     val pin = rememberTranscriptPin(list) {
         following = bottom
@@ -274,7 +298,7 @@ private fun Conversation(
         var moved = false
         snapshotFlow { list.isScrollInProgress to bottom }
             .collect { (moving, atEnd) ->
-                if (origin != m.active?.uid || m.restoreSpot != null) return@collect
+                if (origin != m.active?.uid || restoring) return@collect
                 if (moving) moved = true
                 if (moved) following = atEnd
                 if (!moving && moved && m.page == Page.Chat) {
@@ -287,15 +311,16 @@ private fun Conversation(
     val pendingSend = sent
     val received = pendingSend?.visibleIn(entries) == true
     LaunchedEffect(tail, running, leadingItems) {
-        if (following && m.restoreSpot == null && !list.isScrollInProgress && rows.isNotEmpty())
+        if (following && !restoring && !list.isScrollInProgress && rows.isNotEmpty())
             list.requestScrollToItem(0)
     }
     LaunchedEffect(pendingSend, received) {
         if (pendingSend == null) return@LaunchedEffect
         if (received) {
             sent = null
-            if (!following && !list.isScrollInProgress && m.restoreSpot == null && m.jumpTo.isEmpty()) {
+            if (!following && !list.isScrollInProgress && !restoring && m.jumpTo.isEmpty()) {
                 following = true
+                saveReadingPosition(true)
                 list.requestScrollToItem(0)
             }
             return@LaunchedEffect
@@ -323,11 +348,19 @@ private fun Conversation(
     fun jumpToBottom() {
         scope.launch {
             if (motion) list.animateScrollToItem(0) else list.scrollToItem(0)
+            following = true
+            saveReadingPosition(true)
         }
     }
+    val panels = LocalTabletPanels.current
+    fun openSubagent(row: Entry) {
+        m.subagents.openLaunch(row)
+        panels?.show(TabletPaneKind.Agents)
+    }
+    val outsideInset = remember { mutableStateOf(0.dp) }
     ToolTranscriptBox(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
-        rows, connected, inspector, m.subagents::openLaunch,
+        rows, connected, inspector, ::openSubagent,
         contentAlignment = Alignment.TopCenter,
     ) {
         ChatSurface(composer = { viewport, composer ->
@@ -341,7 +374,7 @@ private fun Conversation(
                 jump = if (viewport.singleRow && !bottom) ::jumpToBottom else null,
                 pendingCount = inlineApprovals.size,
             ) { key, previousUser ->
-                val inset = with(density) { list.layoutInfo.beforeContentPadding.toDp() }
+                val inset = with(density) { list.layoutInfo.beforeContentPadding.toDp() } + outsideInset.value
                 sent = SentMessage(key, previousUser, inset)
             }
         }) { viewport, dockDp ->
@@ -351,10 +384,17 @@ private fun Conversation(
             // icons and the editor. Keep the same reverse list and reading anchor.
             val held = if (!received && !singleRow && pendingSend != null)
                 pendingSend.inset - 12.dp else 0.dp
-            val padding = viewport.transcriptPadding(maxOf(dockDp + chipDp, held), if (tailAnchor) spacing else 0.dp)
+            // Reserve one full row for tablet task controls, including when reading history.
+            // Move the existing bottom inset outside the list so neither text nor hit targets
+            // pass underneath the task pills. Keep the same total inset at the live edge.
+            val reserveTasks = panels != null && !singleRow && chipHeight > 0
+            val inset = maxOf(dockDp + chipDp, held)
+            SideEffect { outsideInset.value = if (reserveTasks) inset else 0.dp }
+            val padding = viewport.transcriptPadding(if (reserveTasks) 0.dp else inset, if (tailAnchor) spacing else 0.dp)
             ChatTranscript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    if (reserveTasks) Modifier.fillMaxSize().padding(bottom = inset).clipToBounds()
+                    else Modifier.fillMaxSize(),
                     state = list,
                     reverseLayout = true,
                     contentPadding = padding,
@@ -376,18 +416,20 @@ private fun Conversation(
                     items(rows, key = { it.id }, contentType = { it.type }) {
                         val enter = if (it.id == tail) arrival else null
                         Column(Modifier.messageArrival(enter)) {
-                            StreamMessage(
-                                m,
-                                it,
-                                onSubagent = { row -> m.subagents.openLaunch(row) },
-                                highlight = streamTarget,
-                                reasoningHit = if (it.id == streamTarget) reasoningHit else null,
-                                running = tailRunning,
-                                listState = list,
-                                pin = pin,
-                                compact = singleRow,
-                                toggleTurn = toggleTurn,
-                            )
+                            CompositionLocalProvider(LocalStreamReading provides reading) {
+                                StreamMessage(
+                                    m,
+                                    it,
+                                    onSubagent = ::openSubagent,
+                                    highlight = streamTarget,
+                                    reasoningHit = if (it.id == streamTarget) reasoningHit else null,
+                                    running = tailRunning,
+                                    listState = list,
+                                    pin = pin,
+                                    compact = singleRow,
+                                    toggleTurn = toggleTurn,
+                                )
+                            }
                             if (!singleRow && !m.rich.refused && changesRow != null && it.containsId(changesRow)) {
                                 WorkspaceChangesChip(summary.value, ::reviewChanges)
                             }
@@ -476,6 +518,12 @@ private fun Conversation(
 @Composable
 private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue: LiveQueue) {
     val close = { menu.value = "" }
+    val panels = LocalTabletPanels.current
+    fun showSubagents() {
+        close()
+        m.subagents.showList()
+        panels?.show(TabletPaneKind.Agents)
+    }
     if (menu.value == "connection") {
         ConnectionSheet(m, close)
         return
@@ -487,10 +535,7 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
                     close()
                     m.navigate(Page.Search)
                 }
-                Line(I.AccountTree, ui("子代理")) {
-                    close()
-                    m.subagents.showList()
-                }
+                Line(I.AccountTree, ui("子代理")) { showSubagents() }
                 Line(I.Queue, ui("消息队列")) { menu.value = "queue" }
                 Line(I.Info, ui("会话详情")) { menu.value = "info" }
                 Line(I.Cloud, ui("连接状态")) { menu.value = "connection" }
@@ -522,10 +567,7 @@ private fun ChatMenus(m: PaseoModel, a: Json, menu: MutableState<String>, queue:
                 val access = TrackAccess(m.info)
                 if (access.canListBackgroundWork(a)) Line(I.Terminal, ui("后台任务")) { menu.value = "background" }
                 if (access.schedules) Line(I.Schedule, ui("本会话定时任务")) { menu.value = "heartbeats" }
-                Line(I.AccountTree, ui("子代理")) {
-                    close()
-                    m.subagents.showList()
-                }
+                Line(I.AccountTree, ui("子代理")) { showSubagents() }
                 Line(I.Queue, ui("消息队列")) { menu.value = "queue" }
                 Line(I.ForkRight, ui("从此会话派生"), ui("将对话历史作为新会话的附件")) {
                     close()

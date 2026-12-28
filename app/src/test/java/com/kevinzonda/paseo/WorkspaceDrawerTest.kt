@@ -37,6 +37,24 @@ class WorkspaceDrawerTest {
     }
 
     @Test
+    fun tabletPreviewRestoresOnlyWithinItsWorkspaceAndYieldsToChanges() {
+        val history = ExplorerHistory()
+        val owner = WorkspaceKey("daemon", "project", "/repo")
+        history.position(owner).tabletPreview.value = "src/Motion.kt"
+        history.clearSnapshots(owner.host)
+        assertEquals("src/Motion.kt", history.position(owner).tabletPreview.value)
+        assertNull(history.position(owner.copy(host = "other")).tabletPreview.value)
+        assertNull(history.position(owner.copy(workspace = "other")).tabletPreview.value)
+        assertNull(history.position(owner.copy(cwd = "/elsewhere")).tabletPreview.value)
+        history.position(owner).tab = ExplorerTab.Changes
+        history.position(owner).tab = ExplorerTab.Files
+        assertNull(history.position(owner).tabletPreview.value)
+        history.position(owner).tabletPreview.value = "README.md"
+        history.forget(owner.host)
+        assertNull(history.position(owner).tabletPreview.value)
+    }
+
+    @Test
     fun historyIsolatedAndBounded() {
         val history = ExplorerHistory()
         val key = WorkspaceKey("a", "123", "src")

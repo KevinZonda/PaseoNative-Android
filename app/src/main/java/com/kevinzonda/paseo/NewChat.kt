@@ -174,13 +174,16 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         }
     }
 
-    val drawer = rememberSidePanel()
+    val owner = m.active?.uid to ("draft:" + tab.key)
+    val drawer = rememberSidePanel(m.tabletWorkspace, owner)
     val scope = rememberCoroutineScope()
     val split = LocalWorkspaceLayout.current.split
     val backdrop = rememberCouiBackdrop()
     val bg = if (LocalDark.current) palette.background else palette.surface
     SidePanel(
         drawerState = drawer,
+        workspace = m.tabletWorkspace,
+        owner = owner,
         drawerContent = {
             NavigationDrawerContent(m, split || drawer.isOpen) {
                 if (!split) scope.launch { drawer.close() }

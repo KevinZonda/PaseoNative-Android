@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +73,10 @@ fun SubagentDock(
         if (client != null && TrackAccess(m.info).provider)
             state.loadList(client, id)
     }
-    LaunchedEffect(state.visible) { if (state.visible) keyboard?.hide() }
+    val panels = LocalTabletPanels.current
+    LaunchedEffect(state.visible, panels) {
+        if (state.visible && panels == null) keyboard?.hide()
+    }
     val children = state.all
     val server = m.info.str("serverId")
     val agents = m.foregroundAgents
@@ -109,7 +113,12 @@ fun SubagentDock(
     TaskDockSlot(if (show) signal to label else null, modifier) { (shownSignal, shownLabel) ->
         TaskDockButton(
             backdrop, m.glass,
-            onClick = { if (show) state.showList() },
+            onClick = {
+                if (show) {
+                    state.showList()
+                    panels?.show(TabletPaneKind.Agents)
+                }
+            },
             running = shownSignal == "running" && online,
             modifier = Modifier.widthIn(max = maxWidth).semantics(mergeDescendants = true) {
                 if (shownSignal == "approval" || shownSignal == "error") liveRegion = LiveRegionMode.Polite
@@ -129,22 +138,34 @@ fun SubagentDock(
             )
         }
     }
-    if (state.visible) key(uid, id) { SubagentPanel(m, parent, state, children, managed) }
+    if (state.visible) key(uid, id) { SubagentPresentation(m, parent, children, managed) }
 }
 
 @Composable
-private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, children: List<Json>, managed: List<Json>) {
+internal fun SubagentPresentation(m: PaseoModel, parent: Json, children: List<Json>, managed: List<Json>) {
+    val state = m.subagents
+    if (LocalTabletPanels.current == null) SubagentPanel(m, parent, state, children, managed)
+    else TabletPane(TabletPaneKind.Agents, state::dismiss) {
+        SubagentPanel(m, parent, state, children, managed, pane = true)
+    }
+}
+
+@Composable
+private fun SubagentPanel(
+    m: PaseoModel,
+    parent: Json,
+    state: Subagents,
+    children: List<Json>,
+    managed: List<Json>,
+    pane: Boolean = false,
+) {
     val client = m.daemon
     val selected = state.selected
     val record = state.find(selected)
     val detail = selected.isNotEmpty()
-    PaseoSheet(
-        close = state::dismiss,
-        title = if (detail) record?.childTitle ?: selected else ui("子代理"),
-        back = if (detail) sheetAction(I.ArrowBack, ui("返回子代理列表"), state::showList) else null,
-        trailing = if (!detail && client != null && !state.loading)
-            sheetAction(I.Refresh, ui("刷新子代理"), state::refresh) else null,
-    ) {
+    val title = if (detail) record?.childTitle ?: selected else ui("子代理")
+    val refreshList = !detail && client != null && !state.loading
+    val body: @Composable ColumnScope.() -> Unit = {
         if (!detail) {
             if (client != null && state.loading && children.isEmpty() && managed.isEmpty())
                 BusyLine(Modifier.fillMaxWidth())
@@ -160,11 +181,11 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                     }
                 }
             }
-            ChildDirectory(m, parent, providerRows, managedRows)
+            ChildDirectory(m, parent, providerRows, managedRows, pane)
         } else
             key(selected) {
                 val child = record ?: json("id" to selected, "title" to selected)
-                Column(Modifier.fillMaxWidth().fillMaxHeight(.93f)) {
+                Column(Modifier.fillMaxWidth().fillMaxHeight(if (pane) 1f else .93f)) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -172,11 +193,13 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                         ProviderIcon(child.str("provider", parent.str("provider")))
                         ChildProgress(state, child, client != null,
                             Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 8.dp))
-                        if (client != null)
+                        if (client != null && !pane)
                             Action(I.Refresh, ui("刷新执行记录"), tint = muted, click = state::refreshDetail)
                     }
                     val desc = child.str("description")
-                    if (desc.isNotBlank() && desc != child.childTitle)
+                    // Leave room for the live execution history while typing in the main chat.
+                    val typing = pane && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    if (!typing && desc.isNotBlank() && desc != child.childTitle)
                         Text(
                             desc,
                             Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -209,6 +232,34 @@ private fun SubagentPanel(m: PaseoModel, parent: Json, state: Subagents, childre
                 }
             }
     }
+    if (pane) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (detail) Action(I.ArrowBack, ui("返回子代理列表"), click = state::showList)
+                Text(
+                    title,
+                    Modifier.weight(1f).padding(horizontal = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.sp,
+                )
+                if (refreshList) Action(I.Refresh, ui("刷新子代理"), tint = muted, click = state::refresh)
+                if (detail && client != null)
+                    Action(I.Refresh, ui("刷新执行记录"), tint = muted, click = state::refreshDetail)
+            }
+            body()
+        }
+    } else PaseoSheet(
+        close = state::dismiss,
+        title = title,
+        back = if (detail) sheetAction(I.ArrowBack, ui("返回子代理列表"), state::showList) else null,
+        trailing = if (refreshList) sheetAction(I.Refresh, ui("刷新子代理"), state::refresh) else null,
+        content = body,
+    )
 }
 
 @Composable

@@ -1,0 +1,67 @@
+package com.kevinzonda.paseo
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class TabletNavigationTest {
+    @get:Rule val compose = createComposeRule()
+    private var visible by mutableStateOf(true)
+
+    @After fun disposeControls() {
+        compose.runOnIdle { visible = false }
+        compose.waitForIdle()
+    }
+
+    @Test fun largeCountsStayOnOneLineWithMenuAndCompactCreatePinned() {
+        val counts = mapOf(
+            NavigationFilter.All to 12345,
+            NavigationFilter.Active to 101,
+            NavigationFilter.Approval to 27,
+        )
+        var selected by mutableStateOf(NavigationFilter.All)
+        var compact by mutableStateOf(false)
+        var creates = 0
+        val create: () -> Unit = { creates++ }
+        compose.setContent {
+            if (visible) CompositionLocalProvider(
+                LocalDensity provides Density(1f, 1.4f),
+                LocalMotion provides false,
+                LocalWorkspaceLayout provides WorkspaceLayout(navigation = 268),
+            ) {
+                Box(Modifier.width(248.dp)) {
+                    SessionFilters(counts, selected, if (compact) create else null) { selected = it }
+                }
+            }
+        }
+        val add = compose.onNodeWithContentDescription(ui("新建会话"))
+        add.assertDoesNotExist()
+        val approval = compose.onNodeWithText(ui("待批准") + " 27")
+        val results = mutableListOf<TextLayoutResult>()
+        approval.performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        assertEquals(1, results.single().lineCount)
+        assertFalse(results.single().isLineEllipsized(0))
+        compose.runOnIdle { compact = true }
+        val menu = compose.onNodeWithContentDescription(ui("筛选会话"))
+        val pinned = menu.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText(ui("全部") + " 12345").performScrollTo()
+        approval.performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(NavigationFilter.Approval, selected) }
+        assertEquals(pinned, menu.fetchSemanticsNode().boundsInRoot)
+        add.assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, creates) }
+    }
+}

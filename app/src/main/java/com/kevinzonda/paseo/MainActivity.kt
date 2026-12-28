@@ -47,11 +47,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserInteraction() {
         super.onUserInteraction()
+        model.tabletLaunch.cancel()
         model.notices.input()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(cleanIntent(intent))
+        model.tabletLaunch.cancel()
         receive(intent)
     }
 
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
         if (incoming.action != Intent.ACTION_VIEW) {
             model.notices.receive(incoming)
         } else if (incoming.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            model.tabletLaunch.cancel()
             model.pairing.receive(incoming.dataString.orEmpty())?.let { model.error = it }
         }
     }
@@ -117,6 +120,7 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
     var restore by remember { mutableStateOf<CommandRestoreTarget?>(null) }
     Box(modifier.fillMaxSize().background(palette.background)) {
         WorkspaceWindow(m) {
+            RestoreTabletLaunch(m)
             val motion = LocalMotion.current
             key(m.active?.uid) {
                 PageNavigation(m, motion) { screen ->

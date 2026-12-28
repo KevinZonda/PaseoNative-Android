@@ -79,15 +79,20 @@ internal data class WorkspaceGroup(
 }
 
 /** One instance per host. Empty workspace is reserved for the new-project form. */
-internal data class TabBook(val groups: Map<String, WorkspaceGroup> = emptyMap()) {
+internal data class TabBook(
+    val groups: Map<String, WorkspaceGroup> = emptyMap(),
+    val lastWorkspace: String? = null,
+) {
     operator fun get(workspace: String) = groups[workspace] ?: WorkspaceGroup()
 
     fun put(workspace: String, group: WorkspaceGroup): TabBook =
         copy(
-            groups = if (group.tabs.isEmpty()) groups - workspace else groups + (workspace to group)
+            groups = if (group.tabs.isEmpty()) groups - workspace else groups + (workspace to group),
+            lastWorkspace = lastWorkspace?.takeUnless { it == workspace && group.tabs.isEmpty() },
         )
 
-    fun enter(workspace: String, tab: WorkspaceTab) = put(workspace, get(workspace).select(tab))
+    fun enter(workspace: String, tab: WorkspaceTab) =
+        put(workspace, get(workspace).select(tab)).copy(lastWorkspace = workspace)
 
     fun replace(
         source: String,
@@ -99,15 +104,18 @@ internal data class TabBook(val groups: Map<String, WorkspaceGroup> = emptyMap()
         return put(source, get(source).close(setOf(old.key))).enter(destination, new)
     }
 
-    fun encode() = JSONArray(groups.map { it.value.encode(it.key) }).toString()
+    fun encode() = JSONArray(groups.map {
+        it.value.encode(it.key).apply { if (it.key == lastWorkspace) put("lastWorkspace", true) }
+    }).toString()
 
     companion object {
-        fun decode(data: String): TabBook =
-            TabBook(
-                JSONArray(data).objects().associate {
-                    it.str("workspace") to WorkspaceGroup.decode(it)
-                }
+        fun decode(data: String): TabBook {
+            val rows = JSONArray(data).objects()
+            return TabBook(
+                rows.associate { it.str("workspace") to WorkspaceGroup.decode(it) },
+                rows.firstOrNull { it.optBoolean("lastWorkspace") }?.str("workspace"),
             )
+        }
 
         // Only migrate after a complete online directory fetch. Offline snapshots may be partial.
         fun migrate(keys: List<String>, agents: List<Json>): TabBook {

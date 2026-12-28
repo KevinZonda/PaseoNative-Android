@@ -78,6 +78,9 @@ class OfflineStoreTest {
         assertEquals(setOf(a.agent), next.cached(a.host, saved.agents))
         assertEquals("secret contents", next.loadHistory(a)!!.entries.single().text)
         assertEquals(ReadingSpot("seq:5", 55), next.loadSpot(a))
+        val paragraph = ReadingSpot("seq:5", 6452, top = 17, block = 28)
+        next.saveSpot(a, paragraph)
+        assertEquals(paragraph, store().loadSpot(a))
         for (file in tmp.root.walk().filter { it.isFile }) {
             assertFalse(file.path.contains("private-space"))
             assertFalse(file.readBytes().decodeToString().contains("secret contents"))

@@ -234,17 +234,16 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
 
 @Composable
 internal fun SessionFilters(
-    m: PaseoModel, filter: NavigationFilter, query: String, change: (NavigationFilter) -> Unit,
+    counts: Map<NavigationFilter, Int>,
+    filter: NavigationFilter,
+    compactCreate: (() -> Unit)?,
+    change: (NavigationFilter) -> Unit,
 ) {
-    val counts by remember(m, query) { derivedStateOf { navigationCounts(m.connections, query).toMap() } }
     val choices = if (NavigationFilter.Active in counts)
         listOf(NavigationFilter.All, NavigationFilter.Active, NavigationFilter.Approval)
     else listOf(NavigationFilter.All, NavigationFilter.Cached)
-    Row(
-        Modifier.fillMaxWidth().padding(start = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
+    @Composable
+    fun RowScope.chips(minWidth: Dp? = null) {
         choices.forEach { option ->
             val chosen = option == filter
             val label = when (option) {
@@ -257,20 +256,40 @@ internal fun SessionFilters(
                 if (chosen) accent.copy(.14f) else palette.surface,
                 tween(if (LocalMotion.current) 170 else 0), label = "session filter",
             )
-            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+            val size = if (minWidth == null) Modifier.weight(1f) else Modifier.widthIn(min = minWidth)
+            Box(size.heightIn(min = 48.dp)
                 .semantics { selected = chosen }.tactile { change(option) },
                 contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 38.dp).background(fill, CircleShape)
+                val surface = if (minWidth == null) Modifier.fillMaxWidth() else Modifier.widthIn(min = minWidth)
+                Box(surface.heightIn(min = 38.dp).background(fill, CircleShape)
                     .padding(horizontal = 3.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center) {
                     Text("$label ${counts[option] ?: 0}",
                         fontSize = 13.sp, lineHeight = 17.sp, color = if (chosen) accent else muted,
                         fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        maxLines = if (minWidth == null) 2 else 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+    }
+    val gap = 5.dp
+    Row(
+        Modifier.fillMaxWidth().padding(start = gap, bottom = gap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(gap),
+    ) {
+        if (LocalWorkspaceLayout.current.split) {
+            // Keep the menu pinned. Long translations and large counts can scroll as a unit.
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val slot = ((maxWidth - gap * (choices.size - 1)) / choices.size).coerceAtLeast(48.dp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    chips(slot)
+                }
+            }
+        } else chips()
         SessionFilterButton(counts, filter, change)
+        if (compactCreate != null)
+            Action(I.Add, ui("新建会话"), Modifier.size(48.dp), accent, compactCreate)
     }
 }
 

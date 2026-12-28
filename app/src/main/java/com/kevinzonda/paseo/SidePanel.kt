@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -69,7 +70,12 @@ internal class SidePanelState(initial: PanelSide) {
 
     suspend fun open() = move(PanelSide.Sessions)
 
-    suspend fun files() = move(PanelSide.Files)
+    internal var onFiles: (() -> Unit)? = null
+    internal var onClosed: (() -> Unit)? = null
+    suspend fun files() {
+        onFiles?.invoke()
+        move(PanelSide.Files)
+    }
 
     suspend fun close() = move(PanelSide.Chat)
 
@@ -90,12 +96,19 @@ internal class SidePanelState(initial: PanelSide) {
                 drag(token, if (sign > 0) PanelSide.Sessions else PanelSide.Files, x)
             }
         }
-        if (token == generation) offset = end
+        if (token == generation) {
+            offset = end
+            if (destination == PanelSide.Chat) onClosed?.invoke()
+        }
     }
 }
 
 @Composable
-internal fun rememberSidePanel(): SidePanelState {
+internal fun rememberSidePanel(
+    workspace: TabletWorkspace? = null,
+    owner: Pair<String?, String>? = null,
+): SidePanelState {
+    val restoreFiles = LocalWorkspaceLayout.current.split && owner != null && workspace?.filesOwner == owner
     val state =
         rememberSaveable(
             saver =
@@ -104,7 +117,7 @@ internal fun rememberSidePanel(): SidePanelState {
                     restore = { SidePanelState(PanelSide.valueOf(it)) },
                 )
         ) {
-            SidePanelState(PanelSide.Chat)
+            SidePanelState(if (restoreFiles) PanelSide.Files else PanelSide.Chat)
         }
     val motion = LocalMotion.current
     SideEffect { state.motion = motion }
@@ -222,19 +235,45 @@ internal fun SidePanel(
     drawerState: SidePanelState,
     filesContent: @Composable () -> Unit,
     filesEnabled: Boolean = true,
+    workspace: TabletWorkspace? = null,
+    owner: Pair<String?, String>? = null,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val layout = LocalWorkspaceLayout.current
-    val enlarged = rememberSaveable { mutableStateOf(false) }
+    val enlarged = workspace?.enlarged ?: rememberSaveable { mutableStateOf(false) }
+    val tablet = layout.split && workspace != null
+    val panels = remember(owner, tablet) {
+        TabletPanels(if (tablet && owner != null) workspace.visit(owner) else null)
+    }
+    DisposableEffect(drawerState, panels, tablet) {
+        drawerState.onFiles = if (tablet) ({ panels.show(TabletPaneKind.Files) }) else null
+        drawerState.onClosed = if (tablet) panels::closeAll else null
+        onDispose {
+            drawerState.onFiles = null
+            drawerState.onClosed = null
+        }
+    }
+    LaunchedEffect(enlarged.value) { workspace?.saveWidth() }
+    // A task can dismiss itself (return to the parent) without pressing the pane close button.
+    var openedForDetail by remember(panels) { mutableStateOf(false) }
+    LaunchedEffect(panels, panels.selected, tablet) {
+        if (tablet && panels.selected != TabletPaneKind.Files) {
+            if (drawerState.target != PanelSide.Files) openedForDetail = true
+            drawerState.move(PanelSide.Files)
+        } else {
+            if (tablet && openedForDetail && panels.tabs.size == 1) drawerState.close()
+            openedForDetail = false
+        }
+    }
     val editor = remember { mutableStateOf(false) }
     val savedNavigation = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val close: () -> Unit = { scope.launch { drawerState.close() } }
     val exclusion = remember { PanelExclusion() }
     LaunchedEffect(drawerState.target) {
         if (!layout.split && drawerState.target != PanelSide.Chat) focus.clearFocus()
-        if (drawerState.target != PanelSide.Files) enlarged.value = false
+        if (workspace == null && drawerState.target != PanelSide.Files) enlarged.value = false
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val left = minOf(maxWidth * .89f, 410.dp)
@@ -242,8 +281,27 @@ internal fun SidePanel(
         val modal = !wide && drawerState.isOpen
         val files = drawerState.side == PanelSide.Files
         val expanded = files && wide && enlarged.value
-        val right = layout.fileWidth(maxWidth.value.toInt(), expanded).dp
-        val start = if (expanded) 0.dp else layout.sessionsWidth(files).dp
+        // When resizing across the three-pane breakpoint, wait for the new width
+        // to settle before bringing the navigation column back into view.
+        var three by remember { mutableStateOf(layout.inspector > 0) }
+        LaunchedEffect(maxWidth, layout.inspector, files) {
+            if (!three && files && layout.inspector > 0) kotlinx.coroutines.delay(160)
+            three = layout.inspector > 0
+        }
+        val panes = if (three || layout.inspector == 0) layout else layout.copy(inspector = 0)
+        val animate = wide && drawerState.motion
+        val widthSpec: FiniteAnimationSpec<Dp> = if (animate) tween(190) else snap()
+        val targetRight = panes.fileWidth(maxWidth.value.toInt(), expanded).dp
+        val right by animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
+        val targetStart = if (expanded || (tablet && workspace.collapsed)) 0.dp
+            else panes.sessionsWidth(files).dp
+        val start by animateDpAsState(targetStart, widthSpec, label = "Session pane")
+        LaunchedEffect(files, tablet, owner, panels.selected) {
+            if (tablet && owner != null) {
+                if (files && panels.selected == TabletPaneKind.Files) workspace.filesOwner = owner
+                else if (workspace.filesOwner == owner) workspace.filesOwner = null
+            }
+        }
         val end = if (files && wide) right * abs(drawerState.offset) else 0.dp
         val density = LocalDensity.current
         val leftPx = with(density) { left.toPx() }
@@ -260,7 +318,21 @@ internal fun SidePanel(
                 Box(
                     Modifier.fillMaxSize().padding(start = start, end = end)
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
-                ) { content() }
+                ) {
+                    val toggle: (() -> Unit)? = if (wide && workspace != null) ({
+                        if (targetStart > 0.dp) workspace.collapse(true)
+                        else {
+                            workspace.collapse(false)
+                            if (expanded && layout.inspector > 0) enlarged.value = false
+                            if (files && layout.inspector == 0) close()
+                        }
+                    }) else null
+                    CompositionLocalProvider(
+                        LocalTabletPanels provides if (tablet) panels else null,
+                        LocalSessionToggle provides toggle,
+                        LocalSessionsShown provides (targetStart > 0.dp),
+                    ) { content() }
+                }
                 // Register before the editor so unsaved changes get the first Back event.
                 PredictiveBackHandler(LocalPageActive.current && (modal || files)) { events ->
                     val side = drawerState.side
@@ -293,8 +365,8 @@ internal fun SidePanel(
                             )
                     )
                 }
-                if (start > 0.dp || modal && !files) {
-                    val position = if (wide) Modifier.width(start).align(Alignment.CenterStart)
+                if (wide && start > 0.dp || modal && !files) {
+                    val position = if (wide) Modifier.width(start).align(Alignment.CenterStart).clipToBounds()
                     else Modifier.width(left).align(AbsoluteAlignment.CenterLeft)
                         .absoluteOffset { IntOffset(((drawerState.offset - 1) * leftPx).roundToInt(), 0) }
                         .graphicsLayer { shape = CouiShape(26.dp); clip = true }
@@ -302,7 +374,11 @@ internal fun SidePanel(
                         paneTitle = ui("工作区与会话")
                         if (!wide) dismiss { close(); true }
                     }.then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) {
-                        savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
+                        // Reveal a full-size drawer instead of squeezing text during each frame.
+                        Box(if (wide) Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+                            .width(layout.navigation.dp) else Modifier.fillMaxSize()) {
+                            savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
+                        }
                         if (wide) PaneRule(Modifier.align(Alignment.CenterEnd))
                     }
                 }
@@ -328,7 +404,10 @@ internal fun SidePanel(
                         CompositionLocalProvider(
                             LocalExpandPanel provides if (wide) enlarged else null,
                             LocalPanelEditor provides editor,
-                        ) { filesContent() }
+                        ) {
+                            if (tablet) TabletPaneBody(panels, enlarged, locked, close, filesContent)
+                            else filesContent()
+                        }
                         if (wide) PaneRule(Modifier.align(Alignment.CenterStart))
                     }
                 }

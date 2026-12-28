@@ -7,7 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -22,16 +24,27 @@ internal val LocalToolInspector = compositionLocalOf<ToolInspector?> { null }
 
 // Keep only ids. A live update can replace the entire Entry or turn a single call into a group.
 @Stable
-internal class ToolInspector(private val inline: Boolean) {
+internal class ToolInspector(
+    val inline: Boolean,
+    private val panels: TabletPanels? = null,
+) {
     var visibleCallId by mutableStateOf<String?>(null)
         private set
     var focusId by mutableStateOf<String?>(null)
         private set
 
     fun open(entries: List<Entry>) {
-        if (inline) return
-        focusId = null
-        visibleCallId = entries.firstOrNull()?.id
+        if (inline || entries.isEmpty()) return
+        select(entries.first().id, null)
+    }
+
+    private fun select(id: String, focus: String?) {
+        // Reopening the same call from the transcript must also switch away from Files.
+        if (visibleCallId == id) panels?.show(TabletPaneKind.Tools)
+        focusId = focus
+        visibleCallId = id
+        panels?.visit?.tool = id
+        panels?.visit?.focus = focus
     }
 
     fun reveal(rows: List<StreamRow>, target: String) {
@@ -40,23 +53,46 @@ internal class ToolInspector(private val inline: Boolean) {
         val entry = row.entries.first { it.id == target }
         if (entry.isQuestionCall && entry.toolStatus == "completed" &&
             entry.item.obj("detail").str("text").isNotBlank()) return
-        focusId = target
-        visibleCallId = target
+        select(target, target)
     }
 
     fun dismiss() {
+        panels?.visit?.tool = null
+        panels?.visit?.focus = null
         visibleCallId = null
         focusId = null
+    }
+
+    companion object {
+        fun forPane(panels: TabletPanels) = ToolInspector(inline = false, panels = panels).apply {
+            panels.visit?.let { visit -> visit.tool?.let { select(it, visit.focus) } }
+        }
+
+        fun paneSaver(panels: TabletPanels) = listSaver<ToolInspector, String>(
+            save = { listOfNotNull(it.visibleCallId, it.focusId) },
+            restore = { ids ->
+                ToolInspector(inline = false, panels = panels).apply {
+                    select(ids.first(), ids.getOrNull(1))
+                }
+            },
+        )
     }
 }
 
 @Composable
 internal fun rememberToolInspector(owner: String? = null): ToolInspector {
-    val inline = LocalWorkspaceLayout.current.split
-    return remember(owner, inline) { ToolInspector(inline) }
+    val split = LocalWorkspaceLayout.current.split
+    val panels = LocalTabletPanels.current
+    // Nested transcripts in the right pane still expand inline.
+    if (!split || panels == null) return remember(owner, split) { ToolInspector(inline = split) }
+    return key(owner) {
+        rememberSaveable(panels, saver = ToolInspector.paneSaver(panels)) {
+            ToolInspector.forPane(panels)
+        }
+    }
 }
 
-// A sheet must outlive its lazy row, e.g. when a new reply pushes it off screen.
+// An inspector must outlive its lazy row, e.g. when a new reply pushes it off screen.
 @Composable
 internal fun ToolInspectorHost(
     rows: List<StreamRow>,
@@ -65,16 +101,33 @@ internal fun ToolInspectorHost(
     inspector: ToolInspector = rememberToolInspector(),
     content: @Composable () -> Unit,
 ) {
-    val local = if (LocalWorkspaceLayout.current.split) null else inspector
+    val local = inspector.takeUnless { it.inline }
     CompositionLocalProvider(LocalToolInspector provides local, content = content)
     val id = local?.visibleCallId ?: return
     val row = rows.firstOrNull { it.type == "tool_call" && it.containsId(id) }
     if (row == null) {
+        // After recreation the saved selection may arrive before the transcript.
+        if (rows.isEmpty() && LocalTabletPanels.current != null) return
         LaunchedEffect(id) { if (inspector.visibleCallId == id) inspector.dismiss() }
         return
     }
-    key(inspector, id) {
-        ToolInspectorSheet(row.entries, connected, onSubagent, inspector.focusId, inspector::dismiss)
+    if (LocalTabletPanels.current != null && LocalWorkspaceLayout.current.split) {
+        key(id) {
+            // Keep the expanded calls and list position while the user checks Files or Tasks.
+            // Dispose the saved contents as soon as this tool group is dismissed or replaced.
+            val state = rememberSaveableStateHolder()
+            TabletPane(TabletPaneKind.Tools, inspector::dismiss) {
+                state.SaveableStateProvider(id) {
+                    key(inspector.focusId) {
+                        ToolInspectorList(row.entries, connected, onSubagent, inspector.focusId, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+    } else {
+        key(inspector, id) {
+            ToolInspectorSheet(row.entries, connected, onSubagent, inspector.focusId, inspector::dismiss)
+        }
     }
 }
 
@@ -134,52 +187,63 @@ private fun ToolInspectorSheet(
             val frame = toolbarHeight + 36.dp + nav // PaseoSheet's body insets
             (window.height.toDp() * (if (full) .95f else .60f) - frame).coerceAtLeast(160.dp)
         }
-        val initiallyExpanded = rememberSaveable { focusId ?: entries.singleOrNull()?.id.orEmpty() }
-        val initial = if (focusId == null) entries.lastIndex
-            else entries.indexOfFirst { it.id == focusId }.coerceAtLeast(0)
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
-        var following by rememberSaveable { mutableStateOf(focusId == null) }
-        LaunchedEffect(list) {
-            var moving = false
-            snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-                if (scrolling) moving = true
-                else if (moving) {
-                    following = !list.canScrollForward
-                    moving = false
-                }
+        ToolInspectorList(entries, connected, onSubagent, focusId, Modifier.fillMaxWidth().height(height))
+    }
+}
+
+@Composable
+private fun ToolInspectorList(
+    entries: List<Entry>,
+    connected: Boolean,
+    onSubagent: ((Entry) -> Unit)?,
+    focusId: String?,
+    modifier: Modifier,
+) {
+    val initiallyExpanded = rememberSaveable { focusId ?: entries.singleOrNull()?.id.orEmpty() }
+    val initial = if (focusId == null) entries.lastIndex
+        else entries.indexOfFirst { it.id == focusId }.coerceAtLeast(0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = initial)
+    var following by rememberSaveable { mutableStateOf(focusId == null) }
+    LaunchedEffect(list) {
+        var moving = false
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) moving = true
+            else if (moving) {
+                following = !list.canScrollForward
+                moving = false
             }
         }
-        // Keep the header visible on first open. Once following, anchor below even a
-        // multi-screen last item instead of aligning its header to the top again.
-        var lastId by remember { mutableStateOf(entries.last().id) }
-        LaunchedEffect(entries.last().id) {
-            if (lastId != entries.last().id && following && !list.isScrollInProgress)
+    }
+    // Keep the header visible on first open. Once following, anchor below even a
+    // multi-screen last item instead of aligning its header to the top again.
+    var lastId by remember { mutableStateOf(entries.last().id) }
+    LaunchedEffect(entries.last().id) {
+        if (lastId != entries.last().id && following && !list.isScrollInProgress)
+            list.requestScrollToItem(entries.size)
+        lastId = entries.last().id
+    }
+    TranscriptBox(modifier) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = list,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        ) {
+            items(entries, key = { it.id }) { entry ->
+                ToolEntry(
+                    entry, connected, entry.id == initiallyExpanded, onSubagent,
+                    pin = {}, // this list is chronological and anchors itself
+                    inDetails = true,
+                    onToggle = { following = false },
+                )
+            }
+            item { Spacer(Modifier.height(1.dp)) }
+        }
+        JumpToLatestButton(
+            onClick = if (!list.canScrollForward) null else ({
+                following = true
                 list.requestScrollToItem(entries.size)
-            lastId = entries.last().id
-        }
-        TranscriptBox(Modifier.fillMaxWidth().height(height)) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = list,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            ) {
-                items(entries, key = { it.id }) { entry ->
-                    ToolEntry(
-                        entry, connected, entry.id == initiallyExpanded, onSubagent,
-                        pin = {}, // this list is chronological and anchors itself
-                        inDetails = true,
-                        onToggle = { following = false },
-                    )
-                }
-                item { Spacer(Modifier.height(1.dp)) }
-            }
-            JumpToLatestButton(
-                onClick = if (!list.canScrollForward) null else ({
-                    following = true
-                    list.requestScrollToItem(entries.size)
-                }),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-            )
-        }
+            }),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+        )
     }
 }
