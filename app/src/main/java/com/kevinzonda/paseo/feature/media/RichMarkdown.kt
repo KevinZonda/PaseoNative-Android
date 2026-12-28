@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kevinzonda.paseo.PaseoModel
-import com.kevinzonda.paseo.cwd
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.LocalBeforeTurnReflow
 import com.kevinzonda.paseo.feature.chat.LocalStreamReading
@@ -39,6 +38,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
+
+// The gallery, text and tables resolve relative paths against the same workspace.
+internal class MarkdownLinks(val cwd: String, val open: (RichTarget) -> Unit)
 
 private data class MdInput(val text: String, val streaming: Boolean)
 
@@ -148,8 +150,14 @@ internal fun RichMarkdown(
     } else {
         // First parse, reconnect and returning to the bottom all start with a visible baseline.
         val baseline = remember(fadeMs) { blocks.size }
+        val cwd = m.richCwd
+        val links = remember(m, cwd) { MarkdownLinks(cwd) { openRichLink(m, it) } }
+        val preview: @Composable (MdPiece.Preview) -> Unit = { piece ->
+            if (piece.target.kind == RichKind.IMAGE) RichImage(m, piece.target, piece.label)
+            else RichMedia(m, piece.target, piece.label)
+        }
         TranscriptSelection(modifier) {
-            WithMarkdownGallery(m, blocks, messageId) {
+            WithMarkdownGallery(cwd, blocks, messageId) {
                 val reading = LocalStreamReading.current
                 val starts = if (reading != null) remember(blocks.size) { IntArray(blocks.size) } else null
                 if (starts != null && reading != null) DisposableEffect(reading, messageId, starts) {
@@ -167,7 +175,7 @@ internal fun RichMarkdown(
                             Box(if (starts == null) width else width.onPlaced {
                                 starts[index] = it.positionInParent().y.toInt()
                             }) {
-                                MarkdownBlock(m, block, size, fadeMs, index >= baseline)
+                                MarkdownBlock(links, block, size, fadeMs, index >= baseline, preview)
                             }
                         }
                     }
@@ -183,10 +191,17 @@ private fun QuoteCopy(body: String) {
 }
 
 @Composable
-private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float, fadeMs: Int, newBlock: Boolean) {
+private fun MarkdownBlock(
+    links: MarkdownLinks,
+    block: MdBlock,
+    size: Float,
+    fadeMs: Int,
+    newBlock: Boolean,
+    preview: @Composable (MdPiece.Preview) -> Unit,
+) {
     when (block) {
         MdBlock.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(muted.copy(alpha = .23f)))
-        is MdBlock.Table -> RichTable(m, block.source, size)
+        is MdBlock.Table -> RichTable(links, block.source, size)
         is MdBlock.Fence -> when (block.language) {
             "math", "latex", "mermaid", "html", "htm" -> RichSpecial(block.code, block.language, size, block.open)
             "tex" -> RichSpecial(block.code, "latex", size, block.open)
@@ -215,14 +230,13 @@ private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float, fadeMs: In
                     if (body != null && !simpleQuote) {
                         Box(Modifier.align(Alignment.End)) { QuoteCopy(body) }
                     }
-                    block.children.forEach { MarkdownBlock(m, it, size, fadeMs, newBlock) }
+                    block.children.forEach { MarkdownBlock(links, it, size, fadeMs, newBlock, preview) }
                 }
                 if (body != null && simpleQuote) QuoteCopy(body)
             }
         }
         is MdBlock.Body -> {
-            val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
-            val pieces = remember(cwd, block) { mdPieces(block.runs, cwd) }
+            val pieces = remember(links.cwd, block) { mdPieces(block.runs, links.cwd) }
             val font = size * when (block.heading) {
                 1 -> 1.35f
                 2 -> 1.22f
@@ -232,13 +246,10 @@ private fun MarkdownBlock(m: PaseoModel, block: MdBlock, size: Float, fadeMs: In
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 pieces.forEach { piece ->
                     when (piece) {
-                        is MdPiece.Line -> MarkdownLine(m, piece, font, block.heading > 0,
+                        is MdPiece.Line -> MarkdownLine(links.open, piece, font, block.heading > 0,
                             fadeMs = fadeMs, newBlock = newBlock)
                         is MdPiece.Formula -> RichSpecial(piece.tex, "math", font, false)
-                        is MdPiece.Preview -> key(piece.target) {
-                            if (piece.target.kind == RichKind.IMAGE) RichImage(m, piece.target, piece.label)
-                            else RichMedia(m, piece.target, piece.label)
-                        }
+                        is MdPiece.Preview -> key(piece.target) { preview(piece) }
                     }
                 }
             }
@@ -292,15 +303,16 @@ internal fun mdPieces(runs: List<MdRun>, cwd: String, cell: Boolean = false): Li
 }
 
 @Composable
-internal fun RichInline(m: PaseoModel, text: String, size: Float) {
-    val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
-    val line = remember(text, cwd) { mdPieces(mdCell(text), cwd, cell = true).firstOrNull() as? MdPiece.Line }
-    if (line != null) MarkdownLine(m, line, size, false, LocalRichCellAlignment.current)
+internal fun RichInline(links: MarkdownLinks, text: String, size: Float, alignment: TextAlign) {
+    val line = remember(text, links.cwd) {
+        mdPieces(mdCell(text), links.cwd, cell = true).firstOrNull() as? MdPiece.Line
+    }
+    if (line != null) MarkdownLine(links.open, line, size, false, alignment)
 }
 
 @Composable
 private fun MarkdownLine(
-    m: PaseoModel,
+    openLink: (RichTarget) -> Unit,
     line: MdPiece.Line,
     size: Float,
     title: Boolean,
@@ -316,7 +328,7 @@ private fun MarkdownLine(
             richInlineMath(run.text, size)?.let { inline[index.toString()] = it }
         }
     }
-    val value = remember(m, line, size, foreground, linkColor, inline.keys) {
+    val value = remember(openLink, line, size, foreground, linkColor, inline.keys) {
         buildAnnotatedString {
             line.parts.forEachIndexed { index, (run, target) ->
                 val style = SpanStyle(
@@ -343,7 +355,7 @@ private fun MarkdownLine(
                                     style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
                                     pressedStyle = SpanStyle(background = linkColor.copy(alpha = .17f)),
                                 ),
-                                linkInteractionListener = { openRichLink(m, target) },
+                                linkInteractionListener = { openLink(target) },
                             )
                         ) { append(run.text) }
                     }

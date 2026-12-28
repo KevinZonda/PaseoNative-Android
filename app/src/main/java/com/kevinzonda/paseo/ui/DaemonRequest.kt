@@ -22,8 +22,33 @@ fun <T : Any> Request(
     load: suspend (Daemon) -> T,
     body: @Composable (T) -> Unit,
 ) {
-    val client = m.daemon
-    var value by remember(*keys, m.active?.uid) { mutableStateOf<T?>(null) }
+    RequestContent(m.daemon, m.active?.uid, { m.status }, keys, hold, resultSpacing, load, body)
+}
+
+/** A connected panel belongs to a specific socket. Never reuse its data for a replacement. */
+@Composable
+internal fun <T : Any> Request(
+    client: Daemon,
+    vararg keys: Any?,
+    resultSpacing: Dp = 0.dp,
+    load: suspend (Daemon) -> T,
+    body: @Composable (T) -> Unit,
+) {
+    RequestContent(client, client, { "" }, keys, false, resultSpacing, load, body)
+}
+
+@Composable
+private fun <T : Any> RequestContent(
+    client: Daemon?,
+    owner: Any?,
+    offlineStatus: () -> String,
+    keys: Array<out Any?>,
+    hold: Boolean,
+    resultSpacing: Dp,
+    load: suspend (Daemon) -> T,
+    body: @Composable (T) -> Unit,
+) {
+    var value by remember(*keys, owner) { mutableStateOf<T?>(null) }
     var message by remember(*keys, client) { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(client, *keys, retry) {
@@ -41,7 +66,7 @@ fun <T : Any> Request(
     val result = value
     when {
         message.isNotBlank() -> Line(I.Refresh, ui("重试"), message) { retry++ }
-        result == null && client == null -> Hint(m.status, Modifier.padding(18.dp))
+        result == null && client == null -> Hint(offlineStatus(), Modifier.padding(18.dp))
         result == null ->
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                 Spinner(Modifier.size(26.dp), strokeWidth = 2.dp)

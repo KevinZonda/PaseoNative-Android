@@ -5,7 +5,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
@@ -20,8 +20,9 @@ import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.Request
 
 @Composable
-internal fun PluginInstaller(m: PaseoModel, access: PluginAccess, close: () -> Unit, ask: (PluginChange) -> Unit) {
-    val client = m.daemon ?: return
+internal fun PluginInstaller(
+    client: Daemon, host: String, access: PluginAccess, close: () -> Unit, ask: (PluginChange) -> Unit,
+) {
     var directory by remember { mutableStateOf(!access.installSource) }
     var browse by remember { mutableStateOf(false) }
     var path by remember { mutableStateOf("") }
@@ -31,7 +32,7 @@ internal fun PluginInstaller(m: PaseoModel, access: PluginAccess, close: () -> U
     var inspect by remember { mutableStateOf<String?>(null) }
     if (browse && access.browseFolders) {
         HostDirectoryPicker(
-            host = m.active?.name.orEmpty(), initial = HostDirectory.parse(path) ?: HostDirectory.home,
+            host = host, initial = HostDirectory.parse(path) ?: HostDirectory.home,
             knownProjects = emptyMap(), canCreate = false, startCreating = false,
             list = client::listHostFolders, suggest = client::suggestHostFolders,
             close = { browse = false }, back = { browse = false },
@@ -69,7 +70,7 @@ internal fun PluginInstaller(m: PaseoModel, access: PluginAccess, close: () -> U
                 if (inspect == null) {
                     Cta(ui("检查插件清单"), target != null) { inspect = target }
                 } else if (target != null && target == inspect) {
-                    Request(m, target, load = {
+                    Request(client, target, load = {
                         it.inspectPluginDirectory(target)
                     }) { manifest ->
                         Hint(ui("清单 ID {0}", manifest.id))
@@ -86,9 +87,9 @@ internal fun PluginInstaller(m: PaseoModel, access: PluginAccess, close: () -> U
 }
 
 @Composable
-internal fun PluginCatalog(m: PaseoModel, close: () -> Unit) {
+internal fun PluginCatalog(client: Daemon, close: () -> Unit) {
     Sheet(ui("客户端插件目录"), close) {
-        Request(m, load = { it.pluginCatalog() }) { plugins ->
+        Request(client, load = { it.pluginCatalog() }) { plugins ->
             Hint(ui("仅显示主机提供的版本要求和客户端包摘要，不执行插件代码。"), Modifier.padding(16.dp))
             if (plugins.isEmpty()) Empty(I.Extension, ui("没有客户端插件"))
             plugins.forEach { item ->
@@ -103,11 +104,11 @@ internal fun PluginCatalog(m: PaseoModel, close: () -> Unit) {
 }
 
 @Composable
-internal fun PluginSourcePanel(m: PaseoModel, id: String, access: PluginAccess, ask: (PluginChange) -> Unit) {
+internal fun PluginSourcePanel(client: Daemon, id: String, access: PluginAccess, ask: (PluginChange) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Line(I.Code, if (expanded) ui("收起来源状态") else ui("查看来源状态")) { expanded = !expanded }
     if (!expanded) return
-    Request(m, id, load = {
+    Request(client, id, load = {
         it.pluginSourceStatus(id)
     }) { item ->
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,7 +124,7 @@ internal fun PluginSourcePanel(m: PaseoModel, id: String, access: PluginAccess, 
                 LinkButton({ preview = pluginPreviewRequest(id, kind, ref) },
                     enabled = ref.isEmpty() || validPluginSource(ref)) { Text(ui("预览更新")) }
                 preview?.let { fields ->
-                    Request(m, fields, load = {
+                    Request(client, fields, load = {
                         it.previewPluginUpdate(id, fields)
                     }) { result ->
                         val change = pluginUpdate(result)?.takeIf {

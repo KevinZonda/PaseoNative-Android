@@ -1,13 +1,11 @@
 package com.kevinzonda.paseo
 
-import android.app.Application
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.test.platform.app.InstrumentationRegistry
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.feature.media.*
 import org.junit.After
@@ -49,10 +47,9 @@ class BlockCopyFeedbackTest {
     }
 
     @Test fun tableConfirmsOnlyAfterChoosingAndWritingEachFormat() {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val model = compose.runOnIdle { PaseoModel(app) }
+        val links = MarkdownLinks("") { error("Unexpected link click") }
         val source = "| A | B |\n| --- | --- |\n| 1 | 2 |"
-        show(motion = false) { RichTable(model, source, 16f) }
+        show(motion = false) { RichTable(links, source, 16f) }
         for (format in BlockCopyFormat.entries) {
             written = null
             copy().performClick()
@@ -67,6 +64,24 @@ class BlockCopyFeedbackTest {
             compose.mainClock.advanceTimeBy(1500)
             copy().assertIsDisplayed()
         }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun tableLinksUseTheCurrentWorkspaceAndHandler() {
+        val path = "/project/main.kt#L12"
+        val source = "| A | B |\n| --- | --- |\n| [source]($path) | 2 |"
+        var first: RichTarget? = null
+        var second: RichTarget? = null
+        var links by mutableStateOf(MarkdownLinks("/project") { first = it })
+        show { RichTable(links, source, 16f) }
+        compose.onNodeWithText("source").performFirstLinkClick()
+        compose.runOnIdle {
+            assertEquals(resolveRichTarget(path, "/project"), first)
+            links = MarkdownLinks("/other") { second = it }
+        }
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("source").performFirstLinkClick()
+        compose.runOnIdle { assertEquals(resolveRichTarget(path, "/other"), second) }
     }
 
     @Test fun repeatRestartsTimerAndFailureClearsPreviousSuccess() {

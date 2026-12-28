@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.design.*
@@ -16,8 +15,10 @@ import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.Request
 
 @Composable
-internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginChange) -> Unit) {
-    Request(m, load = { it.pluginRegistry() }) { index ->
+internal fun PluginDirectory(
+    client: Daemon, plugins: List<Json>, canInstall: Boolean, ask: (PluginChange) -> Unit,
+) {
+    Request(client, load = { it.pluginRegistry() }) { index ->
         var query by remember { mutableStateOf("") }
         var category by remember { mutableStateOf("") }
         var selected by remember { mutableStateOf<Json?>(null) }
@@ -53,11 +54,11 @@ internal fun PluginDirectory(m: PaseoModel, plugins: List<Json>, ask: (PluginCha
         selected?.let { p ->
             Sheet(p.listingText("name"), { selected = null }) {
                 Hint(pluginDisplay(index.obj("registry").str("url")), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                Request(m, p.id, load = {
+                Request(client, p.id, load = {
                     it.registryPlugin(p.id)
                 }) { detail ->
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                        ListingDetails(detail, p.id in installed, PluginAccess(m.info).installSource, ask)
+                        ListingDetails(detail, p.id in installed, canInstall, ask)
                     }
                 }
             }
@@ -97,8 +98,8 @@ private fun ListingDetails(p: Json, installed: Boolean, canInstall: Boolean, ask
 }
 
 @Composable
-internal fun PluginUpdates(m: PaseoModel, ask: (PluginChange) -> Unit) {
-    Request(m, load = { it.previewPluginUpdates() }) { previews ->
+internal fun PluginUpdates(client: Daemon, ask: (PluginChange) -> Unit) {
+    Request(client, load = { it.previewPluginUpdates() }) { previews ->
         LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (previews.isEmpty()) item { Empty(I.Extension, ui("没有可检查的插件")) }
             items(previews) { preview ->

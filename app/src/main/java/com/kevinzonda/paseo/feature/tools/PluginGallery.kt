@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
@@ -39,7 +40,9 @@ internal fun PluginGallery(m: PaseoModel) {
         var source by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val host = m.active?.name.orEmpty()
-        val ask: (PluginChange) -> Unit = { if (!busy) pending = it }
+        // Read the current socket when an action fires, including after a confirmation.
+        val current = { client != null && m.daemon === client }
+        val ask: (PluginChange) -> Unit = { if (!busy && current()) pending = it }
 
         Screen(m, ui("插件 {0}", host), buttons = {
             if (!busy && client != null) {
@@ -54,38 +57,43 @@ internal fun PluginGallery(m: PaseoModel) {
                 !access.manage && !access.read -> Empty(I.Extension, ui("没有读取插件的权限"))
                 !access.supports("pluginManagement") -> Empty(I.Extension, ui("请升级主机以管理插件"))
                 busy -> Empty(I.Extension, ui("正在等待主机完成操作…"))
-                else -> Request(m, refresh, load = { it.installedPlugins() }) { plugins ->
+                else -> Request(client, refresh, load = { it.installedPlugins() }) { plugins ->
                     FilterTabs(PluginTab.entries.map { it.label }, tab.ordinal) { tab = PluginTab.entries[it] }
                     when {
-                        tab == PluginTab.Installed -> InstalledPlugins(m, plugins, access, ask)
+                        tab == PluginTab.Installed -> InstalledPlugins(client, plugins, access, ask) { id ->
+                            if (id == "local-example") key(m.workspaceId) { PluginCounter(client, id, current) }
+                            if (access.supports("pluginSettings")) PluginSettings(client, host, id, current)
+                            else Hint(ui("请升级主机以使用主机设置。"))
+                            if (access.supports("pluginSubscriptions")) key(id) { PluginRpc(client, host, id, current) }
+                        }
                         !access.manage -> Empty(I.Extension, ui("需要主机管理权限"))
                         tab == PluginTab.Browse && access.supports("pluginRegistry") ->
-                            PluginDirectory(m, plugins, ask)
+                            PluginDirectory(client, plugins, access.installSource, ask)
                         tab == PluginTab.Updates && access.supports("pluginSourceUpdates") ->
-                            PluginUpdates(m, ask)
+                            PluginUpdates(client, ask)
                         else -> Empty(I.Extension, ui("此主机版本不支持{0}", tab.label))
                     }
                 }
             }
         }
-        if (catalog && access.catalog) PluginCatalog(m) { catalog = false }
-        if (source && access.installDirectory) {
-            PluginInstaller(m, access, { source = false }, ask)
+        if (client != null && catalog && access.catalog) PluginCatalog(client) { catalog = false }
+        if (client != null && source && access.installDirectory) {
+            PluginInstaller(client, host, access, { source = false }, ask)
         }
         pending?.let { op ->
             Confirm(ui("{0}？", op.label), ui("将影响主机 {0} 的所有客户端\n{1}", host, pluginDisplay(op.detail)), { pending = null }, op.label, dangerous = true) {
-                if (busy || client == null || m.daemon !== client || !access.manage) return@Confirm
+                if (busy || client == null || !current() || !access.manage) return@Confirm
                 source = false
                 busy = true
                 scope.launch {
                     try {
                         val result = client.applyPluginChange(op)
-                        if (m.daemon === client) m.error = pluginDisplay(result)
+                        if (current()) m.error = pluginDisplay(result)
                         if (op.installs) tab = PluginTab.Installed
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        if (m.daemon === client) m.error = pluginDisplay(e.message ?: ui("操作失败"))
+                        if (current()) m.error = pluginDisplay(e.message ?: ui("操作失败"))
                     } finally {
                         busy = false
                         refresh++
@@ -97,7 +105,10 @@ internal fun PluginGallery(m: PaseoModel) {
 }
 
 @Composable
-private fun InstalledPlugins(m: PaseoModel, plugins: List<Json>, access: PluginAccess, ask: (PluginChange) -> Unit) {
+private fun InstalledPlugins(
+    client: Daemon, plugins: List<Json>, access: PluginAccess, ask: (PluginChange) -> Unit,
+    settings: @Composable (String) -> Unit,
+) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Json?>(null) }
     val rows = remember(plugins, query) { filterPlugins(plugins, query) }
@@ -105,7 +116,7 @@ private fun InstalledPlugins(m: PaseoModel, plugins: List<Json>, access: PluginA
     LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         item {
             if (!access.manage) Hint(ui("当前连接只有读取权限"))
-            else if (access.read) Request(m, load = { it.pluginSwitch() }) { enabled ->
+            else if (access.read) Request(client, load = { it.pluginSwitch() }) { enabled ->
                 Line(I.Extension, ui("主机插件总开关"), if (enabled) "" else ui("开启后才能运行已启用的插件"), end = {
                     Toggle(ui("主机插件总开关"), enabled) { value ->
                         ask(pluginSwitchChange(value))
@@ -129,12 +140,13 @@ private fun InstalledPlugins(m: PaseoModel, plugins: List<Json>, access: PluginA
             }
         }
     }
-    selected?.let { p -> PluginDetails(m, p, access, { selected = null }, ask) }
+    selected?.let { p -> PluginDetails(client, p, access, { selected = null }, ask, settings) }
 }
 
 @Composable
 private fun PluginDetails(
-    m: PaseoModel, plugin: Json, access: PluginAccess, close: () -> Unit, ask: (PluginChange) -> Unit,
+    client: Daemon, plugin: Json, access: PluginAccess, close: () -> Unit, ask: (PluginChange) -> Unit,
+    settings: @Composable (String) -> Unit,
 ) {
     val id = plugin.id
     val enabled = plugin.optBoolean("enabled")
@@ -164,10 +176,10 @@ private fun PluginDetails(
                     }
                 })
             }
-            if (access.sourceStatus) PluginSourcePanel(m, id, access, ask)
+            if (access.sourceStatus) PluginSourcePanel(client, id, access, ask)
             if (access.supports("pluginLogs")) {
                 Line(I.Code, if (logs) ui("收起日志") else ui("查看日志")) { logs = !logs }
-                if (logs) Request(m, id, load = {
+                if (logs) Request(client, id, load = {
                     it.pluginLogs(id)
                 }) { entries ->
                     val text = entries.joinToString("\n") {
@@ -188,10 +200,7 @@ private fun PluginDetails(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (plugin.str("status") == "running" && access.manage) {
-                if (id == "local-example") key(m.workspaceId) { PluginCounter(m, id) }
-                if (access.supports("pluginSettings")) PluginSettings(m, id)
-                else Hint(ui("请升级主机以使用主机设置。"))
-                if (access.supports("pluginSubscriptions")) key(id) { PluginRpc(m, id) }
+                settings(id)
             } else Hint(ui("需要管理权限和正在运行的插件。"))
             Hint(ui("仅支持原生适配页面和标准主机设置。设备设置及其他 React Native 页面请在官方客户端打开。"))
         }

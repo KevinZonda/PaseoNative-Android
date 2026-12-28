@@ -30,7 +30,7 @@ import kotlinx.coroutines.isActive
 private data class QueueBadge(val count: Int, val paused: Boolean, val error: Boolean, val sending: Boolean)
 
 @Composable
-internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, open: () -> Unit) {
+internal fun QueueDock(glass: Int, queue: LiveQueue, backdrop: CouiBackdrop, open: () -> Unit) {
     val items = queue.items
     val badge = if (items.isEmpty() && queue.error.isBlank() && !queue.held) null
         else QueueBadge(items.size, queue.held, queue.error.isNotBlank(), items.all { it.str("state") == "dispatching" })
@@ -47,7 +47,7 @@ internal fun QueueDock(m: PaseoModel, queue: LiveQueue, backdrop: CouiBackdrop, 
             else -> ui("排队 {0}", count)
         }
         TaskDockButton(
-            backdrop, m.glass,
+            backdrop, glass,
             onClick = { if (badge != null) open() },
             modifier = Modifier.padding(start = 16.dp).semantics(mergeDescendants = true) {
                 liveRegion = LiveRegionMode.Polite

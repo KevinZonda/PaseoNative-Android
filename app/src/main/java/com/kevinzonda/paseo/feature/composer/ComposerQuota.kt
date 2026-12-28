@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.kevinzonda.paseo.*
+import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.rows
@@ -214,14 +215,13 @@ internal fun ProviderQuota(entry: Json, provider: String, providerLabel: String,
 }
 
 @Composable
-internal fun AgentQuota(m: PaseoModel, a: Json) {
+internal fun AgentQuota(client: Daemon, a: Json, providers: List<Json>, info: () -> Json) {
     // The agent-scoped RPC is the source of truth for account membership.
     // Never reuse reports from the host-wide Usage page (even for the same provider).
-    if (a.id.isBlank() || m.info.hostUsageMode(agent = true) == null) return
+    if (a.id.isBlank() || info().hostUsageMode(agent = true) == null) return
     val provider = a.str("provider")
     val providerLabel =
-        m.providers.find { it.str("provider") == provider }?.str("label", provider) ?: provider
-    val client = m.daemon ?: return
+        providers.find { it.str("provider") == provider }?.str("label", provider) ?: provider
     key(client, client.hostUsage.revision, a.id, a.str("usageScopeKey"), provider) {
         var reports by remember { mutableStateOf(listOf<Json>()) }
         var counter by remember { mutableIntStateOf(0) }
@@ -231,7 +231,7 @@ internal fun AgentQuota(m: PaseoModel, a: Json) {
             loading = true
             failure = ""
             try {
-                if (!client.usageEnabled(m.info)) {
+                if (!client.usageEnabled(info())) {
                     reports = emptyList()
                     failure = ui("主机已关闭用量统计")
                     return@LaunchedEffect

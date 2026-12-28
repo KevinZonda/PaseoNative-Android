@@ -28,6 +28,7 @@ import com.itos.coui.menu.Menu
 import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
 import com.kevinzonda.paseo.*
+import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.obj
 import com.kevinzonda.paseo.core.network.str
@@ -130,6 +131,7 @@ internal fun Composer(
         if (attempt != null && !waiting) delivery.fail(attempt)
         if (attempt != null && delivery.failed && !matches) delivery.clear(attempt)
     }
+    fun readyToSend() = m.composerClient(sendingMessage = true) != null
     fun stopCurrentTask() {
         if (current() && input.recentReceipt == null && m.agent?.busy == true && !m.sending && !m.uploading &&
             !state.withdrawing && m.composerClient() != null)
@@ -174,7 +176,7 @@ internal fun Composer(
             (if (state.recovered != null || staged != null) 42.dp else 0.dp),
         notices = { resize ->
             Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
-                DeliveryFailure(m, delivery, !waiting && matches) { send(it) }
+                DeliveryFailure(delivery, !waiting && matches, ::readyToSend) { send(it) }
             }
             Box(resize) {
                 if (state.recovered != null || staged != null)
@@ -189,7 +191,7 @@ internal fun Composer(
                 stopTask = ::stopCurrentTask, stopping = stopping, guardStop = input.recentReceipt != null,
                 narrow = narrow,
                 singleRow = viewport.singleRow,
-                ready = { m.composerClient(sendingMessage = true) != null },
+                ready = ::readyToSend,
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
                 if (!viewport.singleRow || !narrow) ComposerMeter(meter, iconSize) { menu.open(ComposerPanel.Usage) }
@@ -198,7 +200,11 @@ internal fun Composer(
         }
     }
     when (val panel = menu.visible(online)) {
-        ComposerPanel.Usage -> UsageDetails(m, a, menu::close)
+        ComposerPanel.Usage -> UsageDetails(a, menu::close) {
+            // Cached token counts remain available offline, account quota requires a live connection.
+            val client = m.daemon
+            if (client != null && !m.loading) AgentQuota(client, a, m.providers) { m.info }
+        }
         ComposerPanel.Model, ComposerPanel.Mode, ComposerPanel.Thinking ->
             ModelPanel(m, config, panel.tab, menu::switchModel, menu::close, state)
         ComposerPanel.Provider -> SwitchProviderSheet(m, route, state, a, menu::close) {
@@ -376,8 +382,10 @@ internal fun ComposerSurface(
                 if (files.isEmpty()) filesOpen = false
             }
             Box(resize) {
-                if (token != null && suggestionHeight >= 33.dp)
-                    ComposerSuggestions(m, agentId, cwd, token, suggestionHeight) { choice ->
+                if (client != null && token != null && suggestionHeight >= 33.dp)
+                    ComposerSuggestions(client, agentId, cwd, token, suggestionHeight,
+                        current = { client === m.daemon && !m.loading },
+                    ) { choice ->
                         val (value, caret) = token.replace(editor.text, choice)
                         change(TextFieldValue(value, TextRange(caret)))
                     }
@@ -800,22 +808,22 @@ internal fun ComposerSendButton(
 
 @Composable
 private fun ComposerSuggestions(
-    m: PaseoModel,
+    client: Daemon,
     agentId: String,
     cwd: String,
     token: ComposerToken,
     maxHeight: Dp,
+    current: () -> Boolean,
     choose: (String) -> Unit,
 ) {
-    val c = m.daemon ?: return
     val (command, query) = token.command to token.query
     val request = if (command) "" else query
-    var rows by remember(c, agentId, cwd, command, request) { mutableStateOf(listOf<ComposerSuggestion>()) }
-    LaunchedEffect(c, agentId, cwd, command, request) {
+    var rows by remember(client, agentId, cwd, command, request) { mutableStateOf(listOf<ComposerSuggestion>()) }
+    LaunchedEffect(client, agentId, cwd, command, request) {
         delay(150)
-        if (m.daemon !== c || m.loading) return@LaunchedEffect
+        if (!current()) return@LaunchedEffect
         try {
-            rows = c.composerSuggestions(agentId, cwd, token)
+            rows = client.composerSuggestions(agentId, cwd, token)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

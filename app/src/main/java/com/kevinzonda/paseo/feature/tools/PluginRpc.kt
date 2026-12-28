@@ -6,7 +6,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.b64
 import com.kevinzonda.paseo.core.network.bytes64
@@ -59,8 +59,7 @@ internal fun PluginTimelineRow(item: Json, pin: (Boolean) -> Unit) {
 private class PluginSubscription(val method: String, val input: Any)
 
 @Composable
-internal fun PluginRpc(m: PaseoModel, pluginId: String) {
-    val client = m.daemon ?: return
+internal fun PluginRpc(client: Daemon, host: String, pluginId: String, current: () -> Boolean) {
     var expanded by remember { mutableStateOf(false) }
     LinkButton({ expanded = !expanded }) {
         Text(if (expanded) ui("收起插件 RPC") else ui("调用与订阅插件 RPC"))
@@ -77,7 +76,7 @@ internal fun PluginRpc(m: PaseoModel, pluginId: String) {
     var status by remember { mutableStateOf("") }
     var recent by remember { mutableStateOf(emptyList<String>()) }
     val busy = watching != null || invoking
-    val ready = !busy && method.isNotBlank() && m.daemon === client
+    val ready = !busy && method.isNotBlank() && current()
     fun parse(): Any? = try {
         if (binary) input.trim().bytes64() else pluginJsonValue(input)
     } catch (_: Exception) {
@@ -114,9 +113,9 @@ internal fun PluginRpc(m: PaseoModel, pluginId: String) {
     if (recent.isNotEmpty()) SelectionContainer { Hint(recent.joinToString("\n\n")) }
 
     confirmation?.let { call ->
-        Confirm(ui("调用插件方法？"), ui("{0}  {1} / {2}\n此操作可能修改主机上的数据。", m.active?.name, call.pluginId, call.method),
+        Confirm(ui("调用插件方法？"), ui("{0}  {1} / {2}\n此操作可能修改主机上的数据。", host, call.pluginId, call.method),
             { confirmation = null }, ui("调用一次")) {
-            if (!ready || m.daemon !== client) return@Confirm
+            if (!ready || !current()) return@Confirm
             invoking = true
             status = ui("正在调用插件…")
             recent = emptyList()
@@ -139,7 +138,7 @@ internal fun PluginRpc(m: PaseoModel, pluginId: String) {
     if (!LocalPageActive.current) return
     LaunchedEffect(lifecycle, client, request) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (watching !== request || m.daemon !== client) return@repeatOnLifecycle
+            if (watching !== request || !current()) return@repeatOnLifecycle
             status = ui("正在订阅…")
             try {
                 client.pluginStreams.watch(pluginId, request.method, request.input,

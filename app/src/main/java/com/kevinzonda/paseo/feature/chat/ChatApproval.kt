@@ -11,7 +11,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.BlockCopyFormat
@@ -26,6 +25,8 @@ import kotlinx.coroutines.withContext
 internal class ChatApprovals(
     val inlineRequests: List<Json>,
     val drafts: Map<String, QuestionDraft>,
+    val connected: Boolean,
+    val actions: ApprovalActions,
 ) {
     val pendingQuestions = drafts.filterValues { it.simple }.keys
     val empty get() = drafts.isEmpty()
@@ -34,7 +35,14 @@ internal class ChatApprovals(
 // A request under review keeps its draft and suppresses the matching tool row,
 // but only inline requests occupy a position in the transcript.
 @Composable
-internal fun rememberChatApprovals(m: PaseoModel, a: Json, questionDrafts: QuestionDrafts): ChatApprovals {
+internal fun rememberChatApprovals(
+    a: Json,
+    questionDrafts: QuestionDrafts,
+    connected: Boolean,
+    actions: ApprovalActions,
+    review: String,
+    finishReview: () -> Unit,
+): ChatApprovals {
     val approvals = a.rows("pendingPermissions").filter { it.id.isNotBlank() }.distinctBy { it.id }
     val drafts = approvals.associate { req ->
         req.id to key(req.id) {
@@ -44,22 +52,22 @@ internal fun rememberChatApprovals(m: PaseoModel, a: Json, questionDrafts: Quest
             }
         }
     }
-    val review = m.notices.reviewFor(a)
-    val inlineApprovals = approvals.filterNot { it.id == review }
+    val state = ChatApprovals(approvals.filterNot { it.id == review }, drafts, connected, actions)
     if (review.isNotEmpty()) {
         val req = approvals.firstOrNull { it.id == review }
-        if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
+        if (req != null) Sheet(ui("核对请求"), finishReview) {
             Column(Modifier.padding(12.dp)) {
-                ChatApproval(m, req, drafts.getValue(req.id), reviewing = true)
+                ChatApproval(state, req, reviewing = true)
             }
-        } else LaunchedEffect(review) { m.notices.finishReview() }
+        } else LaunchedEffect(review) { finishReview() }
     }
-    return ChatApprovals(inlineApprovals, drafts)
+    return state
 }
 
 @Composable
-internal fun ChatApproval(m: PaseoModel, req: Json, draft: QuestionDraft, reviewing: Boolean = false) {
-    val submitting = m.pendingApproval(req)
+internal fun ChatApproval(state: ChatApprovals, req: Json, reviewing: Boolean = false) {
+    val draft = state.drafts.getValue(req.id)
+    val submitting = state.actions.pendingApproval(req)
     if (submitting != null) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Spinner(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -68,7 +76,7 @@ internal fun ChatApproval(m: PaseoModel, req: Json, draft: QuestionDraft, review
         return
     }
     if (draft.simple) {
-        QuestionCard(req, draft, m.daemon != null, reviewing) { m.permission(req, it) }
+        QuestionCard(req, draft, state.connected, reviewing) { state.actions.permission(req, it) }
         return
     }
     val input = req.obj("input")
@@ -126,14 +134,14 @@ internal fun ChatApproval(m: PaseoModel, req: Json, draft: QuestionDraft, review
         actions.forEach { action ->
             val allow = action.str("behavior") == "allow"
             val enabled =
-                m.daemon != null &&
+                state.connected &&
                     (!allow || questions.indices.all { draft[it].options.text.isNotBlank() })
             val answer = {
                 val updated =
                     if (questions.isNotEmpty() && allow)
                         Json(input.toString()).put("answers", draft.approvalAnswers())
                     else null
-                m.permission(
+                state.actions.permission(
                     req,
                     json(
                         "behavior" to action.str("behavior"),

@@ -121,8 +121,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal fun discardFiles(key: String) = conversation.discardFiles(key)
     internal fun archiveWarning(ids: Set<String>) = conversation.archiveWarning(ids)
     internal fun withdrawingFrom(ids: Set<String>) = conversation.withdrawingFrom(ids)
-    internal fun pendingApproval(request: Json) = conversation.pendingApproval(request)
-    fun permission(request: Json, response: Json) = conversation.permission(request, response)
+    internal val approvalActions: ApprovalActions get() = conversation
     internal fun isStopping(route: Conversation) = conversation.isStopping(route)
     internal fun stopTask(route: Conversation) = conversation.stopTask(route)
     internal fun renameChat(title: String) = conversation.rename(title)

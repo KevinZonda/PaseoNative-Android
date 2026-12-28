@@ -82,7 +82,10 @@ private fun Conversation(
 ) {
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
-    val approvals = rememberChatApprovals(m, a, m.activeSession?.questionDrafts ?: return)
+    val approvals = rememberChatApprovals(
+        a, m.activeSession?.questionDrafts ?: return, connected, m.approvalActions,
+        m.notices.reviewFor(a), m.notices::finishReview,
+    )
     val inlineApprovals = approvals.inlineRequests
     fun reviewChanges() {
         val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, m.space?.cwd ?: a.cwd)
@@ -98,7 +101,7 @@ private fun Conversation(
     // Use the actual animated height, including the first and last few pixels.
     val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
     val queue = rememberLiveQueue(m, a.id)
-    val menu = remember { mutableStateOf("") }
+    val menu = remember { mutableStateOf<ChatPanel?>(null) }
     val bottom = scroll.bottom
     val progress by scroll.rememberHeaderProgress()
     val visit = LocalTabletPanels.current?.visit
@@ -173,7 +176,7 @@ private fun Conversation(
                 ) {
                     inlineApprovals.forEach { req ->
                         item("permission:" + req.id) {
-                            Column(Modifier.chatColumn().padding(top = spacing)) { ChatApproval(m, req, approvals.drafts.getValue(req.id)) }
+                            Column(Modifier.chatColumn().padding(top = spacing)) { ChatApproval(approvals, req) }
                         }
                     }
                     if (running)
@@ -243,10 +246,10 @@ private fun Conversation(
             navigation.ChatHeader(
                 m, a, viewport, backdrop, progress,
                 onDrawer = { scope.launch { drawer.open() } },
-                onConnection = { menu.value = "connection" },
+                onConnection = { menu.value = ChatPanel.Connection },
             ) {
                 ChatFilesAction(drawer, scope)
-                Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = "more" }
+                Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = ChatPanel.More }
             }
             // Leave the middle of the dock free for horizontally scrolling task chips.
             var jumpWidth by remember { mutableIntStateOf(0) }
@@ -276,7 +279,7 @@ private fun Conversation(
                     .onSizeChanged { chipHeight = it.height },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                QueueDock(m, queue, backdrop) { menu.value = "queue" }
+                QueueDock(m.glass, queue, backdrop) { menu.value = ChatPanel.Queue }
                 TaskDockRow {
                     SubagentDock(m, a, backdrop)
                     if (!m.rich.refused && m.info.workspaceAllows("workspace.read")) {

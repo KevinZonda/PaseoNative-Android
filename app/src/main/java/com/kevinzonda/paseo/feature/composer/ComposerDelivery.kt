@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.design.*
@@ -61,7 +60,9 @@ internal class ComposerDelivery {
 }
 
 @Composable
-internal fun DeliveryFailure(m: PaseoModel, delivery: ComposerDelivery, canRetry: Boolean, send: (ComposerAction) -> Unit) {
+internal fun DeliveryFailure(
+    delivery: ComposerDelivery, canRetry: Boolean, ready: () -> Boolean, send: (ComposerAction) -> Unit,
+) {
     if (!delivery.failed) return
     val attempt = delivery.attempt ?: return
     var confirm by remember(attempt) { mutableStateOf(false) }
@@ -82,7 +83,7 @@ internal fun DeliveryFailure(m: PaseoModel, delivery: ComposerDelivery, canRetry
             Text(ui("发送未确认"), fontSize = 13.sp, color = palette.error)
         }
         if (canRetry) LinkButton(onClick = {
-            if (m.composerClient(sendingMessage = true) != null) confirm = true
+            if (ready()) confirm = true
         }) { Text(ui("重试")) }
     }
     if (confirm && canRetry) RetryConfirmation(attempt.choice, { confirm = false }) {

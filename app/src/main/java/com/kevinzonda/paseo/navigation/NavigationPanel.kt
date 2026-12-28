@@ -59,15 +59,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         navigationQuotas(m.reports).any { account -> account.labels.any { it.used >= 90 } }
     }
     val folds = rememberProjectFolds(m.workspaceExpansion, host.uid)
-    var menu by remember(host.uid) { mutableStateOf("") }
-    var target by remember(host.uid) { mutableStateOf<Json?>(null) }
-    var draftKey by remember(host.uid) { mutableStateOf("") }
+    var menu by remember(host.uid) { mutableStateOf<NavigationMenu?>(null) }
     val current =
         m.agentId.ifBlank {
             m.tabs.selected(m.workspaceId)?.takeIf { it.kind == TabKind.Agent }?.id.orEmpty()
         }
     val focus = LocalFocusManager.current
-    val list = search.rememberList(filter, split, LocalPageActive.current && menu.isEmpty())
+    val list = search.rememberList(filter, split, LocalPageActive.current && menu == null)
     val backdrop = rememberCouiBackdrop()
     val grouped = remember(m, search) {
         derivedStateOf { m.connections.map { HostProjects(it, it.projects(search.query, filter)) } }
@@ -94,10 +92,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 m.open(a)
             }
     }
-    fun workspaceActions(work: Json) {
-        target = work
-        menu = if (online) "workspace" else "connection"
-    }
     fun enterWorkspace(work: Json, to: Page) {
         val change = drawer && m.workspaceId != work.id
         val action = {
@@ -109,10 +103,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         if (change || to == Page.NewChat) guard(action) else action()
     }
     LaunchedEffect(m.daemon, m.info.hostUsageMode()) {
-        if (!online && menu in listOf("workspace", "workspaceLabels", "renameWorkspace", "archive", "renameAgent")) {
-            menu = ""
-            target = null
-        }
         val client = m.daemon ?: return@LaunchedEffect
         // Optional, streamed capability. Never force a provider refresh from the sidebar.
         try {
@@ -132,14 +122,18 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
         ) {
-            if (split && !compact) NavigationHeader(m, host) { menu = "hosts" }
+            if (split && !compact) NavigationHeader(m, host) { menu = NavigationMenu.Hosts }
             NavigationSearchHeader(
                 search, m.connections, split, filter, total,
                 compactCreate = if (compact) ::create else null,
                 changeFilter = { filter = it },
             ) {
                 ControlSurface(Modifier) { header ->
-                    PhoneNavigationHeader(m, host, header, filter, { menu = "filter" }, { menu = "hosts" })
+                    PhoneNavigationHeader(
+                        m, host, header, filter,
+                        filters = { menu = NavigationMenu.Filter },
+                        hosts = { menu = NavigationMenu.Hosts },
+                    )
                 }
             }
             LazyColumn(
@@ -166,7 +160,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         Column {
                             NavigationUsage(m, compact = true, close = ::end)
                             if (filter == NavigationFilter.All)
-                                WorkspaceSummary(m, { menu = "filter" }) { filter = it }
+                                WorkspaceSummary(m, { menu = NavigationMenu.Filter }) { filter = it }
                         }
                     }
                 else if (tabletWarning && !searching)
@@ -197,12 +191,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             Empty(I.SearchOff, ui("没有符合条件的会话"), ui("试试其他关键词或筛选条件。"))
                         else if (online) Empty(I.FolderOpen, ui("还没有工作区"), ui("新建会话时可浏览主机目录或输入项目路径。"))
                         else if (m.directoryTime != 0L) Empty(I.FolderOpen, ui("还没有工作区"))
-                        else Line(I.Dns, host.name, m.status) { menu = "connection" }
+                        else Line(I.Dns, host.name, m.status) { menu = NavigationMenu.Connection }
                     }
                 projects.forEach { project ->
                     projectRows(
                         project, m.daemon, folds, canFold = !filtered, narrow = narrow,
-                        more = { workspaceActions(project.first) },
+                        more = { menu = workspaceMenu(project.first.id, online) },
                         create = { enterWorkspace(project.first, Page.NewChat) },
                     ) { closing ->
                         project.workspaces.forEach spaces@{ section ->
@@ -226,18 +220,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         }
                                     },
                                     open = ::open,
-                                    draftActions = { tab ->
-                                        target = w
-                                        draftKey = tab.key
-                                        menu = "draft"
-                                    },
+                                    draftActions = { tab -> menu = NavigationMenu.Draft(w.id, tab.key) },
                                     more = { agent ->
-                                        target = agent ?: w
-                                        menu = when {
-                                            agent != null -> "agent"
-                                            !online -> "connection"
-                                            else -> "workspace"
-                                        }
+                                        menu = if (agent == null) workspaceMenu(w.id, online)
+                                            else NavigationMenu.Agent(agent.id)
                                     },
                                     create = { enterWorkspace(w, Page.NewChat) },
                                 )
@@ -252,7 +238,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         m.tabs.resume(w.id)
                                     }
                                 },
-                                more = { workspaceActions(w) },
+                                more = { menu = workspaceMenu(w.id, online) },
                                 create = { enterWorkspace(w, Page.NewChat) },
                             )
                             sessionRows(section, m.workspaceExpansion, host.uid, serverId, filtered,
@@ -265,10 +251,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     closing = closing,
                                     startPadding = indent, disclosure = disclosure,
                                     open = { open(a) },
-                                    more = {
-                                        target = a
-                                        menu = "agent"
-                                    },
+                                    more = { menu = NavigationMenu.Agent(a.id) },
                                 )
                             }
                             if (section.agents.isEmpty() && w.id.isNotBlank() && !w.optBoolean("background"))
@@ -303,7 +286,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         if (split) search.start() else guard { showPage(Page.CommandCenter) }
                     },
                     settings = { guard { showPage(Page.Settings) } },
-                    more = { menu = "more" },
+                    more = { menu = NavigationMenu.More },
                     create = ::create,
                 )
             }
@@ -312,21 +295,14 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     NavigationMenus(
         m,
         menu,
-        target,
-        draftKey,
         filter,
         changeFilter = { filter = it },
-        setMenu = {
-            if (it == "search") {
-                search.start()
-                menu = ""
-            } else menu = it
-        },
+        setMenu = { menu = it },
+        search = search::start,
         go = ::showPage,
         close = ::end,
         open = ::open,
         enter = ::enterWorkspace,
-        workspaceActions = ::workspaceActions,
         guard = guard,
     )
 }

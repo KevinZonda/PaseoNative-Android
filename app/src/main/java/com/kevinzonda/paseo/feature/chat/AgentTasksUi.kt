@@ -35,27 +35,39 @@ private val Json.trackTitle get() =
     str("name", str("prompt", str("description", str("command", str("kind", id)))))
 
 @Composable
-internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, menu: MutableState<String>) {
+internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, menu: MutableState<ChatPanel?>) {
     val client = m.daemon ?: return
-    val access = TrackAccess(m.info)
+    fun currentAccess() = TrackAccess(m.info)
+    val access = currentAccess()
     key(client, a.id, a.str("workspaceId")) {
         val parent = a.parentOn(m.info.str("serverId"))
         val session = m.agents.find { parent.isNotBlank() && it.id == parent }
         val guard = navigationGuard(m)
         TaskDockSlot(session) {
-            TaskChip(I.AccountTree, ui("父会话"), m, backdrop) {
+            TaskChip(I.AccountTree, ui("父会话"), m.glass, backdrop) {
                 if (session != null && m.daemon === client && m.agentId == a.id) guard { m.open(session) }
             }
         }
         WorkspaceSetupDock(m, m.space, backdrop)
-        if (access.canListBackgroundWork(a)) TaskTrack(m, client, a, access, backdrop, menu, false)
-        if (access.schedules) TaskTrack(m, client, a, access, backdrop, menu, true)
+        fun valid() = m.daemon === client && m.agentId == a.id && m.page == Page.Chat &&
+            m.workspaceId == a.str("workspaceId")
+        fun manageSchedules() = guard {
+            menu.value = null
+            m.navigate(Page.Schedules)
+        }
+        if (access.canListBackgroundWork(a)) TaskTrack(
+            client, a, backdrop, menu, m.glass, ::valid, ::currentAccess,
+        )
+        if (access.schedules) TaskTrack(
+            client, a, backdrop, menu, m.glass, ::valid, ::currentAccess,
+            manageSchedules = ::manageSchedules,
+        )
     }
 }
 
 @Composable
-private fun TaskChip(icon: ImageVector, label: String, m: PaseoModel, backdrop: CouiBackdrop, open: () -> Unit) {
-    TaskDockButton(backdrop, m.glass, open) {
+private fun TaskChip(icon: ImageVector, label: String, glass: Int, backdrop: CouiBackdrop, open: () -> Unit) {
+    TaskDockButton(backdrop, glass, open) {
         Icon(icon, null, Modifier.size(16.dp), tint = muted)
         Text(label, fontSize = 13.sp, maxLines = 1)
     }
@@ -63,15 +75,18 @@ private fun TaskChip(icon: ImageVector, label: String, m: PaseoModel, backdrop: 
 
 @Composable
 private fun TaskTrack(
-    m: PaseoModel,
     client: Daemon,
     a: Json,
-    access: TrackAccess,
     backdrop: CouiBackdrop,
-    menu: MutableState<String>,
-    heartbeat: Boolean,
+    menu: MutableState<ChatPanel?>,
+    glass: Int,
+    valid: () -> Boolean,
+    currentAccess: () -> TrackAccess,
+    manageSchedules: (() -> Unit)? = null,
 ) {
-    val name = if (heartbeat) "heartbeats" else "background"
+    val access = currentAccess()
+    val heartbeat = manageSchedules != null
+    val panel = if (heartbeat) ChatPanel.Heartbeats else ChatPanel.Background
     val icon = if (heartbeat) I.Schedule else I.Terminal
     val summary = a.obj("backgroundWork")
     val id = a.id
@@ -80,7 +95,7 @@ private fun TaskTrack(
     var revision by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
-    val visible = menu.value == name
+    val visible = menu.value == panel
     if (!heartbeat) DisposableEffect(tracks, id) {
         tracks.watched = id
         onDispose { if (tracks.watched == id) tracks.clearWork() }
@@ -123,23 +138,17 @@ private fun TaskTrack(
             else ui("后台 {0}", count)
     } else null
     TaskDockSlot(chip) { label ->
-        TaskChip(icon, label, m, backdrop) { if (chip != null) menu.value = name }
+        TaskChip(icon, label, glass, backdrop) { if (chip != null) menu.value = panel }
     }
     if (!visible) return
     val scope = rememberCoroutineScope()
     var command by remember { mutableStateOf<Pair<Json, String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    val close = { menu.value = "" }
-    val guard = navigationGuard(m)
-    fun valid() = m.daemon === client && m.agentId == id && m.page == Page.Chat &&
-        m.workspaceId == a.str("workspaceId")
+    val close = { menu.value = null }
     Sheet(if (heartbeat) ui("本会话定时任务") else ui("后台任务"), close) {
-        if (heartbeat) Line(I.Schedule, ui("管理全部计划任务"), ui("新建或修改主机上的计划")) {
-            guard {
-                close()
-                m.navigate(Page.Schedules)
-            }
+        if (manageSchedules != null) Line(I.Schedule, ui("管理全部计划任务"), ui("新建或修改主机上的计划")) {
+            manageSchedules()
         }
         if (loading || busy) Spinner(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp)
         else Line(I.Refresh, if (error.isBlank()) ui("刷新") else ui("同步失败，点按重试"), error) { revision++ }
@@ -183,10 +192,10 @@ private fun TaskTrack(
             scope.launch {
                 try {
                     if (heartbeat) {
-                        client.changeHeartbeat(id, task, op, ::valid)
+                        client.changeHeartbeat(id, task, op, valid)
                     } else {
                         val current = rows.find { it.id == task.id }
-                        check(valid() && current != null && current.stoppable(TrackAccess(m.info)) &&
+                        check(valid() && current != null && current.stoppable(currentAccess()) &&
                             current.str("stopToken") == task.str("stopToken")) { ui("任务已更改，请刷新后重试") }
                         client.stopBackgroundTask(id, task)
                     }

@@ -76,7 +76,7 @@ internal fun ComposerMeter(window: ComposerUsage?, size: Dp, open: () -> Unit) {
 }
 
 @Composable
-internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
+internal fun UsageDetails(a: Json, close: () -> Unit, quota: @Composable () -> Unit) {
     val usage = a.obj("lastUsage")
     val context = composerUsage(usage)
     val metrics = a.rows("sessionMetrics")
@@ -100,7 +100,7 @@ internal fun UsageDetails(m: PaseoModel, a: Json, close: () -> Unit) {
                 )
             } else Hint(ui("模型尚未报告上下文窗口用量"))
         }
-        if (m.composerReady) AgentQuota(m, a)
+        quota()
         Column(
             Modifier.padding(horizontal = 19.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),

@@ -109,9 +109,8 @@ private val LocalImageMessageId = compositionLocalOf { "" }
 
 @Composable
 internal fun WithMarkdownGallery(
-    m: PaseoModel, blocks: List<MdBlock>, messageId: String, content: @Composable () -> Unit,
+    cwd: String, blocks: List<MdBlock>, messageId: String, content: @Composable () -> Unit,
 ) {
-    val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
     val images: (ImageTile) -> List<ImageTile> = remember(blocks, cwd) {
         { opened -> markdownImagePages(blocks, cwd, opened) }
     }

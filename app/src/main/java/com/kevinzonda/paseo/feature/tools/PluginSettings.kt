@@ -4,7 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.PluginSettingsApi
@@ -33,8 +33,7 @@ private fun jsonEditorText(value: Any): String = when (value) {
 }
 
 @Composable
-internal fun PluginSettings(m: PaseoModel, pluginId: String) {
-    val client = m.daemon ?: return
+internal fun PluginSettings(client: Daemon, host: String, pluginId: String, current: () -> Boolean) {
     val scope = rememberCoroutineScope()
     var id by remember {
         mutableStateOf(when (pluginId) {
@@ -49,7 +48,7 @@ internal fun PluginSettings(m: PaseoModel, pluginId: String) {
     var reset by remember { mutableStateOf(false) }
     var save by remember { mutableStateOf<Any?>(null) }
     fun runSettings(action: suspend PluginSettingsApi.() -> Json) {
-        if (busy || m.daemon !== client || !settingsIdPattern.matches(id)) return
+        if (busy || !current() || !settingsIdPattern.matches(id)) return
         val api = client.pluginSettings(pluginId, id)
         message = ""
         busy = true
@@ -93,7 +92,7 @@ internal fun PluginSettings(m: PaseoModel, pluginId: String) {
     if (reset || save != null) {
         val values = save
         val label = if (values == null) ui("恢复默认设置") else ui("保存设置")
-        Confirm(ui("{0}？", label), ui("{0}  {1} / {2}\n将修改此主机所有客户端共享的设置。", m.active?.name, pluginId, id),
+        Confirm(ui("{0}？", label), ui("{0}  {1} / {2}\n将修改此主机所有客户端共享的设置。", host, pluginId, id),
             { reset = false; save = null }, label) {
             runSettings { if (values == null) reset(revision) else write(revision, values) }
         }
@@ -141,15 +140,14 @@ private fun SettingsFields(pluginId: String, id: String, values: Any, busy: Bool
 }
 
 @Composable
-internal fun PluginCounter(m: PaseoModel, id: String) {
-    val client = m.daemon ?: return
+internal fun PluginCounter(client: Daemon, id: String, current: () -> Boolean) {
     val scope = rememberCoroutineScope()
     var value by remember { mutableIntStateOf(0) }
     var detail by remember { mutableStateOf(ui("调用当前主机上的 increment 方法")) }
     var busy by remember { mutableStateOf(false) }
     Hint(detail)
     Cta(ui("插件计数器 {0}  +1", value), !busy) {
-        if (busy || m.daemon !== client) return@Cta
+        if (busy || !current()) return@Cta
         busy = true
         scope.launch {
             try {

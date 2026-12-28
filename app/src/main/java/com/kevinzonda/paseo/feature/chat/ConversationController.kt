@@ -13,7 +13,12 @@ import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.delay
 
-internal class ConversationController(private val model: PaseoModel) {
+internal interface ApprovalActions {
+    fun pendingApproval(request: Json): String?
+    fun permission(request: Json, response: Json)
+}
+
+internal class ConversationController(private val model: PaseoModel) : ApprovalActions {
     // Keep pending attachments local to their conversation, never in shared preferences.
     private val filesByChat =
         mutableMapOf<
@@ -62,10 +67,10 @@ internal class ConversationController(private val model: PaseoModel) {
 
     private val approving = ApprovalSubmissions()
 
-    internal fun pendingApproval(request: Json): String? =
+    override fun pendingApproval(request: Json): String? =
         approving[AlertRoute(model.active?.uid.orEmpty(), model.workspaceId, model.agentId, false, request.id)]
 
-    fun permission(request: Json, response: Json) {
+    override fun permission(request: Json, response: Json) {
         if (model.daemon == null || request.id.isBlank() ||
             model.agent?.rows("pendingPermissions")?.none { it.id == request.id } != false
         ) return

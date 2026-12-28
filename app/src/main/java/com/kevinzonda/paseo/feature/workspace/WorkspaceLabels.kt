@@ -16,7 +16,9 @@ import com.kevinzonda.paseo.navigation.navigationGuard
 import com.kevinzonda.paseo.ui.Request
 
 @Composable
-internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (String) -> Unit) {
+internal fun WorkspaceReadAndLabelActions(
+    m: PaseoModel, w: Json, dismiss: () -> Unit, showLabels: () -> Unit,
+) {
     val client = m.daemon ?: return
     val guard = navigationGuard(m)
     WorkspaceSetupEntry(m, w)
@@ -24,16 +26,14 @@ internal fun WorkspaceReadAndLabelActions(m: PaseoModel, w: Json, setMenu: (Stri
     if (w.str("archivingAt").isNotBlank() && m.info.canUndoArchive())
         UndoArchiveEntry(m, w, running = true)
     if (m.info.obj("features").optBoolean("workspaceLabels") && m.info.workspaceAllows("workspace.read"))
-        Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(ui("、"))) {
-            setMenu("workspaceLabels")
-        }
+        Line(I.Label, ui("工作区标签"), w.values("labels").joinToString(ui("、")), click = showLabels)
     val request = workspaceAttentionRequest(m.info, w.str("status")) ?: return
     val unread = request == MARK_WORKSPACE_UNREAD
     Line(
         if (unread) I.RadioButtonUnchecked else I.CheckCircle,
         if (unread) ui("标记为未读") else ui("标记为已读"),
     ) {
-        setMenu("")
+        dismiss()
         guard {
             if (client !== m.daemon) return@guard
             // End viewing so a focused chat cannot consume its own unread marker.

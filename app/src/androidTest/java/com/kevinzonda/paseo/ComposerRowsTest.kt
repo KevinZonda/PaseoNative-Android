@@ -106,10 +106,9 @@ class ComposerRowsTest {
     }
 
     @Test fun onlyFailureShowsAReceiptAndRetry() {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-        val model = compose.runOnIdle { PaseoModel(app) }
         val delivery = ComposerDelivery()
-        compose.setContent { if (mounted) DeliveryFailure(model, delivery, true) {} }
+        var online = false
+        compose.setContent { if (mounted) DeliveryFailure(delivery, true, ready = { online }) {} }
         for (mode in listOf(ComposerAction.SEND, ComposerAction.STEER, ComposerAction.QUEUE)) {
             val attempt = compose.runOnIdle { delivery.begin(mode, "draft", emptyList(), null) }
             compose.mainClock.advanceTimeBy(1_000)
@@ -121,7 +120,12 @@ class ComposerRowsTest {
             delivery.fail(delivery.begin(ComposerAction.SEND, "draft", emptyList(), null))
         }
         compose.onNodeWithText(ui("发送未确认")).assertIsDisplayed()
-        compose.onNodeWithText(ui("重试")).assertIsDisplayed().assertHasClickAction()
+        val retry = compose.onNodeWithText(ui("重试")).assertIsDisplayed().assertHasClickAction()
+        retry.performClick()
+        compose.onNodeWithText(ui("重试发送？")).assertDoesNotExist()
+        compose.runOnIdle { online = true }
+        retry.performClick()
+        compose.onNodeWithText(ui("重试发送？")).assertIsDisplayed()
     }
 
     @Test fun earlyEchoWaitsForItsOwnReceiptWithABoundedFallback() {

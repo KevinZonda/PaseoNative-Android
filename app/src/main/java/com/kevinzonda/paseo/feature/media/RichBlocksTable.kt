@@ -16,7 +16,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.design.accent
 import com.kevinzonda.paseo.design.ink
 import com.kevinzonda.paseo.design.muted
@@ -26,12 +25,11 @@ import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlinx.coroutines.*
 
-internal val LocalRichCellAlignment = compositionLocalOf { TextAlign.Start }
 private const val TABLE_PREVIEW = 7
 private const val TABLE_INLINE = 20
 
 @Composable
-internal fun RichTable(m: PaseoModel, source: String, size: Float) {
+internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
     val font = (size * .91f).coerceIn(12f, 24f)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var pin by rememberSaveable { mutableStateOf(true) }
@@ -163,7 +161,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
                                         )
                                     }
                         BlockCell(
-                            m,
+                            links,
                             values[col],
                             font,
                             table.columns[col],
@@ -224,7 +222,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
 
 @Composable
 private fun BlockCell(
-    m: PaseoModel,
+    links: MarkdownLinks,
     value: String,
     font: Float,
     align: TextAlign,
@@ -251,9 +249,7 @@ private fun BlockCell(
             value.length <= limit &&
                 (short.any { it in "*~_[\u0060]\$\\" } || short.contains("http"))
         ) {
-            CompositionLocalProvider(LocalRichCellAlignment provides align) {
-                RichInline(m, short, font)
-            }
+            RichInline(links, short, font, align)
         } else
             BasicText(
                 short,
