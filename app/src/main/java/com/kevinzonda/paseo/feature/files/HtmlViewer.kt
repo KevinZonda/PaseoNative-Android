@@ -120,7 +120,7 @@ internal fun ChatHtmlReader(source: String, close: () -> Unit) {
         }
     }
     BlockReader(ui("HTML 预览"), close, actions = {
-        BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) }
+        BlockCopyButton(copy)
         Action(I.Download, ui("下载文件")) { save.launch("preview.html") }
     }) {
         if (failed) Hint(ui("保存失败"))

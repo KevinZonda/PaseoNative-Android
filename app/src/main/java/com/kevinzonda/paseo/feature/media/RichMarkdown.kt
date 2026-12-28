@@ -179,8 +179,7 @@ internal fun RichMarkdown(
 
 @Composable
 private fun QuoteCopy(body: String) {
-    val copy = rememberBlockCopy(body)
-    BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) }
+    BlockCopyButton(rememberBlockCopy(body))
 }
 
 @Composable

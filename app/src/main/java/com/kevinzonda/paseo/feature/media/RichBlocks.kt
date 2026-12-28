@@ -2,6 +2,13 @@ package com.kevinzonda.paseo.feature.media
 
 import android.content.ClipData
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
@@ -33,6 +40,7 @@ internal enum class BlockGlyph(private val source: String) {
     Wrap("自动换行"),
     Numbers("行号"),
     Copy("复制原文"),
+    Copied("已复制"),
     Full("全屏阅读"),
     Close("退出全屏"),
     Pin("固定首列");
@@ -72,12 +80,40 @@ internal fun BlockButton(
                 )
             )
         when (glyph) {
-            BlockGlyph.Copy -> Icon(I.ContentCopy, null, Modifier.size(20.dp), color)
+            BlockGlyph.Copy, BlockGlyph.Copied -> CopyIcon(glyph == BlockGlyph.Copied, color, 20.dp)
             BlockGlyph.Full -> Icon(I.Fullscreen, null, Modifier.size(20.dp), color)
             BlockGlyph.Close -> Icon(I.Close, null, Modifier.size(20.dp), color)
             else -> BlockToggleIcon(glyph, color)
         }
     }
+}
+
+@Composable
+internal fun CopyIcon(copied: Boolean, tint: Color, size: Dp) {
+    val draw: @Composable (Boolean) -> Unit = { done ->
+        Icon(if (done) I.Check else I.ContentCopy, null, Modifier.size(size), if (done) green else tint)
+    }
+    if (!LocalMotion.current) draw(copied)
+    else AnimatedContent(
+        targetState = copied,
+        transitionSpec = {
+            val spec = tween<Float>(PaseoMotion.Fade)
+            (fadeIn(spec) + scaleIn(spec, initialScale = .8f)) togetherWith
+                (fadeOut(spec) + scaleOut(spec, targetScale = .8f))
+        },
+        label = "Copy feedback",
+    ) { draw(it) }
+}
+
+@Composable
+internal fun BlockCopyButton(
+    copy: BlockCopy,
+    enabled: Boolean = true,
+    active: Boolean? = null,
+    click: () -> Unit = { copy(BlockCopyFormat.Markdown) },
+) {
+    val done = enabled && active != true && copy.copied
+    BlockButton(if (done) BlockGlyph.Copied else BlockGlyph.Copy, active, enabled, click)
 }
 
 @Composable
@@ -149,16 +185,39 @@ internal fun BlockFooter(label: String, click: () -> Unit) {
     }
 }
 
+// Share one result and timer between the inline and full-screen toolbars for this source.
+@Stable
+internal class BlockCopy(
+    private val scope: CoroutineScope,
+    private val write: suspend (BlockCopyFormat) -> Boolean,
+) {
+    var copied by mutableStateOf(false)
+        private set
+    private var request: Job? = null
+
+    operator fun invoke(format: BlockCopyFormat) {
+        request?.cancel()
+        request = scope.launch {
+            copied = false
+            if (write(format)) {
+                copied = true
+                delay(1500)
+                copied = false
+            }
+        }
+    }
+}
+
 // Android shows the system clipboard preview on supported builds. Keep clipboard work behind
 // explicit taps and avoid binder failures for multi-megabyte generated source files.
 @Composable
-internal fun rememberBlockCopy(source: String, onCopied: () -> Unit = {}): (BlockCopyFormat) -> Unit {
+internal fun rememberBlockCopy(source: String, onCopied: () -> Unit = {}): BlockCopy {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val notifyCopied by rememberUpdatedState(onCopied)
-    return { format ->
-        scope.launch {
+    return remember(source, context, clipboard, scope) {
+        BlockCopy(scope) { format ->
             try {
                 require(source.length <= BLOCK_CLIP_LIMIT)
                 val text =
@@ -170,12 +229,13 @@ internal fun rememberBlockCopy(source: String, onCopied: () -> Unit = {}): (Bloc
                 throw cancelled
             } catch (_: IllegalArgumentException) {
                 Toast.makeText(context, ui("内容过长，无法复制到剪贴板"), Toast.LENGTH_SHORT).show()
-                return@launch
+                return@BlockCopy false
             } catch (_: RuntimeException) {
                 Toast.makeText(context, ui("复制失败，请重试"), Toast.LENGTH_SHORT).show()
-                return@launch
+                return@BlockCopy false
             }
             notifyCopied()
+            true
         }
     }
 }

@@ -61,7 +61,7 @@ internal fun RichTable(m: PaseoModel, source: String, size: Float) {
         ui("表格"),
         actions = {
             if ((table?.columns?.size ?: 0) > 1) BlockButton(BlockGlyph.Pin, pin) { pin = !pin }
-            BlockButton(BlockGlyph.Copy, formats) { formats = !formats }
+            BlockCopyButton(copy, active = formats) { formats = !formats }
         },
     ) { full, open ->
         if (formats)

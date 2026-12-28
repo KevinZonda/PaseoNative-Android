@@ -74,7 +74,7 @@ internal fun RichCodeBlock(
                 BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
                 BlockButton(BlockGlyph.Wrap, wrap) { wrap = !wrap }
             }
-            BlockButton(BlockGlyph.Copy, enabled = canCopy) { copy(BlockCopyFormat.Markdown) }
+            BlockCopyButton(copy, enabled = canCopy)
         },
     ) { full, open ->
         if (!full && inlinePreview != null) {

@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -31,6 +33,7 @@ import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.UploadedDocuments
 import com.kevinzonda.paseo.feature.composer.UsageLine
 import com.kevinzonda.paseo.feature.media.BlockCopyFormat
+import com.kevinzonda.paseo.feature.media.CopyIcon
 import com.kevinzonda.paseo.feature.media.RichMarkdown
 import com.kevinzonda.paseo.feature.media.RichUploadedImages
 import com.kevinzonda.paseo.feature.media.rememberBlockCopy
@@ -40,7 +43,6 @@ import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import com.kevinzonda.paseo.navigation.chatColumn
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -393,20 +395,15 @@ private fun SmallAction(
 
 @Composable
 private fun CopyText(text: String, label: String) = key(text) {
-    var copies by remember { mutableIntStateOf(0) }
-    val copied = copies > 0
-    val copy = rememberBlockCopy(text) { copies++ }
-    LaunchedEffect(copies) {
-        if (copied) {
-            delay(1500)
-            copies = 0
-        }
+    val copy = rememberBlockCopy(text)
+    Box(
+        Modifier.size(ReplyActionHeight)
+            .semantics { contentDescription = if (copy.copied) ui("已复制") else label }
+            .tactile { copy(BlockCopyFormat.Markdown) },
+        contentAlignment = Alignment.Center,
+    ) {
+        CopyIcon(copy.copied, muted, 17.dp)
     }
-    SmallAction(
-        if (copied) I.Check else I.ContentCopy,
-        if (copied) ui("已复制") else label,
-        if (copied) green else muted,
-    ) { copy(BlockCopyFormat.Markdown) }
 }
 
 internal fun streamStats(usage: Json?, metrics: List<Json>): List<Pair<String, String>> =

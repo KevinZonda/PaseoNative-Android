@@ -62,7 +62,7 @@ internal fun RichSpecial(source: String, language: String, size: Float, streamin
         BlockReader(
             ui("Mermaid（双指缩放）"),
             close = { preview = false },
-            actions = { BlockButton(BlockGlyph.Copy) { copy(BlockCopyFormat.Markdown) } },
+            actions = { BlockCopyButton(copy) },
         ) {
             RichDiagramPreview(source)
         }
