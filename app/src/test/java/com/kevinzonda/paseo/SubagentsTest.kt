@@ -115,14 +115,28 @@ class SubagentsTest {
     fun launcherCompletionDoesNotFinishWorkerAndDescriptorReplacesProvisionalId() {
         val marker = marker()
         state.observeLaunches(listOf(marker))
+        assertNull(state.launchStatus(marker))
         assertEquals("unknown", state.all.single().str("status"))
         state.openLaunch(marker)
         assertEquals("remote-id", state.selected)
         upsert(child())
         assertEquals("worker", state.selected)
         assertTrue(state.all.single().runningChild)
+        assertEquals("running", state.launchStatus(marker))
         state.openLaunch(marker)
         assertEquals("worker", state.selected)
+    }
+
+    @Test
+    fun launchStatusMatchesSessionUntilCallIsResolvedAndIgnoresOldEvents() {
+        val row = marker()
+        upsert(child("remote-id", "canceled").put("toolCallId", ""))
+        assertEquals("canceled", state.launchStatus(row))
+        upsert(child(status = "failed", second = 2))
+        upsert(child(status = "running", second = 1))
+        assertEquals("failed", state.launchStatus(row))
+        state.bind("host", "another-parent")
+        assertNull(state.launchStatus(row))
     }
 
     @Test
@@ -136,6 +150,7 @@ class SubagentsTest {
         )
         state.observeLaunches(listOf(marker))
         assertEquals("", state.selected)
+        assertNull(state.launchStatus(marker))
         assertTrue(state.all.isEmpty())
         state.openLaunch(marker)
         assertTrue(state.all.isEmpty())

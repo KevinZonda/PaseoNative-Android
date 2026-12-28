@@ -1,6 +1,12 @@
 package com.kevinzonda.paseo.feature.chat
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -197,6 +203,41 @@ private fun ToolStatus(status: String) {
     }
 }
 
+@Composable
+private fun SubagentStatusIcon(status: String?) {
+    val description = when (status) {
+        "running" -> ui("运行中")
+        "completed" -> ui("已完成")
+        "failed" -> ui("失败")
+        "canceled" -> ui("已取消")
+        else -> return
+    }
+    Box(Modifier.size(16.dp).clearAndSetSemantics { contentDescription = description }) {
+        if (LocalMotion.current) {
+            AnimatedContent(
+                targetState = status,
+                transitionSpec = {
+                    val spec = tween<Float>(PaseoMotion.Fade)
+                    (fadeIn(spec) + scaleIn(spec, initialScale = .8f)) togetherWith
+                        (fadeOut(spec) + scaleOut(spec, targetScale = .8f))
+                },
+                label = "Subagent status",
+            ) { SubagentGlyph(it) }
+        } else SubagentGlyph(status)
+    }
+}
+
+@Composable
+private fun SubagentGlyph(status: String) {
+    val size = Modifier.size(16.dp)
+    when (status) {
+        "running" -> Spinner(size, strokeWidth = 2.dp)
+        "completed" -> Icon(I.Check, null, size, tint = green)
+        "failed" -> Icon(I.CircleX, null, size, tint = palette.error)
+        "canceled" -> Icon(I.RemoveCircleOutline, null, size, tint = muted)
+    }
+}
+
 /** One touch target for the entire row; the icon and text do not capture nested clicks. */
 @Composable
 internal fun StreamDisclosure(
@@ -279,7 +320,7 @@ internal fun StreamToolGroup(
     val first = entries.first()
     val group = first.id
     val active = entries.lastOrNull { it.toolStatus == "running" }
-    val sweep = key(group) {
+    val sweep = if (first.isLaunch) null else key(group) {
         rememberToolSweep(
             running = active != null,
             enabled = connected && LocalMotion.current,
@@ -409,25 +450,22 @@ internal fun ToolEntry(
     val kind = toolKind(row)
     val subject = toolSubject(row, kind)
     val status = row.toolStatus
-    val sweep = if (inDetails) {
-        rememberToolSweep(status == "running", connected && LocalMotion.current, bridge = false) {
+    val agent = kind == ToolKind.Agent
+    val childStatus = if (agent) LocalSubagents.current?.launchStatus(row) else null
+    // Sweep the launch itself until a child is known, then follow the child independently.
+    val running = (childStatus ?: status) == "running"
+    val sweep = if (inDetails || agent) {
+        rememberToolSweep(running, connected && LocalMotion.current, bridge = false) {
             kind.label.length + subject.trim().length
         }
     } else groupSweep
     val launch =
-        kind == ToolKind.Agent &&
+        agent &&
             onSubagent != null &&
             connected &&
             status != "failed" &&
             status != "canceled"
     val inspecting = inDetails || (expanded && inspector == null)
-    val label =
-        when {
-            inspecting && status == "canceled" -> ui("已取消")
-            kind == ToolKind.Agent && status == "completed" -> ui("已启动")
-            status == "running" && sweep == null -> ui("运行中")
-            else -> ""
-        }
     Column {
         StreamDisclosure(
             kind.icon(),
@@ -446,12 +484,17 @@ internal fun ToolEntry(
             detail = if (kind == ToolKind.Command) subject else "",
             leaf = launch || inspector != null,
             sweep = sweep,
-            running = status == "running" && sweep != null,
+            running = childStatus == null && running && sweep != null,
             showChevron = inDetails || launch,
         ) {
-            if (label.isNotEmpty()) Text(label, color = muted, fontSize = 12.sp)
-            val showStatus = if (status == "running") sweep == null else inspecting
-            if (showStatus) ToolStatus(status)
+            if (agent) {
+                SubagentStatusIcon(childStatus.takeUnless { !connected && it == "running" })
+            } else {
+                if (inspecting && status == "canceled") Text(ui("已取消"), color = muted, fontSize = 12.sp)
+                if (running && sweep == null) Text(ui("运行中"), color = muted, fontSize = 12.sp)
+                val showStatus = if (running) sweep == null else inspecting
+                if (showStatus) ToolStatus(status)
+            }
         }
         if (inspector == null) TranscriptDetails(expanded && !launch, pin) {
             val chunks = remember(row.item) { toolDetails(row.item) }

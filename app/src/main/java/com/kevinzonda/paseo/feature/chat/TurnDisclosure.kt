@@ -24,12 +24,14 @@ import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.PaseoMotion
 import com.kevinzonda.paseo.feature.media.LocalTranscriptMarkdown
 import com.kevinzonda.paseo.feature.media.TranscriptMarkdownCache
+import com.kevinzonda.paseo.feature.subagent.Subagents
 import com.kevinzonda.paseo.id
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 internal val LocalBeforeTurnReflow = staticCompositionLocalOf<() -> Unit> { {} }
+internal val LocalSubagents = staticCompositionLocalOf<Subagents?> { null }
 
 // Only the part of a turn that can appear on screen needs a height animation.
 // A zero-height child in a lazy list would otherwise eagerly mount the whole turn.
@@ -238,11 +240,15 @@ internal fun ToolTranscriptBox(
     connected: Boolean,
     inspector: ToolInspector,
     onSubagent: (Entry) -> Unit,
+    subagents: Subagents,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    ToolInspectorHost(rows, connected, onSubagent, inspector) {
-        CompositionLocalProvider(LocalTranscriptMarkdown provides remember(inspector) { TranscriptMarkdownCache() }) {
+    CompositionLocalProvider(
+        LocalSubagents provides subagents,
+        LocalTranscriptMarkdown provides remember(inspector) { TranscriptMarkdownCache() },
+    ) {
+        ToolInspectorHost(rows, connected, onSubagent, inspector) {
             TranscriptBox(modifier, contentAlignment, content)
         }
     }

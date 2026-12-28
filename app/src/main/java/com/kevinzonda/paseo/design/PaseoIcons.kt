@@ -45,6 +45,7 @@ internal object I {
     val CallSplit by glyph("split", "M16 3h5v5 M8 3H3v5 M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3 M0 0m15 9 6-6")
     val ChatBubbleOutline by glyph("message-circle", "M7.9 20A9 9 0 1 0 4 16.1L2 22Z")
     val Check by glyph("check", "M20 6 9 17l-5-5")
+    val CircleX by glyph("circle-x", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z M9 9L15 15 M15 9L9 15")
     val CheckCircle by glyph("circle-check", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z M0 0m9 12 2 2 4-4")
     val Checklist by glyph("list-checks", "m3 17 2 2 4-4 M0 0m3 7 2 2 4-4 M13 6h8 M13 12h8 M13 18h8")
     val ChevronLeft by glyph("chevron-left", "m15 18-6-6 6-6", mirror = true)

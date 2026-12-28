@@ -126,6 +126,12 @@ class Subagents {
     private fun matchCall(call: String) =
         if (call.isBlank()) null else directory.values.firstOrNull { it.str("toolCallId") == call }
 
+    // Only the provider directory knows how the child is doing. Launch markers can outlive it.
+    internal fun launchStatus(row: Entry): String? {
+        val child = matchCall(row.callId) ?: directory[row.item.obj("detail").str("childSessionId")]
+        return child?.str("status")
+    }
+
     fun openLaunch(row: Entry) {
         val marker = launch(row)
         val id = matchCall(row.callId)?.id ?: marker?.id

@@ -189,7 +189,7 @@ private fun Conversation(
     val outsideInset = remember { mutableStateOf(0.dp) }
     ToolTranscriptBox(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
-        rows, connected, inspector, ::openSubagent,
+        rows, connected, inspector, ::openSubagent, m.subagents,
         contentAlignment = Alignment.TopCenter,
     ) {
         ChatSurface(composer = { viewport, composer ->
