@@ -32,6 +32,10 @@ import com.kevinzonda.paseo.feature.workspace.TabKind
 import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlinx.coroutines.*
 
+// Horizontal slots are shared across the sidebar, independent of each row's height.
+internal val NavigationLeadingWidth = 40.dp
+internal val NavigationActionWidth = 48.dp
+
 @Composable
 fun NavigationDrawerContent(m: PaseoModel, visible: Boolean = true, close: () -> Unit) {
     Box(Modifier.fillMaxSize().background(palette.background)) {
@@ -248,7 +252,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         val single = project.workspaces.size == 1
                         NavigationHeading(
                             Modifier.navigationRow(this).fillMaxWidth()
-                                .padding(start = 6.dp)
                                 .heightIn(min = 48.dp),
                             tabs = 0,
                             resume = {},
@@ -271,8 +274,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                NavigationLogo(project, m.daemon)
-                                Column(Modifier.weight(1f, false).padding(start = 9.dp, end = 6.dp)) {
+                                Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
+                                    NavigationLogo(project, m.daemon)
+                                }
+                                Column(Modifier.weight(1f, false).padding(end = 6.dp)) {
                                     Text(
                                         project.name,
                                         fontSize = 15.sp,
@@ -341,7 +346,6 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 item("workspace/" + w.id) {
                                     NavigationHeading(
                                         Modifier.navigationRow(this, closing).fillMaxWidth()
-                                            .padding(start = 14.dp)
                                             .heightIn(min = 36.dp),
                                         tabs = if (filtered) 0 else m.tabs.size(w.id),
                                         resume = {
@@ -357,13 +361,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         },
                                         create = { enterWorkspace(w, Page.NewChat) },
                                     ) {
-                                        Icon(
-                                            I.AccountTree,
-                                            null,
-                                            Modifier.size(16.dp),
-                                            tint = muted,
-                                        )
-                                        Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
+                                        Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
+                                            Icon(I.AccountTree, null, Modifier.size(16.dp), tint = muted)
+                                        }
+                                        Column(Modifier.weight(1f).padding(end = 9.dp)) {
                                             Text(
                                                 w.title,
                                                 fontSize = 13.sp,
@@ -475,12 +476,12 @@ internal fun NavigationHeading(
     val controls: @Composable RowScope.() -> Unit = {
         if (tabs > 0) TabCount(tabs, ui("恢复工作区标签"), resume)
         if (actions) {
-            Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(48.dp), muted, more)
-            Action(I.Add, ui("在此新建会话"), Modifier.size(48.dp), muted, create)
+            Action(I.MoreHoriz, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted, more)
+            Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        val buttons = (if (actions) 96.dp else 0.dp) + (if (tabs > 0) 40.dp else 0.dp)
+        val buttons = (if (actions) NavigationActionWidth * 2 else 0.dp) + (if (tabs > 0) 40.dp else 0.dp)
         // Allow space for the logo, disclosure and at least five title characters.
         val minTitle = 64.dp + with(LocalDensity.current) { 15.sp.toDp() * 5 }
         if (buttons > 0.dp && maxWidth - buttons < minTitle) {
@@ -505,7 +506,7 @@ internal fun LazyItemScope.NavigationSession(
     open: () -> Unit,
     more: (() -> Unit)? = null,
     closing: AnimationState<Float, AnimationVector1D>? = null,
-    startPadding: Dp = 14.dp,
+    startPadding: Dp = 0.dp,
 ) {
     val status = navigationStatus(a)
     val label = navigationStatusLabel(status, a)
@@ -523,10 +524,12 @@ internal fun LazyItemScope.NavigationSession(
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(status, size = 14.dp, animate = online)
+        Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
+            StatusDot(status, size = 14.dp, animate = online)
+        }
         Text(
             a.title,
-            Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
+            Modifier.weight(1f).padding(end = 4.dp),
             fontSize = if (split) 14.sp else 16.sp,
             fontWeight =
                 if (selected || status == "unread") FontWeight.Medium else FontWeight.Normal,
@@ -546,7 +549,7 @@ internal fun LazyItemScope.NavigationSession(
                         else -> muted
                     },
             )
-        if (more != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(48.dp), muted, more)
+        if (more != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted, more)
         else Spacer(Modifier.width(14.dp))
     }
 }

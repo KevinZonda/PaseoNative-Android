@@ -2,12 +2,14 @@ package com.kevinzonda.paseo
 
 import android.app.Application
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,6 +27,12 @@ import com.kevinzonda.paseo.navigation.LocalSessionFilter
 import com.kevinzonda.paseo.navigation.NavigationFilter
 import com.kevinzonda.paseo.navigation.NavigationHeading
 import com.kevinzonda.paseo.navigation.NavigationPanel
+import com.kevinzonda.paseo.navigation.NavigationWorkspace
+import com.kevinzonda.paseo.navigation.workspaceRows
+import com.kevinzonda.paseo.navigation.workspaceSummary
+import com.kevinzonda.paseo.feature.workspace.TabKind
+import com.kevinzonda.paseo.feature.workspace.WorkspaceGroup
+import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -64,6 +72,37 @@ class NavigationGuardTest {
                 model.tabs.detach()
                 model.storage.save("work-tabs/$host", "")
             }
+        }
+    }
+
+    @Test fun sidebarActionsShareColumnsAcrossProjectWorkspaceAndTabRows() {
+        val section = NavigationWorkspace(
+            json("id" to "w", "title" to "Workspace"),
+            listOf("a", "b", "closed").map { json("id" to it, "title" to it) },
+        )
+        val tabs = WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")).select(WorkspaceTab(TabKind.Agent, "b"))
+        val summary = workspaceSummary(section, tabs)!!
+        compose.setContent {
+            if (mounted.value) LazyColumn(Modifier.width(300.dp)) {
+                item {
+                    NavigationHeading(Modifier.fillParentMaxWidth(), 0, {}, true, {}, {}) {
+                        Text("Project", Modifier.weight(1f))
+                    }
+                }
+                workspaceRows(
+                    section, summary, grouped = true, expanded = true, selected = true, online = false,
+                    closing = null, toggle = {}, switch = {}, open = {}, more = {}, create = {},
+                )
+            }
+        }
+        fun centers(label: String) = compose.onAllNodesWithContentDescription(ui(label))
+            .fetchSemanticsNodes().map { it.boundsInRoot.center.x }
+        val trailing = centers("在此新建会话") + centers("会话操作")
+        val preceding = centers("工作区操作")
+        assertEquals(5, trailing.size)
+        assertEquals(2, preceding.size)
+        for (column in listOf(trailing, preceding)) {
+            column.forEach { assertEquals(column.first(), it, 1f) }
         }
     }
 

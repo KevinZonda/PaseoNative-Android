@@ -30,6 +30,8 @@ import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.provider.ProviderIcon
 import com.kevinzonda.paseo.feature.workspace.*
 
+private val TabIndent = 32.dp
+
 internal data class WorkspaceSummaryRow(
     val group: WorkspaceGroup,
     val agents: Map<String, Json>,
@@ -117,15 +119,17 @@ internal fun LazyListScope.workspaceRows(
                     this.selected = active
                     if (state.isNotEmpty()) stateDescription = state
                 }
-                .padding(start = 13.dp).heightIn(min = 48.dp),
+                .heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            when {
-                showing && multi -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
-                status != null -> StatusDot(status, size = 16.dp, animate = online)
-                current != null -> TabMark(current, agent, online)
+            Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
+                when {
+                    showing && multi -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
+                    status != null -> StatusDot(status, size = 16.dp, animate = online)
+                    current != null -> TabMark(current, agent, online)
+                }
             }
-            Column(Modifier.weight(1f).padding(start = 10.dp, end = 3.dp, top = 6.dp, bottom = 6.dp)) {
+            Column(Modifier.weight(1f).padding(end = 3.dp, top = 6.dp, bottom = 6.dp)) {
                 Text(
                     label, fontSize = if (LocalWorkspaceLayout.current.split) 14.sp else 16.sp,
                     fontWeight = if (active || status == "unread") FontWeight.Medium else FontWeight.Normal,
@@ -169,11 +173,11 @@ internal fun LazyListScope.workspaceRows(
                 }
             }
             if (!multi && agent != null) {
-                Action(I.MoreVert, ui("会话操作"), Modifier.size(44.dp), muted) { more(agent) }
+                Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted) { more(agent) }
             } else if (grouped) {
-                Action(I.MoreVert, ui("工作区操作"), Modifier.size(44.dp), muted) { more(null) }
+                Action(I.MoreVert, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted) { more(null) }
             } else Spacer(Modifier.width(8.dp))
-            if (grouped) Action(I.Add, ui("在此新建会话"), Modifier.size(40.dp), muted, create)
+            if (grouped) Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
     if (!showing) return
@@ -184,7 +188,7 @@ internal fun LazyListScope.workspaceRows(
         val color = muted.copy(alpha = .32f)
         Row(
             Modifier.navigationRow(this, closing).fillMaxWidth().drawBehind {
-                val x = 21.dp.toPx()
+                val x = NavigationLeadingWidth.toPx() / 2
                 val y = size.height / 2
                 val r = 7.dp.toPx()
                 val path = Path().apply {
@@ -198,17 +202,19 @@ internal fun LazyListScope.workspaceRows(
                     }
                 }
                 drawPath(path, color, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
-            }.padding(start = 34.dp).clip(CouiShape(10.dp))
+            }.padding(start = TabIndent).clip(CouiShape(10.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .clickable { switch(tab) }.semantics { this.selected = active }
-                .padding(start = 8.dp).heightIn(min = 44.dp),
+                .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TabMark(tab, agent, online)
-            Text(tabTitle(tab, agent, group), Modifier.weight(1f).padding(horizontal = 9.dp),
+            Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
+                TabMark(tab, agent, online)
+            }
+            Text(tabTitle(tab, agent, group), Modifier.weight(1f).padding(end = 9.dp),
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (active) accent else ink, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
-            if (agent != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(44.dp), muted) { more(agent) }
+            if (agent != null) Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth, 44.dp), muted) { more(agent) }
         }
     }
     if (summary.history.isNotEmpty()) {
@@ -216,7 +222,7 @@ internal fun LazyListScope.workspaceRows(
             Hint(ui("其他会话"), Modifier.navigationRow(this, closing).padding(start = 36.dp, top = 8.dp))
         }
         items(summary.history, key = { "$prefix/history/" + it.id }) { a ->
-            NavigationSession(a, false, online, { open(a) }, { more(a) }, closing, startPadding = 38.dp)
+            NavigationSession(a, false, online, { open(a) }, { more(a) }, closing, startPadding = TabIndent)
         }
     }
 }
