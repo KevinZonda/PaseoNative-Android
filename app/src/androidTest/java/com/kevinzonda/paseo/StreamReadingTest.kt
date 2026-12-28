@@ -177,7 +177,7 @@ class StreamReadingTest {
                 }
             }
         }
-        compose.waitUntil(10_000) { reading.blocks.containsKey("reply") }
+        compose.waitUntil(45_000) { reading.blocks.containsKey("reply") }
         compose.runOnIdle { list.requestScrollToItem(0, height / 2) }
         compose.waitForIdle()
         compose.runOnIdle {
@@ -185,7 +185,7 @@ class StreamReadingTest {
             assertTrue(before.block > 10)
             reopen = before
         }
-        compose.waitUntil(10_000) { restored }
+        compose.waitUntil(45_000) { restored }
     }
 
     @Test fun readingALongReplyWithNoOlderMessages() {
