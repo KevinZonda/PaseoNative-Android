@@ -27,7 +27,6 @@ import com.itos.coui.motion.rememberCouiPressMotion
 import com.itos.coui.motion.rememberCouiTouchMotion
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.PaseoModel
-import com.kevinzonda.paseo.R
 import com.kevinzonda.paseo.core.network.Host
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.host.ConnectionIcon
@@ -119,7 +118,7 @@ internal fun PhoneNavigationHeader(
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Image(androidx.compose.ui.res.painterResource(R.drawable.logo), null, Modifier.size(28.dp))
+        PaseoLogo(Modifier.size(28.dp))
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text("Paseo", fontWeight = FontWeight.SemiBold, fontSize = 20.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

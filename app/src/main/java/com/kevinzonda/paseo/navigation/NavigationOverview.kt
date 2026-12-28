@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.itos.coui.floatingactionbutton.Fab
 import com.kevinzonda.paseo.*
-import com.kevinzonda.paseo.R
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Host
 import com.kevinzonda.paseo.core.network.bytes64
@@ -218,11 +217,7 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit) {
             ).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
-                contentDescription = "Paseo",
-                modifier = Modifier.size(34.dp),
-            )
+            PaseoLogo(Modifier.size(34.dp), contentDescription = "Paseo")
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(ui("工作区"), fontWeight = FontWeight.SemiBold,
                     fontSize = 22.sp, lineHeight = 30.sp)

@@ -163,11 +163,7 @@ fun Welcome(m: PaseoModel) {
 @Composable
 private fun WelcomeIntro(compact: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(
-            painter = androidx.compose.ui.res.painterResource(R.drawable.logo),
-            contentDescription = null,
-            modifier = Modifier.size(if (compact) 60.dp else 82.dp),
-        )
+        PaseoLogo(Modifier.size(if (compact) 60.dp else 82.dp))
         Spacer(Modifier.height(if (compact) 12.dp else 22.dp))
         Text(
             "Paseo Native",
