@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import android.app.Application
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
@@ -103,19 +104,42 @@ class ThreadExpansionTest {
         compose.runOnIdle { assertEquals(1, closes) }
     }
 
-    @Test fun loneChatOnlyOpensFromChild() {
+    @Test fun loneTabOpensDirectlyWithoutAnExtraWorkspaceRow() {
         drawer("a", chats = 1)
-        val thread = compose.onNodeWithText("Thread")
-        val child = compose.onNodeWithText("Current")
-        child.assertDoesNotExist()
-        thread.performClick()
-        child.assertIsDisplayed()
-        thread.performClick()
-        child.assertDoesNotExist()
-        thread.performClick()
-        compose.runOnIdle { assertEquals(0, closes) }
-        child.performClick()
+        compose.onNodeWithText("Thread").assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("展开") + ui("会话")).assertDoesNotExist()
+        compose.onNodeWithText("Current").assertIsSelected().performClick()
         compose.runOnIdle { assertEquals(1, closes) }
+    }
+
+    @Test fun singleUntabbedChatKeepsItsActionsEvenWithSavedExpansion() {
+        val agent = json("id" to "a", "title" to "Review changes", "provider" to "codex")
+        val section = NavigationWorkspace(json("id" to "w", "title" to "main"), listOf(agent))
+        val summary = workspaceSummary(section, WorkspaceGroup())
+        val events = mutableListOf<String>()
+        compose.setContent {
+            if (mounted.value) CompositionLocalProvider(
+                LocalMotion provides false, LocalWorkspaceLayout provides WorkspaceLayout(navigation = 268),
+            ) {
+                LazyColumn {
+                    workspaceRows(
+                        section, summary, grouped = true, expanded = true, selected = false, online = true, narrow = true,
+                        closing = null, toggle = { events.add("toggle") }, switch = { events.add("switch") },
+                        draftActions = {}, open = { events.add("open ${it.id}") },
+                        more = { events.add(it?.id ?: "workspace") }, create = { events.add("create") },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("main").assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("收起") + ui("会话")).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Codex").assertIsDisplayed()
+        val chat = compose.onNodeWithText("Review changes")
+        chat.performTouchInput { longClick() }
+        compose.onNodeWithContentDescription(ui("会话操作")).performClick()
+        compose.onNodeWithContentDescription(ui("在此新建会话")).performClick()
+        chat.performClick()
+        compose.runOnIdle { assertEquals(listOf("workspace", "a", "create", "open a"), events) }
     }
 
     @Test fun emptyThreadOnlyCreatesDraftOnExplicitNewChat() {

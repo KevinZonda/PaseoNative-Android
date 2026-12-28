@@ -43,6 +43,8 @@ internal data class WorkspaceSummaryRow(
 ) {
     val empty get() = group.tabs.isEmpty() && agents.isEmpty()
     val currentAgent get() = group.current?.let { if (it.kind == TabKind.Agent) agents[it.id] else null } ?: recent
+    // A single open tab can still have siblings in history. A lone untabbed chat opens directly too.
+    val singleChat get() = if (group.tabs.size <= 1 && history.isEmpty()) currentAgent else null
     // A collapsed row titled after a conversation must not borrow the status of its siblings.
     fun indicator(workspaceTitle: Boolean, expanded: Boolean): Json? = when {
         !workspaceTitle -> currentAgent
@@ -122,31 +124,41 @@ internal fun LazyListScope.workspaceRows(
     val group = summary.group
     val current = group.current
     val multi = group.tabs.size > 1
+    val single = summary.singleChat
+    // Expansion can outlive the second tab or conversation when it is closed or archived.
+    val showingChildren = expanded && single == null
     item(prefix) {
-        val active = selected && !expanded
+        val active = selected && !showingChildren
         val agent = summary.currentAgent
         val split = LocalWorkspaceLayout.current.split
-        val namedWorkspace = grouped || workspace.title != workspace.str("projectDisplayName", workspace.title)
-        val workspaceTitle = namedWorkspace || expanded || summary.empty
-        val action = if (expanded) ui("收起") else ui("展开")
+        val namedWorkspace = single == null &&
+            (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title))
+        val workspaceTitle = namedWorkspace || showingChildren || summary.empty
+        val action = if (showingChildren) ui("收起") else ui("展开")
         val draft = current?.takeIf { !workspaceTitle && it.kind == TabKind.Draft }
         val label = when {
             namedWorkspace -> if (split && grouped) workspaceIdentity(workspace) else workspace.title
-            expanded || summary.empty -> if (multi) ui("工作区标签") else ui("会话")
+            showingChildren || summary.empty -> if (multi) ui("工作区标签") else ui("会话")
             current != null -> tabTitle(current, agent, group)
             else -> agent?.title ?: workspace.title
         }
-        val indicator = summary.indicator(workspaceTitle, expanded)
+        val indicator = summary.indicator(workspaceTitle, showingChildren)
         val status = indicator?.let(::navigationStatus)
         val state = if (status != null) navigationStatusLabel(status, indicator) else ""
         Row(
             Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(12.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
-                    onClickLabel = action,
+                    onClickLabel = if (single != null) ui("打开会话") else action,
                     onLongClickLabel = if (draft != null) ui("草稿操作") else ui("工作区操作"),
                     onLongClick = { if (draft != null) draftActions(draft) else more(null) },
-                    onClick = toggle,
+                    onClick = {
+                        when {
+                            single == null -> toggle()
+                            current != null -> switch(current)
+                            else -> open(single)
+                        }
+                    },
                 )
                 .semantics {
                     this.selected = active
@@ -157,7 +169,7 @@ internal fun LazyListScope.workspaceRows(
         ) {
             Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
                 when {
-                    expanded || summary.empty -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
+                    showingChildren || summary.empty -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
                     !workspaceTitle && status != null -> SidebarSessionIcon(indicator, status, online, showProvider)
                     status != null -> StatusDot(status, size = 16.dp, animate = online)
                     current != null -> TabMark(current, agent, online)
@@ -173,18 +185,13 @@ internal fun LazyListScope.workspaceRows(
                 val details = listOfNotNull(
                     state.takeIf { status == "approval" || status == "waiting" || status == "error" }
                         ?: workspace.workspaceWaitingLabel(),
-                    if (split && grouped && !multi) workspaceIdentity(workspace).takeIf { it != label && it.isNotBlank() } else null,
                     workspace.values("labels").takeIf { it.isNotEmpty() }?.joinToString(" · "),
                 )
                 if (details.isNotEmpty()) Text(details.joinToString(" · "), fontSize = 12.sp,
                     lineHeight = if (split) 16.sp else TextUnit.Unspecified,
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val rotation by animateFloatAsState(
-                if (expanded) 180f else 0f,
-                if (LocalMotion.current) tween(PaseoMotion.Move) else snap(), label = "Workspace tabs",
-            )
-            Row(
+            if (single == null) Row(
                 Modifier.heightIn(min = 48.dp).widthIn(min = 44.dp).clip(CircleShape)
                     .clickable(onClick = toggle).semantics {
                         contentDescription = if (multi) ui("{0}，{1} 个标签", action, group.tabs.size)
@@ -198,27 +205,32 @@ internal fun LazyListScope.workspaceRows(
                     Modifier.background(accent.copy(.1f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
                     color = accent, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
                 )
-                if (!expanded && !workspaceTitle) summary.otherAttention?.let { other ->
+                if (!workspaceTitle) summary.otherAttention?.let { other ->
                     val otherStatus = navigationStatus(other)
                     StatusDot(otherStatus, Modifier.semantics {
                         stateDescription = navigationStatusLabel(otherStatus, other)
                     }, 10.dp, animate = online)
                 }
+                val rotation by animateFloatAsState(
+                    if (showingChildren) 180f else 0f,
+                    if (LocalMotion.current) tween(PaseoMotion.Move) else snap(), label = "Workspace tabs",
+                )
                 Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
             }
             if (draft != null) {
                 Action(I.MoreVert, ui("草稿操作"), Modifier.size(NavigationActionWidth), muted) { draftActions(draft) }
-            } else if (!multi && !expanded && agent != null) {
+            } else if (!multi && !showingChildren && agent != null) {
                 Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted) { more(agent) }
             } else if (grouped) {
                 Action(I.MoreVert, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted) { more(null) }
             } else Spacer(Modifier.width(8.dp))
-            // When offline the workspace menu leads to connection settings, so keep the direct action.
-            if (grouped && (!narrow || !online))
+            // On narrow panes a single chat has room for Add in place of the chevron.
+            // Offline the workspace menu leads to connection settings, so keep the direct action.
+            if (grouped && (single != null || !narrow || !online))
                 Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
-    if (!expanded) return
+    if (!showingChildren) return
     if (summary.empty) {
         newChatRow("$prefix/new", closing, create)
         return

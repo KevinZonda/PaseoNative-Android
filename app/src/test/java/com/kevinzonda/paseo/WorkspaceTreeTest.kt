@@ -11,6 +11,23 @@ class WorkspaceTreeTest {
     private val last = json("id" to "b", "updatedAt" to "2026-01-02")
     private val space = NavigationWorkspace(json("id" to "w"), listOf(first, last))
 
+    @Test fun directChatRequiresExactlyOneConversationAndNoOtherTabs() {
+        val lone = space.copy(agents = listOf(first))
+        val empty = WorkspaceGroup()
+        val chat = WorkspaceTab(TabKind.Agent, "a")
+        val open = empty.select(chat)
+        assertSame(first, workspaceSummary(lone, empty).singleChat)
+        assertSame(first, workspaceSummary(lone, open).singleChat)
+        assertNull(workspaceSummary(space, empty).singleChat)
+        assertNull(workspaceSummary(space, open).singleChat)
+        assertNull(workspaceSummary(space.copy(agents = emptyList()), empty).singleChat)
+        for (kind in listOf(TabKind.Draft, TabKind.Terminal)) {
+            val extra = WorkspaceTab(kind, "extra")
+            assertNull(workspaceSummary(lone, empty.select(extra)).singleChat)
+            assertNull(workspaceSummary(lone, open.select(extra).select(chat)).singleChat)
+        }
+    }
+
     @Test fun onlyUntitledEmptyDraftsGetNumbersInVisualOrder() {
         val a = WorkspaceTab(TabKind.Draft, "a", draft = json("provider" to "codex").toString())
         val b = WorkspaceTab(TabKind.Draft, "b", draft = json("prompt" to "  ").toString())
