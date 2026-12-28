@@ -19,6 +19,8 @@ data class PaseoPalette(
     val outlineVariant: Color,
     val error: Color,
     val onError: Color,
+    val sweepBase: Color = onSurfaceVariant,
+    val sweepPeak: Color = Color.White,
 ) {
     val scheme =
         CouiColorScheme(
@@ -73,6 +75,7 @@ private val daylight by lazy {
         onSurface = text,
         surfaceVariant = Color(0xffeef0f5),
         onSurfaceVariant = Color(0xff646977),
+        sweepPeak = Color(0xffb0b5c0),
         outline = Color(0xff777c89),
         outlineVariant = Color(0xffdfe2ea),
         error = Color(0xffb53236),
@@ -116,6 +119,7 @@ private val oled by lazy {
         bubble = 0xff2b2f39,
         text = 0xfff4f4f6,
         detail = 0xffaeb1ba,
+        sweepBase = 0xff92969f,
         line = 0xff36373c,
         action = 0xffb1c9ff,
         actionText = 0xff102453,
@@ -132,6 +136,7 @@ private fun nightPalette(
     line: Long,
     action: Long,
     actionText: Long,
+    sweepBase: Long = 0xff999da6,
 ) =
     PaseoPalette(
         primary = Color(action),
@@ -142,6 +147,7 @@ private fun nightPalette(
         onSurface = Color(text),
         surfaceVariant = Color(field),
         onSurfaceVariant = Color(detail),
+        sweepBase = Color(sweepBase),
         outline = Color(detail),
         outlineVariant = Color(line),
         error = Color(0xffff9a97),

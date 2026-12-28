@@ -2,6 +2,7 @@ package com.kevinzonda.paseo
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -10,11 +11,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.core.network.json
+import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.design.LocalPaseoPalette
+import com.kevinzonda.paseo.design.paseoColors
 import com.kevinzonda.paseo.feature.chat.*
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,6 +72,50 @@ class CommandShimmerTest {
         val first = highlightCenter()
         compose.mainClock.advanceTimeBy(400)
         assertTrue(highlightCenter() > first)
+    }
+
+    @Test fun toolAndCompactionSweepsOnlyBrightenTextInEveryTheme() {
+        compose.mainClock.autoAdvance = false
+        val marker = StreamRow(listOf(Entry("compact",
+            json("type" to "compaction", "status" to "loading"), "turn", 2)))
+        val mounted = mutableStateOf(true)
+        compose.setContent {
+            if (mounted.value) Column {
+                for (tone in -1..2) {
+                    val colors = paseoColors(tone >= 0, tone)
+                    CompositionLocalProvider(LocalDark provides (tone >= 0), LocalPaseoPalette provides colors) {
+                        Column(Modifier.width(260.dp).background(colors.background).testTag("theme$tone")) {
+                            StreamToolGroup(entries.value, true, "", null) {}
+                            CompactionMarker(marker, active = true)
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val labels = (-1..2).flatMap { tone ->
+                listOf(command, ui("正在压缩上下文…")).map { label ->
+                    compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("theme$tone")),
+                        useUnmergedTree = true)
+                }
+            }
+            val original = labels.map { it.captureToImage().toPixelMap() }
+            compose.mainClock.advanceTimeBy(640)
+            labels.forEachIndexed { index, node ->
+                val before = original[index]
+                val after = node.captureToImage().toPixelMap()
+                var brightest = 0f
+                for (y in 0 until before.height) for (x in 0 until before.width) {
+                    val change = after[x, y].green - before[x, y].green
+                    assertTrue("Sweep $index darkened text at ($x, $y)", change >= -.01f)
+                    brightest = maxOf(brightest, change)
+                }
+                assertTrue("No visible highlight on label $index", brightest > .08f)
+            }
+        } finally {
+            compose.runOnUiThread { mounted.value = false }
+            compose.mainClock.advanceTimeByFrame()
+        }
     }
 
     @Test fun runningStateIsAccessibleAndStopsOnDisconnectOrCompletion() {

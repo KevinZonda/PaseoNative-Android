@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -63,7 +62,6 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
         label = "Fold",
     )
     val line = muted.copy(alpha = .25f)
-    val glow = ink
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp).tactile { details = true }
             .semantics {
@@ -128,20 +126,10 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
                 },
                 label = "Compaction status",
             ) { text ->
-                val shimmer = if (!animating) Modifier else Modifier
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        val x = size.width * (phase.value * 1.6f - .3f)
-                        val radius = size.width * .28f
-                        if (radius > 0f) drawRect(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, glow, Color.Transparent), x - radius, x + radius,
-                            ),
-                            blendMode = BlendMode.SrcAtop,
-                        )
-                    }
-                Text(text, shimmer, color = muted, fontSize = 13.sp, lineHeight = 19.sp,
+                val shimmer = if (animating) Modifier.textSweep(phase.asState(), palette.sweepPeak, wide = true)
+                    else Modifier
+                Text(text, shimmer, color = if (animating) palette.sweepBase else muted,
+                    fontSize = 13.sp, lineHeight = 19.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

@@ -7,11 +7,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
@@ -191,27 +188,6 @@ internal fun rememberToolSweep(
 }
 
 @Composable
-private fun Modifier.toolShimmer(phase: State<Float>): Modifier {
-    val peak = ink
-    // Only the two text lines form the mask. Keep the gradient cached and read phase at draw time.
-    return wrapContentWidth(Alignment.Start)
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithCache {
-            val width = (size.width * .28f).coerceIn(32.dp.toPx(), 120.dp.toPx())
-            val edge = peak.copy(alpha = 0f)
-            val brush = Brush.horizontalGradient(listOf(edge, peak, edge), endX = width)
-            val band = Size(width, size.height)
-            onDrawWithContent {
-                drawContent()
-                val x = (size.width + 2 * width) * phase.value - width
-                translate(left = x) {
-                    drawRect(brush, size = band, blendMode = BlendMode.SrcAtop)
-                }
-            }
-        }
-}
-
-@Composable
 private fun ToolStatus(status: String) {
     when (status) {
         "running" -> Icon(I.Schedule, ui("运行中"), Modifier.size(15.dp), tint = accent)
@@ -258,10 +234,11 @@ internal fun StreamDisclosure(
             }
         } else Icon(icon, null, Modifier.size(17.dp), tint = tint)
         val labels = Modifier.weight(1f)
-        Column(if (sweep != null) labels.toolShimmer(sweep) else labels) {
+        val base = if (sweep != null) palette.sweepBase else null
+        Column(if (sweep != null) labels.wrapContentWidth(Alignment.Start).textSweep(sweep, palette.sweepPeak) else labels) {
             Text(
                 text,
-                color = tint,
+                color = base ?: tint,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 maxLines = 2,
@@ -270,7 +247,7 @@ internal fun StreamDisclosure(
             if (detail.isNotBlank() || reserveDetail)
                 Text(
                     detail,
-                    color = muted,
+                    color = base ?: muted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     maxLines = 1,
