@@ -54,6 +54,9 @@ class ComposerRowsTest {
             }
         }
         val tray = compose.onNodeWithText(ui("{0} 个附件", 1))
+        tray.performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText(file.name).assertIsDisplayed()
         val dock = compose.onNodeWithTag("composer")
         val initial = dock.getUnclippedBoundsInRoot()
         val draft = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
