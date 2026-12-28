@@ -2115,6 +2115,8 @@
     <string name="ui_streaming_text_fade_in">"流式文字淡入"</string>
     <string name="ui_subagents">"子代理"</string>
     <string name="ui_subagents_2">"子代理 {0}"</string>
+    <string name="ui_expand_child_agents">"展开子代理（{0}）"</string>
+    <string name="ui_collapse_child_agents">"收起子代理（{0}）"</string>
     <string name="ui_subagents_3">"子代理，{0}"</string>
     <string name="ui_subagents_offline">"子代理（离线）"</string>
     <string name="ui_submit">"确认回答"</string>

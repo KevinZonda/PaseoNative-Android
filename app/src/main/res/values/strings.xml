@@ -2115,6 +2115,8 @@
     <string name="ui_streaming_text_fade_in">"Streaming text fade-in"</string>
     <string name="ui_subagents">"Subagents"</string>
     <string name="ui_subagents_2">"Subagents {0}"</string>
+    <string name="ui_expand_child_agents">"Expand subagents ({0})"</string>
+    <string name="ui_collapse_child_agents">"Collapse subagents ({0})"</string>
     <string name="ui_subagents_3">"Subagents, {0}"</string>
     <string name="ui_subagents_offline">"Subagents (offline)"</string>
     <string name="ui_submit">"Submit"</string>

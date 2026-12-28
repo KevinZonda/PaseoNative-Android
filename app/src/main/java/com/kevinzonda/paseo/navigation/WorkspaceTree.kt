@@ -40,6 +40,8 @@ internal data class WorkspaceSummaryRow(
     val recent: Json?,
     val history: List<Json>,
     val attention: Json?,
+    val serverId: String,
+    val soleParent: Json?,
 ) {
     val empty get() = group.tabs.isEmpty() && agents.isEmpty()
     val currentAgent get() = group.current?.let { if (it.kind == TabKind.Agent) agents[it.id] else null } ?: recent
@@ -62,25 +64,21 @@ internal fun workspaceIdentity(workspace: Json): String {
 
 // The host lists conversations, while the local tab book records what is open.
 // Never turn a closed conversation back into a tab until the user explicitly opens it.
-internal fun workspaceSummary(section: NavigationWorkspace, saved: WorkspaceGroup): WorkspaceSummaryRow {
+internal fun workspaceSummary(
+    section: NavigationWorkspace, saved: WorkspaceGroup, serverId: String = "",
+): WorkspaceSummaryRow {
     val agents = section.agents.associateBy { it.id }
     val tabs = saved.tabs.filter { it.kind != TabKind.Agent || it.id in agents }
     val selected = tabs.firstOrNull { it.key == saved.selected } ?: tabs.firstOrNull()
     val group = WorkspaceGroup(tabs, selected?.key.orEmpty())
-    val recent = if (selected == null) section.agents.maxByOrNull { it.str("updatedAt") } else null
+    val roots = sessionRoots(agents, serverId)
+    val recent = if (selected == null) roots.mapNotNull(agents::get).maxByOrNull { it.str("updatedAt") } else null
     val opened = tabs.filter { it.kind == TabKind.Agent }.mapTo(mutableSetOf()) { it.id }
     val history = section.agents.filter { it.id !in opened && it.id != recent?.id }
-    val attention = section.agents.minByOrNull {
-        when (navigationStatus(it)) {
-            "approval" -> 0
-            "error" -> 1
-            "running" -> 2
-            "waiting" -> 3
-            "unread" -> 4
-            else -> 5
-        }
-    }?.takeIf { navigationStatus(it) !in listOf("completed", "idle") }
-    return WorkspaceSummaryRow(group, agents, recent, history, attention)
+    // Spawning a child must not turn a directly clickable conversation into a workspace folder.
+    val soleParent = if (agents.size > 1 && tabs.all { it.kind == TabKind.Agent })
+        roots.singleOrNull()?.let(agents::get) else null
+    return WorkspaceSummaryRow(group, agents, recent, history, sessionAttention(section.agents), serverId, soleParent)
 }
 
 internal fun LazyListScope.newChatRow(
@@ -118,18 +116,40 @@ internal fun LazyListScope.workspaceRows(
     create: () -> Unit,
     narrow: Boolean = false,
     showProvider: Boolean = true,
+    expandedParents: Set<String> = emptySet(),
+    toggleParent: (String) -> Unit = {},
 ) {
     val workspace = section.workspace
     val prefix = "workspace/" + workspace.id
     val group = summary.group
-    val current = group.current
+    val parent = summary.soleParent
+    val current = if (parent == null) group.current else group.tabs.find { it.id == parent.id }
     val multi = group.tabs.size > 1
-    val single = summary.singleChat
+    val single = parent ?: summary.singleChat
     // Expansion can outlive the second tab or conversation when it is closed or archived.
     val showingChildren = expanded && single == null
+    val rows = if (showingChildren || parent != null) {
+        val tabs = buildList {
+            addAll(group.tabs)
+            summary.recent?.let { add(WorkspaceTab(TabKind.Agent, it.id)) }
+            summary.history.forEach { add(WorkspaceTab(TabKind.Agent, it.id)) }
+        }
+        sessionTree(tabs, summary.agents, summary.serverId, expandedParents)
+    } else emptyList()
+    // If a selected child is hidden, highlight the nearest visible ancestor without switching tabs.
+    val activeKey = if (!selected) null else {
+        val chat = summary.currentAgent
+        val key = group.current?.key ?: chat?.let { WorkspaceTab(TabKind.Agent, it.id).key }
+        if (chat == null || rows.isEmpty() || rows.any { it.tab.key == key }) key
+        else {
+            val ancestors = sessionAncestors(summary.agents, summary.serverId, chat.id).toSet()
+            rows.firstOrNull { it.tab.kind == TabKind.Agent && it.tab.id in ancestors &&
+                it.tab.id !in expandedParents }?.tab?.key
+        }
+    }
     item(prefix) {
-        val active = selected && !showingChildren
-        val agent = summary.currentAgent
+        val active = if (parent != null) activeKey == rows.first().tab.key else selected && !showingChildren
+        val agent = parent ?: summary.currentAgent
         val split = LocalWorkspaceLayout.current.split
         val namedWorkspace = single == null &&
             (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title))
@@ -143,7 +163,7 @@ internal fun LazyListScope.workspaceRows(
             current != null -> tabTitle(current, agent, group)
             else -> agent?.title ?: workspace.title
         }
-        val indicator = summary.indicator(workspaceTitle, showingChildren)
+        val indicator = parent ?: summary.indicator(workspaceTitle, showingChildren)
         val status = indicator?.let(::navigationStatus)
         val state = if (status != null) navigationStatusLabel(status, indicator) else ""
         Row(
@@ -196,7 +216,9 @@ internal fun LazyListScope.workspaceRows(
                     lineHeight = if (split) 16.sp else TextUnit.Unspecified,
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (single == null) Row(
+            if (parent != null) {
+                SessionDisclosure(rows.first(), parent.id in expandedParents, online, toggleParent)
+            } else if (single == null) Row(
                 Modifier.heightIn(min = 48.dp).widthIn(min = 44.dp).clip(CircleShape)
                     .clickable(onClick = toggle).semantics {
                         contentDescription = if (multi) ui("{0}，{1} 个标签", action, group.tabs.size)
@@ -229,27 +251,46 @@ internal fun LazyListScope.workspaceRows(
             else Spacer(Modifier.width(8.dp))
         }
     }
-    if (!showingChildren) return
+    if (!showingChildren && parent == null) return
     if (summary.empty) {
         newChatRow("$prefix/new", closing, create)
         return
     }
-    // Use one continuous tree. The extra rows are for display only and never enter the tab book.
-    val children = buildList {
-        addAll(group.tabs)
-        summary.recent?.let { add(WorkspaceTab(TabKind.Agent, it.id)) }
-        summary.history.forEach { add(WorkspaceTab(TabKind.Agent, it.id)) }
+    val children = if (parent == null) rows else rows.drop(1)
+    val depthOffset = if (parent == null) 0 else 1
+    // Lazy rows draw their own connectors. Continue each ancestor's vertical line
+    // across its expanded subtree only if that ancestor has a following sibling.
+    val rails = IntArray(children.size)
+    var mask = 0
+    children.forEachIndexed { index, row ->
+        val depth = (row.depth - depthOffset).coerceAtMost(MaxIndent)
+        val bit = 1 shl depth
+        mask = mask and (bit - 1)
+        rails[index] = mask
+        if (!row.lastSibling) mask = mask or bit
     }
-    itemsIndexed(children, key = { _, tab -> "$prefix/tab/${tab.key}" }) { i, tab ->
+    val openKeys = group.tabs.mapTo(mutableSetOf()) { it.key }
+    itemsIndexed(children, key = { _, row -> "$prefix/tab/${row.tab.key}" }) { index, row ->
+        val tab = row.tab
         val agent = if (tab.kind == TabKind.Agent) summary.agents[tab.id] else null
-        val opened = i < group.tabs.size
-        val active = selected && (tab.key == group.selected || agent != null && agent.id == summary.recent?.id)
+        val opened = tab.key in openKeys
+        val active = tab.key == activeKey
+        val depth = (row.depth - depthOffset).coerceAtMost(MaxIndent)
+        val indent = sessionIndent(depth)
         val status = agent?.let(::navigationStatus)
         val state = if (agent != null && status != null) navigationStatusLabel(status, agent) else null
         val color = muted.copy(alpha = .32f)
         Row(
             Modifier.navigationRow(this, closing).fillMaxWidth().drawBehind {
-                val x = NavigationLeadingWidth.toPx() / 2
+                fun guide(level: Int) = NavigationLeadingWidth.toPx() / 2 +
+                    if (level == 0) 0f else TabIndent.toPx() + sessionIndent(level - 1).toPx()
+                for (level in 0 until depth) {
+                    if (rails[index] and (1 shl level) != 0) {
+                        val line = guide(level)
+                        drawLine(color, Offset(line, 0f), Offset(line, size.height), 1.dp.toPx())
+                    }
+                }
+                val x = guide(depth)
                 val y = size.height / 2
                 val r = 7.dp.toPx()
                 val path = Path().apply {
@@ -257,13 +298,13 @@ internal fun LazyListScope.workspaceRows(
                     lineTo(x, y - r)
                     quadraticTo(x, y, x + r, y)
                     lineTo(x + r + 3.dp.toPx(), y)
-                    if (i != children.lastIndex) {
+                    if (!row.lastSibling) {
                         moveTo(x, y - r)
                         lineTo(x, size.height)
                     }
                 }
                 drawPath(path, color, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
-            }.padding(start = TabIndent).clip(CouiShape(10.dp))
+            }.padding(start = TabIndent + indent).clip(CouiShape(10.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
                     onLongClickLabel = when {
@@ -299,7 +340,40 @@ internal fun LazyListScope.workspaceRows(
                         "approval" -> if (LocalDark.current) Color(0xffffb849) else Color(0xff985100)
                         else -> muted
                     })
+            if (row.childCount > 0) SessionDisclosure(row, tab.id in expandedParents, online, toggleParent)
         }
+    }
+}
+
+private const val MaxIndent = 3
+internal fun sessionIndent(depth: Int) = (depth.coerceAtMost(MaxIndent) * 26).dp
+
+@Composable
+internal fun SessionDisclosure(
+    row: SessionTreeRow, expanded: Boolean, online: Boolean, toggle: (String) -> Unit,
+) {
+    val action = if (expanded) ui("收起子代理（{0}）", row.childCount) else ui("展开子代理（{0}）", row.childCount)
+    val rotation by animateFloatAsState(
+        if (expanded) 180f else 0f,
+        if (LocalMotion.current) tween(PaseoMotion.Move) else snap(), label = "Subagents",
+    )
+    Row(
+        Modifier.heightIn(min = 44.dp).widthIn(min = 48.dp).clip(CircleShape)
+            .clickable(role = Role.Button) { toggle(row.tab.id) }
+            .semantics { contentDescription = action }
+            .padding(horizontal = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+    ) {
+        row.attention?.let {
+            val status = navigationStatus(it)
+            StatusDot(status, Modifier.semantics {
+                stateDescription = navigationStatusLabel(status, it)
+            }, 10.dp, animate = online)
+        }
+        Text(if (row.childCount > 99) "99+" else row.childCount.toString(), Modifier.clearAndSetSemantics {},
+            fontSize = 12.sp, color = muted, fontWeight = FontWeight.Medium)
+        Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
     }
 }
 

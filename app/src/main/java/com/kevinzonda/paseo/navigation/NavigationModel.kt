@@ -297,6 +297,17 @@ internal class WorkspaceExpansion(private val m: PaseoModel) {
         mutableStateOf(readNavigationKeys(m, "nav-expanded/$host").toSet())
     }
 
+    private fun parents(host: String) = cache.getOrPut("nav-parents/$host") {
+        mutableStateOf(readNavigationKeys(m, "nav-parents/$host").toSet())
+    }
+
+    fun expandedParents(host: String) = parents(host).value
+
+    fun toggleParent(host: String, agentId: String) {
+        if (host.isNotBlank() && agentId.isNotBlank())
+            update(parents(host), agentId, "nav-parents/$host")
+    }
+
     private fun folded(host: String) = cache.getOrPut("nav-fold/$host") {
         // Older versions folded workspaces instead of projects.
         val legacy = m.prefs.getStringSet("fold/$host", null)
@@ -330,6 +341,7 @@ internal class WorkspaceExpansion(private val m: PaseoModel) {
 
     fun forget(host: String) {
         cache.remove("nav-expanded/$host")
+        cache.remove("nav-parents/$host")
         cache.remove("nav-fold/$host")
     }
 }
@@ -344,6 +356,7 @@ fun forgetNavigationHost(m: PaseoModel, host: String) {
         .remove("work-tabs/$host")
         .remove("nav-fold/$host")
         .remove("nav-expanded/$host")
+        .remove("nav-parents/$host")
         .remove("fold/$host")
         .apply()
 }

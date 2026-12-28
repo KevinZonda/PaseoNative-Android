@@ -122,7 +122,10 @@ internal fun CommandCenter(m: PaseoModel, restore: (CommandRestoreTarget) -> Uni
                 Line(if (agent == null) I.FolderOpen else I.ChatBubbleOutline, agent?.title ?: space.title, detail) {
                     guard {
                         if (m.openOnHost(result.host, space.id, agent?.id.orEmpty()) && agent == null) {
-                            val recent = m.foregroundAgents.firstOrNull { it.str("workspaceId") == space.id }
+                            val agents = m.foregroundAgents.filter { it.str("workspaceId") == space.id }
+                            val serverId = m.info.str("serverId", result.host.endpoint.id)
+                            val roots = sessionRoots(agents.associateBy { it.id }, serverId)
+                            val recent = agents.firstOrNull { it.id in roots }
                             when {
                                 m.tabs.canResumeForeground(space.id) -> m.tabs.resume(space.id)
                                 recent != null -> m.open(recent)

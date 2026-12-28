@@ -2,7 +2,6 @@ package com.kevinzonda.paseo.navigation
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -103,11 +102,13 @@ internal fun LazyListScope.otherHosts(
                 }
             }
             if (showing && section.agents.isEmpty() && canCreate) newChatRow("$key/new", create = ::create)
-            if (showing) items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
+            if (showing) sessionRows(section, m.workspaceExpansion, host.uid, owner.info.str("serverId", host.endpoint.id),
+                filtered, "$prefix/agent/", owner.daemon != null) { agent, indent, disclosure ->
                 NavigationSession(
                     agent, false, owner.daemon != null,
                     showProvider = m.sidebarProviderIcons,
-                    startPadding = 23.dp,
+                    startPadding = 23.dp + indent,
+                    disclosure = disclosure,
                     open = {
                         guard {
                             close()

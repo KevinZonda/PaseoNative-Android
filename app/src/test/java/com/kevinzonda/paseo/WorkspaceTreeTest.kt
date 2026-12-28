@@ -11,6 +11,20 @@ class WorkspaceTreeTest {
     private val last = json("id" to "b", "updatedAt" to "2026-01-02")
     private val space = NavigationWorkspace(json("id" to "w"), listOf(first, last))
 
+    @Test fun aNewerChildNeverReplacesTheOnlyParentOrOpensAnInferredTab() {
+        val child = last.put("labels", json("paseo.parent-agent-id" to first.id))
+        val section = space.copy(agents = listOf(child, first))
+        val summary = workspaceSummary(section, WorkspaceGroup())
+        assertSame(first, summary.soleParent)
+        assertSame(first, summary.recent)
+        assertTrue(summary.group.tabs.isEmpty())
+        val selected = WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, child.id))
+        val opened = workspaceSummary(section, selected)
+        assertSame(first, opened.soleParent)
+        assertSame(child, opened.currentAgent)
+        assertNull(workspaceSummary(section, selected.select(WorkspaceTab(TabKind.Draft, "new"))).soleParent)
+    }
+
     @Test fun directChatRequiresExactlyOneConversationAndNoOtherTabs() {
         val lone = space.copy(agents = listOf(first))
         val empty = WorkspaceGroup()

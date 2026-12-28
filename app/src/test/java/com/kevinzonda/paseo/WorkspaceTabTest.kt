@@ -6,6 +6,8 @@ import com.kevinzonda.paseo.feature.workspace.TabBook
 import com.kevinzonda.paseo.feature.workspace.TabKind
 import com.kevinzonda.paseo.feature.workspace.WorkspaceGroup
 import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
+import com.kevinzonda.paseo.navigation.foregroundAgent
+import com.kevinzonda.paseo.navigation.launchTab
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -100,6 +102,27 @@ class WorkspaceTabTest {
         assertEquals(listOf("c", "a"), result["w"].tabs.map { it.id })
         assertEquals("c", result["w"].current?.id)
         assertEquals("b", result["other"].current?.id)
+    }
+
+    @Test
+    fun latestManagedChildOnlyRestoresAfterExplicitOpenAndStaysClosedOnRestore() {
+        val parent = json("id" to "parent", "workspaceId" to "w")
+        val child = json(
+            "id" to "child", "workspaceId" to "w", "updatedAt" to "2026-01-02",
+            "labels" to json("paseo.parent-agent-id" to parent.id),
+        )
+        val directory = listOf(child, parent)
+        val migrated = TabBook.migrate(listOf(parent.id), directory)
+        assertEquals(listOf(parent.id), migrated["w"].tabs.map { it.id })
+        assertSame(parent, migrated.launchTab()?.foregroundAgent(directory))
+
+        val childTab = WorkspaceTab(TabKind.Agent, child.id)
+        val reopened = TabBook.decode(migrated.enter("w", childTab).encode())
+        assertSame(child, reopened.launchTab()?.foregroundAgent(directory))
+        val closed = reopened.put("w", reopened["w"].close(setOf(childTab.key)))
+        val restored = TabBook.decode(closed.encode())
+        assertEquals(listOf(parent.id), restored["w"].tabs.map { it.id })
+        assertSame(parent, restored.launchTab()?.foregroundAgent(directory))
     }
 
     @Test

@@ -18,7 +18,7 @@ import org.junit.Test
 
 class WorkspaceExpansionTest {
     @get:Rule val compose = createComposeRule()
-    private val desk = Host(uuid(), "Desk", Endpoint("localhost"), "", "")
+    private val desk = Host(uuid(), "Desk", Endpoint("localhost", id = "server"), "", "")
     private val laptop = Host(uuid(), "Laptop", Endpoint("localhost"), "", "")
     private var mounted by mutableStateOf(true)
     private val filter = mutableStateOf(NavigationFilter.All)
@@ -52,16 +52,23 @@ class WorkspaceExpansionTest {
             val tree = model.workspaceExpansion
             tree.toggle(desk.uid, "w")
             tree.toggle(laptop.uid, "w")
+            tree.toggleParent(desk.uid, "a")
+            tree.toggleParent(laptop.uid, "b")
             tree.toggleProject(desk.uid, "workspace/w")
             val restored = WorkspaceExpansion(model)
             assertTrue("workspace/w" in restored.foldedProjects(desk.uid))
             assertTrue(restored.isExpanded(desk.uid, "w"))
+            assertTrue("a" in restored.expandedParents(desk.uid))
+            assertFalse("a" in restored.expandedParents(laptop.uid))
             assertTrue(restored.foldedProjects(laptop.uid).isEmpty())
             forgetNavigationHost(model, desk.uid)
             assertFalse(tree.isExpanded(desk.uid, "w"))
+            assertTrue(tree.expandedParents(desk.uid).isEmpty())
             assertTrue(tree.foldedProjects(desk.uid).isEmpty())
             val reloaded = WorkspaceExpansion(model)
             assertFalse(reloaded.isExpanded(desk.uid, "w"))
+            assertTrue(reloaded.expandedParents(desk.uid).isEmpty())
+            assertTrue("b" in reloaded.expandedParents(laptop.uid))
             assertTrue(reloaded.foldedProjects(desk.uid).isEmpty())
             assertTrue(reloaded.isExpanded(laptop.uid, "w"))
         }
@@ -91,6 +98,44 @@ class WorkspaceExpansionTest {
         compose.runOnIdle { drawer = false }
         chat.assertDoesNotExist()
         thread.assertIsDisplayed()
+    }
+
+    @Test fun onlyParentOpensDirectlyAndFiltersRevealCollapsedChildrenWithoutAddingTabs() {
+        model = compose.runOnIdle {
+            fixture(desk).apply {
+                val owner = pool.getValue(desk.uid)
+                select(owner)
+                val child = owner.agents.last().apply {
+                    put("labels", json("paseo.parent-agent-id" to "a", "paseo.parent-server-id" to "server"))
+                    put("status", "running")
+                    put("updatedAt", "2026-01-02")
+                }
+                owner.agents = listOf(child, owner.agents.first())
+            }
+        }
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalMotion provides false, LocalSessionFilter provides filter) {
+                NavigationPanel(model, desk, drawer = true) {}
+            }
+        }
+        val parent = compose.onNodeWithText("Desk chat a")
+        val child = compose.onNodeWithText("Desk chat b")
+        parent.assertIsDisplayed()
+        child.assertDoesNotExist()
+        compose.runOnIdle { filter.value = NavigationFilter.Active }
+        child.assertIsDisplayed()
+        compose.runOnIdle { filter.value = NavigationFilter.All }
+        child.assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("展开子代理（{0}）", 1)).performClick()
+        child.assertIsDisplayed()
+        compose.runOnIdle { assertTrue(model.tabs.groupFor("w").tabs.isEmpty()) }
+        child.performClick()
+        compose.runOnIdle { assertTrue(model.tabs.groupFor("w").current?.id == "b") }
+        compose.onNodeWithContentDescription(ui("收起子代理（{0}）", 1)).performClick()
+        child.assertDoesNotExist()
+        parent.assertIsSelected()
+        parent.performClick()
+        compose.runOnIdle { assertTrue(model.agentId == "a") }
     }
 
     @Test fun expandedWorkspaceSurvivesPanelDisposalAndFreshModel() {

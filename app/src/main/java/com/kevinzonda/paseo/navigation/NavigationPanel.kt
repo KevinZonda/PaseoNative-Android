@@ -33,6 +33,7 @@ import com.kevinzonda.paseo.core.protocol.hostUsageMode
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.host.loadHostUsage
 import com.kevinzonda.paseo.feature.workspace.TabKind
+import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
 import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlinx.coroutines.*
 
@@ -54,6 +55,7 @@ fun NavigationDrawerContent(m: PaseoModel, visible: Boolean = true, close: () ->
 @Composable
 internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: () -> Unit) {
     val online = m.daemon != null
+    val serverId = m.info.str("serverId", host.endpoint.id)
     val guard = navigationGuard(m)
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -367,7 +369,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         project.workspaces.forEach spaces@{ section ->
                             val w = section.workspace
                             if (!filtered && w.id.isNotBlank()) {
-                                val summary = workspaceSummary(section, m.tabs.groupFor(w.id))
+                                val summary = workspaceSummary(section, m.tabs.groupFor(w.id), serverId)
                                 workspaceRows(
                                     section, summary, grouped = project.workspaces.size > 1,
                                     showProvider = m.sidebarProviderIcons,
@@ -376,6 +378,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     selected = w.id == m.workspaceId && drawer,
                                     online = online, closing = closing,
                                     toggle = { m.workspaceExpansion.toggle(host.uid, w.id) },
+                                    expandedParents = m.workspaceExpansion.expandedParents(host.uid),
+                                    toggleParent = { m.workspaceExpansion.toggleParent(host.uid, it) },
                                     switch = { tab ->
                                         guard {
                                             end()
@@ -442,13 +446,15 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                         w.values("labels").forEach { Tag(it) }
                                     }
                                 }
-                            items(section.agents, key = { "agent/" + it.id }) { a ->
+                            sessionRows(section, m.workspaceExpansion, host.uid, serverId, filtered,
+                                prefix = "agent/", online = online) { a, indent, disclosure ->
                                 NavigationSession(
                                     a,
                                     a.id == current,
                                     online,
                                     showProvider = m.sidebarProviderIcons,
                                     closing = closing,
+                                    startPadding = indent, disclosure = disclosure,
                                     open = { open(a) },
                                     more = {
                                         target = a
@@ -562,6 +568,29 @@ internal fun NavigationHeading(
     }
 }
 
+// Filtered results must remain reachable even when their parent is hidden.
+internal fun LazyListScope.sessionRows(
+    section: NavigationWorkspace, expansion: WorkspaceExpansion, host: String, serverId: String,
+    filtered: Boolean, prefix: String, online: Boolean,
+    render: @Composable LazyItemScope.(Json, Dp, @Composable () -> Unit) -> Unit,
+) {
+    if (filtered) {
+        items(section.agents, key = { prefix + it.id }) { render(it, 0.dp) {} }
+        return
+    }
+    val agents = section.agents.associateBy { it.id }
+    val tabs = agents.keys.map { WorkspaceTab(TabKind.Agent, it) }
+    val expanded = expansion.expandedParents(host)
+    val rows = sessionTree(tabs, agents, serverId, expanded)
+    items(rows, key = { prefix + it.tab.id }) { row ->
+        render(agents.getValue(row.tab.id), sessionIndent(row.depth)) {
+            if (row.childCount > 0) SessionDisclosure(row, row.tab.id in expanded, online) {
+                expansion.toggleParent(host, it)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun LazyItemScope.NavigationSession(
     a: Json,
@@ -572,6 +601,7 @@ internal fun LazyItemScope.NavigationSession(
     more: (() -> Unit)? = null,
     closing: AnimationState<Float, AnimationVector1D>? = null,
     startPadding: Dp = 0.dp,
+    disclosure: @Composable () -> Unit = {},
 ) {
     val status = navigationStatus(a)
     val label = navigationStatusLabel(status, a)
@@ -618,6 +648,7 @@ internal fun LazyItemScope.NavigationSession(
                         else -> muted
                     },
             )
+        disclosure()
         Spacer(Modifier.width(14.dp))
     }
 }
