@@ -36,6 +36,42 @@ class TurnDisclosureTest {
         Entry("row-$i", json("type" to type, "text" to "Message $i"), "turn", i.toLong())
     }
 
+    @Test fun adjacentLaunchesShareSpacingOnlyWithinOneTurnAndStayClickable() {
+        fun launch(id: String, seq: Long, turn: String, kind: String) = Entry(
+            id, json("type" to "tool_call", "status" to "completed", "name" to kind,
+                "detail" to json("type" to kind, "description" to id)), turn, seq,
+        )
+        val rows = streamRows(listOf(
+            entries.first(),
+            launch("alpha", 1, "turn", "sub_agent"),
+            launch("beta", 2, "turn", "spawn_agent"),
+            launch("gamma", 3, "next", "sub_agent"),
+            entries.last().copy(turn = "next"),
+        )).asReversed()
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            val turns = rememberTurnExpansion("launches")
+            LazyColumn(reverseLayout = true) {
+                turnItems(rows, turns, spacing = 14.dp) { row ->
+                    if (row.type == "tool_call") {
+                        StreamToolGroup(row.entries, true, "", { opened.add(it.id) }) {}
+                    } else BasicText(row.id)
+                }
+            }
+        }
+        fun node(id: String) = compose.onNodeWithText(id, substring = true)
+        fun bounds(id: String) = node(id).fetchSemanticsNode().boundsInRoot
+        fun gap(a: String, b: String) = bounds(b).top - bounds(a).bottom
+        val normal = with(compose.density) { 14.dp.roundToPx().toFloat() }
+        assertEquals(normal, gap("row-0", "alpha"), 0.5f)
+        assertEquals(0f, gap("alpha", "beta"), 0.5f)
+        assertEquals(normal, gap("beta", "gamma"), 0.5f)
+        assertEquals(normal, gap("gamma", "row-41"), 0.5f)
+        node("alpha").performClick()
+        node("beta").performClick()
+        compose.runOnIdle { assertEquals(listOf("alpha", "beta"), opened) }
+    }
+
     @Test fun reverseListKeepsSummaryInPlaceAcrossLargeChanges() {
         val atEnd = mutableListOf<Boolean>()
         lateinit var list: LazyListState
