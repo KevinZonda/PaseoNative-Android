@@ -2542,4 +2542,14 @@
     <string name="ui_youll_stay_signed_in_other_unauthenticated_connections_may">"本机将保持登录。其他未验证连接可能断开，中继将永久要求验证。"</string>
     <string name="ui_zoom_in">"放大"</string>
     <string name="ui_zoom_out">"缩小"</string>
+    <string name="ui_tablet_layout_left_width">"左侧栏宽度"</string>
+    <string name="ui_tablet_layout_right_width">"右侧栏宽度"</string>
+    <string name="ui_tablet_layout_chat_limit">"聊天内容最大宽度"</string>
+    <string name="ui_tablet_layout_restore_auto">"恢复自动宽度"</string>
+    <string name="ui_tablet_layout_landscape">"横屏"</string>
+    <string name="ui_tablet_layout_portrait">"竖屏"</string>
+    <string name="ui_tablet_layout_title">"平板布局"</string>
+    <string name="ui_tablet_layout_hint">"当前为{0}，横竖屏分别保存。拖动分隔线调整宽度，双击恢复自动。空间不足时会暂时缩窄侧栏。"</string>
+    <string name="ui_tablet_layout_reset">"恢复默认布局"</string>
+    <string name="ui_tablet_layout_fill">"铺满"</string>
 </resources>

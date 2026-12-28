@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.palette
+import com.kevinzonda.paseo.navigation.DEFAULT_CHAT_WIDTH
+import com.kevinzonda.paseo.navigation.LocalTabletSizing
 import com.kevinzonda.paseo.ui.keepPanelStill
 
 // The reverse list needs the new inset in the same measure pass as the sent
@@ -24,7 +26,7 @@ internal fun ChatSurface(
     composer: @Composable (ChatViewport, Modifier) -> Unit,
     content: @Composable BoxScope.(ChatViewport, Dp) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
+    BoxWithConstraints(Modifier.widthIn(max = LocalTabletSizing.current?.chatLimit ?: DEFAULT_CHAT_WIDTH.dp).fillMaxSize().imePadding()) {
         val viewport = chatViewport(maxHeight)
         SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
             val dock = subcompose("composer") {
@@ -44,7 +46,7 @@ internal fun ChatSurface(
 
 @Composable
 internal fun ChatSurface(content: @Composable BoxScope.(ChatViewport, Dp, Modifier) -> Unit) {
-    BoxWithConstraints(Modifier.widthIn(max = 726.dp).fillMaxSize().imePadding()) {
+    BoxWithConstraints(Modifier.widthIn(max = LocalTabletSizing.current?.chatLimit ?: DEFAULT_CHAT_WIDTH.dp).fillMaxSize().imePadding()) {
         val viewport = chatViewport(maxHeight)
         var dockHeight by remember(viewport.singleRow) { mutableIntStateOf(0) }
         val dock = viewport.dock(with(LocalDensity.current) { dockHeight.toDp() })

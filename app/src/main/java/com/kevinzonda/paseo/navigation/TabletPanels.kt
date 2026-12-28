@@ -35,6 +35,8 @@ internal class TabletWorkspace(context: Context) {
         prefs.edit().putBoolean("collapsed", value).apply()
     }
 
+    fun sizing(landscape: Boolean, width: Int) = TabletSizing(prefs, landscape, width)
+
     fun saveWidth() {
         if (prefs.getBoolean("wide", false) != enlarged.value)
             prefs.edit().putBoolean("wide", enlarged.value).apply()

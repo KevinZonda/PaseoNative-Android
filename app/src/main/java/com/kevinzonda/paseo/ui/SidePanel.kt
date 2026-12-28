@@ -294,12 +294,20 @@ internal fun SidePanel(
             three = layout.inspector > 0
         }
         val panes = if (three || layout.inspector == 0) layout else layout.copy(inspector = 0)
-        val animate = wide && drawerState.motion
+        val sizing = LocalTabletSizing.current
+        val width = maxWidth.value.toInt()
+        val extra = fontAllowance(LocalDensity.current.fontScale)
+        val leftRange = navigationRange(width, files && panes.inspector > 0, extra)
+        val navigation = sizing?.width(TabletColumn.Left, panes.navigation, leftRange) ?: panes.navigation
+        val targetStart = if (expanded || (tablet && workspace.collapsed) || panes.sessionsWidth(files) == 0)
+            0.dp else navigation.dp
+        val rightRange = inspectorRange(width, targetStart.value.toInt(), extra)
+        val automatic = panes.fileWidth(width, expanded)
+        val targetRight = if (expanded || sizing == null) automatic.dp
+            else sizing.width(TabletColumn.Right, automatic, rightRange).dp
+        val animate = wide && drawerState.motion && sizing?.dragging == null
         val widthSpec: FiniteAnimationSpec<Dp> = if (animate) tween(190) else snap()
-        val targetRight = panes.fileWidth(maxWidth.value.toInt(), expanded).dp
         val right by animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
-        val targetStart = if (expanded || (tablet && workspace.collapsed)) 0.dp
-            else panes.sessionsWidth(files).dp
         val start by animateDpAsState(targetStart, widthSpec, label = "Session pane")
         LaunchedEffect(files, tablet, owner, panels.selected) {
             if (tablet && owner != null) {
@@ -381,7 +389,7 @@ internal fun SidePanel(
                     }.then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) {
                         // Reveal a full-size drawer instead of squeezing text during each frame.
                         Box(if (wide) Modifier.wrapContentWidth(Alignment.End, unbounded = true)
-                            .width(layout.navigation.dp) else Modifier.fillMaxSize()) {
+                            .width(navigation.dp) else Modifier.fillMaxSize()) {
                             // A hidden sidebar must not take Ctrl+F or Back from the file editor.
                             CompositionLocalProvider(LocalPageActive provides (LocalPageActive.current && !locked)) {
                                 savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
@@ -418,6 +426,11 @@ internal fun SidePanel(
                         }
                         if (wide) PaneRule(Modifier.align(Alignment.CenterStart))
                     }
+                }
+                if (sizing != null && !locked && !expanded) {
+                    if (targetStart > 0.dp) PaneHandle(sizing, TabletColumn.Left, start, leftRange)
+                    if (files && drawerState.offset == -1f)
+                        PaneHandle(sizing, TabletColumn.Right, right, rightRange)
                 }
             }
         }

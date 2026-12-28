@@ -1,6 +1,9 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.ui.unit.IntRect
+import com.kevinzonda.paseo.navigation.fontAllowance
+import com.kevinzonda.paseo.navigation.inspectorRange
+import com.kevinzonda.paseo.navigation.navigationRange
 import com.kevinzonda.paseo.navigation.WorkspaceHinge
 import com.kevinzonda.paseo.navigation.fileWidth
 import com.kevinzonda.paseo.navigation.workspaceLayout
@@ -9,6 +12,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdaptiveWorkspaceTest {
+    @Test fun customSizesNeverSqueezeTheConversationOrChangeBreakpoints() {
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val extra = fontAllowance(scale)
+            for (width in 760 + extra..2000) {
+                val layout = workspaceLayout(width, 800, scale)
+                val three = layout.inspector > 0
+                val left = navigationRange(width, three, extra)
+                assertTrue(layout.navigation in left)
+                assertTrue(width - navigationRange(width, extra = extra).last >= 450 + extra)
+                assertTrue(width - inspectorRange(width, 0, extra).last >= 450 + extra)
+                if (three) {
+                    for (navigation in listOf(left.first, layout.navigation, left.last)) {
+                        val right = inspectorRange(width, navigation, extra)
+                        assertTrue(width - navigation - right.last >= 560 + extra)
+                        assertTrue(right.first >= 280)
+                    }
+                    assertTrue(layout.inspector in inspectorRange(width, layout.navigation, extra))
+                }
+            }
+        }
+    }
+
+    @Test fun wideningWindowRestoresRequestedWidth() {
+        assertEquals(310, 420.coerceIn(navigationRange(760)))
+        assertEquals(360, 420.coerceIn(navigationRange(1200, three = true)))
+        assertEquals(280, 520.coerceIn(inspectorRange(1200, 360, 0)))
+        assertEquals(420, 420.coerceIn(navigationRange(1600, three = true)))
+        assertEquals(520, 520.coerceIn(inspectorRange(1600, 420, 0)))
+    }
+
     @Test fun hingeUsesWindowPixelsAfterAsymmetricSystemInsets() {
         val safe = IntRect(64, 0, 1650, 1200)
         val hinge = WorkspaceHinge(true, IntRect(830, 0, 850, 1200))

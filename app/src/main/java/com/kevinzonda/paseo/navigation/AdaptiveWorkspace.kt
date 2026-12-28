@@ -30,8 +30,10 @@ internal data class WorkspaceLayout(val navigation: Int = 0, val inspector: Int 
     fun sessionsWidth(files: Boolean) = if (files && inspector == 0) 0 else navigation
 }
 
+internal fun fontAllowance(fontScale: Float) = ((fontScale - 1f).coerceIn(0f, 1f) * 140).toInt()
+
 internal fun workspaceLayout(width: Int, height: Int, fontScale: Float): WorkspaceLayout {
-    val extra = ((fontScale - 1f).coerceIn(0f, 1f) * 140).toInt()
+    val extra = fontAllowance(fontScale)
     if (height < 480 || width < 760 + extra) return WorkspaceLayout()
     val navigation = when {
         width < 840 -> 268
@@ -118,13 +120,19 @@ internal fun WorkspaceWindow(m: PaseoModel, content: @Composable BoxScope.() -> 
         val window = IntRect(safe.getLeft(density, direction), 0, width - safe.getRight(density, direction), height)
         val region = workspaceRegion(window, hinges)
         val separated = region != window
+        val widthDp = with(density) { region.width.toDp().value.toInt() }
         val layout = if (separated) WorkspaceLayout() else with(density) {
-            workspaceLayout(region.width.toDp().value.toInt(), region.height.toDp().value.toInt(), fontScale)
+            workspaceLayout(widthDp, region.height.toDp().value.toInt(), fontScale)
         }
         // Consume the excluded space so child IME and navigation padding apply only
         // where they actually overlap the selected pane.
         val padding = WindowInsets(region.left, region.top, width - region.right, height - region.bottom)
+        val landscape = region.width > region.height
+        val sizing = if (layout.split) remember(m, landscape, widthDp) {
+            m.tabletWorkspace.sizing(landscape, widthDp)
+        } else null
         CompositionLocalProvider(
+            LocalTabletSizing provides sizing,
             LocalWorkspaceLayout provides layout,
             LocalWorkspaceInsets provides padding,
             LocalSessionFilter provides filter,

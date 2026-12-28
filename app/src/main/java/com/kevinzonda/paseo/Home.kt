@@ -62,14 +62,20 @@ fun Home(m: PaseoModel) {
     val host = m.active
     if (host == null) return Welcome(m)
     val layout = LocalWorkspaceLayout.current
-    Row(Modifier.fillMaxSize()) {
-        Box(if (layout.split) Modifier.width(layout.navigation.dp) else Modifier.fillMaxSize()) {
-            NavigationPanel(m, host, drawer = false) {}
-        }
-        if (layout.split) {
+    if (!layout.split) {
+        Box(Modifier.fillMaxSize()) { NavigationPanel(m, host, drawer = false) {} }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val sizing = LocalTabletSizing.current
+        val range = navigationRange(maxWidth.value.toInt(), extra = fontAllowance(LocalDensity.current.fontScale))
+        val width = (sizing?.width(TabletColumn.Left, layout.navigation, range) ?: layout.navigation).dp
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(width)) { NavigationPanel(m, host, drawer = false) {} }
             PaneRule()
             SessionOverview(m, Modifier.weight(1f))
         }
+        if (sizing != null) PaneHandle(sizing, TabletColumn.Left, width, range)
     }
 }
 
@@ -434,6 +440,7 @@ fun Settings(m: PaseoModel) {
                     m.motion = it
                     m.prefs.edit().putBoolean("motion", it).apply()
                 }
+                TabletLayoutPreference()
                 ChatDisplayRow(m)
                 StreamFadeRow(m)
                 SwitchLine(

@@ -2542,4 +2542,14 @@
     <string name="ui_youll_stay_signed_in_other_unauthenticated_connections_may">"You’ll stay signed in. Other unauthenticated connections may close. Relay authentication will be permanently required."</string>
     <string name="ui_zoom_in">"Zoom in"</string>
     <string name="ui_zoom_out">"Zoom out"</string>
+    <string name="ui_tablet_layout_left_width">"Left sidebar width"</string>
+    <string name="ui_tablet_layout_right_width">"Right sidebar width"</string>
+    <string name="ui_tablet_layout_chat_limit">"Maximum chat width"</string>
+    <string name="ui_tablet_layout_restore_auto">"Restore automatic width"</string>
+    <string name="ui_tablet_layout_landscape">"Landscape"</string>
+    <string name="ui_tablet_layout_portrait">"Portrait"</string>
+    <string name="ui_tablet_layout_title">"Tablet layout"</string>
+    <string name="ui_tablet_layout_hint">"{0} · Each orientation has its own settings. Drag a divider to resize or double-tap for automatic width. Sidebars narrow temporarily when space is limited."</string>
+    <string name="ui_tablet_layout_reset">"Restore default layout"</string>
+    <string name="ui_tablet_layout_fill">"Fill"</string>
 </resources>
