@@ -11,7 +11,7 @@ import com.kevinzonda.paseo.feature.chat.QuestionDrafts
 import com.kevinzonda.paseo.feature.tools.ScheduleSave
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.navigation.NavigationFilter
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 
 /** A saved pairing owns its socket, directory stream and retry job even while another host is open. */
 internal class HostSession(initial: Host) {
@@ -52,6 +52,9 @@ internal class HostSession(initial: Host) {
     var pendingDirectory: Job? = null
     var loop: Job? = null
     var wire: Daemon? = null
+    var automaticDialStarted: Long? = null
+    private var retryWait: CompletableDeferred<Unit>? = null
+    private var foregroundCheck: Job? = null
     var refreshing by mutableStateOf(false)
     var refreshSerial = 0
     val directoryEvents = mutableListOf<Pair<String, Json>>()
@@ -74,6 +77,52 @@ internal class HostSession(initial: Host) {
     // During automatic retries host.endpoint is the last saved address, not the dial in progress.
     fun canReuseLoop(target: Host, explicit: Boolean) =
         host.sameConnection(target) && loop?.isActive == true && (!explicit || daemon != null)
+
+    // Only wake an existing wait. A foreground event must never be banked for a later outage.
+    suspend fun awaitRetry(timeout: Long): Boolean {
+        val wake = CompletableDeferred<Unit>()
+        retryWait = wake
+        return try {
+            withTimeoutOrNull(timeout) { wake.await() } != null
+        } finally {
+            if (retryWait === wake) retryWait = null
+        }
+    }
+
+    fun onForeground(scope: CoroutineScope, verify: suspend (Daemon) -> Boolean) {
+        if (loop?.isActive != true) return
+        retryWait?.let { it.complete(Unit); return }
+        val current = wire ?: return
+        if (foregroundCheck != null) return
+        if (daemon !== current) {
+            val started = automaticDialStarted ?: return
+            if (connectionClock() - started < 3_000) return
+        }
+        // Install before starting: a socket can already have closed on the network thread.
+        val check = scope.launch(start = CoroutineStart.LAZY) {
+            if (wire !== current) return@launch
+            if (daemon !== current) {
+                if (!current.expirePendingHandshake()) foregroundCheck = null
+                return@launch
+            }
+            val healthy = !current.closed.isCompleted && verify(current)
+            ensureActive()
+            if (daemon !== current || wire !== current) return@launch
+            if (healthy && !current.closed.isCompleted) foregroundCheck = null
+            else current.close() // The existing connection loop owns teardown and redial.
+        }
+        foregroundCheck = check
+        check.start()
+    }
+
+    // A close during verification (including a failed visibility heartbeat) should
+    // redial immediately. A healthy check has already cleared its own marker.
+    fun cancelForegroundCheck(): Boolean {
+        val check = foregroundCheck ?: return false
+        foregroundCheck = null
+        check.cancel()
+        return true
+    }
 
     fun applyAlias(saved: Host) {
         require(host.sameConnection(saved))
@@ -113,6 +162,9 @@ internal class HostSession(initial: Host) {
         candidate?.stop()
         candidate = null
         manualRetry = false
+        cancelForegroundCheck()
+        retryWait = null
+        automaticDialStarted = null
         loop?.cancel()
         loop = null
         pendingDirectory?.cancel()

@@ -45,14 +45,19 @@ import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PaseoModel>()
+    private var returning = false
 
     override fun onResume() {
         super.onResume()
         Diagnostics.record(LogStep.Resume)
+        // Startup already connects saved hosts. Only recheck a previously visible activity.
+        if (returning) model.onForeground()
         model.notices.visible(true)
     }
 
     override fun onPause() {
+        returning = true
+        model.onBackground()
         model.notices.visible(false)
         Diagnostics.record(LogStep.Pause)
         super.onPause()

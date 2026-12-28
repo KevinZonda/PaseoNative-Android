@@ -49,6 +49,16 @@ internal class HostConnectionManager(private val model: PaseoModel) {
         if (owner.daemon == null && !owner.manualRetry) start(owner.host, force = true)
     }
 
+    internal fun onForeground() {
+        for (owner in model.connections) {
+            owner.onForeground(model.viewModelScope) { it.verifyForeground() }
+        }
+    }
+
+    internal fun onBackground() {
+        for (owner in model.connections) owner.cancelForegroundCheck()
+    }
+
     fun start(
         host: Host, force: Boolean = false, explicit: Boolean = false, testingFor: HostSession? = null,
     ): HostSession {
@@ -134,9 +144,11 @@ internal class HostConnectionManager(private val model: PaseoModel) {
         model.loadProviders()
     }
 
-    private fun retire(owner: HostSession, c: Daemon, online: Boolean) {
+    private fun retire(owner: HostSession, c: Daemon, online: Boolean): Boolean {
         c.close()
-        if (owner.wire !== c) return
+        if (owner.wire !== c) return false
+        owner.automaticDialStarted = null
+        val retryImmediately = owner.cancelForegroundCheck()
         if (owner.pendingDirectory != null) model.saveDirectory(owner)
         if (model.selected === owner) model.onWireRetired()
         if (online) owner.disconnectedAt = connectionClock()
@@ -144,6 +156,7 @@ internal class HostConnectionManager(private val model: PaseoModel) {
         owner.wire = null
         owner.refreshing = false
         owner.directoryEvents.clear()
+        return retryImmediately
     }
 
     private inner class ConnectionLoop(
@@ -161,6 +174,7 @@ internal class HostConnectionManager(private val model: PaseoModel) {
             // A newly entered path must succeed on its own before it can become a fallback.
             previous = model.hosts.find { it.uid == uid && !it.sameSettings(owner.host) }
             var attempts = owner.host.dialOrder(first).iterator()
+            var automatic = first == null && !owner.manualRetry
             while (scope.isActive) {
                 val route = attempts.next()
                 val base = owner.host
@@ -168,13 +182,19 @@ internal class HostConnectionManager(private val model: PaseoModel) {
                 val c = socket(owner, target, scope)
                 owner.wire = c
                 var online = false
+                val retryImmediately: Boolean
                 try {
-                    owner.status = if (owner.manualRetry || retry > 0) "正在重连" else "正在连接"
+                    owner.status = if (owner.manualRetry || retry > 0 || owner.wasOnline) "正在重连" else "正在连接"
                     Diagnostics.record(if (route.relay) LogStep.Relay else LogStep.Direct)
                     val quickAttempt = !route.relay && attempts.hasNext() && previous == null
+                    // Never interrupt a route trial, manual pairing, or the directory sync
+                    // following a successful handshake.
+                    if (automatic && trial == null && previous == null && model.hosts.any { it.uid == uid })
+                        owner.automaticDialStarted = connectionClock()
                     val hello = withContext(Dispatchers.IO) {
                         if (quickAttempt) withTimeout(5000) { c.connect() } else c.connect()
                     }
+                    owner.automaticDialStarted = null
                     if (!publish(c, hello)) break
                     owner.wasOnline = true
                     owner.daemon = c
@@ -193,19 +213,21 @@ internal class HostConnectionManager(private val model: PaseoModel) {
                     Diagnostics.record(if (online) LogStep.Lost else LogStep.Failed, failure = e)
                     val edited = previous != null
                     if (!shouldRetry(e)) break
+                    automatic = true
                     if (edited) {
                         attempts = owner.host.dialOrder().iterator()
                         continue
                     }
                 } finally {
                     trial?.live?.releaseCandidate(owner)
-                    retire(owner, c, online)
+                    retryImmediately = retire(owner, c, online)
                 }
                 if (online) attempts = owner.host.dialOrder().filterNot { it.url == route.url }.iterator()
                 if (!attempts.hasNext()) {
                     owner.manualRetry = false
-                    retry++
-                    delay(1000L shl retry.coerceAtMost(4))
+                    if (retryImmediately || owner.awaitRetry(2000L shl retry.coerceAtMost(3)))
+                        retry = 0
+                    else retry++
                     attempts = owner.host.dialOrder().iterator()
                 }
             }

@@ -252,6 +252,38 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private val directory = DirectorySync(this)
     private val manager = HostConnectionManager(this)
+    private var foregroundStatus: Job? = null
+
+    internal fun onBackground() {
+        manager.onBackground()
+        stream.onBackground()
+        foregroundStatus?.cancel()
+    }
+
+    internal fun onForeground() {
+        manager.onForeground()
+        // Reconnect already restores the directory and timeline. On a surviving
+        // socket refresh just the visible chat without blocking live events.
+        val c = daemon ?: return
+        if (page != Page.Chat) return
+        stream.onForeground()
+        val previous = agent ?: return
+        if (selected?.refreshing != false) return
+        foregroundStatus?.cancel()
+        foregroundStatus = scope.launch {
+            val updated = try {
+                c.fetchAgent(previous.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch // A background refresh should not surface a chat error.
+            }
+            // A pushed status, chat switch or directory replacement wins the race.
+            if (daemon === c && agent === previous && selected?.refreshing == false &&
+                updated.id == previous.id && updated.str("workspaceId") == workspaceId
+            ) upsert(updated)
+        }
+    }
 
     internal fun connect(initial: Host, explicit: Boolean = false) = manager.connect(initial, explicit)
     fun retry() = manager.retry()

@@ -89,6 +89,7 @@ class Timeline {
     private var epoch = ""
     val currentEpoch get() = epoch
     private var last = 0L
+    internal val currentHead get() = last
     private var checkpoint = 0L
     private var loading = true
     // A "before" page may have been read before a live rewind retired part of it.
@@ -113,6 +114,15 @@ class Timeline {
         loading = false
     }
 
+    // A foreground check leaves the live subscription and scrollback active. Merge against
+    // the rows at response time so an older page loaded in the meantime remains visible.
+    internal fun resumeAfter(since: Long, pages: List<Json>): Boolean {
+        val end = pages.lastOrNull()?.optJSONObject("endCursor")?.optLong("seq") ?: return false
+        if (end <= last || since > last) return false
+        val current = history() ?: return false
+        return catchUp(current.copy(checkpoint = since), pages)
+    }
+
     /**
      * The server returns fully projected rows, including anchors which started before our cursor.
      * Merge by stable identity (not by appending text). Stream packets arriving while fetching stay
@@ -121,6 +131,7 @@ class Timeline {
     internal fun catchUp(history: History, pages: List<Json>): Boolean {
         if (history.epoch.isEmpty() || pages.isEmpty()) return false
         var head = history.checkpoint
+        var retired = retiredBefore
         val rows = history.entries.filter { it.seq <= head }.associateByTo(linkedMapOf()) { it.id }
         pages.forEachIndexed { index, page ->
             if (
@@ -145,6 +156,9 @@ class Timeline {
                 if (seq <= head || seq > end || from !in 0..seq) return false
                 val range = from until seq
                 rows.entries.removeAll { it.value.seq in range }
+                // A simultaneous "before" request can still return the pre-rewind projection.
+                if (from < (history.older?.optLong("seq") ?: 0L))
+                    retired = minOf(retired ?: from, from)
             }
             for (row in page.rows("entries")) {
                 val next =
@@ -164,7 +178,7 @@ class Timeline {
         last = head
         checkpoint = head
         cursor = history.older
-        retiredBefore = null
+        retiredBefore = retired
         return replay()
     }
 

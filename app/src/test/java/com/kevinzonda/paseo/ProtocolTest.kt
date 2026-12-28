@@ -140,8 +140,9 @@ class ProtocolTest {
     fun pagination() {
         t.replace(page(2))
         assertNotNull(t.cursor)
-        t.prepend(page(2))
-        t.prepend(page(1))
+        assertThrows(IllegalArgumentException::class.java) { t.prepend(page(2)) }
+        assertEquals(listOf(2L), t.snapshot().map { it.seq })
+        assertTrue(t.prepend(page(1)))
         assertNull(t.cursor)
         assertEquals(listOf(1L, 2L), t.snapshot().map { it.seq })
     }

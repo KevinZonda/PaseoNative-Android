@@ -21,6 +21,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     var pagingFailed by mutableStateOf(false)
         private set
     private var selection: Job? = null
+    private var foregroundSync: Job? = null
     private var timeline = Timeline()
     internal var timelineEpoch by mutableStateOf("")
     internal var timelineRevision by mutableIntStateOf(0)
@@ -53,6 +54,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         lastSpot = null
         restoreSpot = null
         selection?.cancel()
+        foregroundSync?.cancel()
         publishJob?.cancel()
         entries = emptyList()
         older = false
@@ -64,11 +66,13 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     }
 
     fun disconnected() {
+        foregroundSync?.cancel()
         flush()
         subscription = null
     }
 
     fun detach() {
+        foregroundSync?.cancel()
         model.daemon?.release(subscription)
         subscription = null
     }
@@ -155,31 +159,64 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         }
     }
 
-    private suspend fun catchUp(
+    private suspend fun fetchAfter(
         c: Daemon,
         id: String,
-        history: History,
-        target: Timeline,
-    ): Boolean {
-        var current = history.checkpoint
+        epoch: String,
+        since: Long,
+    ): List<Json>? {
+        var current = since
         val pages = mutableListOf<Json>()
         do {
-            val cursor = json("epoch" to history.epoch, "seq" to current)
+            val cursor = json("epoch" to epoch, "seq" to current)
             val page = c.timelinePage(id, TimelinePage.After, cursor)
             if (
                 page.optBoolean("reset") ||
                     page.optBoolean("gap") ||
                     page.optBoolean("staleCursor") ||
-                    page.str("epoch") != history.epoch
+                    page.str("epoch") != epoch
             )
-                return false
+                return null
             pages.add(page)
             if (!page.optBoolean("hasNewer")) break
             val next = page.obj("endCursor").optLong("seq")
-            if (next <= current || pages.size >= 20) return false
+            if (next <= current || pages.size >= 20) return null
             current = next
         } while (true)
-        return target.catchUp(history, pages)
+        return pages
+    }
+
+    internal fun onBackground() {
+        // The next resume needs its own check even if this request is still in flight.
+        foregroundSync?.cancel()
+    }
+
+    internal fun onForeground() {
+        val c = model.daemon ?: return
+        val key = openedKey ?: return
+        val target = timeline
+        val since = target.currentHead
+        if (loading || target.currentEpoch.isEmpty() || foregroundSync?.isActive == true) return
+        fun current() = model.daemon === c && target === timeline && key.agent == model.agentId &&
+            key.host == model.active?.uid && key.workspace == model.workspaceId
+        if (!current()) return
+        foregroundSync = model.scope.launch {
+            try {
+                val pages = fetchAfter(c, key.agent, target.currentEpoch, since)
+                if (!current()) return@launch
+                if (pages == null) {
+                    // Only a reset, gap or unbounded catch-up needs the normal tail recovery.
+                    if (target.currentHead == since) watch(key.agent, true)
+                } else if (target.resumeAfter(since, pages)) {
+                    if (pages.any { it.rows("retirements").isNotEmpty() }) timelineRevision++
+                    publish()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best effort. The existing subscription and connection monitor own recovery.
+            }
+        }
     }
 
     fun watch(id: String, fresh: Boolean = false) {
@@ -201,6 +238,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         val warm = if (prior == null) cache.recentChats[key] else null
         openedKey = key
         selection?.cancel()
+        foregroundSync?.cancel()
         publishJob?.cancel()
         val target = Timeline()
         timeline = target
@@ -250,7 +288,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
                     !fresh &&
                         saved != null &&
                         saved.epoch.isNotEmpty() &&
-                        catchUp(c, id, saved, target)
+                        fetchAfter(c, id, saved.epoch, saved.checkpoint)?.let { target.catchUp(saved, it) } == true
                 if (!caught) {
                     val result = c.timelinePage(id, TimelinePage.Tail)
                     if (target !== timeline || model.daemon !== c) return@act

@@ -104,6 +104,48 @@ class TimelineSyncTest {
 
     private fun response() = json("agentId" to "a", "epoch" to "e")
 
+    @Test fun foregroundCatchUpKeepsScrollbackAndMergesProjectedTextOnce() {
+        val t = Timeline()
+        t.replace(page(4, 5, row(4), row(5, "partial")))
+        t.delta(position(6).put("seqStart", 5).put("event", row(5, " text")))
+        val since = t.currentHead
+        assertEquals(6L, since)
+        t.prepend(page(2, 3, row(2), row(3)))
+        val pages = listOf(
+            page(7, 7, row(5, "partial text done")).put("hasNewer", true),
+            page(8, 8, row(8)),
+        )
+        assertTrue(t.resumeAfter(since, pages))
+        assertEquals(listOf(2L, 3L, 4L, 5L, 8L), t.snapshot().map { it.seq })
+        assertEquals("partial text done", t.snapshot()[3].text)
+        assertEquals(2L, t.cursor!!.getLong("seq"))
+        assertEquals(8L, t.history()!!.checkpoint)
+        assertFalse(t.resumeAfter(since, pages))
+    }
+
+    @Test fun foregroundCheckNeverReplacesNewerLiveRowsOrPublishesPartialPages() {
+        val t = Timeline()
+        t.replace(page(1, 1, row(1, "A")))
+        val since = t.currentHead
+        assertTrue(t.delta(position(2).put("seqStart", 1).put("event", row(1, "B"))))
+        assertFalse(t.resumeAfter(since, listOf(page(2, 2, row(1, "stale")))))
+        assertFalse(t.resumeAfter(since, listOf(page(2, 3, row(1, "partial")).put("hasNewer", true))))
+        assertFalse(t.resumeAfter(since, listOf(page(2, 3, row(1, "reset")).put("reset", true))))
+        assertFalse(t.resumeAfter(since, listOf(json("epoch" to "e"))))
+        assertEquals("AB", t.snapshot().single().text)
+        assertEquals(2L, t.currentHead)
+    }
+
+    @Test fun foregroundRetirementCannotBeUndoneByAnOlderPageInFlight() {
+        val t = Timeline()
+        t.replace(page(3, 4, row(3), row(4)))
+        val rewind = position(5).put("retireFromSeq", 2)
+        val after = page(5, 5).put("retirements", JSONArray().put(rewind))
+        assertTrue(t.resumeAfter(t.currentHead, listOf(after)))
+        assertTrue(t.prepend(page(1, 2, row(1), row(2))))
+        assertEquals(1L, t.snapshot().single().seq)
+    }
+
     @Test
     fun remoteSearchResolvesLoadedTextAndIncludesLocalToolNames() {
         val first = response()

@@ -9,10 +9,8 @@ import com.kevinzonda.paseo.feature.notifications.AlertRoute
 import com.kevinzonda.paseo.feature.notifications.AttentionFocus
 import com.kevinzonda.paseo.feature.workspace.TabBook
 import com.kevinzonda.paseo.navigation.*
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -66,6 +64,112 @@ class MultiHostTest {
         assertEquals(listOf(b), startupHosts(hosts, "b", null))
         assertEquals(listOf(b, a), startupHosts(hosts, "b", setOf("a", "b", "deleted")))
         assertTrue(startupHosts(hosts, null, emptySet()).isEmpty())
+    }
+
+    @Test fun foregroundWakesOnlyTheCurrentBackoff() = runBlocking {
+        val a = session("first").apply { loop = Job() }
+        val b = session("second").apply { loop = Job() }
+        try {
+            val waiting = async(start = CoroutineStart.UNDISPATCHED) { a.awaitRetry(16_000) }
+            val other = async(start = CoroutineStart.UNDISPATCHED) { b.awaitRetry(16_000) }
+            a.onForeground(this) { error("No socket during backoff") }
+            assertTrue(withTimeout(1000) { waiting.await() })
+            assertTrue(other.isActive)
+            b.onForeground(this) { error("No socket during backoff") }
+            assertTrue(withTimeout(1000) { other.await() })
+            a.onForeground(this) { error("No probe during dial") }
+            assertFalse(a.awaitRetry(5))
+            a.stop()
+            a.onForeground(this) { error("Inactive pairing") }
+            assertNull(a.loop)
+        } finally {
+            a.stop()
+            b.stop()
+        }
+    }
+
+    @Test fun foregroundChecksAreSharedAndCancelledWhenHiddenOrReplaced() = runBlocking {
+        val a = session("first").apply { loop = Job() }
+        try {
+            val current = Socket(a).client
+            var checks = 0
+            repeat(2) {
+                a.onForeground(this) {
+                    checks++
+                    awaitCancellation()
+                }
+            }
+            yield()
+            assertEquals(1, checks)
+            assertTrue(a.cancelForegroundCheck())
+            yield()
+            assertFalse(current.closed.isCompleted)
+            a.onForeground(this) { true }
+            yield()
+            assertFalse(a.cancelForegroundCheck())
+            assertFalse(current.closed.isCompleted)
+
+            val result = CompletableDeferred<Boolean>()
+            a.onForeground(this) { result.await() }
+            yield()
+            val replacement = Socket(a).client
+            result.complete(false)
+            yield()
+            assertFalse(replacement.closed.isCompleted)
+            assertFalse(current.closed.isCompleted)
+            current.close()
+        } finally {
+            a.stop()
+        }
+    }
+
+    @Test fun failedProbeAndRacingDisconnectBothBypassTheNextWaitOnce() = runBlocking {
+        for (alreadyClosed in listOf(false, true)) {
+            val a = session("first").apply { loop = Job() }
+            try {
+                val current = Socket(a).client
+                if (alreadyClosed) current.close()
+                a.onForeground(this) {
+                    assertFalse(alreadyClosed)
+                    false
+                }
+                yield()
+                assertTrue(current.closed.isCompleted)
+                assertTrue(a.cancelForegroundCheck())
+                assertFalse(a.cancelForegroundCheck())
+            } finally {
+                a.stop()
+            }
+        }
+    }
+
+    @Test fun foregroundExpiresOnlyStaleAutomaticHandshakes() = runBlocking {
+        val a = session("first").apply { loop = Job() }
+        try {
+            val pending = Socket(a, pending = true).client
+            suspend fun tryWake() {
+                a.onForeground(this@runBlocking) { error("Cannot probe an unpublished socket") }
+                yield()
+            }
+            tryWake() // Pairing has no automatic dial clock.
+            assertFalse(a.cancelForegroundCheck())
+            a.automaticDialStarted = com.kevinzonda.paseo.feature.host.connectionClock()
+            tryWake()
+            assertFalse(a.cancelForegroundCheck())
+            a.automaticDialStarted = a.automaticDialStarted!! - 3_001
+            tryWake()
+            assertTrue(a.cancelForegroundCheck())
+            assertFalse(pending.expirePendingHandshake())
+            pending.close()
+
+            val syncing = Socket(a).client
+            a.daemon = null // The network thread completed hello before the main thread resumed.
+            tryWake()
+            assertFalse(a.cancelForegroundCheck())
+            assertFalse(syncing.closed.isCompleted)
+        } finally {
+            a.stop()
+        }
     }
 
     @Test fun notificationSuppressionRequiresHostWorkspaceAndTargetKind() {
@@ -129,7 +233,7 @@ class MultiHostTest {
     }
 
     // Drive the real socket listener without connecting to any devices or requiring credentials.
-    private class Socket(private val owner: HostSession, reject: Boolean = false) : WebSocket {
+    private class Socket(private val owner: HostSession, reject: Boolean = false, pending: Boolean = false) : WebSocket {
         val sent = java.util.concurrent.CopyOnWriteArrayList<Json>()
         private val releases = Channel<String>(Channel.UNLIMITED)
         suspend fun nextRelease() = withTimeout(5000) { releases.receive() }
@@ -141,7 +245,7 @@ class MultiHostTest {
                 .code(101).message("Switching Protocols").build())
             if (reject) {
                 client.onMessage(this, json("type" to "hello.rejected", "message" to "denied").toString())
-            } else {
+            } else if (!pending) {
                 receive("status", json("status" to "server_info", "serverId" to owner.host.uid))
                 owner.daemon = client
             }

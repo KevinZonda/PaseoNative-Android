@@ -82,6 +82,7 @@ class Daemon(
     private val connected = CompletableDeferred<Json>()
     val closed = CompletableDeferred<Throwable>()
     private val stopped = AtomicBoolean()
+    @Volatile private var foregroundProbe: CompletableDeferred<Boolean>? = null
     internal val terminalDirectories = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
     internal val fileEvents = java.util.concurrent.CopyOnWriteArraySet<kotlinx.coroutines.channels.Channel<Json>>()
     internal val hostUsage = HostUsage()
@@ -91,7 +92,7 @@ class Daemon(
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var relay: Relay? = null
     private val frames = FrameTransport()
-    private lateinit var socket: WebSocket
+    @Volatile private lateinit var socket: WebSocket
     private var challenged = false
     private var provedId = ""
     internal var verifiedKey = host.daemonKey
@@ -107,6 +108,12 @@ class Daemon(
             throw e
         }
     }
+
+    // Only expire a still-pending hello. A completed server_info or refusal wins
+    // even when the main thread has not resumed the connection loop yet.
+    internal fun expirePendingHandshake(): Boolean =
+        ::socket.isInitialized && !stopped.get() &&
+            connected.completeExceptionally(IOException(ui("连接超时")))
 
     override fun onOpen(webSocket: WebSocket, response: Response) {
         socket = webSocket
@@ -268,6 +275,30 @@ class Daemon(
 
     fun send(type: String, fields: Json) {
         transmit(json("type" to "session", "message" to fields.put("type", type)))
+    }
+
+    // The host loop owns one check per socket. A pong, any other session message or
+    // even a download chunk proves the connection survived the background interval.
+    internal suspend fun verifyForeground(windowMs: Long = 5_000L): Boolean {
+        val activity = CompletableDeferred<Boolean>()
+        foregroundProbe = activity
+        try {
+            // Match Paseo's two silence windows. A late first pong also counts in the second.
+            repeat(2) {
+                currentCoroutineContext().ensureActive()
+                if (stopped.get()) return false
+                send("ping", json("requestId" to "foreground-" + uuid(), "clientSentAt" to System.currentTimeMillis()))
+                val alive = withTimeoutOrNull(windowMs) { activity.await() }
+                if (alive != null) return alive && !stopped.get()
+            }
+            return activity.isCompleted && !stopped.get()
+        } catch (e: IllegalStateException) {
+            // A full local upload queue is not evidence that the peer has gone away.
+            currentCoroutineContext().ensureActive()
+            return !stopped.get()
+        } finally {
+            if (foregroundProbe === activity) foregroundProbe = null
+        }
     }
 
     internal val creating = kotlinx.coroutines.flow.MutableStateFlow<CreationProgress?>(null)
@@ -457,6 +488,7 @@ class Daemon(
     }
 
     private fun receive(frame: Pair<Boolean, ByteArray>) {
+        foregroundProbe?.complete(true)
         val (binary, b) = frames.receive(frame) ?: return
         if (!binary) message(Json(b.decodeToString(throwOnInvalidSequence = true)))
         else if (connected.isCompleted && b.firstOrNull()?.toInt() == 0x30) hostChannels.binary(b)
@@ -474,6 +506,7 @@ class Daemon(
             "hello.challenge" -> prove(j)
             "hello.rejected" -> throw Refused(j.str("message", j.str("reason", ui("主机拒绝了连接"))))
             "session" -> {
+                foregroundProbe?.complete(true)
                 val m = j.obj("message")
                 val p = m.obj("payload")
                 val type = m.str("type")
@@ -489,6 +522,7 @@ class Daemon(
                 // Keep agent-specific account data out of the global usage strip. Even
                 // an update after cancellation must never escape to the shared listener.
                 val requestId = p.str("requestId")
+                if (type == "pong" && requestId.startsWith("foreground-")) return
                 if (hostChannels.message(type, p) || pluginStreams.message(type, p)) return
                 when (type) {
                     "agent.create.update", "workspace.create.update" -> {
@@ -553,6 +587,7 @@ class Daemon(
 
     fun close(error: Throwable = IOException(ui("已断开"))) {
         if (!stopped.compareAndSet(false, true)) return
+        foregroundProbe?.complete(false)
         hostChannels.close()
         frames.close()
         pluginStreams.close(error)
