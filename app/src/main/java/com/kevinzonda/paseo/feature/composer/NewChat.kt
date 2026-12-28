@@ -56,9 +56,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val modeId = data.str("mode")
     val thinkingId = data.str("thinking")
     var menu by remember { mutableStateOf("") }
-    val busy = m.tabs.submitting || recovery != null
+    val failedImage = controller.failedImage && recovery == null
+    val busy = m.tabs.submitting || recovery != null || failedImage
     val uploading = m.tabs.uploadingDraft == tab.id
-    val creating = busy && !uploading
+    val imagePreview = busy && recovery == null && files.hasImage()
+    val creating = busy && (!uploading || imagePreview)
     val fork = data.optJSONObject("fork")
     DisposableEffect(tab.id) { onDispose { m.tabs.flush() } }
     val available =
@@ -112,7 +114,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             menu = destination
             return
         }
-        controller.submit(tab, c, placement, config, resolver, input::collapse)
+        controller.submit(tab, c, placement, config, resolver) {
+            input.collapse()
+            if (files.hasImage()) input.justSent = true
+        }
     }
 
     val owner = m.active?.uid to ("draft:" + tab.key)
@@ -162,7 +167,19 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         CreationRecoveryPanel(m, tab, recovery, prompt)
                     }
                 } else navigation.Transcript(backdrop, viewport, dockDp, singleRow && scroll.canScrollBackward) {
-                    if (creating) {
+                    if (imagePreview) {
+                        Column(Modifier.fillMaxSize().verticalScroll(scroll, reverseScrolling = true)
+                            .padding(viewport.transcriptPadding(dockDp)), horizontalAlignment = Alignment.End) {
+                            ImagePrompt(m, prompt, files, singleRow, when {
+                                failedImage -> ImageSendPhase.Failed
+                                uploading -> ImageSendPhase.Uploading
+                                else -> ImageSendPhase.Awaiting
+                            }, ::send)
+                            if (failedImage) LinkButton(onClick = controller::continueEditing) {
+                                Text(ui("继续编辑"))
+                            }
+                        }
+                    } else if (creating) {
                         val motion = LocalMotion.current
                         val enter = remember(motion) { if (motion) Animatable(0f) else null }
                         LaunchedEffect(enter) { enter?.animateTo(1f, tween(PaseoMotion.Move)) }
@@ -233,7 +250,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     else config.label.ifBlank { ui("选择提供方") }, connected, busy,
                     current = { current() }, modeConfig = config,
                     openModel = { remoteMenu(if (it == "mode") "mode" else settings) },
-                    cwd = placement.cwd, editable = !busy, uploading = uploading, viewport = viewport,
+                    cwd = placement.cwd, editable = !busy, uploading = uploading && !imagePreview, viewport = viewport,
                     reserved = if (missing.isEmpty()) 0.dp else 42.dp,
                     notices = { resize ->
                         if (missing.isNotEmpty()) Row(
@@ -248,8 +265,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     onFilesChanged = { controller.rememberAttachments(it) },
                 ) { size, _, voiceInput ->
                     val action = composerAction(
-                        waiting = busy || registering.value, running = false,
-                        input = hasComposerInput(prompt, files), behavior = m.sendBehavior,
+                        waiting = m.tabs.submitting || registering.value, running = false,
+                        input = !failedImage && hasComposerInput(prompt, files), behavior = m.sendBehavior,
                     )
                     voiceInput()
                     ComposerSendButton(action, size, null, singleRow) { send() }

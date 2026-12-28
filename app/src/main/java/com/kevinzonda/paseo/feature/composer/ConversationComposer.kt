@@ -6,6 +6,7 @@ import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.busy
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.storage.Conversation
+import com.kevinzonda.paseo.feature.chat.sentKey
 import com.kevinzonda.paseo.feature.tools.Diagnostics
 import com.kevinzonda.paseo.feature.tools.LogStep
 import com.kevinzonda.paseo.id
@@ -44,40 +45,70 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
         choice: ComposerAction,
         config: ComposerModel,
         resolver: ContentResolver,
+        retry: ImageSend? = null,
+        started: () -> Unit,
         accepted: (messageId: String, previousUser: String?, scroll: Boolean) -> Unit,
     ) {
         val staged = config.staged
         if (!current() || model.sending || model.uploading || draft.withdrawing || draft.staged !== staged) return
         val client = model.composerClient(sendingMessage = true) ?: return
         if (choice.behavior == null && choice != ComposerAction.SEND) return
-        if (!hasComposerInput(draft.editor.text, draft.files)) return
+        if (retry == null && !hasComposerInput(draft.editor.text, draft.files)) return
+        val provider = config.agent.str("provider")
+        if (retry != null && (retry.attempt.staged !== staged || retry.provider != provider)) {
+            model.error = ui("提供方已更改，请重新确认")
+            return
+        }
         if (staged != null && config.provider?.canSwitchTo() != true) {
             model.error = ui("目标提供方暂不可用，请重新检测或取消切换")
             return
         }
-        Diagnostics.record(LogStep.Prepare, choice, draft.files.size)
-        val outgoing = delivery.begin(choice, draft.editor.text, draft.files, staged)
+        val imagesOut = draft.imageSends
+        if (retry != null && model.entries.any { it.type == "user_message" && it.sentKey == retry.id }) return
+        val outgoing = if (retry != null) imagesOut.retry(retry) ?: return
+            else delivery.begin(choice, draft.editor.text, draft.files, staged)
         val submission = outgoing.submission
+        val instant = choice != ComposerAction.QUEUE && submission.attachments.hasImage()
+        val previousUser = model.entries.lastOrNull { it.type == "user_message" }?.id
+        Diagnostics.record(LogStep.Prepare, choice, submission.attachments.size)
+        if (instant && retry == null) {
+            draft.takeImage(outgoing, provider, model.entries.lastOrNull()?.seq)
+            persist("")
+            started()
+        }
+        fun failed(): Boolean {
+            if (!instant) {
+                delivery.fail(outgoing)
+                return current()
+            }
+            // A timeline update may have arrived before Compose has reconciled the row.
+            if (current() && model.entries.any { it.type == "user_message" && it.sentKey == outgoing.id }) return false
+            return imagesOut.update(outgoing, ImageSendPhase.Failed) && current()
+        }
         model.act {
-            if (submission.attachments.isNotEmpty()) model.uploading = true
+            val uploading = submission.attachments.isNotEmpty()
+            if (uploading) {
+                model.uploadAttempt = outgoing
+                model.uploading = true
+            }
             try {
                 val (images, docs) =
                     outgoing.prepared ?: submission.prepare(model, client, resolver) {
-                        check(current() && !model.loading) { ui("会话已更改") }
+                        check(current() && model.uploadAttempt === outgoing && !model.loading) { ui("会话已更改") }
                     }.also { outgoing.prepared = it }
-                if (!current() || draft.staged !== staged) {
-                    delivery.clear(outgoing)
+                if (!current() || draft.staged !== staged || (uploading && model.uploadAttempt !== outgoing)) {
+                    if (instant) failed() else delivery.clear(outgoing)
                     return@act
                 }
                 check(!model.loading && model.daemon === client) { ui("消息未发送，连接就绪后请手动发送") }
-                check(model.agent?.str("provider") == config.agent.str("provider")) {
+                check(model.agent?.str("provider") == provider) {
                     ui("提供方已更改，请重新确认")
                 }
                 // A new turn may have started on another device during attachment upload.
                 check(choice != ComposerAction.SEND || model.agent?.busy != true) {
                     ui("任务已开始，请重新选择发送方式")
                 }
-                val previousUser = model.entries.lastOrNull { it.type == "user_message" }?.id
+                if (instant && !imagesOut.update(outgoing, ImageSendPhase.Awaiting)) return@act
                 model.send(
                     submission.text,
                     images,
@@ -85,8 +116,15 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                     choice.behavior ?: "interrupt",
                     staged,
                     messageKey = outgoing.id,
-                    failed = { delivery.fail(outgoing) },
-                ) { receipt ->
+                    failed = ::failed,
+                ) applied@{ receipt ->
+                    if (instant) {
+                        if (receipt.queued) imagesOut.finish(outgoing)
+                        else imagesOut.update(outgoing, ImageSendPhase.Sent)
+                        if (draft.staged === staged) draft.staged = null
+                        if (current()) accepted(outgoing.id, previousUser, false)
+                        return@applied
+                    }
                     val applied = draft.acceptSubmission(outgoing) {
                         if (current() || runCatching { model.storage.load(key) }.getOrNull() == submission.text)
                             persist("")
@@ -97,10 +135,12 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                 }
             } catch (e: Exception) {
                 Diagnostics.record(LogStep.PrepareFailed, failure = e)
-                delivery.fail(outgoing)
-                throw e
+                if (failed()) throw e
             } finally {
-                if (current()) model.uploading = false
+                if (model.uploadAttempt === outgoing) {
+                    model.uploadAttempt = null
+                    model.uploading = false
+                }
             }
         }
     }

@@ -207,7 +207,7 @@ internal fun LazyListScope.turnItems(
     spacing: Dp,
     content: @Composable (StreamRow) -> Unit,
 ) {
-    itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, row -> row.type }) { index, row ->
+    itemsIndexed(rows, key = { _, row -> row.listKey }, contentType = { _, row -> row.type }) { index, row ->
         val window = turns.reveal?.takeIf { it.key == row.parentTurn }
         val modifier = if (window == null) Modifier else Modifier.clipToBounds()
             .graphicsLayer { alpha = window.progress.value }

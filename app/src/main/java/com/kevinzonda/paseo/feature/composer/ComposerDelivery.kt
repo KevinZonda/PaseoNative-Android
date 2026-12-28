@@ -85,17 +85,22 @@ internal fun DeliveryFailure(m: PaseoModel, delivery: ComposerDelivery, canRetry
             if (m.composerClient(sendingMessage = true) != null) confirm = true
         }) { Text(ui("重试")) }
     }
-    if (confirm && canRetry) Confirm(
+    if (confirm && canRetry) RetryConfirmation(attempt.choice, { confirm = false }) {
+        confirm = false
+        if (delivery.attempt === attempt && delivery.failed) send(attempt.choice)
+    }
+}
+
+@Composable
+internal fun RetryConfirmation(choice: ComposerAction, close: () -> Unit, retry: () -> Unit) {
+    Confirm(
         ui("重试发送？"),
-        when (attempt.choice) {
+        when (choice) {
             ComposerAction.INTERRUPT -> ui("当前任务将停止，再开始处理这条消息。")
             ComposerAction.STEER -> ui("尝试补充当前任务。提供方不支持时，主机可能改为中断本轮。")
             ComposerAction.QUEUE -> ui("消息将加入队列")
             else -> ui("重新提交当前草稿。")
         },
-        { confirm = false }, ui("重试"),
-    ) {
-        confirm = false
-        if (delivery.attempt === attempt && delivery.failed) send(attempt.choice)
-    }
+        close, ui("重试"), retry,
+    )
 }

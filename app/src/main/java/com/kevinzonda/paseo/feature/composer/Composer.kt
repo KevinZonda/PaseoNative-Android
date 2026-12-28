@@ -56,6 +56,8 @@ internal fun Composer(
     viewport: ChatViewport,
     jump: (() -> Unit)?,
     pendingCount: Int = 0,
+    imageRetry: MutableState<ImageSend?>,
+    imageStarted: () -> Unit,
     scroll: (messageId: String, previousUser: String?) -> Unit,
 ) {
     val route = Conversation(m.active?.uid.orEmpty(), m.workspaceId, a.id)
@@ -133,16 +135,32 @@ internal fun Composer(
             !state.withdrawing && m.composerClient() != null)
             m.stopTask(route)
     }
-    fun send(choice: ComposerAction) {
+    fun send(choice: ComposerAction, retry: ImageSend? = null) {
         if (m.isStopping(route)) return
-        controller.send(choice, config, resolver) { id, previousUser, shouldScroll ->
-            input.recentReceipt = id
+        val instant = retry != null || choice != ComposerAction.QUEUE && files.hasImage()
+        controller.send(choice, config, resolver, retry, started = {
             input.collapse()
+            input.justSent = true
+            imageStarted()
+        }) { id, previousUser, shouldScroll ->
+            input.recentReceipt = id
+            if (!instant) input.collapse()
             if (shouldScroll) {
                 input.justSent = true
                 scroll(id, previousUser)
             }
         }
+    }
+    imageRetry.value?.let { retry ->
+        val choice = retry.attempt.choice
+        fun submit() {
+            imageRetry.value = null
+            if (waiting || stopping) m.error = ui("正在处理上一条消息")
+            else send(choice, retry)
+        }
+        if (choice == ComposerAction.SEND && retry.attempt.staged == null)
+            LaunchedEffect(retry) { submit() }
+        else RetryConfirmation(choice, { imageRetry.value = null }, ::submit)
     }
     val close = { menu = "" }
     ComposerSurface(
@@ -158,7 +176,7 @@ internal fun Composer(
             (if (state.recovered != null || staged != null) 42.dp else 0.dp),
         notices = { resize ->
             Box(Modifier.fillMaxWidth().then(resize), contentAlignment = Alignment.TopEnd) {
-                DeliveryFailure(m, delivery, !waiting && matches, ::send)
+                DeliveryFailure(m, delivery, !waiting && matches) { send(it) }
             }
             Box(resize) {
                 if (state.recovered != null || staged != null)
@@ -169,7 +187,7 @@ internal fun Composer(
         key(route, providerId) {
             ComposerSendControls(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
-                iconSize, ::send,
+                iconSize, { send(it) },
                 stopTask = ::stopCurrentTask, stopping = stopping, guardStop = input.recentReceipt != null,
                 narrow = narrow,
                 singleRow = viewport.singleRow,

@@ -30,7 +30,8 @@ internal class ConversationController(private val model: PaseoModel) {
 
     internal fun hasPendingFiles(agent: String) =
         queueDrafts.any { (key, draft) ->
-            key.host == model.active?.uid && key.agent == agent && draft.files.isNotEmpty()
+            key.host == model.active?.uid && key.agent == agent &&
+                (draft.files.isNotEmpty() || draft.imageSends.unsentFiles > 0)
         }
 
     internal fun filesFor(key: String) =

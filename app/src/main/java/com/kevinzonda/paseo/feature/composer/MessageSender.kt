@@ -10,11 +10,12 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 
 internal class MessageSender(private val model: PaseoModel) {
-    internal var sendingMessageId by mutableStateOf<String?>(null)
-        private set
-    val sending get() = sendingMessageId != null
+    private class Request(val id: String)
+    private var request by mutableStateOf<Request?>(null)
+    internal val sendingMessageId get() = request?.id
+    val sending get() = request != null
 
-    fun detach() { sendingMessageId = null }
+    fun detach() { request = null }
 
     internal fun send(
         text: String,
@@ -23,14 +24,18 @@ internal class MessageSender(private val model: PaseoModel) {
         behavior: String,
         staged: Json? = null,
         messageKey: String = "msg_" + uuid().replace("-", ""),
-        failed: () -> Unit = {},
+        failed: () -> Boolean = { true },
         success: (SendReceipt) -> Unit,
     ) {
         val id = model.agentId
         val conversation = model.openedKey
-        val c = model.daemon ?: return
-        if (sending || id.isBlank() || model.loading) return
-        sendingMessageId = messageKey
+        val c = model.daemon
+        if (c == null || sending || id.isBlank() || model.loading) {
+            failed()
+            return
+        }
+        val current = Request(messageKey)
+        request = current
         model.act {
             val started = System.nanoTime()
             var acknowledged = false
@@ -52,9 +57,14 @@ internal class MessageSender(private val model: PaseoModel) {
                     if (staged != null && model.daemon === c && e !is CancellationException) model.reloadAgent(id)
                     throw e
                 }
-                if (model.daemon !== c) return@act
+                if (model.daemon !== c || request !== current) {
+                    failed()
+                    return@act
+                }
                 val receipt = sendReceipt(p, id, messageKey)
                 acknowledged = true
+                // A problem refreshing the queue or applying host metadata cannot undo acceptance.
+                success(receipt)
                 Diagnostics.record(when {
                     receipt.queued -> LogStep.Queued
                     receipt.disposition == "steered" -> LogStep.Steered
@@ -72,14 +82,12 @@ internal class MessageSender(private val model: PaseoModel) {
                     model.sentDocuments.accept(fields.str("messageId"), attachments.objects())
                     model.scheduleSave()
                 }
-                success(receipt)
                 Diagnostics.record(LogStep.Applied)
             } catch (e: Exception) {
                 Diagnostics.record(if (acknowledged) LogStep.ApplyFailed else LogStep.Rejected, failure = e)
-                if (e !is CancellationException) failed()
-                throw e
+                if (acknowledged || failed()) throw e
             } finally {
-                if (sendingMessageId == messageKey) sendingMessageId = null
+                if (request === current) request = null
             }
         }
     }

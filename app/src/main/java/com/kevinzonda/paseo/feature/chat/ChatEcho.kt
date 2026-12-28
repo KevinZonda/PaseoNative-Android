@@ -2,11 +2,43 @@ package com.kevinzonda.paseo.feature.chat
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.Dp
+import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.feature.composer.ImageOutbox
 import com.kevinzonda.paseo.id
 import kotlinx.coroutines.delay
 
-private val Entry.sentKey get() = item.str("clientMessageId").ifEmpty { item.str("messageId") }
+internal val Entry.sentKey get() = item.str("clientMessageId").ifEmpty { item.str("messageId") }
+
+// Project only after turn grouping. A provisional row must never end a turn, enter
+// history, satisfy the text-send scroll latch, or hide a reply following its echo.
+internal fun imageRows(rows: List<StreamRow>, outbox: ImageOutbox): List<StreamRow> {
+    if (outbox.empty) return rows
+    val waiting = outbox.pending.associateBy { it.id }
+    val seen = mutableSetOf<String>()
+    val result = mutableListOf<StreamRow>()
+    for (row in rows) {
+        val id = if (row.type == "user_message") row.entries.first().sentKey else ""
+        if (id !in outbox) result.add(row)
+        else if (seen.add(id)) result.add(row.copy(
+            imageKey = id, imageSend = waiting[id]?.copy(echoed = true),
+        ))
+    }
+    // Rows are newest first. Keep failed A before a subsequent B, including
+    // while B is still local or has just received its canonical sequence.
+    for (send in waiting.values) {
+        if (send.id in seen) continue
+        val entry = Entry("image:" + send.id, json("type" to "user_message"), "", -1,
+            send.attempt.submission.text)
+        val index = result.indexOfFirst { row ->
+            row.imageSend?.echoed == false || (send.afterImage != null && row.imageKey == send.afterImage) ||
+                (send.afterSeq != null && row.entries.first().seq <= send.afterSeq)
+        }
+        result.add(if (index < 0) result.size else index,
+            StreamRow(listOf(entry), imageKey = send.id, imageSend = send))
+    }
+    return result
+}
 
 // The echo can beat its receipt by a frame. Keep that tail with the draft
 // until the editor can release its height. Never block a slow or lost receipt.

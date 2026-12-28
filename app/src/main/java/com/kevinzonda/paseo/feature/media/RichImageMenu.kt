@@ -46,8 +46,8 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
     var saving by remember { mutableStateOf<CompletableDeferred<Uri?>?>(null) }
     var confirm by remember(tile) { mutableStateOf<(() -> Unit)?>(null) }
     val file = tile.file?.takeIf { tile.decoded }
-    val path = tile.localPath
-    val link = if (tile.oversized && path != null && m != null)
+    val path = tile.localPath ?: tile.echoPath
+    val link = if (tile.oversized && tile.localPath != null && m != null)
         RichLink(tile.target, m.active?.uid, m.richCwd, m.agentId) else null
     val source = remember(file, link) {
         if (file != null || link != null) ImageExport(file, link) else null

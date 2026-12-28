@@ -93,6 +93,7 @@ internal class ChatScrollController(
     private val jumping get() = model.jumpTo.isNotEmpty()
 
     val reading = StreamReading()
+    private var imageAnchors = emptyMap<String, String>()
     val bottom by derivedStateOf { !list.canScrollBackward }
     var highlight by mutableStateOf("")
         private set
@@ -105,8 +106,15 @@ internal class ChatScrollController(
         if (!current || model.page != Page.Chat || restoring) return
         if (atEnd) model.savePosition(agentId, null)
         else reading.capture(list) { id ->
-            id.startsWith("turn-summary:") || model.entries.any { it.id == id }
-        }?.let { model.savePosition(agentId, it) }
+            id in imageAnchors || id.startsWith("turn-summary:") || model.entries.any { it.id == id }
+        }?.let { model.savePosition(agentId, it.copy(row = imageAnchors[it.row] ?: it.row)) }
+    }
+
+    fun imageStarted() {
+        if (follow.followEcho(list.isScrollInProgress, restoring, jumping)) {
+            save(true)
+            list.requestScrollToItem(0)
+        }
     }
 
     fun onPlaced() {
@@ -142,6 +150,10 @@ internal class ChatScrollController(
 
     @Composable
     fun TrackPosition(rows: List<StreamRow>, turns: TurnExpansion, leadingItems: Int, running: Boolean) {
+        val anchors = remember(rows) {
+            rows.filter { it.imageKey != null && it.imageSend?.echoed != false }.associate { it.listKey to it.id }
+        }
+        SideEffect { imageAnchors = anchors }
         val spot = pendingSpot
         if (LocalPageActive.current && current && model.page == Page.Chat && model.daemon != null &&
             model.older && !model.loading && !model.paging && !model.pagingFailed &&
@@ -163,14 +175,14 @@ internal class ChatScrollController(
                 if (turns.reveal(row, spot.row)) return@LaunchedEffect
                 // A freshly composed list may still have the empty placeholder's item count.
                 snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= rows.size + leadingItems }
-                reading.restore(list, index + leadingItems, spot.copy(row = row.id), row.type == "assistant_message")
+                reading.restore(list, index + leadingItems, spot.copy(row = row.listKey), row.type == "assistant_message")
                 follow.placed(false)
             }
             resume = null
             if (current && model.restoreSpot == spot) model.restoreSpot = null
         }
 
-        LaunchedEffect(rows.firstOrNull()?.id, running, leadingItems) {
+        LaunchedEffect(rows.firstOrNull()?.listKey, running, leadingItems) {
             if (follow.following && !restoring && !list.isScrollInProgress && rows.isNotEmpty())
                 list.requestScrollToItem(0)
         }
@@ -210,9 +222,9 @@ internal class ChatScrollController(
         val ready = model.daemon != null && !model.loading && !restoring && LocalPageActive.current
         val previous = remember(model.daemon) { object { var tail: String? = null } }
         val motion = LocalMotion.current
-        val tail = rows.firstOrNull()?.id.orEmpty()
+        val tail = rows.firstOrNull()?.listKey.orEmpty()
         var arrival by remember(tail, previous, ready, motion) {
-            val appended = previous.tail != null && rows.getOrNull(1)?.id.orEmpty() == previous.tail
+            val appended = previous.tail != null && rows.getOrNull(1)?.listKey.orEmpty() == previous.tail
             mutableStateOf(
                 if (motion && ready && follow.following && appended && tail.isNotEmpty() &&
                     !list.isScrollInProgress && !jumping) Animatable(0f)

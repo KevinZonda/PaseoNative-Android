@@ -30,6 +30,7 @@ import coil3.svg.SvgDecoder
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.bytes64
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
 import com.kevinzonda.paseo.design.*
@@ -38,7 +39,12 @@ import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-private data class ImageSource(val target: RichTarget, val label: String, val uploadId: String = "")
+private data class ImageSource(
+    val target: RichTarget,
+    val label: String,
+    val uploadId: String = "",
+    val local: Json? = null,
+)
 
 @Composable
 internal fun RichImage(m: PaseoModel, target: RichTarget, label: String) {
@@ -46,26 +52,34 @@ internal fun RichImage(m: PaseoModel, target: RichTarget, label: String) {
 }
 
 @Composable
-internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
+internal fun RichUploadedImages(m: PaseoModel, official: List<Json>, preview: List<Json>? = null) {
+    val images = preview ?: official
     if (images.isEmpty()) return
+    val local = preview != null
     val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
     val sources =
-        remember(cwd, images) {
+        remember(cwd, images, local) {
             val seen = mutableSetOf<String>()
             images.mapNotNull { image ->
                 val path = image.str("path").ifBlank { image.str("url") }
                 if (path.isNotBlank() && !seen.add(path)) return@mapNotNull null
+                val name = image.str("fileName", ui("图片"))
                 val raw = path.ifBlank {
                     val data = image.str("data")
                     val mime = image.str("mimeType")
                     when {
                         data.isEmpty() || data.length > RICH_IMAGE_LIMIT * 4 / 3 + 256 -> ""
                         data.startsWith("data:image/", true) -> data
+                        // Don't concatenate or hash a multi-megabyte data URI on the send frame.
+                        // The grid needs only its inline kind. Decode visible tiles on a worker.
+                        local && mime.startsWith("image/") -> {
+                            val prefix = "data:" + mime + ";base64,"
+                            return@mapNotNull ImageSource(resolveRichTarget(prefix, cwd), name, local = image)
+                        }
                         mime.startsWith("image/") -> "data:" + mime + ";base64," + data
                         else -> ""
                     }
                 }
-                val name = image.str("fileName", ui("图片"))
                 val target = if (image.str("path").isNotBlank())
                     uploadedFileTarget(raw, cwd, image.str("mimeType"), name)
                 else resolveRichTarget(raw, cwd)
@@ -76,7 +90,16 @@ internal fun RichUploadedImages(m: PaseoModel, images: List<Json>) {
                 ImageSource(preview, name, image.id)
             }
         }
-    RichImageGrid(m, sources)
+    // An already mounted preview keeps its decoder and viewer. Attach the host
+    // path for the copy action once the corresponding metadata is available.
+    val paths = remember(official, cwd, sources) {
+        if (!local || official.size != sources.size) emptyList() else official.map { image ->
+            val path = image.str("path")
+            if (path.isBlank()) null else uploadedFileTarget(path, cwd, image.str("mimeType"), image.str("fileName"))
+                .takeUnless { it.external || it.kind == RichKind.BLOCKED || it.path.startsWith("data:", true) }?.raw
+        }
+    }
+    RichImageGrid(m, sources, paths)
 }
 
 private const val TILE_LIMIT = 4
@@ -129,16 +152,20 @@ internal fun tabletImageHeight(width: Dp, windowHeight: Dp, single: Boolean): Dp
 }
 
 @Composable
-private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>) {
+private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List<String?> = emptyList()) {
     if (sources.isEmpty()) return
     val messageId = LocalImageMessageId.current
     key(m.active?.uid, m.workspaceId, m.agentId, messageId, sources) {
         val tiles = remember {
             sources.mapIndexed { i, it ->
-                ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT, uploadId = it.uploadId, messageId = messageId)
+                ImageTile(it.target, it.label, viewerOnly = i >= TILE_LIMIT, uploadId = it.uploadId,
+                    messageId = messageId, local = it.local)
             }
         }
         val gallery = LocalMarkdownImages.current
+        if (paths.isNotEmpty()) SideEffect {
+            tiles.forEachIndexed { index, tile -> tile.echoPath = paths[index] }
+        }
         var selected by remember { mutableIntStateOf(-1) }
         val count = minOf(tiles.size, TILE_LIMIT)
         val tablet = LocalWorkspaceLayout.current.split
@@ -267,8 +294,10 @@ internal class ImageTile(
     private val viewerOnly: Boolean = false,
     private val uploadId: String = "",
     val messageId: String = "",
+    private val local: Json? = null,
 ) {
     val blocked = target.raw.isBlank() || target.kind == RichKind.BLOCKED
+    var echoPath by mutableStateOf<String?>(null)
     private val confirm = target.external || target.outside
     var granted by mutableStateOf(false)
         private set
@@ -354,7 +383,11 @@ internal class ImageTile(
             if (showPrompt) return@LaunchedEffect
             clearFailure()
             try {
-                val data = if (message) {
+                val data = if (local != null) {
+                    withContext(Dispatchers.Default) {
+                        RichData(local.str("data").bytes64(), local.str("mimeType"), label)
+                    }
+                } else if (message) {
                     MessageImageRequest(uploadId, automatic, granted, messageId).load(m, target) { millis, elapsed ->
                         waitingForFile(elapsed)
                         delay(millis)

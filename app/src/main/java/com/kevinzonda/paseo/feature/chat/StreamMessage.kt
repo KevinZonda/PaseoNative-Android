@@ -16,12 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,6 +33,10 @@ import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.forkAttachment
 import com.kevinzonda.paseo.design.*
+import com.kevinzonda.paseo.feature.composer.ImageBubbleMedia
+import com.kevinzonda.paseo.feature.composer.ImageSend
+import com.kevinzonda.paseo.feature.composer.ImageSendPhase
+import com.kevinzonda.paseo.feature.composer.PendingFile
 import com.kevinzonda.paseo.feature.composer.UploadedDocuments
 import com.kevinzonda.paseo.feature.composer.UsageLine
 import com.kevinzonda.paseo.feature.media.BlockCopyFormat
@@ -40,6 +47,7 @@ import com.kevinzonda.paseo.feature.media.rememberBlockCopy
 import com.kevinzonda.paseo.feature.tools.PluginTimelineRow
 import com.kevinzonda.paseo.navigation.LocalPageActive
 import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
+import com.kevinzonda.paseo.navigation.StatusDot
 import com.kevinzonda.paseo.navigation.chatColumn
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -143,6 +151,8 @@ internal fun StreamMessage(
     pin: (String, Boolean) -> Unit = { _, _ -> },
     compact: Boolean = false,
     toggleTurn: (StreamRow) -> Unit = {},
+    retryImage: () -> Unit = {},
+    imageRunning: Boolean = false,
 ) {
     val summary = row.turnSummary
     if (summary != null) {
@@ -164,7 +174,7 @@ internal fun StreamMessage(
     val footer = row.settledFooter(active)
     Column(Modifier.fillMaxWidth().padding(start = if (row.nested) 12.dp else 0.dp)) {
         when (row.type) {
-            "user_message" -> UserBubble(m, entry, !readOnly, compact)
+            "user_message" -> UserBubble(m, entry, !readOnly, compact, row.imageSend, retryImage, imageRunning)
             "assistant_message" -> key(m.active?.uid, m.agentId, entry.id) {
                 // An interrupted stream still contains unfinished Markdown. Keep the same
                 // projection and scroll anchor until the host actually settles the turn.
@@ -332,26 +342,101 @@ internal fun UserMessageText(m: PaseoModel, text: String) {
 }
 
 @Composable
-private fun UserBubble(m: PaseoModel, entry: Entry, mutable: Boolean, compact: Boolean) {
+internal fun ImagePrompt(
+    m: PaseoModel, prompt: String, files: List<PendingFile>, compact: Boolean,
+    phase: ImageSendPhase, retry: () -> Unit,
+) {
+    val local = remember(files.toList()) { ImageBubbleMedia(files) }
+    Column(Modifier.chatColumn().fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        UserContent(m, prompt, null, compact, local, phase, retry)
+    }
+}
+
+@Composable
+private fun ImageStatus(phase: ImageSendPhase, retry: () -> Unit, modifier: Modifier = Modifier) {
+    val failed = phase == ImageSendPhase.Failed
+    val tint = if (failed) palette.error else muted
+    val text = when (phase) {
+        ImageSendPhase.Uploading -> ui("上传中")
+        ImageSendPhase.Awaiting -> ui("等待确认")
+        ImageSendPhase.Sent -> ui("已发送")
+        ImageSendPhase.Failed -> ui("发送失败 · 点击重试")
+    }
+    Row(
+        modifier.heightIn(min = ReplyActionHeight)
+            .then(if (failed) Modifier.tactile(retry) else Modifier)
+            .padding(horizontal = 6.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (phase) {
+            ImageSendPhase.Failed -> Icon(I.SyncProblem, null, Modifier.size(16.dp), tint)
+            ImageSendPhase.Sent -> Icon(I.Check, null, Modifier.size(16.dp), green)
+            else -> Spinner(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = muted)
+        }
+        Text(text, color = tint, fontSize = if (failed) 13.sp else 12.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun UserContent(
+    m: PaseoModel, text: String, entry: Entry?, compact: Boolean,
+    local: ImageBubbleMedia?, phase: ImageSendPhase?, retry: () -> Unit,
+) {
+    UserMessageBubble(compact) {
+        val official = entry?.item?.rows("images").orEmpty()
+        val images = local?.images ?: official
+        if (images.isNotEmpty()) Box {
+            RichUploadedImages(m, official, local?.images)
+            // A single-row keyboard viewport has no action footer. Keep the text
+            // baseline fixed there too, without covering the gallery's +N control.
+            if (compact && phase != null) ImageStatus(phase, retry,
+                Modifier.align(Alignment.BottomStart).padding(8.dp)
+                    .background(palette.surface, RoundedCornerShape(18.dp)))
+        }
+        UploadedDocuments(m, entry, local)
+        if (text.isNotBlank()) TranscriptSelection { UserMessageText(m, text) }
+    }
+    if (!compact && phase != null) ImageStatus(phase, retry)
+}
+
+@Composable
+private fun UserBubble(
+    m: PaseoModel, entry: Entry, mutable: Boolean, compact: Boolean,
+    imageSend: ImageSend?, retry: () -> Unit, imageRunning: Boolean,
+) {
     val item = entry.item
     var rewind by remember(entry.id) { mutableStateOf(false) }
     val time = remember(entry) { streamTime(entry) }
+    // Keep the mounted tiles and viewer through handoff. The next mount uses
+    // the host's metadata and the upload cache, even if the text is identical.
+    val id = imageSend?.id ?: entry.sentKey.ifEmpty { entry.id }
+    val local = remember(m.active?.uid, m.workspaceId, m.agentId, id) {
+        imageSend?.let { ImageBubbleMedia(it.files) }
+    }
+    val phase = imageSend?.takeUnless { it.echoed }?.phase
     Column(Modifier.chatColumn().fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        UserMessageBubble(compact) {
-            RichUploadedImages(m, item.rows("images"))
-            UploadedDocuments(m, entry)
-            if (entry.text.isNotBlank())
-                TranscriptSelection { UserMessageText(m, entry.text) }
-        }
-        if (!compact) Row(
+        UserContent(m, entry.text, entry, compact, local, phase, retry)
+        if (!compact && phase == null) Row(
+            modifier = if (local != null || (item.optJSONArray("images")?.length() ?: 0) > 0)
+                Modifier.heightIn(min = ReplyActionHeight) else Modifier,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Share the delivery footer's height when the echo starts a turn.
+            if (imageRunning) {
+                StatusDot("running", size = 15.dp, animate = m.daemon != null)
+                Text(ui("正在处理…"), Modifier.weight(1f).padding(start = 7.dp),
+                    color = muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val author = item.obj("author").str("label")
             if (author.isNotBlank())
                 Text(
                     author,
-                    Modifier.weight(1f, false).padding(end = 5.dp),
+                    Modifier.weight(1f, fill = imageRunning).padding(end = 5.dp),
+                    textAlign = TextAlign.End,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = muted,

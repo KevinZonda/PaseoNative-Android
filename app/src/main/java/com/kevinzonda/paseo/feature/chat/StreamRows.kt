@@ -2,6 +2,7 @@ package com.kevinzonda.paseo.feature.chat
 
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.preference.ChatDisplay
+import com.kevinzonda.paseo.feature.composer.ImageSend
 import com.kevinzonda.paseo.feature.media.hasCopyableMarkdown
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
@@ -236,7 +237,10 @@ internal data class StreamRow(
     val turnSummary: TurnSummary? = null,
     val parentTurn: String? = null,
     val turnIndex: Int = 0,
+    val imageKey: String? = null,
+    val imageSend: ImageSend? = null,
 ) {
+    val listKey get() = imageKey?.let { "image:$it" } ?: id
     val nested get() = parentTurn != null
 
     val id

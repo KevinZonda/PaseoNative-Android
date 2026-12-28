@@ -7,6 +7,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
+import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.design.*
@@ -65,10 +66,30 @@ internal class SentDocuments {
     }
 }
 
+// View data for one mounted bubble. Don't retain editor history, original photos or
+// document URIs after an echo has released the submission.
+internal class ImageBubbleMedia(files: List<PendingFile>) {
+    val images = files.mapNotNull { file ->
+        when (file) {
+            is PendingFile.Photo ->
+                json("fileName" to file.name, "mimeType" to file.mime, "data" to file.data)
+            is PendingFile.Remote -> file.attachment.takeIf { it.str("role") == "image" }
+            is PendingFile.Document -> null
+        }
+    }
+    val documents = files.mapNotNull { file ->
+        when (file) {
+            is PendingFile.Document -> json("fileName" to file.name, "mimeType" to file.mime)
+            is PendingFile.Remote -> file.attachment.takeUnless { it.str("role") == "image" }
+            is PendingFile.Photo -> null
+        }
+    }
+}
+
 @Composable
-internal fun UploadedDocuments(m: PaseoModel, entry: Entry) {
-    val files = m.sentDocuments.forItem(entry.item)
-    if (files.isEmpty() && entry.text.isBlank() && entry.item.rows("images").isEmpty())
+internal fun UploadedDocuments(m: PaseoModel, entry: Entry?, local: ImageBubbleMedia?) {
+    val files = entry?.let { m.sentDocuments.forItem(it.item) }.orEmpty().ifEmpty { local?.documents.orEmpty() }
+    if (local == null && entry != null && files.isEmpty() && entry.text.isBlank() && entry.item.rows("images").isEmpty())
         Hint(ui("未提供附件详情"))
     files.forEach { file ->
         val path = file.str("path")
@@ -107,6 +128,9 @@ internal fun UploadedDocuments(m: PaseoModel, entry: Entry) {
                 overflow = TextOverflow.Ellipsis,
             )
             if (canOpen) Icon(I.ChevronRight, ui("查看文件"), Modifier.size(17.dp), muted)
+            // Reserve the chevron before the receipt supplies a host path. A long
+            // name must not gain a line and shift the message text on handoff.
+            else if (local != null) Spacer(Modifier.size(17.dp))
         }
     }
 }

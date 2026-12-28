@@ -1974,6 +1974,7 @@
     <string name="ui_send_a_new_message_to_resume">"发送新消息后继续"</string>
     <string name="ui_send_after_the_current_task_ends_hold_send">"等当前任务结束后发送。长按发送按钮可临时选择其他方式。"</string>
     <string name="ui_send_command">"发送命令"</string>
+    <string name="ui_send_failed_tap_to_retry">"发送失败 · 点击重试"</string>
     <string name="ui_send_feedback">"发送 {0} 条反馈"</string>
     <string name="ui_send_message">"发送消息"</string>
     <string name="ui_send_now">"立即发送"</string>
@@ -1983,6 +1984,7 @@
     <string name="ui_sending">"正在发送"</string>
     <string name="ui_sending_messages">"消息发送"</string>
     <string name="ui_sending_will_interrupt_the_current_task">"发送时会中断当前任务"</string>
+    <string name="ui_sent">"已发送"</string>
     <string name="ui_separate_worktree">"独立工作树"</string>
     <string name="ui_server_id">"主机 ID"</string>
     <string name="ui_service_sign_in_and_access">"服务登录与授权"</string>
@@ -2414,6 +2416,7 @@
     <string name="ui_upload_profile_picture">"上传头像"</string>
     <string name="ui_upload_project_icon">"上传项目图标"</string>
     <string name="ui_upload_queue_full">"上传队列已满"</string>
+    <string name="ui_uploading">"上传中"</string>
     <string name="ui_usage">"用量"</string>
     <string name="ui_usage_details">"用量明细"</string>
     <string name="ui_usage_stats">"用量统计"</string>

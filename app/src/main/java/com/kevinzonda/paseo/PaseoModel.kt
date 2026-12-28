@@ -137,12 +137,13 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         behavior: String,
         staged: Json? = null,
         messageKey: String = "msg_" + uuid().replace("-", ""),
-        failed: () -> Unit = {},
+        failed: () -> Boolean = { true },
         success: (SendReceipt) -> Unit,
     ) = sender.send(text, images, attachments, behavior, staged, messageKey, failed, success)
 
     internal val sentDocuments = SentDocuments()
     var uploading by mutableStateOf(false)
+    internal var uploadAttempt: Outgoing? = null
     var chatPosition = 0 to 0
     var jumpTo by mutableStateOf("")
     internal var jumpMatch: IntRange? = null
@@ -314,11 +315,15 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal fun clearSelection() {
         navigation.keepChat()
         subagents.clear()
+        uploadAttempt?.let { outgoing ->
+            openedKey?.let { queueDraft(it).imageSends.update(outgoing, ImageSendPhase.Failed) }
+        }
         stream.clear()
         chatPosition = 0 to 0
         jumpTo = ""
         jumpMatch = null
         sentDocuments.clear()
+        uploadAttempt = null
         uploading = false
         insertText = ""
         agentId = ""

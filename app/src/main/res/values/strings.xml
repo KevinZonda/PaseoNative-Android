@@ -1974,6 +1974,7 @@
     <string name="ui_send_a_new_message_to_resume">"Send a new message to resume"</string>
     <string name="ui_send_after_the_current_task_ends_hold_send">"Send after the current task ends. Hold Send to choose another action."</string>
     <string name="ui_send_command">"Send command"</string>
+    <string name="ui_send_failed_tap_to_retry">"Send failed · Tap to retry"</string>
     <string name="ui_send_feedback">"Send feedback ({0})"</string>
     <string name="ui_send_message">"Send message"</string>
     <string name="ui_send_now">"Send now"</string>
@@ -1983,6 +1984,7 @@
     <string name="ui_sending">"Sending"</string>
     <string name="ui_sending_messages">"Sending messages"</string>
     <string name="ui_sending_will_interrupt_the_current_task">"Sending will interrupt the current task"</string>
+    <string name="ui_sent">"Sent"</string>
     <string name="ui_separate_worktree">"Separate worktree"</string>
     <string name="ui_server_id">"Server ID"</string>
     <string name="ui_service_sign_in_and_access">"Service sign-in and access"</string>
@@ -2414,6 +2416,7 @@
     <string name="ui_upload_profile_picture">"Upload profile picture"</string>
     <string name="ui_upload_project_icon">"Upload project icon"</string>
     <string name="ui_upload_queue_full">"Upload queue full"</string>
+    <string name="ui_uploading">"Uploading"</string>
     <string name="ui_usage">"Usage"</string>
     <string name="ui_usage_details">"Usage details"</string>
     <string name="ui_usage_stats">"Usage stats"</string>

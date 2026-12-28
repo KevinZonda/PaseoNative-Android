@@ -20,6 +20,7 @@ import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.Composer
+import com.kevinzonda.paseo.feature.composer.ImageSend
 import com.kevinzonda.paseo.feature.composer.QueueDock
 import com.kevinzonda.paseo.feature.composer.rememberLiveQueue
 import com.kevinzonda.paseo.feature.files.ExplorerTab
@@ -124,7 +125,11 @@ private fun Conversation(
     val turns = rememberTurnExpansion(a.id, visit?.turns.orEmpty())
     if (visit != null) SideEffect { visit.turns = turns.keys }
     val inspector = rememberToolInspector(a.id)
-    val entries = chatEntries(m.entries, m.sendingMessageId)
+    val route = Conversation(m.active?.uid.orEmpty(), m.workspaceId, a.id)
+    val draft = remember(m, route) { m.queueDraft(route) }
+    val images = draft.imageSends
+    val imageRetry = remember(draft) { mutableStateOf<ImageSend?>(null) }
+    val entries = chatEntries(m.entries, m.sendingMessageId?.takeUnless { it in images })
     val lastEntry = entries.lastOrNull()
     var idleTailId by remember(m.timelineEpoch) { mutableStateOf<String?>(null) }
     if (!a.busy) SideEffect { idleTailId = lastEntry?.id }
@@ -140,15 +145,23 @@ private fun Conversation(
             }
         }
     }
-    val rows = turns.visibleRows(allRows)
+    val projected = remember(allRows, images, images.pending.toList()) { imageRows(allRows, images) }
+    if (images.pending.isNotEmpty()) SideEffect {
+        for (row in projected) {
+            val echo = row.imageSend?.takeIf { it.echoed } ?: continue
+            if (images.finish(echo.attempt) && draft.staged === echo.attempt.staged) draft.staged = null
+        }
+    }
+    val rows = turns.visibleRows(projected)
     val tailAnchor = !m.older && rows.lastOrNull()?.needsTopAnchor == true
     // The inline compaction marker already conveys activity. Keep list offsets in sync.
     val compacting = remember(rows) { rows.any { it.pendingCompaction } }
     val loadingHistory = m.loading && rows.isEmpty() && approvals.isEmpty()
     // The terminal packet can precede idle. Swap the indicator for the
     // actions in one layout, even if the directory still reports busy.
-    val running = !loadingHistory && a.busy && approvals.isEmpty() && !compacting &&
+    val processing = !loadingHistory && a.busy && approvals.isEmpty() && !compacting &&
         rows.firstOrNull()?.settledFooter(tailRunning) == null
+    val running = processing && rows.firstOrNull()?.imageKey == null
     val leadingItems = inlineApprovals.size + if (running) 1 else 0
     val tail = rows.firstOrNull()?.id
     val arrival = scroll.rememberArrival(rows)
@@ -181,6 +194,8 @@ private fun Conversation(
                 viewport,
                 jump = if (viewport.singleRow && !bottom) ::jumpToBottom else null,
                 pendingCount = inlineApprovals.size,
+                imageRetry = imageRetry,
+                imageStarted = scroll::imageStarted,
             ) { key, previousUser ->
                 val inset = with(density) { list.layoutInfo.beforeContentPadding.toDp() } + outsideInset.value
                 sent.value = SentMessage(key, previousUser, inset)
@@ -233,6 +248,8 @@ private fun Conversation(
                                     pin = pin,
                                     compact = singleRow,
                                     toggleTurn = toggleTurn,
+                                    imageRunning = processing && !running && it.id == tail,
+                                    retryImage = { imageRetry.value = it.imageSend },
                                 )
                             }
                         }

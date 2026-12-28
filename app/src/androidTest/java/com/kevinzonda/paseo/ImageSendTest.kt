@@ -1,0 +1,356 @@
+package com.kevinzonda.paseo
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.storage.Conversation
+import com.kevinzonda.paseo.core.storage.Storage
+import com.kevinzonda.paseo.design.LocalMotion
+import com.kevinzonda.paseo.feature.chat.Chat
+import com.kevinzonda.paseo.feature.chat.StreamMessage
+import com.kevinzonda.paseo.feature.chat.imageRows
+import com.kevinzonda.paseo.feature.composer.*
+import com.kevinzonda.paseo.feature.host.HostSession
+import com.kevinzonda.paseo.navigation.WorkspaceWindow
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okio.ByteString
+import org.json.JSONArray
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+class ImageSendTest {
+    @get:Rule val compose = createComposeRule()
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+    private val prefs = Storage(app).prefs
+    private val savedHost = prefs.getString("host", null)
+    private val savedOnline = prefs.getStringSet("online-hosts", null)
+    private val host = Host(uuid(), "Test", Endpoint("ws://localhost:1"), "", "")
+    private val session = HostSession(host)
+    private val route = Conversation(host.uid, "work", "chat")
+    private val prompt = "Review this screenshot"
+    private val photo = PendingFile.Photo("draft.png", "image/png", ByteArrayOutputStream().use { out ->
+        Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray().b64()
+    })
+    private val file = json("type" to "uploaded_file", "id" to "photo", "path" to "/repo/draft.png",
+        "fileName" to photo.name, "mimeType" to photo.mime)
+    private var prior = 0
+    private lateinit var model: PaseoModel
+    private var mounted by mutableStateOf(true)
+
+    // The real daemon processes frames but never connects. Each request waits for the test.
+    private val socket = object : WebSocket {
+        val client = Daemon(host, { type, payload -> model.onEvent(session, type, payload) })
+        private val requests = LinkedBlockingQueue<Json>()
+
+        fun receive(type: String, payload: Json) {
+            client.onMessage(this, json("type" to "session",
+                "message" to json("type" to type, "payload" to payload)).toString())
+        }
+
+        fun next(type: String): Json {
+            val request = requests.poll(10, TimeUnit.SECONDS) ?: error("Missing $type: ${model.error}")
+            assertEquals(type, request.str("type"))
+            return request
+        }
+
+        fun reply(request: Json, payload: Json) =
+            receive("response", payload.put("requestId", request.getString("requestId")))
+
+        override fun request() = Request.Builder().url(host.endpoint.url).build()
+        override fun queueSize() = 0L
+        override fun send(text: String): Boolean {
+            val message = Json(text).obj("message")
+            when (message.str("type")) {
+                "agent.timeline.set_subscription.request" -> reply(message, json("subscriptionId" to "sub"))
+                "fetch_agent_timeline_request" -> reply(message, json(
+                    "epoch" to "test", "endCursor" to json("seq" to prior),
+                    "entries" to JSONArray((1..prior).map { seq ->
+                        json("seq" to seq, "item" to json("type" to "notification", "message" to "Earlier $seq"))
+                    }),
+                ))
+                "file.upload.request", "send_agent_message_request", "agent.create.request" -> requests.add(message)
+            }
+            return true
+        }
+        override fun send(bytes: ByteString) = true
+        override fun close(code: Int, reason: String?) = true
+        override fun cancel() {}
+    }
+
+    @After fun dispose() {
+        compose.mainClock.autoAdvance = true
+        try {
+            compose.runOnIdle { mounted = false }
+            compose.runOnIdle {
+                if (::model.isInitialized) {
+                    model.clearSelection()
+                    model.clearCache()
+                    model.detach()
+                    model.storage.save("work-tabs/${host.uid}", "")
+                    model.storage.save("draft/${host.uid}/chat", "")
+                }
+            }
+        } finally {
+            socket.client.close()
+            prefs.edit().putString("host", savedHost).putStringSet("online-hosts", savedOnline).apply()
+        }
+    }
+
+    private fun show(newChat: Boolean = false, motion: Boolean = false, inlinePhotoOnly: Boolean = false) {
+        // Disable startup reconnection even if a developer has local pairings on the test device.
+        prefs.edit().remove("host").remove("online-hosts").apply()
+        compose.runOnIdle {
+            model = PaseoModel(app)
+            session.spaces = listOf(json("id" to "work", "cwd" to "/repo"))
+            session.agents = listOf(json("id" to "chat", "workspaceId" to "work", "provider" to "codex"))
+            session.info = json("status" to "server_info", "serverId" to host.uid,
+                "features" to json("uploadedImageAttachments" to !inlinePhotoOnly))
+            model.hosts = listOf(host)
+            model.pool[host.uid] = session
+            model.select(session)
+            model.glass = 0
+            model.workspaceId = route.workspace
+            socket.client.onOpen(socket, Response.Builder().request(socket.request()).protocol(Protocol.HTTP_1_1)
+                .code(101).message("Switching Protocols").build())
+            socket.receive("status", session.info)
+            session.daemon = socket.client
+            if (newChat) {
+                model.providers = listOf(json("provider" to "codex", "status" to "ready"))
+                model.tabs.newDraft()
+                val tab = checkNotNull(model.tabs.draft)
+                // A wide workspace otherwise also uses the prompt as its visible tab title.
+                model.tabs.editDraft(tab.id, tab.fields().put("title", "Image test").put("prompt", prompt))
+                model.filesFor("draft/" + tab.id).add(photo)
+            } else {
+                model.agentId = route.agent
+                model.navigate(Page.Chat)
+                model.watch(route.agent)
+                model.queueDraft(route).apply {
+                    editor = TextFieldValue(if (inlinePhotoOnly) "" else prompt)
+                    files.add(photo)
+                }
+            }
+        }
+        compose.waitUntil(10_000) { !model.loading }
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalMotion provides motion) {
+                WorkspaceWindow(model) { if (model.page == Page.NewChat) NewChat(model) else Chat(model) }
+            }
+        }
+        compose.onNodeWithText(ui("{0} 个附件", 1)).assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
+        compose.onNodeWithText(ui("{0} 个附件", 1)).assertDoesNotExist()
+        compose.onNodeWithText(ui(if (inlinePhotoOnly) "等待确认" else "上传中")).assertIsDisplayed()
+        if (!newChat) compose.runOnIdle {
+            val draft = model.queueDraft(route)
+            assertEquals("", draft.editor.text)
+            assertTrue(draft.files.isEmpty())
+        }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription(photo.name).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodesWithText(ui("正在加载图片…")).fetchSemanticsNodes().isEmpty()
+        }
+        if (!inlinePhotoOnly) bubble()
+    }
+
+    private fun bubble() {
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        compose.onNodeWithContentDescription(photo.name).assertIsDisplayed().assertWidthIsAtLeast(96.dp)
+    }
+
+    private fun finishUpload(): Json {
+        socket.reply(socket.next("file.upload.request"), json("file" to file))
+        val request = socket.next("send_agent_message_request")
+        assertEquals(prompt, request.str("text"))
+        assertEquals(file.id, request.rows("attachments").single().id)
+        compose.onNodeWithText(ui("等待确认")).assertIsDisplayed()
+        bubble()
+        return request
+    }
+
+    private fun receipt(request: Json, accepted: Boolean) {
+        socket.reply(request, json("agentId" to route.agent, "messageId" to request.getString("messageId"),
+            "accepted" to accepted))
+        compose.waitUntil(10_000) { !model.sending }
+        bubble()
+    }
+
+    private fun echo(request: Json, key: String) {
+        val item = json("type" to "user_message", key to request.getString("messageId"),
+            "text" to prompt, "images" to request.getJSONArray("attachments"), "author" to json("label" to "Phone"))
+        compose.runOnUiThread {
+            socket.receive("agent_stream", json("agentId" to route.agent, "epoch" to "test", "seq" to (prior + 1),
+                "event" to json("type" to "timeline", "turnId" to "turn", "item" to item)))
+        }
+        compose.waitUntil(10_000) { model.entries.size == prior + 1 }
+    }
+
+    @Test fun echoAppearsBeforeTheTextOnlyDelayAndLateRejectionCannotBringBackRetry() {
+        // Fill the reverse list so a replacement or fresh arrival animation would move the text.
+        prior = 40
+        show(motion = true)
+        val before = compose.onNodeWithText(prompt).getUnclippedBoundsInRoot()
+        val sent = finishUpload()
+        compose.mainClock.autoAdvance = false
+        echo(sent, "clientMessageId")
+        compose.mainClock.advanceTimeBy(64)
+        bubble()
+        compose.onNodeWithText("Phone").assertIsDisplayed()
+        assertEquals(before, compose.onNodeWithText(prompt).getUnclippedBoundsInRoot())
+        compose.mainClock.autoAdvance = true
+        receipt(sent, accepted = false)
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertDoesNotExist()
+        compose.onNodeWithText("Phone").assertIsDisplayed()
+    }
+
+    @Test fun retryReusesUploadAndIdAndReceiptKeepsTheBubbleAndNextDraftUntilEcho() {
+        show()
+        val field = compose.onNode(hasSetTextAction())
+        // Exercise the editor without an IME animation resizing the window during the bounds checks.
+        field.performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Next message")) }
+        val sent = finishUpload()
+        val before = compose.onNodeWithText(prompt).getUnclippedBoundsInRoot()
+        receipt(sent, accepted = false)
+        field.assertTextContains("Next message")
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(ui("等待确认")).assertIsDisplayed()
+        val retry = socket.next("send_agent_message_request")
+        assertEquals(sent.getString("messageId"), retry.getString("messageId"))
+        assertEquals(prompt, retry.str("text"))
+        assertEquals(file.id, retry.rows("attachments").single().id)
+        receipt(retry, accepted = true)
+        compose.mainClock.advanceTimeBy(1_000)
+        bubble()
+        assertEquals(before, compose.onNodeWithText(prompt).getUnclippedBoundsInRoot())
+        echo(retry, "messageId")
+        compose.onNodeWithText("Phone").assertIsDisplayed()
+        bubble()
+        field.assertTextContains("Next message")
+        assertEquals(before, compose.onNodeWithText(prompt).getUnclippedBoundsInRoot())
+    }
+
+    @Test fun firstPromptUploadFailureCanReturnThePhotoAndTextToTheEditor() {
+        show(newChat = true)
+        socket.reply(socket.next("file.upload.request"), json("error" to "Upload failed"))
+        compose.waitUntil(10_000) { !model.tabs.submitting }
+        bubble()
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText(ui("继续编辑")).performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains(prompt)
+        compose.onNodeWithText(ui("{0} 个附件", 1)).assertIsDisplayed()
+        compose.runOnIdle {
+            assertSame(photo, model.filesFor("draft/" + model.tabs.draft!!.id).single())
+        }
+    }
+
+    @Test fun inlinePhotoOnlyUsesTheSameBubbleUntilQueueTakesOwnership() {
+        show(inlinePhotoOnly = true)
+        val request = socket.next("send_agent_message_request")
+        assertEquals("", request.str("text"))
+        assertEquals(photo.data, request.rows("images").single().str("data"))
+        socket.reply(request, json("agentId" to route.agent, "messageId" to request.getString("messageId"),
+            "accepted" to true, "deliveryStatus" to "queued"))
+        compose.waitUntil(10_000) { !model.sending }
+        compose.onNodeWithContentDescription(photo.name).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(model.queueDraft(route).imageSends.pending.isEmpty())
+            assertTrue(model.entries.isEmpty())
+        }
+    }
+
+    @Test fun leavingDuringUploadAndReturningCannotDispatchTheAbandonedAttempt() {
+        show()
+        val upload = socket.next("file.upload.request")
+        compose.runOnIdle {
+            model.clearSelection()
+            model.agentId = "elsewhere"
+            assertTrue(model.queueDraft(route.copy(agent = "elsewhere")).empty())
+            model.clearSelection()
+            model.agentId = route.agent
+            model.watch(route.agent)
+        }
+        compose.waitUntil(10_000) { !model.loading }
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(ui("上传中")).assertIsDisplayed()
+        val retry = socket.next("file.upload.request")
+        socket.reply(upload, json("file" to file))
+        compose.mainClock.advanceTimeBy(400)
+        compose.runOnIdle { assertTrue(model.uploading) }
+        socket.reply(retry, json("file" to json("type" to "uploaded_file", "id" to "fresh",
+            "path" to "/repo/fresh.png", "fileName" to photo.name, "mimeType" to photo.mime)))
+        val request = socket.next("send_agent_message_request")
+        assertEquals("fresh", request.rows("attachments").single().id)
+        receipt(request, accepted = true)
+    }
+
+    @Test fun compactBubbleKeepsImageAndDocumentAndExposesRetry() {
+        val outbox = ImageOutbox()
+        val doc = PendingFile.Document("report.txt", "text/plain", "test", byteArrayOf())
+        val attempt = Outgoing(ComposerAction.SEND, ComposerSubmission(prompt, listOf(photo, doc)), null)
+        outbox.add(ImageSend(attempt, "codex", null, ImageSendPhase.Failed))
+        var retries = 0
+        compose.runOnIdle { model = PaseoModel(app) }
+        compose.setContent {
+            if (mounted) {
+                val row = imageRows(emptyList(), outbox).single()
+                StreamMessage(model, row, compact = true, retryImage = { retries++ })
+            }
+        }
+        bubble()
+        compose.onNodeWithText(doc.name).assertIsDisplayed()
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test fun returningReceiptAndEchoDoNotScrollAReaderBackToTheBottom() {
+        prior = 60
+        show()
+        val sent = finishUpload()
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(prompt)))
+            .performTouchInput { swipeDown(startY = height * .3f, endY = height * .85f) }
+        compose.waitForIdle()
+        compose.onNodeWithText(prompt).assertIsNotDisplayed()
+        socket.reply(sent, json("agentId" to route.agent, "messageId" to sent.getString("messageId"),
+            "accepted" to true))
+        compose.waitUntil(10_000) { !model.sending }
+        echo(sent, "messageId")
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText(prompt).assertIsNotDisplayed()
+    }
+
+    @Test fun firstPromptRetriesCreationWithTheSameUploadAndBridgesIntoChat() {
+        show(newChat = true)
+        socket.reply(socket.next("file.upload.request"), json("file" to file))
+        val first = socket.next("agent.create.request")
+        socket.reply(first, json("error" to "Creation failed"))
+        compose.waitUntil(10_000) { !model.tabs.submitting }
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
+        val retry = socket.next("agent.create.request")
+        assertEquals(first.getString("idempotencyKey"), retry.getString("idempotencyKey"))
+        assertEquals(first.getString("clientMessageId"), retry.getString("clientMessageId"))
+        assertEquals(file.id, retry.rows("attachments").single().id)
+        socket.reply(retry, json("agent" to session.agents.single()))
+        compose.waitUntil(10_000) { model.page == Page.Chat && !model.loading }
+        bubble()
+        echo(retry.put("messageId", retry.getString("clientMessageId")), "clientMessageId")
+        compose.onNodeWithText("Phone").assertIsDisplayed()
+        bubble()
+    }
+}
