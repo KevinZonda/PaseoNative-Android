@@ -10,11 +10,20 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 
 class SubagentPaneTest {
     @get:Rule val compose = createComposeRule()
+
+    private var mounted by mutableStateOf(true)
+
+    @After fun dispose() {
+        // Dispose COUI springs on the main looper before the test scheduler closes.
+        compose.runOnIdle { mounted = false }
+        compose.waitForIdle()
+    }
 
     @Test fun detailStaysLiveWhileParentRemainsInteractive() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
@@ -35,6 +44,7 @@ class SubagentPaneTest {
             state.showList()
         }
         compose.setContent {
+            if (!mounted) return@setContent
             CompositionLocalProvider(LocalWorkspaceLayout provides WorkspaceLayout(300, 336)) {
                 Row(Modifier.fillMaxSize()) {
                     CompositionLocalProvider(LocalTabletPanels provides panels) {
