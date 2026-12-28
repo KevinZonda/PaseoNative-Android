@@ -55,7 +55,6 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val providerId = data.str("provider")
     val modeId = data.str("mode")
     val thinkingId = data.str("thinking")
-    var menu by remember { mutableStateOf("") }
     val failedImage = controller.failedImage && recovery == null
     val busy = m.tabs.submitting || recovery != null || failedImage
     val uploading = m.tabs.uploadingDraft == tab.id
@@ -77,10 +76,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         onDispose { load?.cancel() }
     }
     val input = rememberComposerInput(tab.id)
-    val close = { menu = "" }
-    fun remoteMenu(next: String) {
-        if (m.composerClient() != null) menu = next
-    }
+    val menu = rememberComposerMenu(connected) { m.composerClient() != null }
     val project = placement.projectLabel()
     val canBrowse = placement.mode == Placement.Current && workspace != null
     val config = ComposerModel(data, provider, json(
@@ -89,19 +85,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         "modeId" to modeId,
         "thinkingOptionId" to thinkingId,
     ), models = models)
-    val settings = if (provider == null && profileIssue == null) "provider" else "model"
-    val workMenu = if (placement.mode == Placement.Directory && !placement.hasProject &&
-        placement.cwd.isNotBlank()) "options" else "work"
-    val branchMenu = when (placement.mode) {
-        Placement.Current, Placement.Directory -> "placement"
-        else -> "options"
-    }
-    val destination = when {
-        !placement.ready && (placement.hasProject || placement.newBranch || placement.isPr) -> "options"
-        !placement.ready -> workMenu
-        provider == null || profileIssue != null -> settings
-        else -> null
-    }
+    val targets = DraftTargets(placement, provider != null, profileIssue != null)
     fun current() = controller.current()
     fun send() {
         if (!current() || registering.value || !hasComposerInput(prompt, files)) return
@@ -110,13 +94,12 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             return
         }
         val c = m.composerClient(sendingMessage = true) ?: return
-        if (destination != null) {
-            menu = destination
+        if (targets.required != null) {
+            menu.select(targets.required)
             return
         }
         controller.submit(tab, c, placement, config, resolver) {
-            input.collapse()
-            if (files.hasImage()) input.justSent = true
+            input.collapse(immediate = files.hasImage())
         }
     }
 
@@ -199,11 +182,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 navigation.ChatHeader(
                     m, null, viewport, backdrop, progress = 1f,
                     onDrawer = { scope.launch { drawer.open() } },
-                    onConnection = { menu = "connection" }, draftTitle = title, draftProject = project,
+                    onConnection = { menu.open(ComposerPanel.Connection) }, draftTitle = title, draftProject = project,
                 ) {
                     if (canBrowse) ChatFilesAction(drawer, scope)
                     Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) {
-                        if (!busy) menu = "more"
+                        if (!busy) menu.open(ComposerPanel.More)
                     }
                 }
                 FloatingVisibility(controls, Modifier.align(Alignment.BottomCenter)
@@ -215,7 +198,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         .onSizeChanged { controlsHeight = it.height }) {
                         if (canBrowse) WorkspaceSetupDock(m, workspace, backdrop, draft = true)
                         if (profileIssue != null && (connected || provider != null))
-                            Text(profileIssue, Modifier.tactile { remoteMenu("model") }.padding(horizontal = 18.dp),
+                            Text(profileIssue, Modifier.tactile { menu.open(ComposerPanel.Model) }.padding(horizontal = 18.dp),
                                 color = palette.error, fontSize = 13.sp, maxLines = 2)
                         if (fork != null)
                             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -231,11 +214,11 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             TaskDockRow {
                                 DraftChip(backdrop, m.glass, I.FolderOpen, project.ifBlank { ui("选择工作区") },
                                     width * if (branch != null) .53f else .88f, highlight = project.isBlank()) {
-                                    remoteMenu(workMenu)
+                                    menu.open(targets.work)
                                 }
                                 TaskDockSlot(branch) { label ->
                                     DraftChip(backdrop, m.glass, I.ForkRight, label, width * .53f,
-                                        highlight = !placement.ready) { remoteMenu(branchMenu) }
+                                        highlight = !placement.ready) { menu.open(targets.branch) }
                                 }
                                 if (registering.value) Spinner(Modifier.size(18.dp))
                             }
@@ -249,7 +232,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
                     else config.label.ifBlank { ui("选择提供方") }, connected, busy,
                     current = { current() }, modeConfig = config,
-                    openModel = { remoteMenu(if (it == "mode") "mode" else settings) },
+                    openModel = { menu.open(if (it == "mode") ComposerPanel.Mode else targets.settings) },
                     cwd = placement.cwd, editable = !busy, uploading = uploading && !imagePreview, viewport = viewport,
                     reserved = if (missing.isEmpty()) 0.dp else 42.dp,
                     notices = { resize ->
@@ -280,27 +263,21 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             controller.rememberAttachments(files, ignoreMissing = true)
         }
     }
-    if (menu == "connection") {
-        ConnectionSheet(m, close)
-        return
-    }
-    if (!connected && menu.isNotEmpty() && menu != "more" && menu != "title") {
-        LaunchedEffect(menu) { close() }
-        return
-    }
-    when (menu) {
-        "work", "options", "placement" -> WorkspacePlacementSheet(
-            m, tab, placement, registering, if (menu == "placement") "mode" else menu, close, ::update,
+    val close = menu::close
+    when (val panel = menu.visible(connected)) {
+        ComposerPanel.Connection -> ConnectionSheet(m, close)
+        ComposerPanel.Work, ComposerPanel.Options, ComposerPanel.Placement -> WorkspacePlacementSheet(
+            m, tab, placement, registering, panel.tab, close, ::update,
         )
-        "more" -> Sheet(ui("更多操作"), close) {
-            Line(I.Edit, ui("会话标题（可选）"), title) { menu = "title" }
-            Line(I.FolderOpen, ui("工作区"), placement.cwd.ifBlank { project }) { remoteMenu("options") }
-            Line(I.Tune, ui("模型与权限"), config.label) { remoteMenu(settings) }
-            Line(I.Cloud, ui("连接状态")) { menu = "connection" }
+        ComposerPanel.More -> Sheet(ui("更多操作"), close) {
+            Line(I.Edit, ui("会话标题（可选）"), title) { menu.open(ComposerPanel.Title) }
+            Line(I.FolderOpen, ui("工作区"), placement.cwd.ifBlank { project }) { menu.open(ComposerPanel.Options) }
+            Line(I.Tune, ui("模型与权限"), config.label) { menu.open(targets.settings) }
+            Line(I.Cloud, ui("连接状态")) { menu.open(ComposerPanel.Connection) }
         }
-        "title" -> Prompt(ui("会话标题（可选）"), title, close = close) { update("title", it) }
-        "model", "thinking", "mode" -> ModelSettings(
-            config, menu, { menu = it }, close, allowSwitch = true,
+        ComposerPanel.Title -> Prompt(ui("会话标题（可选）"), title, close = close) { update("title", it) }
+        ComposerPanel.Model, ComposerPanel.Thinking, ComposerPanel.Mode -> ModelSettings(
+            config, panel.tab, menu::switchModel, close, allowSwitch = true,
             refresh = { if (m.composerClient() != null) m.loadProviders(providerRoot, force = true) },
             profile = {
                 DraftProfilePicker(m, tab, data, available, profileIssue)
@@ -311,7 +288,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
             if (current()) update(key, id)
             close()
         }
-        "provider" ->
+        ComposerPanel.Provider ->
             Sheet(ui("提供方"), close) {
                 ChoiceGroup {
                     available.forEach { p ->
@@ -321,7 +298,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             if (!selected && current()) {
                                 val fields = m.tabs.draft?.fields() ?: return@ChoiceRow
                                 m.tabs.editDraft(tab.id, fields.withDraftProfile(null, "").put("provider", id))
-                                menu = "model"
+                                menu.select(ComposerPanel.Model)
                             } else close()
                         }
                     }
@@ -332,6 +309,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     close()
                 }
             }
+        else -> Unit
     }
 }
 

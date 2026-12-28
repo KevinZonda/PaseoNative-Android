@@ -1,11 +1,7 @@
 package com.kevinzonda.paseo.feature.composer
 
 import android.Manifest.permission.*
-import android.net.Uri
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,15 +21,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import com.kevinzonda.paseo.core.network.uuid
-import com.kevinzonda.paseo.core.network.values
 import com.kevinzonda.paseo.design.Spinner
 import com.kevinzonda.paseo.ui
 import java.io.File
 import kotlinx.coroutines.*
-
-private val mediaPermissions =
-    arrayOf(READ_MEDIA_IMAGES, READ_MEDIA_VIDEO, READ_MEDIA_VISUAL_USER_SELECTED)
 
 @Composable
 internal fun AttachmentPicker(
@@ -54,15 +45,11 @@ internal fun AttachmentPicker(
     val edits = retain { mutableStateMapOf<String, PickerEdit>() }
     var editedUris by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var editing by remember { mutableStateOf<GalleryItem?>(null) }
-    var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    // Done can include a freshly previewed item, but must honor an explicit opt-out.
-    var deselected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var captures by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val selection = rememberSaveable(saver = PickerSelection.Saver) { PickerSelection() }
+    val importer = remember { PickerImport() }
     var closing by rememberSaveable { mutableStateOf(false) }
-    var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
     var standalone by rememberSaveable { mutableStateOf(false) }
-    var working by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var generation by remember { mutableIntStateOf(0) }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -70,7 +57,7 @@ internal fun AttachmentPicker(
     LaunchedEffect(Unit) {
         val missing = editedUris.filterNot { it in edits }
         if (missing.isNotEmpty()) {
-            selected = ArrayList(selected - missing.toSet())
+            selection.removeLostEdits(missing)
             if (preview in missing) preview = null
             editedUris = ArrayList(edits.keys)
             notice = ui("编辑记录已失效，请重新选择图片")
@@ -102,11 +89,28 @@ internal fun AttachmentPicker(
         }
     }
     val recent = galleryResult?.getOrNull().orEmpty()
+    fun add(uris: List<String>) {
+        if (importer.working || uris.isEmpty()) return
+        try {
+            selection.add(uris, remaining)
+            notice = null
+        } catch (e: IllegalArgumentException) {
+            notice = e.message
+        }
+    }
+    val sources = rememberPickerSources(
+        selection, remaining, importer,
+        closing = { closing },
+        refresh = { generation++ },
+        add = ::add,
+        notice = { notice = it },
+    )
+    val captures = sources.captures
     // Re-query grants on resume for both the tray and recoverable picker-only photos.
     // Deselecting a capture or edit affects the tray, never its lifetime in this dialog.
     val captureUris = remember(captures) { captures.asReversed().map { context.photoUri(it).toString() } }
     val retained = (captureUris + editedUris).distinct()
-    val requested = (selected + retained).distinct()
+    val requested = (selection.selected + retained).distinct()
     val selectedInfo by key(generation, active) {
         produceState<List<GalleryItem>?>(null, requested) {
             if (!active) return@produceState
@@ -143,26 +147,11 @@ internal fun AttachmentPicker(
             loader.shutdown()
             if (activity?.isChangingConfigurations != true) {
                 edits.values.forEach { it.delete() }
-                (captures + listOfNotNull(pending)).forEach { id -> context.photoFile(id).delete() }
             }
         }
     }
     LaunchedEffect(Unit) {
-        val reserved = (captures + listOfNotNull(pending)).map { context.photoFile(it) }
-        withContext(Dispatchers.IO) {
-            // Clean up interrupted external captures left by a killed process.
-            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000
-            PickerEdit.removeOrphans(editFolder)
-            File(context.cacheDir, "composer-camera").listFiles()?.forEach {
-                if (
-                    it.isFile &&
-                        it.extension == "jpg" &&
-                        it !in reserved &&
-                        it.lastModified() < cutoff
-                )
-                    it.delete()
-            }
-        }
+        withContext(Dispatchers.IO) { PickerEdit.removeOrphans(editFolder) }
     }
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -170,92 +159,20 @@ internal fun AttachmentPicker(
             notice = null
         }
     }
-    fun add(uris: List<String>) {
-        if (working || uris.isEmpty()) return
-        try {
-            selected = ArrayList(addSelections(selected, uris, remaining))
-            deselected = ArrayList(deselected - uris.toSet())
-            notice = null
-        } catch (e: IllegalArgumentException) {
-            notice = e.message
-        }
-    }
-    fun accept(uris: List<Uri>) {
-        if (uris.any { !context.pickerUriAllowed(it) }) notice = ui("请选择有效的本地文件")
-        else add(uris.map { it.toString() })
-    }
     fun toggle(uri: String) {
-        if (!active || working || closing) return
-        if (uri in selected) {
-            selected = ArrayList(selected - uri)
-            deselected = ArrayList(deselected + uri)
+        if (!active || importer.working || closing) return
+        if (uri in selection.selected) {
+            selection.deselect(uri)
             notice = null
             haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
         } else {
             add(listOf(uri))
-            if (uri in selected) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+            if (uri in selection.selected) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
         }
     }
 
-    fun acceptSingle(uri: Uri?) {
-        if (uri != null) accept(listOf(uri))
-    }
-    val document = rememberLauncherForActivityResult(OpenDocument(), ::acceptSingle)
-    val documents = rememberLauncherForActivityResult(OpenMultipleDocuments(), ::accept)
-    val singleMedia = rememberLauncherForActivityResult(PickVisualMedia(), ::acceptSingle)
-    val gallery = rememberLauncherForActivityResult(PickMultipleVisualMedia(), ::accept)
-    val mediaPermission =
-        rememberLauncherForActivityResult(RequestMultiplePermissions()) {
-            generation++
-            if (!it.values.any { value -> value }) notice = ui("可通过系统相册选择，无需开放图库")
-        }
-    val takePhoto =
-        rememberLauncherForActivityResult(TakePicture()) { ok ->
-            val id = pending
-            pending = null
-            if (id != null) {
-                val file = context.photoFile(id)
-                if (ok && file.length() > 0 && selected.size < remaining) {
-                    captures = ArrayList(captures + id)
-                    add(listOf(context.photoUri(id).toString()))
-                } else {
-                    file.delete()
-                    if (ok) notice = ui("未获取照片，请重试")
-                }
-            }
-        }
-    fun shoot() {
-        if (pending != null || working || selected.size >= remaining) return
-        val id = uuid()
-        pending = id
-        runCatching {
-            context.photoFile(id).parentFile?.mkdirs()
-            takePhoto.launch(context.photoUri(id))
-        }
-            .onFailure {
-                context.photoFile(id).delete()
-                pending = null
-                notice = ui("没有可用的相机，请从相册选择")
-            }
-    }
-    val cameraPermission =
-        rememberLauncherForActivityResult(RequestPermission()) {
-            generation++
-            if (it) shoot() else notice = ui("相机未授权，可从相册或文件选择")
-        }
-    fun launchPicker(open: (Int) -> Unit) {
-        if (working || closing) return
-        val slots = pickerSlots(remaining, selected.size)
-        if (slots == 0) {
-            notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
-            return
-        }
-        runCatching { open(slots) }.onFailure { notice = ui("无法打开选择器") }
-    }
-
-    var importJob by remember { mutableStateOf<Job?>(null) }
     fun close() {
-        importJob?.cancel()
+        importer.cancel()
         if (preview != null) {
             preview = null
             notice = null
@@ -268,44 +185,13 @@ internal fun AttachmentPicker(
     val currentRemaining by rememberUpdatedState(remaining)
     val currentAttach by rememberUpdatedState(attach)
     fun confirm(include: String? = null) {
-        if (!active || working || closing || editing != null || preview != include) return
-        val offered = listOfNotNull(include?.takeUnless { it in deselected })
-        if (offered.isEmpty() && selected.isEmpty()) return
-        val prior = selected
-        notice = null
-        working = true
-        importJob = scope.launch {
-            try {
-                require(editedUris.all { it in edits }) { ui("编辑记录已失效，请重新选择图片") }
-                // A failed addition must never silently confirm just the previous selection.
-                val chosen = addSelections(prior, offered, currentRemaining)
-                val pendingEdits = edits.filterKeys { it in chosen }
-                // Check the combined budget before loading any large sources and undo stacks.
-                val used = existing.filterIsInstance<PendingFile.Photo>().sumOf { it.data.length }
-                require(used + pendingEdits.values.sumOf { it.encodedLength } <= INLINE_IMAGE_LIMIT) {
-                    ui("图片总量过大，请减少附件")
-                }
-                val photos = withContext(Dispatchers.IO) {
-                    pendingEdits.mapValues { (_, entry) ->
-                        ensureActive()
-                        try {
-                            entry.attachment()
-                        } catch (_: Exception) {
-                            throw IllegalArgumentException(ui("编辑记录已失效，请重新选择图片"))
-                        }
-                    }
-                }
-                currentAttach(chosen, captures, photos)
-                closing = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                notice = e.message ?: ui("附件无法读取")
-            } catch (_: Exception) {
-                notice = ui("附件无法读取或授权已过期，请重新选择")
-            } finally {
-                working = false
-            }
+        if (!active || importer.working || closing || editing != null || preview != include) return
+        if (selection.selected.isEmpty() && (include == null || include in selection.deselected)) return
+        importer.start(scope, { notice = it }) {
+            val chosen = selection.confirmation(include, currentRemaining)
+            val photos = loadPickerEdits(chosen, editedUris, edits, existing)
+            currentAttach(chosen, captures, photos)
+            closing = true
         }
     }
 
@@ -318,7 +204,7 @@ internal fun AttachmentPicker(
             ),
     ) {
         Box(if (anchor != null) Modifier.clearAndSetSemantics {} else Modifier) {
-            AttachmentSheet(closing, working || anchor != null, ::close, dismiss) {
+            AttachmentSheet(closing, importer.working || anchor != null, ::close, dismiss) {
                 expanded,
                 changeSize,
                 handle,
@@ -332,46 +218,30 @@ internal fun AttachmentPicker(
                     failed = galleryResult?.isFailure == true,
                     retry = { generation++ },
                     loader = loader,
-                    selected = selected,
+                    selected = selection.selected,
                     expanded = expanded,
                     changeSize = changeSize,
                     modifier = handle,
                     backdrop = backdrop,
                     close = ::close,
                     preview = { uri ->
-                        if (!working && !closing && active && preview == null) {
+                        if (!importer.working && !closing && active && preview == null) {
                             standalone = recent.none { it.uri == uri }
-                            if (!standalone || uri in selected || uri in retained) {
+                            if (!standalone || uri in selection.selected || uri in retained) {
                                 notice = null
                                 preview = uri
                             }
                         }
                     },
                     toggle = ::toggle,
-                    authorize = { if (!working && !closing) mediaPermission.launch(mediaPermissions) },
-                    system = {
-                        launchPicker { slots ->
-                            val media = PickVisualMedia.ImageAndVideo
-                            if (slots == 1) singleMedia.launch(PickVisualMediaRequest(media))
-                            else gallery.launch(PickVisualMediaRequest(media, maxItems = slots))
-                        }
-                    },
-                    shoot = {
-                        launchPicker {
-                            if (context.hasAttachmentPermission(CAMERA)) shoot()
-                            else cameraPermission.launch(CAMERA)
-                        }
-                    },
-                    files = {
-                        launchPicker { slots ->
-                            if (slots == 1) document.launch(arrayOf("*/*"))
-                            else documents.launch(arrayOf("*/*"))
-                        }
-                    },
-                    selectedInfo = selected.mapNotNull { info[it] }.withEdits(),
+                    authorize = sources.authorize,
+                    system = sources.system,
+                    shoot = sources.shoot,
+                    files = sources.files,
+                    selectedInfo = selection.selected.mapNotNull { info[it] }.withEdits(),
                     glass = glass,
                     notice = notice,
-                    working = working,
+                    working = importer.working,
                     confirm = { confirm() },
                 )
             }
@@ -384,16 +254,16 @@ internal fun AttachmentPicker(
                 pages = pages.withEdits(),
                 anchor = anchor,
                 loader = loader,
-                selected = selected,
-                deselected = deselected,
+                selected = selection.selected,
+                deselected = selection.deselected,
                 notice = notice,
                 back = ::close,
-                working = working || closing,
+                working = importer.working || closing,
                 complete = ::confirm,
                 edit = { item ->
-                    if (item.uri !in selected && selected.size >= remaining)
+                    if (item.uri !in selection.selected && selection.selected.size >= remaining)
                         notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
-                    else if (active && !closing && !working) editing = item
+                    else if (active && !closing && !importer.working) editing = item
                 },
                 onPage = { uri ->
                     if (preview != null && preview != uri) {
@@ -402,12 +272,12 @@ internal fun AttachmentPicker(
                     }
                 },
                 toggle = { uri ->
-                    if (active && preview == uri && !working && !closing) {
-                        if (uri !in selected && pickerSlots(remaining, selected.size) == 0)
+                    if (active && preview == uri && !importer.working && !closing) {
+                        if (uri !in selection.selected && pickerSlots(remaining, selection.selected.size) == 0)
                             notice = ui("已达 {0} 个附件上限", FILE_LIMIT)
                         else {
                             toggle(uri)
-                            if (standalone && uri !in selected && uri !in retained) preview = null
+                            if (standalone && uri !in selection.selected && uri !in retained) preview = null
                         }
                     }
                 },
@@ -415,16 +285,15 @@ internal fun AttachmentPicker(
         }
     }
     editing?.let { item ->
-        val others = selected.sumOf { if (it == item.uri) 0 else edits[it]?.encodedLength ?: 0 }
+        val others = selection.selected.sumOf { if (it == item.uri) 0 else edits[it]?.encodedLength ?: 0 }
         PhotoEditor(null, photoBudget(existing, reserved = others),
             load = { resolver.photoSource(item) }, cancel = { editing = null },
             restore = { item.edited?.restore() }) { result ->
             PickerEdit.save(editFolder, result) { entry ->
-                check(lifecycle == Lifecycle.State.RESUMED && !closing && !working && item.uri == preview) {
+                check(lifecycle == Lifecycle.State.RESUMED && !closing && !importer.working && item.uri == preview) {
                     ui("会话已更改，请重新选择")
                 }
-                selected = ArrayList(addSelections(selected, listOf(item.uri), currentRemaining))
-                deselected = ArrayList(deselected - item.uri)
+                selection.add(listOf(item.uri), currentRemaining)
                 edits.put(item.uri, entry)?.delete()
                 editedUris = ArrayList(edits.keys)
                 editing = null

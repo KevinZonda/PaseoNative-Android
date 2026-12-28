@@ -23,6 +23,40 @@ import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal class ChatApprovals(
+    val inlineRequests: List<Json>,
+    val drafts: Map<String, QuestionDraft>,
+) {
+    val pendingQuestions = drafts.filterValues { it.simple }.keys
+    val empty get() = drafts.isEmpty()
+}
+
+// A request under review keeps its draft and suppresses the matching tool row,
+// but only inline requests occupy a position in the transcript.
+@Composable
+internal fun rememberChatApprovals(m: PaseoModel, a: Json, questionDrafts: QuestionDrafts): ChatApprovals {
+    val approvals = a.rows("pendingPermissions").filter { it.id.isNotBlank() }.distinctBy { it.id }
+    val drafts = approvals.associate { req ->
+        req.id to key(req.id) {
+            val schema = remember(req) { req.questionSchema() }
+            remember(questionDrafts, a.id, schema) {
+                questionDrafts.open(a.id, req, schema)
+            }
+        }
+    }
+    val review = m.notices.reviewFor(a)
+    val inlineApprovals = approvals.filterNot { it.id == review }
+    if (review.isNotEmpty()) {
+        val req = approvals.firstOrNull { it.id == review }
+        if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
+            Column(Modifier.padding(12.dp)) {
+                ChatApproval(m, req, drafts.getValue(req.id), reviewing = true)
+            }
+        } else LaunchedEffect(review) { m.notices.finishReview() }
+    }
+    return ChatApprovals(inlineApprovals, drafts)
+}
+
 @Composable
 internal fun ChatApproval(m: PaseoModel, req: Json, draft: QuestionDraft, reviewing: Boolean = false) {
     val submitting = m.pendingApproval(req)

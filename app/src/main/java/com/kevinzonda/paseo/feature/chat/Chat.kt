@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
-import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
@@ -83,26 +82,8 @@ private fun Conversation(
 ) {
     val scope = rememberCoroutineScope()
     val connected = m.daemon != null
-    val approvals = a.rows("pendingPermissions").filter { it.id.isNotBlank() }.distinctBy { it.id }
-    val questionDrafts = m.activeSession?.questionDrafts ?: return
-    val drafts = approvals.associate { req ->
-        req.id to key(req.id) {
-            val schema = remember(req) { req.questionSchema() }
-            remember(questionDrafts, a.id, schema) {
-                questionDrafts.open(a.id, req, schema)
-            }
-        }
-    }
-    val review = m.notices.reviewFor(a)
-    val inlineApprovals = approvals.filterNot { it.id == review }
-    if (review.isNotEmpty()) {
-        val req = approvals.firstOrNull { it.id == review }
-        if (req != null) Sheet(ui("核对请求"), m.notices::finishReview) {
-            Column(Modifier.padding(12.dp)) {
-                ChatApproval(m, req, drafts.getValue(req.id), reviewing = true)
-            }
-        } else LaunchedEffect(review) { m.notices.finishReview() }
-    }
+    val approvals = rememberChatApprovals(m, a, m.activeSession?.questionDrafts ?: return)
+    val inlineApprovals = approvals.inlineRequests
     fun reviewChanges() {
         val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, m.space?.cwd ?: a.cwd)
         m.explorer.position(owner).tab = ExplorerTab.Changes
@@ -120,48 +101,22 @@ private fun Conversation(
     val menu = remember { mutableStateOf("") }
     val bottom = scroll.bottom
     val progress by scroll.rememberHeaderProgress()
-    val pendingQuestions = drafts.filterValues { it.simple }.keys
     val visit = LocalTabletPanels.current?.visit
     val turns = rememberTurnExpansion(a.id, visit?.turns.orEmpty())
     if (visit != null) SideEffect { visit.turns = turns.keys }
     val inspector = rememberToolInspector(a.id)
     val route = Conversation(m.active?.uid.orEmpty(), m.workspaceId, a.id)
     val draft = remember(m, route) { m.queueDraft(route) }
-    val images = draft.imageSends
     val imageRetry = remember(draft) { mutableStateOf<ImageSend?>(null) }
-    val entries = chatEntries(m.entries, m.sendingMessageId?.takeUnless { it in images })
-    val lastEntry = entries.lastOrNull()
-    var idleTailId by remember(m.timelineEpoch) { mutableStateOf<String?>(null) }
-    if (!a.busy) SideEffect { idleTailId = lastEntry?.id }
-    val tailRunning = a.busy && a.activeTurnMatches(lastEntry, idleTailId)
-    val allRows = remember(entries, pendingQuestions, m.chatDisplay, tailRunning, turns.keys, m.older, inspector.visibleCallId) {
-        streamRows(
-            entries, m.chatDisplay, tailRunning, turns.keys, m.older, setOfNotNull(inspector.visibleCallId),
-        ).asReversed().let { all ->
-            if (pendingQuestions.isEmpty()) all else all.filterNot { row ->
-                val entry = row.entries.first()
-                entry.isQuestionCall && ("permission-${entry.callId}" in pendingQuestions ||
-                    entry.callId in pendingQuestions)
-            }
-        }
-    }
-    val projected = remember(allRows, images, images.pending.toList()) { imageRows(allRows, images) }
-    if (images.pending.isNotEmpty()) SideEffect {
-        for (row in projected) {
-            val echo = row.imageSend?.takeIf { it.echoed } ?: continue
-            if (images.finish(echo.attempt) && draft.staged === echo.attempt.staged) draft.staged = null
-        }
-    }
-    val rows = turns.visibleRows(projected)
+    val entries = chatEntries(m.entries, m.sendingMessageId?.takeUnless { it in draft.imageSends })
+    val transcript = rememberTranscript(
+        entries, a, m.timelineEpoch, m.chatDisplay, m.older, turns, inspector.visibleCallId,
+        approvals.pendingQuestions, draft,
+    )
+    val rows = transcript.rows
     val tailAnchor = !m.older && rows.lastOrNull()?.needsTopAnchor == true
-    // The inline compaction marker already conveys activity. Keep list offsets in sync.
-    val compacting = remember(rows) { rows.any { it.pendingCompaction } }
-    val loadingHistory = m.loading && rows.isEmpty() && approvals.isEmpty()
-    // The terminal packet can precede idle. Swap the indicator for the
-    // actions in one layout, even if the directory still reports busy.
-    val processing = !loadingHistory && a.busy && approvals.isEmpty() && !compacting &&
-        rows.firstOrNull()?.settledFooter(tailRunning) == null
-    val running = processing && rows.firstOrNull()?.imageKey == null
+    val activity = transcript.activity(m.loading, a.busy, approvals.empty)
+    val running = activity == TranscriptActivity.Running
     val leadingItems = inlineApprovals.size + if (running) 1 else 0
     val tail = rows.firstOrNull()?.id
     val arrival = scroll.rememberArrival(rows)
@@ -218,7 +173,7 @@ private fun Conversation(
                 ) {
                     inlineApprovals.forEach { req ->
                         item("permission:" + req.id) {
-                            Column(Modifier.chatColumn().padding(top = spacing)) { ChatApproval(m, req, drafts.getValue(req.id)) }
+                            Column(Modifier.chatColumn().padding(top = spacing)) { ChatApproval(m, req, approvals.drafts.getValue(req.id)) }
                         }
                     }
                     if (running)
@@ -243,12 +198,12 @@ private fun Conversation(
                                     onSubagent = ::openSubagent,
                                     highlight = scroll.highlight,
                                     reasoningHit = if (it.id == scroll.highlight) reasoningHit else null,
-                                    running = tailRunning,
+                                    running = transcript.tailRunning,
                                     listState = list,
                                     pin = pin,
                                     compact = singleRow,
                                     toggleTurn = toggleTurn,
-                                    imageRunning = processing && !running && it.id == tail,
+                                    imageRunning = activity == TranscriptActivity.Image && it.id == tail,
                                     retryImage = { imageRetry.value = it.imageSend },
                                 )
                             }
@@ -268,14 +223,14 @@ private fun Conversation(
                             }
                         }
                 }
-                if (loadingHistory) Row(
+                if (activity == TranscriptActivity.Loading) Row(
                     Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Spinner(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Hint(ui("正在加载…"), Modifier.padding(start = 9.dp))
                 }
-                if (!m.loading && rows.isEmpty() && !running && approvals.isEmpty())
+                if (!m.loading && rows.isEmpty() && !running && approvals.empty)
                     Box(Modifier.align(Alignment.Center)) {
                         val title = when {
                             connected -> ui("开始对话")

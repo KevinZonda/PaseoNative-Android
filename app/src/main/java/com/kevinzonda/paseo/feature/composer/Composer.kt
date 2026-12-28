@@ -84,9 +84,9 @@ internal fun Composer(
             keyboard?.show()
         }
     }
-    var menu by remember { mutableStateOf("") }
     val files = state.files
     val online = m.composerReady
+    val menu = rememberComposerMenu(online) { m.composerClient() != null }
     val waiting = m.sending || m.uploading || state.withdrawing
     val stopping = m.isStopping(route)
     val staged = state.staged
@@ -139,8 +139,7 @@ internal fun Composer(
         if (m.isStopping(route)) return
         val instant = retry != null || choice != ComposerAction.QUEUE && files.hasImage()
         controller.send(choice, config, resolver, retry, started = {
-            input.collapse()
-            input.justSent = true
+            input.collapse(immediate = true)
             imageStarted()
         }) { id, previousUser, shouldScroll ->
             input.recentReceipt = id
@@ -162,13 +161,12 @@ internal fun Composer(
             LaunchedEffect(retry) { submit() }
         else RetryConfirmation(choice, { imageRetry.value = null }, ::submit)
     }
-    val close = { menu = "" }
     ComposerSurface(
         m, backdrop, modifier, input, editor, { editor = it }, files,
         config.providerId, config.label, online, waiting,
         current = { current() && !m.sending && !m.uploading },
         modeConfig = config,
-        openModel = { tab -> if (m.composerClient() != null) menu = tab },
+        openModel = { menu.open(modelPanel(it)) },
         hasSendOptions = action.behavior != null,
         agentId = a.id, cwd = a.cwd, uploading = m.uploading,
         viewport = viewport, jump = jump, pendingCount = pendingCount,
@@ -194,21 +192,19 @@ internal fun Composer(
                 ready = { m.composerClient(sendingMessage = true) != null },
                 unsupported = { m.error = ui("主机不支持消息排队，请等待当前任务结束") },
             ) {
-                if (!viewport.singleRow || !narrow) ComposerMeter(meter, iconSize) { menu = "usage" }
+                if (!viewport.singleRow || !narrow) ComposerMeter(meter, iconSize) { menu.open(ComposerPanel.Usage) }
                 voiceInput()
             }
         }
     }
-    if (!online && menu != "usage") {
-        if (menu.isNotEmpty()) LaunchedEffect(menu) { close() }
-        return
-    }
-    when (menu) {
-        "usage" -> UsageDetails(m, a, close)
-        "model",
-        "mode",
-        "thinking" -> ModelPanel(m, config, menu, { menu = it }, close, state)
-        "provider" -> SwitchProviderSheet(m, route, state, a, close) { menu = "model" }
+    when (val panel = menu.visible(online)) {
+        ComposerPanel.Usage -> UsageDetails(m, a, menu::close)
+        ComposerPanel.Model, ComposerPanel.Mode, ComposerPanel.Thinking ->
+            ModelPanel(m, config, panel.tab, menu::switchModel, menu::close, state)
+        ComposerPanel.Provider -> SwitchProviderSheet(m, route, state, a, menu::close) {
+            menu.select(ComposerPanel.Model)
+        }
+        else -> Unit
     }
 }
 
@@ -222,7 +218,8 @@ internal class ComposerInput(
     var justSent by mutableStateOf(false)
     var recentReceipt by mutableStateOf<String?>(null)
 
-    fun collapse() {
+    fun collapse(immediate: Boolean = false) {
+        if (immediate) justSent = true
         filesOpen = false
         expanded = false
     }
@@ -302,65 +299,26 @@ internal fun ComposerSurface(
     ) {
         // Chat already consumes IME insets. Calculate the remaining room from
         // these constraints so a landscape keyboard never buries Send.
-        val short = singleRow || maxHeight < 300.dp
-        val compact = maxWidth < 340.dp
-        val iconSize = if (compact && !singleRow) 38.dp else 44.dp
         val attachmentRow = (editable || uploading) && files.isNotEmpty()
         val client = m.daemon
         val showVoice = m.showVoiceInput && client != null && online && editable && !waiting &&
             LocalPageActive.current && (m.info.allowsDictation() || m.info.allowsVoice(agentId))
-        // In landscape, reserve room for the caret before adding optional controls.
-        // Budget the full menu width and jump inset even while the latter animates.
-        val required = 96.dp + 12.dp + iconSize +
-            (if (attachmentRow) iconSize else 0.dp) + (if (hasSendOptions) iconSize else 0.dp)
-        // The send menu is also available by long press. Keep the model selector reachable.
-        val narrow = if (singleRow) {
-            maxWidth < 420.dp || maxWidth < required + 52.dp + 88.dp + iconSize * 3
-        } else {
-            val controls = iconSize * (if (showVoice) 5 else 4) // add, meter, voice, stop, send
-            hasSendOptions && maxWidth < 18.dp + 48.dp + 88.dp + controls
-        }
-        val compactJump = maxWidth >= 420.dp || (pendingCount > 0 && maxWidth >= 280.dp)
-        val voiceFits = !singleRow || !narrow || maxWidth >= required + iconSize + (if (compactJump) 52.dp else 0.dp)
-        val attachmentHeight =
-            when {
-                !attachmentRow -> 0.dp
-                filesOpen && !short -> 105.dp - 63.dp * collapse.progress
-                else -> 42.dp
-            }
-        val room =
-            (maxHeight - reserved - attachmentHeight -
-                if (short) 68.dp else 182.dp).coerceAtLeast(32.dp)
+        val width = ComposerWidth(maxWidth, singleRow, attachmentRow, hasSendOptions, showVoice, pendingCount > 0)
+        val iconSize = width.iconSize
+        val narrow = width.narrow
         val token =
             if (online && editable && editor.selection.collapsed)
                 composerToken(draft, editor.selection.start)?.takeIf {
                     if (it.command) agentId.isNotBlank() else cwd.isNotBlank()
                 }
             else null
-        val suggestionHeight = when {
-            token == null -> 0.dp
-            singleRow -> (viewport.extraHeight - reserved).coerceIn(0.dp, 42.dp)
-            else -> (room - 40.dp).coerceIn(0.dp, if (short) 42.dp else 126.dp)
-        }
-        val available = (room - suggestionHeight).coerceAtLeast(30.dp)
-        val compactInput = available.coerceAtMost(if (short) 58.dp else 138.dp)
-        val fullInput = available.coerceAtMost(420.dp)
-        // A multi-line draft can exceed the compact editor. Move its upper
-        // constraint with the gesture too, or it snaps down only on commit.
         val justSent = input.justSent
-        val maxInput = when {
-            // The text field can still report the previous paragraph's height
-            // during its first measure after clearing the value.
-            justSent && draft.isEmpty() && !expanded -> 30.dp
-            !expanded -> compactInput
-            filesOpen -> fullInput
-            else -> fullInput - (fullInput - compactInput) * collapse.progress
-        }
-        val minInput = when {
-            !expanded -> 30.dp
-            filesOpen -> maxInput
-            else -> fullInput - (fullInput - 30.dp) * collapse.progress
-        }
+        val height = ComposerHeight(
+            viewport, maxHeight, reserved, attachmentRow, filesOpen, expanded, collapse.progress,
+            suggestions = token != null, cleared = justSent && draft.isEmpty(),
+        )
+        val short = height.short
+        val suggestionHeight = height.suggestionHeight
         // Animate each changing section once. A single bottom-aligned clip over the
         // expanded editor can hide its first line and caret until the very last frame.
         // The new message takes up its full height immediately. Release the
@@ -372,7 +330,7 @@ internal fun ComposerSurface(
         // Keep the jump action outside the editor and the send target stationary.
         val surface = if (singleRow) {
             // A waiting approval still needs a way back while the keyboard is open.
-            val jumpInset = if (narrow && !compactJump) 0.dp else {
+            val jumpInset = if (narrow && !width.compactJump) 0.dp else {
                 val inset by animateDpAsState(
                     if (jump == null) 0.dp else 52.dp,
                     if (LocalMotion.current) tween(PaseoMotion.Move) else snap(),
@@ -393,7 +351,7 @@ internal fun ComposerSurface(
                 .padding(start = 4.dp, end = 1.dp)
         } else {
             Modifier.glass(backdrop, if (short) 23.dp else 28.dp, m.glass)
-                .padding(horizontal = if (compact) 7.dp else 9.dp, vertical = if (short) 4.dp else 7.dp)
+                .padding(horizontal = if (width.compact) 7.dp else 9.dp, vertical = if (short) 4.dp else 7.dp)
         }
         fun addAttachment() {
             if (!waiting && files.size < FILE_LIMIT) {
@@ -450,7 +408,7 @@ internal fun ComposerSurface(
                         .focusRequester(focus)
                         .padding(start = if (singleRow) 3.dp else 9.dp, top = textTop, end = 4.dp)
                         .then(if (singleRow) Modifier.heightIn(max = iconSize)
-                            else Modifier.heightIn(min = minInput, max = maxInput)),
+                            else Modifier.heightIn(min = height.minInput, max = height.maxInput)),
                     readOnly = !editable,
                     textStyle = TextStyle(color = ink, fontSize = 16.sp, lineHeight = lineHeight),
                     cursorBrush = SolidColor(accent),
@@ -497,13 +455,13 @@ internal fun ComposerSurface(
             }, controls = {
                 if (!singleRow) Action(I.Add, ui("添加附件"), Modifier.size(iconSize), click = ::addAttachment)
                 if (!singleRow) ComposerSelectors(
-                    providerId, modelLabel, modeConfig, iconSize, compact, waiting, openModel,
+                    providerId, modelLabel, modeConfig, iconSize, width.compact, waiting, openModel,
                     Modifier.weight(1f),
                 )
                 actions(iconSize, narrow) {
                     if (showVoice) {
                         key(input, client, agentId) {
-                            DictationButton(m, client, iconSize, editor, current, change, agentId, voiceFits)
+                            DictationButton(m, client, iconSize, editor, current, change, agentId, width.voiceFits)
                         }
                     }
                 }
