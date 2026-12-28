@@ -99,11 +99,8 @@ private fun Conversation(
     val density = LocalDensity.current
     val motion = LocalMotion.current
     var chipHeight by remember { mutableIntStateOf(0) }
-    // Use the actual animated height, including the first and last few pixels.
-    val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
     val queue = rememberLiveQueue(m, a.id)
     val menu = remember { mutableStateOf<ChatPanel?>(null) }
-    val bottom = scroll.bottom
     val progress by scroll.rememberHeaderProgress()
     val visit = LocalTabletPanels.current?.visit
     val turns = rememberTurnExpansion(a.id, visit?.turns.orEmpty())
@@ -151,7 +148,7 @@ private fun Conversation(
                 backdrop,
                 composer,
                 viewport,
-                jump = if (viewport.singleRow && !bottom) ::jumpToBottom else null,
+                jump = if (viewport.singleRow && !scroll.bottom) ::jumpToBottom else null,
                 pendingCount = inlineApprovals.size,
                 imageRetry = imageRetry,
                 imageStarted = scroll::imageStarted,
@@ -162,6 +159,8 @@ private fun Conversation(
         }) { viewport, dockDp ->
             val singleRow = viewport.singleRow
             val spacing = if (singleRow) 6.dp else 14.dp
+            // Only the transcript slot needs the animated height. Keep the composer out of this read.
+            val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
             val insets = viewport.transcriptInsets(dockDp, chipDp, pendingSend, panels != null)
             SideEffect { outsideInset.value = insets.outside }
             val padding = viewport.transcriptPadding(insets.inside, if (tailAnchor) spacing else 0.dp)
@@ -245,7 +244,7 @@ private fun Conversation(
                     }
             }
             navigation.ChatHeader(
-                m, a, viewport, backdrop, progress,
+                m, a, viewport, backdrop, { progress },
                 onDrawer = { scope.launch { drawer.open() } },
                 onConnection = { menu.value = ChatPanel.Connection },
             ) {
@@ -253,10 +252,11 @@ private fun Conversation(
                 Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = ChatPanel.More }
             }
             // Leave the middle of the dock free for horizontally scrolling task chips.
+            val bottom = scroll.bottom
             var jumpWidth by remember { mutableIntStateOf(0) }
             val jumpInset = if (bottom || inlineApprovals.isEmpty()) 64.dp
                 else with(density) { maxOf(64.dp, jumpWidth.toDp() + 20.dp) }
-            val arrowBias by animateFloatAsState(
+            val arrowBias = animateFloatAsState(
                 if (chipHeight > 0) 1f else 0f,
                 tween(if (motion) PaseoMotion.Move else 0),
                 label = "Scroll button position",
@@ -266,7 +266,7 @@ private fun Conversation(
                 pendingCount = inlineApprovals.size,
                 modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
-                    .wrapContentWidth(BiasAlignment.Horizontal(arrowBias))
+                    .wrapContentWidth(rememberJumpAlignment(arrowBias))
                     .onSizeChanged { jumpWidth = it.width },
                 backdrop = backdrop,
                 glass = m.glass,

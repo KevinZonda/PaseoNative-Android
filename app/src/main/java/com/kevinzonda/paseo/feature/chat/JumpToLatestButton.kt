@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -23,6 +24,14 @@ import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.displayCount
 import com.kevinzonda.paseo.navigation.islandMotion
 import com.kevinzonda.paseo.ui
+
+// wrapContentWidth resolves alignment during placement. Sliding the button should only place it again.
+@Composable
+internal fun rememberJumpAlignment(bias: State<Float>): Alignment.Horizontal = remember(bias) {
+    Alignment.Horizontal { size, space, direction ->
+        BiasAlignment.Horizontal(bias.value).align(size, space, direction)
+    }
+}
 
 // Keep the surface mounted through exit, but stop accepting taps as soon as the list is at rest.
 @Composable

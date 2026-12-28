@@ -181,7 +181,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 }
                 // A draft has no scrolling transcript. Keep the island fully joined.
                 navigation.ChatHeader(
-                    m, null, viewport, backdrop, progress = 1f,
+                    m, null, viewport, backdrop, progress = { 1f },
                     onDrawer = { scope.launch { drawer.open() } },
                     onConnection = { menu.open(ComposerPanel.Connection) }, draftTitle = title, draftProject = project,
                 ) {

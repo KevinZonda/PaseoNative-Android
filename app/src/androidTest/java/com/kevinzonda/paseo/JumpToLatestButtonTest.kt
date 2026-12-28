@@ -7,17 +7,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.feature.chat.ChatViewport
 import com.kevinzonda.paseo.feature.chat.JumpToLatestButton
+import com.kevinzonda.paseo.feature.chat.rememberJumpAlignment
 import com.kevinzonda.paseo.feature.composer.ComposerSurface
 import com.kevinzonda.paseo.feature.composer.rememberComposerInput
 import kotlin.math.abs
@@ -51,6 +54,36 @@ class JumpToLatestButtonTest {
                     )
                 }
             }
+        }
+    }
+
+    @Test fun jumpAlignmentSlidesToEachLogicalEndWithoutRecomposingTheHost() {
+        val bias = mutableFloatStateOf(0f)
+        var compositions = 0
+        compose.setContent {
+            if (mounted) CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                SideEffect { compositions++ }
+                val alignment = rememberJumpAlignment(bias)
+                Column {
+                    for (direction in LayoutDirection.entries) {
+                        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                            Box(Modifier.width(200.dp).wrapContentWidth(alignment)) {
+                                Spacer(Modifier.size(40.dp).testTag(direction.name))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        fun left(direction: LayoutDirection) =
+            compose.onNodeWithTag(direction.name).fetchSemanticsNode().boundsInRoot.left
+        val center = left(LayoutDirection.Ltr)
+        val before = compose.runOnIdle { compositions }
+        for (value in listOf(.5f, 1f, 0f)) {
+            compose.runOnIdle { bias.floatValue = value }
+            assertEquals(center + value * 80f, left(LayoutDirection.Ltr), 1f)
+            assertEquals(center - value * 80f, left(LayoutDirection.Rtl), 1f)
+            compose.runOnIdle { assertEquals(before, compositions) }
         }
     }
 
