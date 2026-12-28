@@ -133,13 +133,29 @@ fun ChatIsland(
                     Modifier.size(44.dp).graphicsLayer { scaleX = -1f },
                     tint = if (shown) accent else ink, click = toggle)
             }
-            ChatIslandTitle(
-                title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
-                project = if (a == null) draftProject
-                    else m.space?.let { it.str("projectDisplayName", it.title) }.orEmpty(),
-                owner = m.activeSession, tabCount = tabCount, onTabs = onTabs, onConnection = onConnection,
-                modifier = Modifier.weight(1f),
-            )
+            val wide = LocalWorkspaceLayout.current.split
+            BoxWithConstraints(Modifier.weight(1f)) {
+                if (wide && tabCount > 1 && maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.35f) {
+                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                        WorkspaceTabStrip(m, Modifier.weight(1f))
+                        Box(
+                            Modifier.size(44.dp).tactile(onTabs, ui("连接状态"), onConnection)
+                                .semantics { contentDescription = ui("{0}，{1} 个标签", ui("工作区标签"), tabCount) },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(I.ExpandMore, null, Modifier.size(20.dp), muted) }
+                    }
+                } else {
+                    val workspace = m.space
+                    val project = if (a == null) draftProject
+                        else workspace?.let { it.str("projectDisplayName", it.title) }.orEmpty()
+                    ChatIslandTitle(
+                        title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
+                        project = if (tabCount > 1) workspace?.title?.ifBlank { project } ?: project else project,
+                        owner = m.activeSession, tabCount = tabCount, onTabs = onTabs, onConnection = onConnection,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
             Row(
                 Modifier.background(if (LocalWorkspaceLayout.current.split) Color.Transparent else fill, CircleShape),
                 verticalAlignment = Alignment.CenterVertically,

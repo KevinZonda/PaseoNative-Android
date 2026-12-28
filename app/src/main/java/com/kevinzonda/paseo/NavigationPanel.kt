@@ -53,6 +53,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     }
     val foldScope = rememberCoroutineScope()
     val foldMotion = LocalMotion.current
+    var expandedSpaces by rememberSaveable(host.uid) { mutableStateOf(emptyList<String>()) }
+    fun toggleSpace(key: String) {
+        expandedSpaces = if (key in expandedSpaces) expandedSpaces - key else expandedSpaces + key
+    }
     var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
     var menu by remember(host.uid) { mutableStateOf("") }
     var target by remember(host.uid) { mutableStateOf<Json?>(null) }
@@ -236,13 +240,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             Modifier.navigationRow(this).fillMaxWidth()
                                 .padding(start = 6.dp)
                                 .heightIn(min = 48.dp),
-                            tabs = if (project.nested || filtered) 0 else m.tabs.size(project.first.id),
-                            resume = {
-                                guard {
-                                    end()
-                                    m.tabs.resume(project.first.id)
-                                }
-                            },
+                            tabs = 0,
+                            resume = {},
                             actions = single && project.first.id.isNotEmpty(),
                             more = {
                                 target = project.first
@@ -297,8 +296,37 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     }
                     val closing = if (collapsed) fades[project.key] else null
                     if (!collapsed || closing != null)
-                        project.workspaces.forEach { section ->
+                        project.workspaces.forEach spaces@{ section ->
                             val w = section.workspace
+                            if (!filtered && w.id.isNotBlank()) {
+                                val summary = workspaceSummary(section, m.tabs.groupFor(w.id))
+                                if (summary != null) {
+                                    workspaceRows(
+                                        section, summary, grouped = project.workspaces.size > 1,
+                                        expanded = w.id in expandedSpaces,
+                                        selected = w.id == m.workspaceId && drawer,
+                                        online = online, closing = closing,
+                                        toggle = { toggleSpace(w.id) },
+                                        switch = { tab ->
+                                            guard {
+                                                end()
+                                                m.tabs.switch(w.id, tab)
+                                            }
+                                        },
+                                        open = ::open,
+                                        more = { agent ->
+                                            target = agent ?: w
+                                            menu = when {
+                                                agent != null -> "agent"
+                                                !online -> "connection"
+                                                else -> "workspace"
+                                            }
+                                        },
+                                        create = { enterWorkspace(w, Page.NewChat) },
+                                    )
+                                    return@spaces
+                                }
+                            }
                             if (project.nested)
                                 item("workspace/" + w.id) {
                                     NavigationHeading(
@@ -374,7 +402,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 }
                         }
                 }
-                otherHosts(m, others, filtered, guard, ::end)
+                otherHosts(m, others, filtered, guard, ::end, expandedSpaces, ::toggleSpace)
             }
         }
         AnimatedVisibility(

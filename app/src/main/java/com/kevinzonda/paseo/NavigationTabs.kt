@@ -89,7 +89,7 @@ fun NavigationTabs(
     }
     PaseoSheet(
         ::dismiss,
-        title = ui("工作区标签"),
+        title = m.space?.title?.takeIf { it.isNotBlank() } ?: ui("工作区标签"),
         trailing = sheetAction(I.MoreVert, ui("工作区操作")) { workspaceActions = true },
     ) {
         val height = LocalWindowInfo.current.containerSize.height
@@ -231,11 +231,11 @@ private fun TabMenu(tab: WorkspaceTab, title: String, group: WorkspaceGroup, clo
     }
 }
 
-private fun tabTitle(tab: WorkspaceTab, agent: Json?, group: WorkspaceGroup) =
+internal fun tabTitle(tab: WorkspaceTab, agent: Json?, group: WorkspaceGroup) =
     when (tab.kind) {
         TabKind.Agent -> agent?.title ?: ui("会话暂不可用")
         TabKind.Terminal -> group.terminalTitle(tab)
-        TabKind.Draft -> tab.title.ifBlank { tab.fields().str("prompt", ui("新建会话")) }
+        TabKind.Draft -> tab.title.ifBlank { tab.fields().str("prompt").ifBlank { ui("新建会话") } }
     }
 
 @Composable

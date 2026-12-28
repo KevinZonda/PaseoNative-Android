@@ -86,6 +86,8 @@ fun TerminalScreen(m: PaseoModel) {
             }
         },
     ) {
+        if (LocalWorkspaceLayout.current.split && tabs.group.tabs.size > 1)
+            WorkspaceTabStrip(m, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
         when {
             // The renderer belongs to a terminal, not to its current socket. Keep its output
             // through reconnect and list validation, but only subscribe after checking membership.

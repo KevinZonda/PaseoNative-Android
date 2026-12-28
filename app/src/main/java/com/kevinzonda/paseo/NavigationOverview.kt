@@ -213,7 +213,7 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit, more
                 modifier = Modifier.size(34.dp),
             )
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                Text(ui("会话"), fontWeight = FontWeight.SemiBold,
+                Text(ui("工作区"), fontWeight = FontWeight.SemiBold,
                     fontSize = 22.sp, lineHeight = 30.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     m.activeSession?.let { ConnectionIcon(it) }

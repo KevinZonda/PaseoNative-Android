@@ -42,6 +42,8 @@ internal fun LazyListScope.otherHosts(
     filtered: Boolean,
     guard: (() -> Unit) -> Unit,
     close: () -> Unit,
+    expanded: List<String>,
+    toggle: (String) -> Unit,
 ) {
     groups.forEach { (owner, projects) ->
         if (filtered && projects.isEmpty()) return@forEach
@@ -64,7 +66,10 @@ internal fun LazyListScope.otherHosts(
         }
         for (project in projects) for (section in project.workspaces) {
             val w = section.workspace
-            if (w.id.isNotBlank()) item("$prefix/workspace/${w.id}") {
+            val key = "$prefix/workspace/${w.id}"
+            val collapsible = !filtered && w.id.isNotBlank() && section.agents.isNotEmpty()
+            val showing = !collapsible || key in expanded
+            if (w.id.isNotBlank()) item(key) {
                 val name = if (project.nested) "${project.name}  ${w.title}" else project.name
                 Box(Modifier.navigationRow(this)) {
                     // With multiple search results, leave the matching rows visible for explicit selection.
@@ -84,12 +89,18 @@ internal fun LazyListScope.otherHosts(
                     }
                     Line(
                         I.FolderOpen, name, w.workspaceWaitingLabel().orEmpty(),
-                        end = { Hint(displayCount(section.agents.size)) },
+                        end = {
+                            if (collapsible) Action(
+                                if (showing) I.ExpandLess else I.ExpandMore,
+                                if (showing) ui("收起") else ui("展开"), Modifier.size(44.dp), muted,
+                            ) { toggle(key) }
+                            else if (filtered) Hint(displayCount(section.agents.size))
+                        },
                         click = if (filtered && section.agents.size > 1) null else ::openWorkspace,
                     )
                 }
             }
-            items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
+            if (showing) items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
                 NavigationSession(
                     agent, false, owner.daemon != null,
                     startPadding = 36.dp,

@@ -44,6 +44,8 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun selected(workspace: String) = book[workspace].current
 
+    fun groupFor(workspace: String) = book[workspace]
+
     fun size(workspace: String) = book[workspace].tabs.size
 
     fun forgetCommands(uid: String) {
@@ -183,6 +185,11 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun resume(workspace: String) {
         val tab = selected(workspace) ?: return
+        switch(workspace, tab)
+    }
+
+    fun switch(workspace: String, tab: WorkspaceTab) {
+        if (book[workspace].tabs.none { it.key == tab.key }) return
         if (m.workspaceId != workspace) m.home()
         m.workspaceId = workspace
         switch(tab)
