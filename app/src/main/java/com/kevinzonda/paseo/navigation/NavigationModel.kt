@@ -1,5 +1,7 @@
 package com.kevinzonda.paseo.navigation
 
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.feature.host.HostSession
@@ -286,31 +288,62 @@ private fun readNavigationKeys(m: PaseoModel, key: String): List<String> = runCa
 }
     .getOrDefault(emptyList())
 
-internal fun readNavigationFolds(m: PaseoModel, host: String): Set<String> {
-    // Earlier builds persisted folded workspace IDs; a project now owns the fold state.
-    val legacy = m.prefs.getStringSet("fold/$host", null)
-    if (legacy != null)
-        return m.spaces.filter { it.id in legacy }.mapTo(mutableSetOf(), ::projectKey)
-    return readNavigationKeys(m, "nav-fold/$host").toSet()
-}
+// Home and the chat drawer can coexist. Keep their choices outside either composition
+// and don't prune IDs when a search, offline snapshot or partial refresh hides rows.
+internal class WorkspaceExpansion(private val m: PaseoModel) {
+    private val cache = mutableMapOf<String, MutableState<Set<String>>>()
 
-internal fun saveNavigationFolds(m: PaseoModel, host: String, keys: Set<String>) {
-    if (m.active?.uid != host) return
-    runCatching {
-        m.storage.save("nav-fold/$host", if (keys.isEmpty()) "" else JSONArray(keys).toString())
-        m.prefs.edit().remove("fold/$host").apply()
+    private fun expanded(host: String) = cache.getOrPut("nav-expanded/$host") {
+        mutableStateOf(readNavigationKeys(m, "nav-expanded/$host").toSet())
     }
-        .onFailure { m.error = ui("无法保存折叠状态") }
+
+    private fun folded(host: String) = cache.getOrPut("nav-fold/$host") {
+        // Older versions folded workspaces instead of projects.
+        val legacy = m.prefs.getStringSet("fold/$host", null)
+        val keys = if (legacy == null) readNavigationKeys(m, "nav-fold/$host").toSet()
+        else m.pool[host]?.spaces.orEmpty().filter { it.id in legacy }.mapTo(mutableSetOf(), ::projectKey)
+        mutableStateOf(keys)
+    }
+
+    fun isExpanded(hostId: String, workspaceId: String) = workspaceId in expanded(hostId).value
+    fun foldedProjects(hostId: String) = folded(hostId).value
+
+    fun toggle(hostId: String, workspaceId: String) {
+        if (hostId.isBlank() || workspaceId.isBlank()) return
+        update(expanded(hostId), workspaceId, "nav-expanded/$hostId")
+    }
+
+    fun toggleProject(hostId: String, project: String): Set<String> {
+        val state = folded(hostId)
+        if (m.active?.uid == hostId && update(state, project, "nav-fold/$hostId"))
+            m.prefs.edit().remove("fold/$hostId").apply()
+        return state.value
+    }
+
+    private fun update(state: MutableState<Set<String>>, id: String, key: String): Boolean {
+        val current = state.value
+        val next = if (id in current) current - id else current + id
+        state.value = next
+        return runCatching { m.storage.save(key, if (next.isEmpty()) "" else JSONArray(next).toString()) }
+            .onFailure { m.error = ui("无法保存折叠状态") }.isSuccess
+    }
+
+    fun forget(host: String) {
+        cache.remove("nav-expanded/$host")
+        cache.remove("nav-fold/$host")
+    }
 }
 
 internal fun readNavigationTabs(m: PaseoModel, host: String) = readNavigationKeys(m, "tabs/$host")
 
 fun forgetNavigationHost(m: PaseoModel, host: String) {
+    m.workspaceExpansion.forget(host)
     m.prefs
         .edit()
         .remove("tabs/$host")
         .remove("work-tabs/$host")
         .remove("nav-fold/$host")
+        .remove("nav-expanded/$host")
         .remove("fold/$host")
         .apply()
 }

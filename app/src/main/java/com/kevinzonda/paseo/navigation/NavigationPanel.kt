@@ -73,11 +73,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     }
     val foldScope = rememberCoroutineScope()
     val foldMotion = LocalMotion.current
-    var expandedSpaces by rememberSaveable(host.uid) { mutableStateOf(emptyList<String>()) }
-    fun toggleSpace(key: String) {
-        expandedSpaces = if (key in expandedSpaces) expandedSpaces - key else expandedSpaces + key
-    }
-    var folded by remember(host.uid) { mutableStateOf(readNavigationFolds(m, host.uid)) }
+    val folded = m.workspaceExpansion.foldedProjects(host.uid)
     var menu by remember(host.uid) { mutableStateOf("") }
     var target by remember(host.uid) { mutableStateOf<Json?>(null) }
     var draftKey by remember(host.uid) { mutableStateOf("") }
@@ -120,9 +116,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     }
     fun create() = guard { showPage(Page.NewChat) }
     fun toggle(key: String) {
-        folded = if (key in folded) folded - key else folded + key
-        saveNavigationFolds(m, host.uid, folded)
-        if (key !in folded) fades.remove(key)
+        val updated = m.workspaceExpansion.toggleProject(host.uid, key)
+        if (key !in updated) fades.remove(key)
         else if (foldMotion) {
             val fade = AnimationState(1f)
             fades[key] = fade
@@ -377,10 +372,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     section, summary, grouped = project.workspaces.size > 1,
                                     showProvider = m.sidebarProviderIcons,
                                     narrow = narrow,
-                                    expanded = w.id in expandedSpaces,
+                                    expanded = m.workspaceExpansion.isExpanded(host.uid, w.id),
                                     selected = w.id == m.workspaceId && drawer,
                                     online = online, closing = closing,
-                                    toggle = { toggleSpace(w.id) },
+                                    toggle = { m.workspaceExpansion.toggle(host.uid, w.id) },
                                     switch = { tab ->
                                         guard {
                                             end()
@@ -465,7 +460,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 newChatRow("empty/" + w.id, closing) { enterWorkspace(w, Page.NewChat) }
                         }
                 }
-                otherHosts(m, others, filtered, guard, ::end, expandedSpaces, ::toggleSpace)
+                otherHosts(m, others, filtered, guard, ::end)
             }
         }
         AnimatedVisibility(

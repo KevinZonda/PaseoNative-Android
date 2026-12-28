@@ -104,6 +104,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var forkContext by mutableStateOf<Json?>(null)
     var insertText by mutableStateOf("")
     internal val tabs = WorkspaceTabs(this)
+    internal val workspaceExpansion = WorkspaceExpansion(this)
     internal val tabletLaunch = TabletLaunch()
 
     private val conversation = ConversationController(this)

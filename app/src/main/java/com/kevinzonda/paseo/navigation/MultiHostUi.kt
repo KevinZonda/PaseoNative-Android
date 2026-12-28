@@ -52,8 +52,6 @@ internal fun LazyListScope.otherHosts(
     filtered: Boolean,
     guard: (() -> Unit) -> Unit,
     close: () -> Unit,
-    expanded: List<String>,
-    toggle: (String) -> Unit,
 ) {
     groups.forEach { (owner, projects) ->
         if (filtered && projects.isEmpty()) return@forEach
@@ -78,7 +76,8 @@ internal fun LazyListScope.otherHosts(
             val w = section.workspace
             val key = "$prefix/workspace/${w.id}"
             val collapsible = !filtered && w.id.isNotBlank()
-            val showing = !collapsible || key in expanded
+            val showing = !collapsible || m.workspaceExpansion.isExpanded(host.uid, w.id)
+            fun toggle() { m.workspaceExpansion.toggle(host.uid, w.id) }
             val canCreate = w.id.isNotBlank() && !w.optBoolean("background")
             fun create() = guard {
                 if (m.openOnHost(host, w.id)) {
@@ -95,11 +94,11 @@ internal fun LazyListScope.otherHosts(
                             if (collapsible) Action(
                                 if (showing) I.ExpandLess else I.ExpandMore,
                                 if (showing) ui("收起") else ui("展开"), Modifier.size(44.dp), muted,
-                            ) { toggle(key) }
+                            ) { toggle() }
                             else if (filtered) Hint(displayCount(section.agents.size))
                             if (canCreate) Action(I.Add, ui("在此新建会话"), Modifier.size(44.dp), muted, ::create)
                         },
-                        click = if (collapsible) ({ toggle(key) }) else null,
+                        click = if (collapsible) ::toggle else null,
                     )
                 }
             }

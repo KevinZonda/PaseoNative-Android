@@ -234,15 +234,18 @@ internal fun LazyListScope.workspaceRows(
         newChatRow("$prefix/new", closing, create)
         return
     }
-    summary.recent?.let { recent ->
-        item("$prefix/recent/${recent.id}") {
-            NavigationSession(recent, selected, online, showProvider, { open(recent) }, { more(recent) }, closing, TabIndent)
-        }
+    // Use one continuous tree. The extra rows are for display only and never enter the tab book.
+    val children = buildList {
+        addAll(group.tabs)
+        summary.recent?.let { add(WorkspaceTab(TabKind.Agent, it.id)) }
+        summary.history.forEach { add(WorkspaceTab(TabKind.Agent, it.id)) }
     }
-    val children = group.tabs
     itemsIndexed(children, key = { _, tab -> "$prefix/tab/${tab.key}" }) { i, tab ->
         val agent = if (tab.kind == TabKind.Agent) summary.agents[tab.id] else null
-        val active = selected && tab.key == group.selected
+        val opened = i < group.tabs.size
+        val active = selected && (tab.key == group.selected || agent != null && agent.id == summary.recent?.id)
+        val status = agent?.let(::navigationStatus)
+        val state = if (agent != null && status != null) navigationStatusLabel(status, agent) else null
         val color = muted.copy(alpha = .32f)
         Row(
             Modifier.navigationRow(this, closing).fillMaxWidth().drawBehind {
@@ -273,26 +276,29 @@ internal fun LazyListScope.workspaceRows(
                         agent != null -> ({ more(agent) })
                         else -> null
                     },
-                    onClick = { switch(tab) },
-                ).semantics { this.selected = active }
+                    onClick = { if (opened) switch(tab) else agent?.let(open) },
+                ).semantics {
+                    this.selected = active
+                    if (state != null) stateDescription = state
+                }
                 .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
-                if (agent != null) SidebarSessionIcon(agent, navigationStatus(agent), online, showProvider)
+                if (agent != null && status != null) SidebarSessionIcon(agent, status, online, showProvider)
                 else TabMark(tab, agent, online)
             }
             Text(tabTitle(tab, agent, group), Modifier.weight(1f).padding(end = 9.dp),
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (active) accent else ink, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
-        }
-    }
-    if (summary.history.isNotEmpty()) {
-        item("$prefix/history") {
-            Hint(ui("其他会话"), Modifier.navigationRow(this, closing).padding(start = 36.dp, top = 8.dp))
-        }
-        items(summary.history, key = { "$prefix/history/" + it.id }) { a ->
-            NavigationSession(a, false, online, showProvider, { open(a) }, { more(a) }, closing, startPadding = TabIndent)
+                color = if (active) accent else ink,
+                fontWeight = if (active || status == "unread") FontWeight.Medium else FontWeight.Normal)
+            if (state != null && (status == "error" || status == "approval" || status == "waiting"))
+                Text(state, Modifier.padding(end = 9.dp), fontSize = 11.sp,
+                    color = when (status) {
+                        "error" -> palette.error
+                        "approval" -> if (LocalDark.current) Color(0xffffb849) else Color(0xff985100)
+                        else -> muted
+                    })
         }
     }
 }

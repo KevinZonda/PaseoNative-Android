@@ -98,9 +98,15 @@ class ThreadExpansionTest {
 
     private fun checkCurrentAndHistory() {
         compose.onNodeWithText("Thread").performClick()
-        compose.onNodeWithText("Older").assertIsDisplayed()
+        compose.onNodeWithText(ui("其他会话")).assertDoesNotExist()
+        val current = compose.onNodeWithText("Current").assertIsSelected()
+        val older = compose.onNodeWithText("Older").assertIsDisplayed().assertIsNotSelected()
+        val first = current.getUnclippedBoundsInRoot()
+        val next = older.getUnclippedBoundsInRoot()
+        assertEquals(first.left, next.left)
+        assertEquals(first.bottom, next.top)
         compose.runOnIdle { assertEquals(0, closes) }
-        compose.onNodeWithText("Current").performClick()
+        current.performClick()
         compose.runOnIdle { assertEquals(1, closes) }
     }
 
