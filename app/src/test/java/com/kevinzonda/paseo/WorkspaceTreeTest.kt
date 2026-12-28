@@ -26,7 +26,7 @@ class WorkspaceTreeTest {
         val terminal = WorkspaceTab(TabKind.Terminal, "a")
         val draft = WorkspaceTab(TabKind.Draft, "a")
         val group = WorkspaceGroup().select(chat).select(terminal).select(draft).select(terminal)
-        val row = workspaceSummary(space, group)!!
+        val row = workspaceSummary(space, group)
         assertEquals(terminal, row.group.current)
         assertEquals(listOf(chat, terminal, draft), row.group.tabs)
         assertNull(row.currentAgent)
@@ -37,34 +37,36 @@ class WorkspaceTreeTest {
     }
 
     @Test fun closedChatsAreReachableWithoutReopeningEveryTab() {
-        val row = workspaceSummary(space, WorkspaceGroup())!!
+        val row = workspaceSummary(space, WorkspaceGroup())
         assertTrue(row.group.tabs.isEmpty())
         assertSame(last, row.currentAgent)
         assertSame(first, row.otherAttention)
-        assertTrue(row.expandable)
+        assertFalse(row.empty)
         assertEquals(listOf(first), row.history)
-        val opened = workspaceSummary(space, WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")))!!
+        val opened = workspaceSummary(space, WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")))
         assertSame(first, opened.currentAgent)
         assertNull(opened.otherAttention)
         assertEquals(listOf(last), opened.history)
     }
 
-    @Test fun singleTabNeedsNoChildrenAndMissingAgentsCannotBeSelected() {
+    @Test fun missingAgentsLeaveAnEmptyWorkspaceButDraftsRemainSelectable() {
         val single = space.copy(agents = listOf(first))
         val chat = WorkspaceTab(TabKind.Agent, "a")
         val group = WorkspaceGroup().select(chat).select(WorkspaceTab(TabKind.Agent, "gone"))
-        val row = workspaceSummary(single, group)!!
-        assertFalse(row.expandable)
+        val row = workspaceSummary(single, group)
+        assertFalse(row.empty)
         assertEquals(chat, row.group.current)
         assertSame(first, row.currentAgent)
-        assertNull(workspaceSummary(space.copy(agents = emptyList()), group))
+        val empty = space.copy(agents = emptyList())
+        assertTrue(workspaceSummary(empty, group).empty)
+        assertFalse(workspaceSummary(empty, group.select(WorkspaceTab(TabKind.Draft, "d"))).empty)
         assertEquals(2, group.tabs.size)
     }
 
     @Test fun siblingApprovalOnlyBecomesTheMainStatusOnACollapsedWorkspaceTitle() {
         val pending = json("id" to "a", "attentionReason" to "permission")
         val tabs = WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")).select(WorkspaceTab(TabKind.Agent, "b"))
-        val row = workspaceSummary(space.copy(agents = listOf(pending, last)), tabs)!!
+        val row = workspaceSummary(space.copy(agents = listOf(pending, last)), tabs)
         assertSame(last, row.indicator(workspaceTitle = false, expanded = false))
         assertSame(pending, row.otherAttention)
         assertSame(pending, row.indicator(workspaceTitle = true, expanded = false))

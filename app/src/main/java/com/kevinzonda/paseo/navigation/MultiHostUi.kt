@@ -77,26 +77,18 @@ internal fun LazyListScope.otherHosts(
         for (project in projects) for (section in project.workspaces) {
             val w = section.workspace
             val key = "$prefix/workspace/${w.id}"
-            val collapsible = !filtered && w.id.isNotBlank() && section.agents.isNotEmpty()
+            val collapsible = !filtered && w.id.isNotBlank()
             val showing = !collapsible || key in expanded
+            val canCreate = w.id.isNotBlank() && !w.optBoolean("background")
+            fun create() = guard {
+                if (m.openOnHost(host, w.id)) {
+                    close()
+                    m.navigate(Page.NewChat)
+                }
+            }
             if (w.id.isNotBlank()) item(key) {
                 val name = if (project.nested) "${project.name}  ${w.title}" else project.name
                 Box(Modifier.navigationRow(this)) {
-                    // With multiple search results, leave the matching rows visible for explicit selection.
-                    val match = section.agents.singleOrNull()
-                    fun openWorkspace() = guard {
-                        close()
-                        if (filtered && match != null) {
-                            m.openOnHost(host, w.id, match.id)
-                        } else if (m.openOnHost(host, w.id) && !w.optBoolean("background")) {
-                            val recent = section.agents.firstOrNull { !it.optBoolean("background") }
-                            when {
-                                !filtered && m.tabs.canResumeForeground(w.id) -> m.tabs.resume(w.id)
-                                recent != null -> m.openOnHost(host, w.id, recent.id)
-                                section.agents.isEmpty() && owner.daemon != null -> m.navigate(Page.NewChat)
-                            }
-                        }
-                    }
                     Line(
                         I.FolderOpen, name, w.workspaceWaitingLabel().orEmpty(),
                         end = {
@@ -105,11 +97,13 @@ internal fun LazyListScope.otherHosts(
                                 if (showing) ui("收起") else ui("展开"), Modifier.size(44.dp), muted,
                             ) { toggle(key) }
                             else if (filtered) Hint(displayCount(section.agents.size))
+                            if (canCreate) Action(I.Add, ui("在此新建会话"), Modifier.size(44.dp), muted, ::create)
                         },
-                        click = if (filtered && section.agents.size > 1) null else ::openWorkspace,
+                        click = if (collapsible) ({ toggle(key) }) else null,
                     )
                 }
             }
+            if (showing && section.agents.isEmpty() && canCreate) newChatRow("$key/new", create = ::create)
             if (showing) items(section.agents, key = { "$prefix/agent/${it.id}" }) { agent ->
                 NavigationSession(
                     agent, false, owner.daemon != null,

@@ -372,38 +372,36 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                             val w = section.workspace
                             if (!filtered && w.id.isNotBlank()) {
                                 val summary = workspaceSummary(section, m.tabs.groupFor(w.id))
-                                if (summary != null) {
-                                    workspaceRows(
-                                        section, summary, grouped = project.workspaces.size > 1,
-                                        narrow = narrow,
-                                        expanded = w.id in expandedSpaces,
-                                        selected = w.id == m.workspaceId && drawer,
-                                        online = online, closing = closing,
-                                        toggle = { toggleSpace(w.id) },
-                                        switch = { tab ->
-                                            guard {
-                                                end()
-                                                m.tabs.switch(w.id, tab)
-                                            }
-                                        },
-                                        open = ::open,
-                                        draftActions = { tab ->
-                                            target = w
-                                            draftKey = tab.key
-                                            menu = "draft"
-                                        },
-                                        more = { agent ->
-                                            target = agent ?: w
-                                            menu = when {
-                                                agent != null -> "agent"
-                                                !online -> "connection"
-                                                else -> "workspace"
-                                            }
-                                        },
-                                        create = { enterWorkspace(w, Page.NewChat) },
-                                    )
-                                    return@spaces
-                                }
+                                workspaceRows(
+                                    section, summary, grouped = project.workspaces.size > 1,
+                                    narrow = narrow,
+                                    expanded = w.id in expandedSpaces,
+                                    selected = w.id == m.workspaceId && drawer,
+                                    online = online, closing = closing,
+                                    toggle = { toggleSpace(w.id) },
+                                    switch = { tab ->
+                                        guard {
+                                            end()
+                                            m.tabs.switch(w.id, tab)
+                                        }
+                                    },
+                                    open = ::open,
+                                    draftActions = { tab ->
+                                        target = w
+                                        draftKey = tab.key
+                                        menu = "draft"
+                                    },
+                                    more = { agent ->
+                                        target = agent ?: w
+                                        menu = when {
+                                            agent != null -> "agent"
+                                            !online -> "connection"
+                                            else -> "workspace"
+                                        }
+                                    },
+                                    create = { enterWorkspace(w, Page.NewChat) },
+                                )
+                                return@spaces
                             }
                             if (project.nested)
                                 item("workspace/" + w.id) {
@@ -463,18 +461,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                     },
                                 )
                             }
-                            if (section.agents.isEmpty() && w.id.isNotBlank())
-                                item("empty/" + w.id) {
-                                    Row(
-                                        Modifier.navigationRow(this, closing).fillMaxWidth()
-                                            .clickable { enterWorkspace(w, Page.NewChat) }
-                                            .padding(horizontal = 12.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(I.Add, null, Modifier.size(17.dp), tint = muted)
-                                        Hint(ui("  新建会话"))
-                                    }
-                                }
+                            if (section.agents.isEmpty() && w.id.isNotBlank() && !w.optBoolean("background"))
+                                newChatRow("empty/" + w.id, closing) { enterWorkspace(w, Page.NewChat) }
                         }
                 }
                 otherHosts(m, others, filtered, guard, ::end, expandedSpaces, ::toggleSpace)

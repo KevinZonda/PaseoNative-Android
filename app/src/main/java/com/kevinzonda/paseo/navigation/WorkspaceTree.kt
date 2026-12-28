@@ -41,7 +41,7 @@ internal data class WorkspaceSummaryRow(
     val history: List<Json>,
     val attention: Json?,
 ) {
-    val expandable get() = group.tabs.size > 1 || history.isNotEmpty()
+    val empty get() = group.tabs.isEmpty() && agents.isEmpty()
     val currentAgent get() = group.current?.let { if (it.kind == TabKind.Agent) agents[it.id] else null } ?: recent
     // A collapsed row titled after a conversation must not borrow the status of its siblings.
     fun indicator(workspaceTitle: Boolean, expanded: Boolean): Json? = when {
@@ -60,10 +60,9 @@ internal fun workspaceIdentity(workspace: Json): String {
 
 // The host lists conversations, while the local tab book records what is open.
 // Never turn a closed conversation back into a tab until the user explicitly opens it.
-internal fun workspaceSummary(section: NavigationWorkspace, saved: WorkspaceGroup): WorkspaceSummaryRow? {
+internal fun workspaceSummary(section: NavigationWorkspace, saved: WorkspaceGroup): WorkspaceSummaryRow {
     val agents = section.agents.associateBy { it.id }
     val tabs = saved.tabs.filter { it.kind != TabKind.Agent || it.id in agents }
-    if (tabs.isEmpty() && agents.isEmpty()) return null
     val selected = tabs.firstOrNull { it.key == saved.selected } ?: tabs.firstOrNull()
     val group = WorkspaceGroup(tabs, selected?.key.orEmpty())
     val recent = if (selected == null) section.agents.maxByOrNull { it.str("updatedAt") } else null
@@ -80,6 +79,25 @@ internal fun workspaceSummary(section: NavigationWorkspace, saved: WorkspaceGrou
         }
     }?.takeIf { navigationStatus(it) !in listOf("completed", "idle") }
     return WorkspaceSummaryRow(group, agents, recent, history, attention)
+}
+
+internal fun LazyListScope.newChatRow(
+    key: String,
+    closing: AnimationState<Float, AnimationVector1D>? = null,
+    create: () -> Unit,
+) {
+    item(key) {
+        Row(
+            Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(10.dp))
+                .clickable(onClick = create).padding(start = TabIndent).heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
+                Icon(I.Add, null, Modifier.size(17.dp), muted)
+            }
+            Hint(ui("新建会话"))
+        }
+    }
 }
 
 internal fun LazyListScope.workspaceRows(
@@ -103,32 +121,31 @@ internal fun LazyListScope.workspaceRows(
     val group = summary.group
     val current = group.current
     val multi = group.tabs.size > 1
-    val showing = expanded && summary.expandable
     item(prefix) {
-        val active = selected && !(showing && multi)
+        val active = selected && !expanded
         val agent = summary.currentAgent
         val split = LocalWorkspaceLayout.current.split
-        val namedWorkspace = multi && (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title))
-        val workspaceTitle = namedWorkspace || (multi && showing)
+        val namedWorkspace = grouped || workspace.title != workspace.str("projectDisplayName", workspace.title)
+        val workspaceTitle = namedWorkspace || expanded || summary.empty
+        val action = if (expanded) ui("收起") else ui("展开")
         val draft = current?.takeIf { !workspaceTitle && it.kind == TabKind.Draft }
         val label = when {
             namedWorkspace -> if (split && grouped) workspaceIdentity(workspace) else workspace.title
-            showing && multi -> ui("工作区标签")
+            expanded || summary.empty -> if (multi) ui("工作区标签") else ui("会话")
             current != null -> tabTitle(current, agent, group)
             else -> agent?.title ?: workspace.title
         }
-        val indicator = summary.indicator(workspaceTitle, showing)
+        val indicator = summary.indicator(workspaceTitle, expanded)
         val status = indicator?.let(::navigationStatus)
         val state = if (status != null) navigationStatusLabel(status, indicator) else ""
         Row(
             Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(12.dp))
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
+                    onClickLabel = action,
                     onLongClickLabel = if (draft != null) ui("草稿操作") else ui("工作区操作"),
                     onLongClick = { if (draft != null) draftActions(draft) else more(null) },
-                    onClick = {
-                        if (current != null) switch(current) else if (agent != null) open(agent)
-                    },
+                    onClick = toggle,
                 )
                 .semantics {
                     this.selected = active
@@ -139,7 +156,7 @@ internal fun LazyListScope.workspaceRows(
         ) {
             Box(Modifier.width(NavigationLeadingWidth), contentAlignment = Alignment.Center) {
                 when {
-                    showing && multi -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
+                    expanded || summary.empty -> Icon(I.AccountTree, null, Modifier.size(16.dp), muted)
                     status != null -> StatusDot(status, size = 16.dp, animate = online)
                     current != null -> TabMark(current, agent, online)
                 }
@@ -161,38 +178,35 @@ internal fun LazyListScope.workspaceRows(
                     lineHeight = if (split) 16.sp else TextUnit.Unspecified,
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (summary.expandable) {
-                val rotation by animateFloatAsState(
-                    if (showing) 180f else 0f,
-                    if (LocalMotion.current) tween(PaseoMotion.Move) else snap(), label = "Workspace tabs",
+            val rotation by animateFloatAsState(
+                if (expanded) 180f else 0f,
+                if (LocalMotion.current) tween(PaseoMotion.Move) else snap(), label = "Workspace tabs",
+            )
+            Row(
+                Modifier.heightIn(min = 48.dp).widthIn(min = 44.dp).clip(CircleShape)
+                    .clickable(onClick = toggle).semantics {
+                        contentDescription = if (multi) ui("{0}，{1} 个标签", action, group.tabs.size)
+                            else action + ui("会话")
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (multi) Text(
+                    if (group.tabs.size > 99) "99+" else group.tabs.size.toString(),
+                    Modifier.background(accent.copy(.1f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                    color = accent, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
                 )
-                val action = if (showing) ui("收起") else ui("展开")
-                Row(
-                    Modifier.heightIn(min = 48.dp).widthIn(min = 44.dp).clip(CircleShape)
-                        .clickable(onClick = toggle).semantics {
-                            contentDescription = if (multi) ui("{0}，{1} 个标签", action, group.tabs.size)
-                                else action + ui("其他会话")
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    if (multi) Text(
-                        if (group.tabs.size > 99) "99+" else group.tabs.size.toString(),
-                        Modifier.background(accent.copy(.1f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
-                        color = accent, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
-                    )
-                    if (!showing && !workspaceTitle) summary.otherAttention?.let { other ->
-                        val otherStatus = navigationStatus(other)
-                        StatusDot(otherStatus, Modifier.semantics {
-                            stateDescription = navigationStatusLabel(otherStatus, other)
-                        }, 10.dp, animate = online)
-                    }
-                    Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
+                if (!expanded && !workspaceTitle) summary.otherAttention?.let { other ->
+                    val otherStatus = navigationStatus(other)
+                    StatusDot(otherStatus, Modifier.semantics {
+                        stateDescription = navigationStatusLabel(otherStatus, other)
+                    }, 10.dp, animate = online)
                 }
+                Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
             }
             if (draft != null) {
                 Action(I.MoreVert, ui("草稿操作"), Modifier.size(NavigationActionWidth), muted) { draftActions(draft) }
-            } else if (!multi && agent != null) {
+            } else if (!multi && !expanded && agent != null) {
                 Action(I.MoreVert, ui("会话操作"), Modifier.size(NavigationActionWidth), muted) { more(agent) }
             } else if (grouped) {
                 Action(I.MoreVert, ui("工作区操作"), Modifier.size(NavigationActionWidth), muted) { more(null) }
@@ -202,8 +216,17 @@ internal fun LazyListScope.workspaceRows(
                 Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
-    if (!showing) return
-    val children = if (multi) group.tabs else emptyList()
+    if (!expanded) return
+    if (summary.empty) {
+        newChatRow("$prefix/new", closing, create)
+        return
+    }
+    summary.recent?.let { recent ->
+        item("$prefix/recent/${recent.id}") {
+            NavigationSession(recent, selected, online, { open(recent) }, { more(recent) }, closing, TabIndent)
+        }
+    }
+    val children = group.tabs
     itemsIndexed(children, key = { _, tab -> "$prefix/tab/${tab.key}" }) { i, tab ->
         val agent = if (tab.kind == TabKind.Agent) summary.agents[tab.id] else null
         val active = selected && tab.key == group.selected

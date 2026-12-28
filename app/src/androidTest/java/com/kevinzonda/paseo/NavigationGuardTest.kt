@@ -153,7 +153,7 @@ class NavigationGuardTest {
             compose.setContent {
                 if (mounted.value) {
                     val summary = workspaceSummary(section, model.tabs.group)
-                    if (summary != null) LazyColumn(Modifier.width(300.dp)) {
+                    LazyColumn(Modifier.width(300.dp)) {
                         workspaceRows(
                             section, summary, grouped = false, expanded = true, selected = true, online = false,
                             closing = null, toggle = {}, switch = { model.tabs.switch(it) },
@@ -200,7 +200,7 @@ class NavigationGuardTest {
             listOf("a", "b", "closed").map { json("id" to it, "title" to it) },
         )
         val tabs = WorkspaceGroup().select(WorkspaceTab(TabKind.Agent, "a")).select(WorkspaceTab(TabKind.Agent, "b"))
-        val summary = workspaceSummary(section, tabs)!!
+        val summary = workspaceSummary(section, tabs)
         compose.setContent {
             if (mounted.value) LazyColumn(Modifier.width(300.dp)) {
                 item {
