@@ -13,7 +13,6 @@
     <string name="ui_about_to_run_in">"即将在 {0} 执行"</string>
     <string name="ui_absolute_path_on_the_host">"主机上的绝对路径"</string>
     <string name="ui_absolute_project_path">"项目绝对路径"</string>
-    <string name="ui_accept_risks_and_force_archive">"接受上述风险，强制归档"</string>
     <string name="ui_accept_risks_and_force_removal">"接受风险并强制移除项目"</string>
     <string name="ui_accepted_by_host">"主机已接收"</string>
     <string name="ui_access_control_off">"访问控制已关闭"</string>
@@ -136,7 +135,17 @@
     <string name="ui_archive_checks_failed">"归档检查失败"</string>
     <string name="ui_archive_checks_failed_2">"归档检查未通过 {0}"</string>
     <string name="ui_archive_entire_workspace">"归档整个工作区"</string>
-    <string name="ui_archive_entire_workspace_2">"归档整个工作区？"</string>
+    <string name="ui_archive_workspace_prompt">"归档工作区？"</string>
+    <string name="ui_archive_anyway">"仍要归档？"</string>
+    <string name="ui_continue_archive">"继续归档"</string>
+    <string name="ui_force_archive">"强制归档"</string>
+    <string name="ui_archive_workspace_chats">"将一并归档 {0} 个会话。"</string>
+    <string name="ui_archive_workspace_cleanup">"主机可能执行清理脚本并删除托管的工作树或目录。"</string>
+    <string name="ui_archive_workspace_loss">"恢复工作区无法找回已删除的文件。"</string>
+    <string name="ui_archive_workspace_scripts">"工作区仍有脚本在运行。"</string>
+    <string name="ui_archive_workspace_terminals">"将关闭 {0} 个终端。"</string>
+    <string name="ui_archive_workspace_drafts">"有 {0} 份新会话草稿尚未发送，归档后可能丢失。"</string>
+    <string name="ui_archive_workspace_unverified">"未能确认工作区为空，归档会同时归档其中的会话并关闭终端。"</string>
     <string name="ui_archive_finished_subagents">"归档已结束的子代理（{0}）"</string>
     <string name="ui_archive_multiple_sessions">"批量归档会话"</string>
     <string name="ui_archive_pending_for_sessions_refresh_to_verify">"有 {0} 个会话未确认归档，请刷新后检查。"</string>
@@ -151,7 +160,6 @@
     <string name="ui_archived_chats_in_this_workspace">"当前工作区的归档会话"</string>
     <string name="ui_archived_without_removing_directory">"已归档，未移除目录 "</string>
     <string name="ui_archived_workspaces">"归档工作区"</string>
-    <string name="ui_archives_the_workspace_and_its_chats_and_stops">"将归档此工作区及其中的会话，并停止运行中的任务。主机可能执行清理脚本并删除不再使用的 Paseo 托管工作树或目录。恢复工作区无法找回已删除的文件。"</string>
     <string name="ui_archiving">"正在归档…"</string>
     <string name="ui_archiving_removes_pending_attachments">"\n归档会移除待发附件。"</string>
     <string name="ui_archiving_sessions_with_unsent_drafts_will_remove_pending">"{0} 个会话有未发送的草稿，归档会移除 {1} 个待发附件。"</string>
@@ -422,7 +430,6 @@
     <string name="ui_cloning_continues_after_you_close_this_panel_return">"关闭面板后仍会继续克隆。完成后可在此选择项目。"</string>
     <string name="ui_close">"关闭"</string>
     <string name="ui_close_all_terminals_and_restart">"关闭全部终端并重启"</string>
-    <string name="ui_close_and_keep_archiving">"关闭，归档将继续"</string>
     <string name="ui_close_and_keep_restoring">"关闭，恢复将继续"</string>
     <string name="ui_close_attachment_picker">"关闭附件选择器"</string>
     <string name="ui_close_attachments">"关闭附件"</string>
@@ -479,7 +486,6 @@
     <string name="ui_configure_mcp_server">"配置 MCP 服务器"</string>
     <string name="ui_confirm">"确认"</string>
     <string name="ui_confirm_and_start_terminal">"确认并启动终端"</string>
-    <string name="ui_confirm_archiving_entire_workspace">"确认归档整个工作区"</string>
     <string name="ui_confirm_before_loading_this_resource">"请先确认加载此资源"</string>
     <string name="ui_confirm_new_password">"再次输入新密码"</string>
     <string name="ui_confirmation_required">"需要确认"</string>

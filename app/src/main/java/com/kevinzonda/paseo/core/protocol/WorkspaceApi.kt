@@ -86,6 +86,21 @@ internal suspend fun Daemon.deleteWorkspaceLabel(name: String) {
 internal suspend fun Daemon.inspectWorkspaceArchives(ids: Collection<String>) =
     rpc("workspace.archive.inspect.request", json("workspaceIds" to JSONArray(ids)))
 
+// Archive inspection reports running tasks, but doesn't count idle or background sessions.
+internal suspend fun Daemon.workspaceHasNoSessions(id: String): Boolean =
+    rpc("fetch_agents_request", json(
+        "scope" to "active",
+        "includeBackground" to true,
+        "filter" to json("workspaceId" to id, "includeBackground" to true),
+        "page" to json("limit" to 1),
+    )).confirmsEmptyWorkspace()
+
+internal fun Json.confirmsEmptyWorkspace(): Boolean {
+    val page = obj("pageInfo")
+    return problem() == null && optJSONArray("entries")?.length() == 0 &&
+        page.opt("hasMore") == false && page.isNull("nextCursor") && page.optInt("totalCount", 0) == 0
+}
+
 internal suspend fun Daemon.inspectWorkspaceArchive(workspace: Json, supported: Boolean): WorkspaceArchiveRisk {
     if (supported) return workspaceArchiveRisk(inspectWorkspaceArchives(listOf(workspace.id)), workspace.id)
     val checkout = if (workspace.str("workspaceKind") == "worktree") {

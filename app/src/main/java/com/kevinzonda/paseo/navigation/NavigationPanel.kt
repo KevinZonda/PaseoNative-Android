@@ -172,7 +172,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         if (searching) searchList.scrollToItem(0)
     }
     LaunchedEffect(m.daemon, m.info.hostUsageMode()) {
-        if (!online && menu in listOf("workspace", "workspaceLabels", "archiveWorkspace", "renameWorkspace", "archive", "renameAgent")) {
+        if (!online && menu in listOf("workspace", "workspaceLabels", "renameWorkspace", "archive", "renameAgent")) {
             menu = ""
             target = null
         }

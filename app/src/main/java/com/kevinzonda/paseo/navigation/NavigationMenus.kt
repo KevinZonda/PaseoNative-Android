@@ -232,7 +232,6 @@ internal fun NavigationMenus(
         }
         "workspace",
         "workspaceLabels",
-        "archiveWorkspace",
         "renameWorkspace" ->
             if (online && target != null) {
                 val w = m.spaces.firstOrNull { it.id == target.id }
@@ -241,7 +240,6 @@ internal fun NavigationMenus(
                     return
                 }
                 if (menu == "workspaceLabels") WorkspaceLabels(m, w, dismiss)
-                else if (menu == "archiveWorkspace") ArchiveWorkspaceDialog(m, w, dismiss)
                 else if (menu == "workspace")
                     Sheet(w.title, dismiss) {
                         fun show(page: Page) {
@@ -274,9 +272,7 @@ internal fun NavigationMenus(
                                 }
                             }
                         if (w.str("archivingAt").isBlank() && m.info.workspaceAllows("workspace.read", hub = true))
-                            Line(I.Archive, ui("归档整个工作区"), color = palette.error) {
-                                guard { setMenu("archiveWorkspace") }
-                            }
+                            key(m.daemon, w.id, w.cwd) { WorkspaceArchiveAction(m, w, guard, dismiss) }
                     }
                 else
                     Prompt(ui("工作区名称"), w.title, close = dismiss) { title ->

@@ -13,7 +13,6 @@
     <string name="ui_about_to_run_in">"About to run in {0}"</string>
     <string name="ui_absolute_path_on_the_host">"Absolute path on the host"</string>
     <string name="ui_absolute_project_path">"Absolute project path"</string>
-    <string name="ui_accept_risks_and_force_archive">"Accept risks and force archive"</string>
     <string name="ui_accept_risks_and_force_removal">"Accept risks and force removal"</string>
     <string name="ui_accepted_by_host">"Accepted by host"</string>
     <string name="ui_access_control_off">"Access control off"</string>
@@ -136,7 +135,17 @@
     <string name="ui_archive_checks_failed">"Archive checks failed"</string>
     <string name="ui_archive_checks_failed_2">"Archive checks failed {0}"</string>
     <string name="ui_archive_entire_workspace">"Archive entire workspace"</string>
-    <string name="ui_archive_entire_workspace_2">"Archive entire workspace?"</string>
+    <string name="ui_archive_workspace_prompt">"Archive workspace?"</string>
+    <string name="ui_archive_anyway">"Archive anyway?"</string>
+    <string name="ui_continue_archive">"Continue"</string>
+    <string name="ui_force_archive">"Force archive"</string>
+    <string name="ui_archive_workspace_chats">"Chats to archive with this workspace: {0}."</string>
+    <string name="ui_archive_workspace_cleanup">"The host may run cleanup scripts and delete managed worktrees or directories."</string>
+    <string name="ui_archive_workspace_loss">"Restoring the workspace won’t recover deleted files."</string>
+    <string name="ui_archive_workspace_scripts">"Workspace scripts are still running."</string>
+    <string name="ui_archive_workspace_terminals">"Terminals that will close: {0}."</string>
+    <string name="ui_archive_workspace_drafts">"Unsent new chat drafts that may be lost: {0}."</string>
+    <string name="ui_archive_workspace_unverified">"Couldn’t verify that this workspace is empty. Archiving it also archives its chats and closes its terminals."</string>
     <string name="ui_archive_finished_subagents">"Archive finished subagents ({0})"</string>
     <string name="ui_archive_multiple_sessions">"Archive multiple sessions"</string>
     <string name="ui_archive_pending_for_sessions_refresh_to_verify">"Archive pending for {0} sessions. Refresh to verify."</string>
@@ -151,7 +160,6 @@
     <string name="ui_archived_chats_in_this_workspace">"Archived chats in this workspace"</string>
     <string name="ui_archived_without_removing_directory">"Archived without removing directory "</string>
     <string name="ui_archived_workspaces">"Archived workspaces"</string>
-    <string name="ui_archives_the_workspace_and_its_chats_and_stops">"Archives the workspace and its chats and stops running tasks. The host may run cleanup scripts and delete unused Paseo-managed worktrees or directories. Restoring this workspace won’t recover deleted files."</string>
     <string name="ui_archiving">"Archiving…"</string>
     <string name="ui_archiving_removes_pending_attachments">"\nArchiving removes pending attachments."</string>
     <string name="ui_archiving_sessions_with_unsent_drafts_will_remove_pending">"Archiving sessions with unsent drafts ({0}) will remove pending attachments ({1})."</string>
@@ -422,7 +430,6 @@
     <string name="ui_cloning_continues_after_you_close_this_panel_return">"Cloning continues after you close this panel. Return here to select the project when it’s ready."</string>
     <string name="ui_close">"Close"</string>
     <string name="ui_close_all_terminals_and_restart">"Close all terminals and restart"</string>
-    <string name="ui_close_and_keep_archiving">"Close and keep archiving"</string>
     <string name="ui_close_and_keep_restoring">"Close and keep restoring"</string>
     <string name="ui_close_attachment_picker">"Close attachment picker"</string>
     <string name="ui_close_attachments">"Close attachments"</string>
@@ -479,7 +486,6 @@
     <string name="ui_configure_mcp_server">"Configure MCP server"</string>
     <string name="ui_confirm">"Confirm"</string>
     <string name="ui_confirm_and_start_terminal">"Confirm and start terminal"</string>
-    <string name="ui_confirm_archiving_entire_workspace">"Confirm archiving entire workspace"</string>
     <string name="ui_confirm_before_loading_this_resource">"Confirm before loading this resource"</string>
     <string name="ui_confirm_new_password">"Confirm new password"</string>
     <string name="ui_confirmation_required">"Confirmation required"</string>
