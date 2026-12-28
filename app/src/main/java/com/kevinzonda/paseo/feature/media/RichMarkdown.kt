@@ -48,7 +48,7 @@ private data class MdInput(val text: String, val streaming: Boolean)
 // font metrics immediately, without parsing markup or exposing link destinations.
 internal fun initialMarkdownPage(text: String): MdPage? {
     if (text.length !in 1..256 || text.first() == ' ' || text.last() == ' ') return null
-    if (text.any { !it.isLetterOrDigit() && it !in " ,!?，。！？、：；" }) return null
+    if (!text.isPlainMarkdown(0)) return null
     return MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
 }
 
@@ -98,7 +98,8 @@ internal fun RichMarkdown(
                 withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
             }
             // Keep up during a burst of deltas, but never flash a discarded draft on retry.
-            if (input.text.startsWith(next.text)) {
+            val latest = input.text
+            if (latest === next.text || latest.startsWith(next.text)) {
                 if (!next.streaming && cached == null) cache?.store(next.text, updated)
                 if (page == null) beforeTurnReflow()
                 // Include the final render, which may resolve incomplete Markdown.

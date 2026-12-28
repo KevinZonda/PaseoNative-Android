@@ -45,6 +45,13 @@ internal sealed interface MdBlock {
 @Immutable
 internal data class MdPage(val blocks: List<MdBlock>)
 
+internal fun String.isPlainMarkdown(start: Int): Boolean {
+    for (i in start until length) {
+        if (!this[i].isLetterOrDigit() && this[i] !in " ,!?，。！？、：；") return false
+    }
+    return true
+}
+
 /** One serial collector per message. The daemon delivers cumulative text snapshots, not deltas.
  * Never share the mutable parser / AST with composition. Only immutable projections escape. */
 internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
@@ -59,6 +66,7 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
     private var previous = ""
     private var previousStreaming = false
     private var page = MdPage(emptyList())
+    private var literalStart = -1
 
     private fun reset() {
         file = newFile()
@@ -66,6 +74,7 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
         head.clear()
         links.clear()
         previous = ""
+        literalStart = -1
     }
 
     fun update(source: String, streaming: Boolean): MdPage {
@@ -88,9 +97,50 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
         return page
     }
 
+    // The streaming parser re-lexes the entire unstable tail on append. Only bypass it for
+    // a single top-level literal whose existing projection exactly matches the source.
+    private fun literalOffset(node: ASTNode?, block: MdBlock?, source: String): Int {
+        if (node == null || node.endOffset != source.length) return -1
+        val start = node.startOffset
+        if (node.type == E.PARAGRAPH && block is MdBlock.Body && source.isPlainMarkdown(start)) {
+            val run = block.runs.singleOrNull() ?: return -1
+            if (run.text.length == source.length - start && source.startsWith(run.text, start)) return start
+        }
+        if (node.type == E.CODE_FENCE && block is MdBlock.Fence && block.open &&
+            (start == 0 || source[start - 1] == '\n') && (source[start] == '`' || source[start] == '~')
+        ) {
+            val content = source.indexOf('\n', start) + 1
+            if (content > 0 && content + block.code.length == source.length &&
+                source.startsWith(block.code, content)
+            ) return content
+        }
+        return -1
+    }
+
+    private fun extendLiteral(source: String): MdBlock? {
+        checkActive()
+        val start = previous.length
+        return when (val block = page.blocks.last()) {
+            is MdBlock.Body -> if (source.isPlainMarkdown(start))
+                MdBlock.Body(listOf(MdRun(source.substring(literalStart)))) else null
+            is MdBlock.Fence -> {
+                // A delimiter can close the fence. Let GFM normalize CRLF and handle split markers.
+                for (i in start until source.length) if (source[i] in "`~\r") return null
+                block.copy(code = source.substring(literalStart))
+            }
+            else -> null
+        }
+    }
+
     private fun render(source: String, streaming: Boolean): MdPage {
         if (!source.startsWith(previous)) reset()
-        if (source.length > previous.length) file.append(source.substring(previous.length))
+        if (streaming && literalStart >= 0) extendLiteral(source)?.let {
+            previous = source
+            page = MdPage(head + it)
+            return page
+        }
+        // Catch up all deferred text when markup arrives or the message settles.
+        if (source.length > file.endOffset) file.append(source.substring(file.endOffset))
         val stable = file.stableChildren
         val tail = file.unstableTail
         // Forward references can change already displayed paragraphs. Never publish a destination
@@ -108,6 +158,7 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
         for (i in parsed until stable.size) projector.block(stable[i], false)?.let(head::add)
         parsed = stable.size
         val current = tail.mapNotNull { projector.block(it, streaming) }
+        literalStart = if (streaming) literalOffset(tail.singleOrNull(), current.singleOrNull(), source) else -1
         page = MdPage(head + current)
         previous = source
         previousStreaming = streaming

@@ -67,6 +67,39 @@ class RichMarkdownTest {
         assertEquals(parse(source), p.update(source, false).blocks)
     }
 
+    @Test fun streamedLiteralsCatchUpOnMarkupDefinitionsAndFinalRendering() {
+        val samples = listOf(
+            listOf("[see][ref]\n\n你好", "世界！", " plain ".repeat(400), "word", " **bold**", "\n\n[ref]: src/X.kt"),
+            listOf("first\n\ntext", " long".repeat(500), " title", "\n---", "\n\n[page](https://example.org)"),
+            listOf("first\n\n```kotlin\n", "val value = 2\n".repeat(250), "\n  // text", "\n`", "``", "\n\nend"),
+            listOf("~~~sh\n", "echo hi", "\r", "\n", "echo bye", "\n~~~", "\n\n> quote"),
+            listOf("   ```js\n", "    quoted", "\n   code", "\n   ```"),
+            listOf("hello", " world", " and more", " text"),
+            listOf("```json\n", "{", "\n  \"value\": 1", "\n}"),
+        )
+        for (chunks in samples) {
+            val parser = RichMarkdownParser()
+            var text = ""
+            for (chunk in chunks) {
+                text += chunk
+                assertEquals(RichMarkdownParser().update(text, true), parser.update(text, true))
+            }
+            assertEquals(parse(text), parser.update(text, false).blocks)
+        }
+    }
+
+    @Test fun replacementDiscardsDeferredFenceAndNeverChangesAnEarlierPage() {
+        val parser = RichMarkdownParser()
+        val prefix = "# Start\n\n```kotlin\n"
+        val first = parser.update(prefix, true)
+        val second = parser.update(prefix + "abc", true)
+        parser.update(prefix + "abcd", true)
+        assertSame(first.blocks.first(), second.blocks.first())
+        assertEquals(MdBlock.Fence("abc", "kotlin", true), second.blocks.last())
+        val replacement = "new [link](file.md)"
+        assertEquals(parse(replacement), parser.update(replacement, true).blocks)
+    }
+
     @Test fun nestedListsTasksAndQuotesHaveNativeStructure() {
         val group = parse("> - [x] first\n>   - [ ] second").single() as MdBlock.Group
         assertTrue(group.quote)
