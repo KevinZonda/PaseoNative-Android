@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo.feature.media
 
+import android.app.ActivityManager
 import android.content.ClipData
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
@@ -16,7 +17,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -332,18 +332,36 @@ internal fun BlockReader(
 // panel-sized path mask. The border also uses Compose's round-rect fast path.
 internal val BlockPanelShape: Shape = RoundedCornerShape(17.dp)
 
+// Reuse the panel's existing clip layer while the transcript translates it.
+// Keep tiny panels on the direct path. Limit each surface to 2 MiB in RGBA8
+// and avoid long, thin textures on oversized displays.
+internal fun cacheBlockPixels(width: Float, height: Float): Boolean =
+    width in 1f..2048f && height in 1f..2048f && width * height in 90_000f..524_288f
+
 @Composable
 internal fun BlockPanel(
     title: String,
+    cachePreview: Boolean,
     actions: @Composable RowScope.(full: Boolean) -> Unit,
     body: @Composable ColumnScope.(full: Boolean, open: () -> Unit, viewport: Dp) -> Unit,
 ) {
     var full by rememberSaveable { mutableStateOf(false) }
     val open = { full = true }
+    val context = LocalContext.current
+    val cache = cachePreview && !full && remember(context) {
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == false
+    }
     // Share one width measurement between the toolbar and the code/table body.
     // It must follow the actual pane, including nested lists and split-screen resizing.
     BoxWithConstraints(
-        Modifier.fillMaxWidth().clip(BlockPanelShape)
+        Modifier.fillMaxWidth().graphicsLayer {
+            shape = BlockPanelShape
+            clip = true
+            // HWUI invalidates this layer on selection, highlighting and content
+            // changes. Keep the original text, accessibility and hit targets live.
+            compositingStrategy = if (cache && cacheBlockPixels(size.width, size.height))
+                CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }
             .background(palette.surface)
             .border(1.dp, palette.outlineVariant, BlockPanelShape)
     ) {

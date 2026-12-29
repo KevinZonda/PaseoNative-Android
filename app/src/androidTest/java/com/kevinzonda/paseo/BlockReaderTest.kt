@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -18,7 +20,11 @@ import com.kevinzonda.paseo.feature.media.BlockReader
 import com.kevinzonda.paseo.feature.media.RichCodeBlock
 import com.kevinzonda.paseo.feature.media.RichSpecial
 import com.kevinzonda.paseo.feature.media.RichTable
+import com.kevinzonda.paseo.feature.media.LocalTranscriptMarkdown
 import com.kevinzonda.paseo.feature.media.MarkdownLinks
+import com.kevinzonda.paseo.feature.media.TranscriptMarkdownCache
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -66,6 +72,28 @@ class BlockReaderTest {
         compose.onNodeWithContentDescription(ui("退出全屏")).assertIsDisplayed().performClick()
         open.assertIsDisplayed()
         compose.onNodeWithContentDescription(ui("退出全屏")).assertDoesNotExist()
+    }
+
+    @Test fun settledPreviewRepaintsWhenItsTextChangesAtTheSameSize() {
+        val cache = TranscriptMarkdownCache()
+        var text by mutableStateOf("aaaa\n".repeat(8))
+        show {
+            CompositionLocalProvider(LocalTranscriptMarkdown provides cache) {
+                Box(Modifier.width(300.dp).testTag("preview")) {
+                    RichCodeBlock(text, "", false)
+                }
+            }
+        }
+        fun pixels() = compose.onNodeWithTag("preview").captureToImage().asAndroidBitmap()
+        val first = pixels()
+        compose.runOnIdle { text = "bbbb\n".repeat(8) }
+        compose.onNodeWithText("bbbb", substring = true).assertIsDisplayed()
+        assertFalse(first.sameAs(pixels()))
+        compose.runOnIdle { text = "aaaa\n".repeat(8) }
+        assertTrue(first.sameAs(pixels()))
+        compose.onNodeWithContentDescription(ui("全屏阅读")).performClick()
+        compose.onNodeWithContentDescription(ui("退出全屏")).assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription(ui("复制原文")).assertHasClickAction()
     }
 
     @Test fun codeOnlyScrollsWhenTheVisibleLinesOverflow() {

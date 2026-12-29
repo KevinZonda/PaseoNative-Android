@@ -63,6 +63,8 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
     }
     BlockPanel(
         ui("表格"),
+        cachePreview = !expanded && !formats && table != null &&
+            LocalTranscriptMarkdown.current != null,
         actions = {
             if ((table?.columns?.size ?: 0) > 1) BlockButton(BlockGlyph.Pin, pin) { pin = !pin }
             BlockCopyButton(copy, active = formats) { formats = !formats }

@@ -97,6 +97,9 @@ internal fun RichCodeBlock(
     val highlighted = rememberCodeHighlight(preview, id, dark, streaming)
     BlockPanel(
         title ?: id.ifBlank { ui("代码") },
+        // Long fences churn large textures as successive previews enter the viewport.
+        cachePreview = !streaming && inlinePreview == null && cache != null &&
+            !preview.more && preview.count <= CODE_PREVIEW,
         actions = { full ->
             if (full || inlinePreview == null) {
                 BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
