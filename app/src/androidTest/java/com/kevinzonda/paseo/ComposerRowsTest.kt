@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -24,6 +25,7 @@ import com.kevinzonda.paseo.feature.chat.ChatViewport
 import com.kevinzonda.paseo.feature.composer.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,6 +54,25 @@ class ComposerRowsTest {
         // Dispose COUI press springs on the UI thread even after an assertion failure.
         compose.runOnIdle { mounted = false }
         compose.waitForIdle()
+    }
+
+    @Test fun missingContextUsesTheEmptyRingButKeepsItsOwnLabelAndAction() {
+        var usage by mutableStateOf<ComposerUsage?>(null)
+        var opened = false
+        compose.setContent {
+            if (mounted) ComposerMeter(usage, 44.dp) { opened = true }
+        }
+        val missing = compose.onNodeWithContentDescription(ui("上下文与用量，暂无窗口数据"))
+        val empty = missing.assertHasClickAction().captureToImage().asAndroidBitmap()
+        fun ring(percent: Int) = compose.onNodeWithContentDescription(ui("上下文已用 {0}%", percent))
+            .captureToImage().asAndroidBitmap()
+        compose.runOnIdle { usage = ComposerUsage(0, 100) }
+        assertTrue(empty.sameAs(ring(0)))
+        compose.runOnIdle { usage = ComposerUsage(50, 100) }
+        assertFalse(empty.sameAs(ring(50)))
+        compose.runOnIdle { usage = null }
+        missing.performClick()
+        compose.runOnIdle { assertTrue(opened) }
     }
 
     @Test fun attachmentUploadAndSendKeepTheTrayAndOnlySpinTheButton() {

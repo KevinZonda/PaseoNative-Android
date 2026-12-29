@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
@@ -58,20 +59,19 @@ internal fun ComposerMeter(window: ComposerUsage?, size: Dp, open: () -> Unit) {
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (window == null) Icon(I.DataUsage, null, Modifier.size(21.dp), tint = muted)
-        else
-            Canvas(Modifier.size(18.dp)) {
-                val width = 2.6.dp.toPx()
-                drawCircle(track, style = androidx.compose.ui.graphics.drawscope.Stroke(width))
+        Canvas(Modifier.size(18.dp)) {
+            val width = 2.6.dp.toPx()
+            drawCircle(track, style = Stroke(width))
+            if (window != null && progress > 0f) {
                 drawArc(
                     ringColor,
                     -90f,
                     360f * progress,
                     false,
-                    style =
-                        androidx.compose.ui.graphics.drawscope.Stroke(width, cap = StrokeCap.Round),
+                    style = Stroke(width, cap = StrokeCap.Round),
                 )
             }
+        }
     }
 }
 
