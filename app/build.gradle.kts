@@ -13,8 +13,8 @@ android {
         applicationId = "com.kevinzonda.paseo"
         minSdk = 34
         targetSdk = 37
-        versionCode = 42
-        versionName = "0.42.0"
+        versionCode = 43
+        versionName = "0.42.1"
         listOf(
             "PN_FIREBASE_PROJECT_ID", "PN_FIREBASE_APP_ID", "PN_FIREBASE_API_KEY",
             "PN_FIREBASE_SENDER_ID", "PN_EXPO_PROJECT_ID",
