@@ -4,12 +4,15 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.feature.media.BlockReader
 import com.kevinzonda.paseo.feature.media.RichCodeBlock
@@ -84,6 +87,27 @@ class BlockReaderTest {
         compose.onNodeWithContentDescription(ui("自动换行")).performClick()
         compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(1)
         compose.onNodeWithContentDescription(ui("复制原文")).assertHasClickAction()
+    }
+
+    @Test fun resizingAndExpandingReevaluateTheCodeScrollRange() {
+        val horizontal = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        var width by mutableStateOf(300.dp)
+        val code = ("a".repeat(36) + "\n").repeat(14) + "z".repeat(100)
+        show {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
+                Box(Modifier.requiredWidth(width)) {
+                    RichCodeBlock(code, "kt", false, fontSize = 16f)
+                }
+            }
+        }
+        // At default density scaling the visible rows need about 340 dp.
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(1)
+        compose.runOnIdle { width = 420.dp }
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText(ui("展开全部 {0} 行", displayCount(15))).performClick()
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithText(ui("收起代码")).performClick()
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun fittingTableKeepsHeadingsAndActionsWithoutEmptyScrollTargets() {
