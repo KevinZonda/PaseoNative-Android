@@ -18,13 +18,14 @@ internal fun MdBlock.hasCopyableContent(): Boolean = when (this) {
 private val largeImagePayload = Regex("""(?i)(data:image/[a-z0-9+.-]+;base64,)[a-z0-9+/=]{4096,}""")
 
 /** For completed replies. Run off the UI thread, like RichMarkdown's own parser. */
-internal fun hasCopyableMarkdown(source: String): Boolean {
+internal fun hasCopyableMarkdown(source: String, page: MdPage? = null): Boolean {
     val first = source.indexOfFirst { !it.isWhitespace() }
     if (first == -1) return false
     // Prose starting with a letter is already a positive match unless it may start a GFM URL.
     if (source[first].isLetter() && !source.startsWith("http", first, ignoreCase = true) &&
         !source.startsWith("www.", first, ignoreCase = true)
     ) return true
+    if (page != null && source.length <= BLOCK_CLIP_LIMIT) return page.blocks.any { it.hasCopyableContent() }
     val input = if (source.length > BLOCK_CLIP_LIMIT && source.contains("data:image/", ignoreCase = true))
         largeImagePayload.replace(source, "$1AAAA")
     else source

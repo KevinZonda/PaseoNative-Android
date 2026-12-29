@@ -13,6 +13,24 @@ import org.junit.Test
 class TranscriptMarkdownCacheTest {
     private fun page(text: String) = MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
 
+    @Test fun copyAvailabilityIsScopedToExactContentAndTranscript() {
+        val cache = TranscriptMarkdownCache()
+        val image = "![plot](./plot.png)"
+        val captioned = "$image **caption**"
+        for (source in listOf(image, captioned, "~~~kt\nval n = 2\n~~~", "---")) {
+            assertNull(cache.canCopy(source))
+            val page = RichMarkdownParser().update(source, false)
+            cache.storeCopyable(source, hasCopyableMarkdown(source, page))
+            assertEquals(hasCopyableMarkdown(source), cache.canCopy(source))
+        }
+        assertEquals(false, cache.canCopy(image))
+        assertEquals(true, cache.canCopy(captioned))
+        assertNull(TranscriptMarkdownCache().canCopy(image))
+        val large = "x".repeat(65537)
+        cache.storeCopyable(large, true)
+        assertNull(cache.canCopy(large))
+    }
+
     @Test fun longPagesShareAnLruBudgetAndReplacingAPageDoesNotDoubleChargeIt() {
         val cache = TranscriptMarkdownCache()
         val a = "a".repeat(400_000)

@@ -2,9 +2,11 @@ package com.kevinzonda.paseo.feature.chat
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
@@ -77,6 +79,7 @@ fun Chat(m: PaseoModel) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Conversation(
     m: PaseoModel,
@@ -171,6 +174,9 @@ private fun Conversation(
                         if (BuildConfig.BUILD_TYPE == "benchmark") Modifier.testTag("benchmark_chat") else Modifier
                     ),
                     state = list,
+                    // Premeasure across a short prompt and keep recently read rows
+                    // warm for direction changes, bounded by the viewport height.
+                    cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = .45f, behindFraction = .8f) },
                     reverseLayout = true,
                     contentPadding = padding,
                     verticalArrangement = Arrangement.Top,

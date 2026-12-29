@@ -18,6 +18,16 @@ internal data class MarkdownHeightKey(
 internal class TranscriptMarkdownCache {
     val richBlocks = RichBlockCache()
     private val pages = WeightedLru<String, MdPage>(48, 4L * 1024 * 1024)
+    // A settled, single-part reply can reuse its source verbatim. Keep only the
+    // decision (including media-only misses), never a second clipboard payload.
+    private val copyable = WeightedLru<String, Boolean>(64, 512L * 1024)
+
+    fun canCopy(text: String): Boolean? = if (text.length <= 65536) copyable[text] else null
+
+    fun storeCopyable(text: String, value: Boolean) {
+        if (text.length <= 65536) copyable.put(text, value, 128L + 2L * text.length)
+    }
+
     private val heights = MeasuredLayouts<Int>(96)
     private val blockMeasurements = MeasuredLayouts<IntArray>(48)
     private var lastImmediateFrame = Long.MIN_VALUE

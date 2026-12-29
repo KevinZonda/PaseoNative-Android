@@ -24,6 +24,20 @@ import kotlinx.coroutines.*
 private const val CODE_PREVIEW = 14
 private const val CODE_INLINE = 60
 
+// Slice the visible prefix once, including its syntax spans. Keep separate rows when
+// the source contains hard splits or CR separators that BasicText wouldn't reproduce.
+internal fun codePreviewText(
+    lines: BlockLines,
+    shown: Int,
+    highlighted: AnnotatedString?,
+): AnnotatedString? {
+    val last = shown - 1
+    if (lines.lineNumber(last) != shown) return null
+    val end = lines.start(last) + lines.text(last).length
+    if (lines.source.lastIndexOf('\r', end - 1) >= 0) return null
+    return highlighted?.subSequence(0, end) ?: AnnotatedString(lines.source.substring(0, end))
+}
+
 @Composable
 private fun rememberCodeHighlight(code: String, id: String, dark: Boolean, streaming: Boolean): AnnotatedString? {
     if (code.length !in 1..16384 || id.isEmpty() || !remember(id) { syntaxForBlock(id) != null }) return null
@@ -153,25 +167,34 @@ internal fun RichCodeBlock(
             }
         }
         val scroll = rememberScrollState()
-        BoxWithConstraints(
+        TranscriptSelection(
             if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()
         ) {
-            val viewport = maxWidth
+            // The scroll modifier lifts maxWidth but retains the viewport's minWidth.
             val layout =
                 if (wrap) Modifier.fillMaxWidth()
-                else Modifier.keepPanelStill().horizontalScroll(scroll).width(maxOf(viewport, width))
-            TranscriptSelection {
-                if (full) {
-                    LazyColumn(
-                        layout.fillMaxHeight(),
-                        contentPadding = PaddingValues(vertical = 12.dp),
-                    ) {
-                        items(shown) { Line(it) }
-                    }
-                } else
+                else Modifier.fillMaxWidth().keepPanelStill().horizontalScroll(scroll).width(width)
+            if (full) {
+                LazyColumn(
+                    layout.fillMaxHeight(),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                ) {
+                    items(shown) { Line(it) }
+                }
+            } else {
+                val text = if (!diff && !numbers && !wrap && !expanded && title == null) {
+                    remember(lines, shown, source) { codePreviewText(lines, shown, source) }
+                } else null
+                if (text != null) {
+                    // Individual rows trim the extra leading above and below each line.
+                    // Keep that compact spacing when drawing the same rows as one paragraph.
+                    BasicText(text, layout.padding(horizontal = 12.dp, vertical = 10.dp),
+                        style.copy(lineHeight = TextUnit.Unspecified))
+                } else {
                     Column(layout.padding(vertical = 10.dp)) {
                         repeat(shown) { Line(it) }
                     }
+                }
             }
         }
         if (!full && (lines.count > CODE_PREVIEW || lines.more)) {

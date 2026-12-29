@@ -331,7 +331,15 @@ internal sealed interface MdPiece {
     data class Preview(val target: RichTarget, val label: String) : MdPiece
 }
 
-internal fun mdPieces(runs: List<MdRun>, cwd: String, cell: Boolean = false): List<MdPiece> = buildList {
+internal fun mdPieces(runs: List<MdRun>, cwd: String, cell: Boolean = false): List<MdPiece> {
+    val run = runs.singleOrNull()
+    if (run != null && run.url == null && !run.display) {
+        return if (run.text.isBlank()) emptyList() else listOf(MdPiece.Line(listOf(run to null)))
+    }
+    return resolvePieces(runs, cwd, cell)
+}
+
+private fun resolvePieces(runs: List<MdRun>, cwd: String, cell: Boolean): List<MdPiece> = buildList {
     val parts = mutableListOf<Pair<MdRun, RichTarget?>>()
     fun flush() {
         if (parts.any { it.first.text.isNotBlank() }) add(MdPiece.Line(parts.toList()))
@@ -371,11 +379,31 @@ internal fun mdPieces(runs: List<MdRun>, cwd: String, cell: Boolean = false): Li
 
 @Composable
 internal fun RichInline(links: MarkdownLinks, text: String, size: Float, alignment: TextAlign) {
-    val line = remember(text, links.cwd) {
-        mdPieces(mdCell(text), links.cwd, cell = true).firstOrNull() as? MdPiece.Line
+    val cache = LocalTranscriptMarkdown.current?.richBlocks
+    val line = remember(cache, text, links.cwd) {
+        if (cache == null) markdownCellLine(text, links.cwd) else cache.cell(text, links.cwd)
     }
     if (line != null) MarkdownLine(links.open, line, size, false, alignment)
 }
+
+private fun MdRun.span(size: Float, foreground: Color, linkColor: Color) = SpanStyle(
+    fontWeight = if (bold) FontWeight.Bold else null,
+    fontStyle = if (italic) FontStyle.Italic else null,
+    fontFamily = if (code) FontFamily.Monospace else null,
+    fontSize = (if (code) size * .91f else size).sp,
+    textDecoration = if (strike) TextDecoration.LineThrough else null,
+    background = when {
+        code -> foreground.copy(alpha = .085f)
+        mark -> linkColor.copy(alpha = .19f)
+        else -> Color.Unspecified
+    },
+)
+
+// Retain the original string instead of copying it through an AnnotatedString.Builder.
+internal fun singleMarkdownText(run: MdRun, size: Float, foreground: Color, linkColor: Color) =
+    AnnotatedString(run.text, spanStyles = listOf(
+        AnnotatedString.Range(run.span(size, foreground, linkColor), 0, run.text.length)
+    ))
 
 @Composable
 private fun MarkdownLine(
@@ -389,29 +417,24 @@ private fun MarkdownLine(
 ) {
     val foreground = ink
     val linkColor = accent
-    val inline = mutableMapOf<String, InlineTextContent>()
-    line.parts.forEachIndexed { index, (run, _) ->
-        if (run.math) key(index, run.text) {
-            richInlineMath(run.text, size)?.let { inline[index.toString()] = it }
+    val inline: Map<String, InlineTextContent> = if (line.parts.none { it.first.math }) emptyMap() else {
+        val content = mutableMapOf<String, InlineTextContent>()
+        line.parts.forEachIndexed { index, (run, _) ->
+            if (run.math) key(index, run.text) {
+                richInlineMath(run.text, size)?.let { content[index.toString()] = it }
+            }
         }
+        content
     }
     val value = remember(openLink, line, size, foreground, linkColor, inline.keys) {
+        val part = line.parts.singleOrNull()
+        if (part != null && part.second == null && !part.first.math) {
+            return@remember singleMarkdownText(part.first, size, foreground, linkColor)
+        }
         buildAnnotatedString {
             line.parts.forEachIndexed { index, (run, target) ->
-                val style = SpanStyle(
-                    fontWeight = if (run.bold) FontWeight.Bold else null,
-                    fontStyle = if (run.italic) FontStyle.Italic else null,
-                    fontFamily = if (run.code) FontFamily.Monospace else null,
-                    fontSize = (if (run.code) size * .91f else size).sp,
-                    textDecoration = if (run.strike) TextDecoration.LineThrough else null,
-                    background = when {
-                        run.code -> foreground.copy(alpha = .085f)
-                        run.mark -> linkColor.copy(alpha = .19f)
-                        else -> Color.Unspecified
-                    },
-                )
-                withStyle(style) {
-                    val id = index.toString()
+                withStyle(run.span(size, foreground, linkColor)) {
+                    val id = if (run.math || target != null) index.toString() else ""
                     when {
                         id in inline -> appendInlineContent(id, run.text)
                         target == null -> append(run.text)

@@ -25,8 +25,8 @@ import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlinx.coroutines.*
 
-private const val TABLE_PREVIEW = 7
 private const val TABLE_INLINE = 20
+private val cellPadding = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)
 
 @Composable
 private fun rememberDisplayTable(source: String): DisplayTable? {
@@ -125,11 +125,26 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
             val width = widths.fold(0.dp, Dp::plus)
             val scroll = key(current) { rememberScrollState() }
             val pinned = pin && width > viewport && viewport >= 180.dp
+            val foreground = ink
+            val surface = palette.surface
+            val rule = foreground.copy(alpha = .10f)
+            val styles = remember(table, indexes, font, foreground) {
+                indexes.map { col ->
+                    TextStyle(
+                        color = foreground,
+                        fontSize = font.sp,
+                        lineHeight = (font * 1.43f).sp,
+                        textAlign = table.columns[col],
+                        fontWeight = FontWeight.Normal,
+                    )
+                }
+            }
+            val columnModifiers = remember(widths) { widths.map { Modifier.width(it) } }
             @Composable
             fun TableRow(index: Int) {
-                val values = remember(table, index) { table.row(index) }
+                val values = remember(display, index) { display.row(index) }
                 val background =
-                    ink.copy(
+                    foreground.copy(
                             alpha =
                                 when {
                                     index == 0 -> .075f
@@ -137,8 +152,7 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                                     else -> .0f
                                 }
                         )
-                        .compositeOver(palette.surface)
-                val rule = ink.copy(alpha = .10f)
+                        .compositeOver(surface)
                 Row(
                     Modifier.fillMaxWidth().clipToBounds().background(background).drawBehind {
                         drawLine(
@@ -169,10 +183,10 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                             links,
                             values[col],
                             font,
-                            table.columns[col],
+                            styles[slot],
                             index == 0,
                             full,
-                            Modifier.width(widths[slot]).then(freeze),
+                            columnModifiers[slot].then(freeze),
                         )
                     }
                 }
@@ -204,7 +218,7 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                 val layout = Modifier.keepPanelStill().horizontalScroll(scroll).width(width)
                 if (full)
                     LazyColumn(layout.fillMaxHeight()) {
-                        if (table.row(0).any { it.length > 100 }) item { TableRow(0) }
+                        if (display.row(0).any { it.length > 100 }) item { TableRow(0) }
                         else stickyHeader { TableRow(0) }
                         items(shown - 1) { TableRow(it + 1) }
                     }
@@ -230,42 +244,38 @@ private fun BlockCell(
     links: MarkdownLinks,
     value: String,
     font: Float,
-    align: TextAlign,
+    style: TextStyle,
     header: Boolean,
     full: Boolean,
     modifier: Modifier,
 ) {
     val limit = if (full) 2048 else 320
+    val short =
+        if (value.length <= limit) value
+        else value.take(limit).trimEnd { it.isHighSurrogate() } + "…"
+    val rich = value.length <= limit &&
+        (short.any { it in "*~_[\u0060]\$\\" } || short.contains("http"))
+    val align = style.textAlign
+    if (!header && !rich) {
+        // Keep the text's natural bounds for selection and RTL alignment without
+        // composing a second layout node for every plain data cell.
+        val horizontal = when (align) {
+            TextAlign.Right -> Alignment.End
+            TextAlign.Center -> Alignment.CenterHorizontally
+            else -> Alignment.Start
+        }
+        BasicText(short, modifier.then(cellPadding).wrapContentWidth(horizontal), style = style)
+        return
+    }
     Box(
-        modifier
-            .then(if (header) Modifier.semantics { heading() } else Modifier)
-            .padding(horizontal = 11.dp, vertical = 10.dp),
-        contentAlignment =
-            when (align) {
-                TextAlign.Right -> Alignment.TopEnd
-                TextAlign.Center -> Alignment.TopCenter
-                else -> Alignment.TopStart
-            },
+        modifier.then(if (header) Modifier.semantics { heading() } else Modifier).then(cellPadding),
+        contentAlignment = when (align) {
+            TextAlign.Right -> Alignment.TopEnd
+            TextAlign.Center -> Alignment.TopCenter
+            else -> Alignment.TopStart
+        },
     ) {
-        val short =
-            if (value.length <= limit) value
-            else value.take(limit).trimEnd { it.isHighSurrogate() } + "…"
-        if (
-            value.length <= limit &&
-                (short.any { it in "*~_[\u0060]\$\\" } || short.contains("http"))
-        ) {
-            RichInline(links, short, font, align)
-        } else
-            BasicText(
-                short,
-                style =
-                    TextStyle(
-                        color = ink,
-                        fontSize = font.sp,
-                        lineHeight = (font * 1.43f).sp,
-                        textAlign = align,
-                        fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-            )
+        if (rich) RichInline(links, short, font, align)
+        else BasicText(short, style = style.copy(fontWeight = FontWeight.SemiBold))
     }
 }

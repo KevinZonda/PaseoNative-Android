@@ -44,7 +44,9 @@ import com.kevinzonda.paseo.feature.composer.UploadedDocuments
 import com.kevinzonda.paseo.feature.composer.UsageLine
 import com.kevinzonda.paseo.feature.media.BlockCopyFormat
 import com.kevinzonda.paseo.feature.media.CopyIcon
+import com.kevinzonda.paseo.feature.media.LocalTranscriptMarkdown
 import com.kevinzonda.paseo.feature.media.RichMarkdown
+import com.kevinzonda.paseo.feature.media.hasCopyableMarkdown
 import com.kevinzonda.paseo.feature.media.RichUploadedImages
 import com.kevinzonda.paseo.feature.media.rememberBlockCopy
 import com.kevinzonda.paseo.feature.tools.Diagnostics
@@ -539,10 +541,25 @@ private fun ReplyActions(
     val fork = footer.takeUnless { readOnly }?.forkArgs(featureFlags)
     // A prepend may reveal an earlier part of this same turn. Never leave the previous
     // clipboard payload clickable while rechecking the new Markdown on a worker.
-    val copy = key(footer.responses) {
-        produceState<Result<String?>?>(null) {
-            value = Result.success(withContext(Dispatchers.Default) { footer.replyCopyText() })
-        }.value
+    val cache = LocalTranscriptMarkdown.current
+    val copy = key(cache, footer.responses) {
+        val source = footer.responses.singleOrNull()
+        val cached = source?.let { cache?.canCopy(it) }
+        when {
+            footer.responses.isEmpty() -> Result.success(null)
+            cached != null -> Result.success(source.takeIf { cached })
+            else -> produceState<Result<String?>?>(null) {
+                if (source == null) {
+                    value = Result.success(withContext(Dispatchers.Default) { footer.replyCopyText() })
+                } else {
+                    // Read only immutable data on the worker. The LRU belongs to the UI thread.
+                    val page = cache?.get(source)
+                    val allowed = withContext(Dispatchers.Default) { hasCopyableMarkdown(source, page) }
+                    cache?.storeCopyable(source, allowed)
+                    value = Result.success(source.takeIf { allowed })
+                }
+            }.value
+        }
     }
     val response = copy?.getOrNull()
     var busy by remember { mutableStateOf(false) }

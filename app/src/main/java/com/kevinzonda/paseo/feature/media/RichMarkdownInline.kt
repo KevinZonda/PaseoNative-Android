@@ -34,6 +34,9 @@ private val location = Regex(
 )
 private val pendingLink = Regex("""!?\[([^\[\]\r\n]{0,1024})]\([^)\r\n]{0,2048}$""")
 
+internal fun markdownCellLine(text: String, cwd: String): MdPiece.Line? =
+    mdPieces(mdCell(text), cwd, cell = true).firstOrNull() as? MdPiece.Line
+
 internal fun mdCell(text: String): List<MdRun> {
     if (text.isBlank()) return listOf(MdRun(text))
     return try {
