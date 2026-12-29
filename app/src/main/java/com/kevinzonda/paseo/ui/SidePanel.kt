@@ -309,15 +309,28 @@ internal fun SidePanel(
         val automatic = if (fixed) navigation else panes.fileWidth(width, expanded)
         val targetRight = if (expanded || sizing == null) automatic.dp
             else sizing.width(TabletColumn.Right, automatic, rightRange).dp
-        val animate = wide && !fixed && drawerState.motion && sizing?.dragging == null
+        val resizing = sizing?.dragging != null
+        val animate = wide && !fixed && drawerState.motion && !resizing
         val widthSpec: FiniteAnimationSpec<Dp> = if (animate) tween(190) else snap()
-        val animatedRight by animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
+        // The divider already followed the finger. Start both animations at the
+        // committed widths on release, including a right pane clamped by the left.
+        val animatedRight by key(resizing) {
+            animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
+        }
         val right = if (files && animate) animatedRight else targetRight
+        // Reveal the larger endpoint through a moving clip. Keep the full width
+        // while shrinking too, so file rows and previews only reflow once.
+        var previousRight by remember(maxWidth, animate) { mutableStateOf(targetRight) }
+        val contentRight = if (files && animate && right != targetRight)
+            maxOf(previousRight, targetRight) else targetRight
+        if (previousRight != contentRight) SideEffect { previousRight = contentRight }
         // When Files replaces Sessions, slide the two panels together. Independent
         // spring and tween clocks can otherwise squeeze the chat below both endpoints.
         val swap = wide && !fixed && panes.inspector == 0
         val sessionWidth = if (swap && !(tablet && workspace.collapsed)) navigation.dp else targetStart
-        val animatedSessions by animateDpAsState(sessionWidth, widthSpec, label = "Session pane")
+        val animatedSessions by key(resizing) {
+            animateDpAsState(sessionWidth, widthSpec, label = "Session pane")
+        }
         val sessions = if (animate) animatedSessions else sessionWidth
         val fullyOpen by remember(drawerState) { derivedStateOf { drawerState.offset == -1f } }
         val sliding = files && wide && !fixed && !fullyOpen
@@ -452,6 +465,7 @@ internal fun SidePanel(
                     val position = if (fixed) Modifier.align(Alignment.CenterStart)
                     else if (wide) Modifier.align(Alignment.CenterEnd)
                         .offset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
+                        .clipToBounds()
                     else {
                         val full = right == this@BoxWithConstraints.maxWidth
                         val outline = remember(full) { CouiShape(if (full) 0.dp else 26.dp) }
@@ -465,12 +479,15 @@ internal fun SidePanel(
                         paneTitle = ui("文件与改动")
                         if (!locked) dismiss { close(); true }
                     }) {
-                        CompositionLocalProvider(
-                            LocalExpandPanel provides if (wide) enlarged else null,
-                            LocalPanelEditor provides editor,
-                        ) {
-                            if (tablet) TabletPaneBody(panels, enlarged, locked, close, filesContent)
-                            else filesContent()
+                        Box(if (wide && !fixed) Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
+                            .width(contentRight) else Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(
+                                LocalExpandPanel provides if (wide) enlarged else null,
+                                LocalPanelEditor provides editor,
+                            ) {
+                                if (tablet) TabletPaneBody(panels, enlarged, locked, close, filesContent)
+                                else filesContent()
+                            }
                         }
                         if (wide) PaneRule(Modifier.align(if (fixed) Alignment.CenterEnd else Alignment.CenterStart))
                     }

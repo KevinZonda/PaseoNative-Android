@@ -16,9 +16,10 @@ internal data class MarkdownHeightKey(
 // One cache per mounted transcript, accessed on the UI thread. Only settled projections
 // are retained. Heights can outlive a page so a cache miss still has a useful placeholder.
 internal class TranscriptMarkdownCache {
+    val richBlocks = RichBlockCache()
     private val pages = WeightedLru<String, MdPage>(48, 4L * 1024 * 1024)
-    private val heights = WeightedLru<MarkdownHeightKey, Int>(96, 1024L * 1024)
-    private val blockMeasurements = WeightedLru<MarkdownHeightKey, IntArray>(48, 1024L * 1024)
+    private val heights = MeasuredLayouts<Int>(96)
+    private val blockMeasurements = MeasuredLayouts<IntArray>(48)
 
     operator fun get(text: String): MdPage? = if (text.length <= MaxChars) pages[text] else null
 
@@ -31,7 +32,7 @@ internal class TranscriptMarkdownCache {
         if (key.text.length <= MaxChars) heights[key] else null
 
     fun storeHeight(key: MarkdownHeightKey, height: Int) {
-        if (height > 0) heights.put(key, height, 128L + 2L * key.text.length)
+        if (height > 0) heights.put(key, height, 128L)
     }
 
     // The renderer progressively fills in measured blocks on the main thread.
@@ -39,11 +40,41 @@ internal class TranscriptMarkdownCache {
         if (key.text.length <= MaxChars) blockMeasurements[key] else null
 
     fun storeBlockHeights(key: MarkdownHeightKey, heights: IntArray) {
-        blockMeasurements.put(key, heights, 128L + 2L * key.text.length + 4L * heights.size)
+        blockMeasurements.put(key, heights, 128L + 4L * heights.size)
     }
 
     private companion object {
         const val MaxChars = 512 * 1024
+    }
+}
+
+// Keep an exact width for wrapping, but don't let a single reply evict the
+// transcript as split-screen or freeform windows resize through many widths.
+// Charge the text once and keep the three most recently used pane layouts.
+private class MeasuredLayouts<V>(limit: Int) {
+    private class Layout<V>(val metrics: MarkdownHeightKey, val value: V, val bytes: Long)
+    private val budget = 1024L * 1024
+    private val entries = WeightedLru<String, ArrayList<Layout<V>>>(limit, budget)
+
+    operator fun get(key: MarkdownHeightKey): V? {
+        val layouts = entries[key.text] ?: return null
+        val metrics = key.copy(text = "")
+        val index = layouts.indexOfFirst { it.metrics == metrics }
+        if (index < 0) return null
+        if (index != layouts.lastIndex) layouts.add(layouts.removeAt(index))
+        return layouts.last().value
+    }
+
+    fun put(key: MarkdownHeightKey, value: V, bytes: Long) {
+        val textBytes = 2L * key.text.length
+        if (textBytes + bytes > budget) return
+        val layouts = entries[key.text] ?: ArrayList(3)
+        val metrics = key.copy(text = "")
+        layouts.removeAll { it.metrics == metrics }
+        var total = textBytes + bytes + layouts.sumOf { it.bytes }
+        while (layouts.size >= 3 || total > budget) total -= layouts.removeAt(0).bytes
+        layouts.add(Layout(metrics, value, bytes))
+        entries.put(key.text, layouts, total)
     }
 }
 
@@ -58,7 +89,7 @@ private fun MdBlock.estimatedBytes(): Long = 96L + when (this) {
     MdBlock.Rule -> 0L
 }
 
-private class WeightedLru<K, V>(private val limit: Int, private val budget: Long) {
+internal class WeightedLru<K, V>(private val limit: Int, private val budget: Long) {
     private class Value<V>(val data: V, val bytes: Long)
     private val items = LinkedHashMap<K, Value<V>>(limit, .75f, true)
     private var bytes = 0L

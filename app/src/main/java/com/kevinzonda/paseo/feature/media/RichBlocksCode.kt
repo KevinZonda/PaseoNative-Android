@@ -25,6 +25,32 @@ private const val CODE_PREVIEW = 14
 private const val CODE_INLINE = 60
 
 @Composable
+private fun rememberCodeHighlight(code: String, id: String, dark: Boolean, streaming: Boolean): AnnotatedString? {
+    if (code.length !in 1..16384 || id.isEmpty() || !remember(id) { syntaxForBlock(id) != null }) return null
+    // A growing fence would fill the cache with transient prefixes. Only retain
+    // the completed block, and make a theme change invalidate the colors immediately.
+    val cache = if (streaming) null else LocalTranscriptMarkdown.current?.richBlocks
+    val key = remember(code, id, dark) { HighlightKey(code, id, dark) }
+    var result by remember(key, cache, streaming) { mutableStateOf(cache?.highlight(key)) }
+    if (result == null) LaunchedEffect(key, cache, streaming) {
+        delay(if (streaming) 210 else 40)
+        result = cache?.highlight(key) ?: withContext(blockWorkers) {
+            buildAnnotatedString {
+                append(code)
+                for (span in blockHighlights(code, id, dark)) {
+                    addStyle(
+                        SpanStyle(color = Color(span.rgb or 0xff000000.toInt())),
+                        span.location.start,
+                        span.location.end,
+                    )
+                }
+            }
+        }.also { cache?.storeHighlight(key, it) }
+    }
+    return result
+}
+
+@Composable
 internal fun RichCodeBlock(
     code: String,
     language: String,
@@ -46,27 +72,7 @@ internal fun RichCodeBlock(
     var expanded by rememberSaveable { mutableStateOf(false) }
     val preview = remember(code) { BlockLines(code, CODE_INLINE, splitLong = true) }
     val size = (fontSize * .86f).coerceIn(11f, 24f)
-    val highlighted by
-        produceState<AnnotatedString?>(null, code, id, dark, streaming) {
-            value = null
-            if (id.isEmpty() || code.length > 16384 || syntaxForBlock(id) == null) return@produceState
-            // Coalesce streaming updates. Render raw source immediately, even while the worker is
-            // busy.
-            delay(if (streaming) 210 else 40)
-            value =
-                withContext(blockWorkers) {
-                    buildAnnotatedString {
-                        append(code)
-                        for (span in blockHighlights(code, id, dark)) {
-                            addStyle(
-                                SpanStyle(color = Color(span.rgb or 0xff000000.toInt())),
-                                span.location.start,
-                                span.location.end,
-                            )
-                        }
-                    }
-                }
-        }
+    val highlighted = rememberCodeHighlight(code, id, dark, streaming)
     BlockPanel(
         title ?: id.ifBlank { ui("代码") },
         actions = { full ->

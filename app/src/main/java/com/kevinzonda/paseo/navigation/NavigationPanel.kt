@@ -70,7 +70,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         }
     val focus = LocalFocusManager.current
     val list = search.rememberList(filter, split, LocalPageActive.current && menu == null)
-    val backdrop = rememberCouiBackdrop()
+    val backdrop = key(split) { rememberCouiBackdrop() }
     val connections = m.connections
     val grouped = connections.map { rememberHostProjects(it, search.query, filter, split) }
     val tabletCounts = if (split) {
@@ -124,9 +124,10 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         // The user may resize this pane independently of the window and of the other panes.
         val narrow = split && maxWidth < 280.dp
+        val capture = navigationBackdrop(backdrop, captureDock && canRenderGlass(m.glass), split, dockSize)
         Column(
             Modifier.fillMaxSize()
-                .then(if (captureDock) Modifier.glassBackdrop(backdrop, m.glass) else Modifier)
+                .then(capture.body)
                 .background(palette.background)
                 .padding(horizontal = 10.dp)
         ) {
@@ -277,6 +278,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 otherHosts(m, others, filtered, guard, ::end) { menu = it }
             }
         }
+        capture.strip?.let { Spacer(it.align(Alignment.BottomCenter)) }
         AnimatedVisibility(
             visibleState = dock,
             modifier = Modifier.align(Alignment.BottomCenter),

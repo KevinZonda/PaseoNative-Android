@@ -29,28 +29,34 @@ private const val TABLE_PREVIEW = 7
 private const val TABLE_INLINE = 20
 
 @Composable
+private fun rememberDisplayTable(source: String): DisplayTable? {
+    val cache = LocalTranscriptMarkdown.current?.richBlocks
+    // Keep the synchronous path for small tables so they have a real height on
+    // their first frame. A cached large table can also be laid out immediately.
+    var result by remember(source, cache) {
+        val initial = cache?.table(source) ?: if (source.length <= 16384)
+            DisplayTable.parse(source).also { cache?.storeTable(source, it) } else null
+        mutableStateOf(initial)
+    }
+    if (result == null) LaunchedEffect(source, cache) {
+        delay(90)
+        result = cache?.table(source) ?: withContext(blockWorkers) {
+            DisplayTable.parse(source)
+        }.also { cache?.storeTable(source, it) }
+    }
+    return result
+}
+
+@Composable
 internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
     val font = (size * .91f).coerceIn(12f, 24f)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var pin by rememberSaveable { mutableStateOf(true) }
     var formats by remember { mutableStateOf(false) }
     val copy = rememberBlockCopy(source)
-    val small = source.length <= 16384
-    val result =
-        if (small) remember(source) { true to BlockTable.parse(source, forDisplay = true) }
-        else {
-            val parsed by
-                produceState<Pair<Boolean, BlockTable?>>(false to null, source) {
-                    delay(90)
-                    value =
-                        withContext(blockWorkers) {
-                            true to BlockTable.parse(source, forDisplay = true)
-                        }
-                }
-            parsed
-        }
-    val table = result.second
-    if (result.first && table == null) {
+    val display = rememberDisplayTable(source)
+    val table = display?.table
+    if (display != null && table == null) {
         // Preserve oversized or malformed data without forcing huge rows through the UI thread.
         RichCodeBlock(source, "markdown", false, size)
         return
@@ -105,9 +111,8 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
             val widths =
                 remember(table, indexes, font, viewport, density) {
                     val unit = with(density) { (font * .56f).sp.toDp() }
-                    val sample = (0 until minOf(20, table.rowCount)).map { table.row(it) }
                     val ideal = indexes.map { col ->
-                        val chars = sample.maxOf { blockUnits(it[col].take(72)) }
+                        val chars = display.columnUnits[col]
                         val cap =
                             if (col == 0 && indexes.size > 1)
                                 minOf(260.dp, maxOf(76.dp, viewport * .42f))

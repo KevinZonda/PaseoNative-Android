@@ -61,6 +61,31 @@ class TranscriptMarkdownCacheTest {
         assertSame(blocks, cache.blockHeights(key))
     }
 
+    @Test fun resizingOneReplyKeepsOtherRepliesAndUsesOnlyRecentExactWidths() {
+        val cache = TranscriptMarkdownCache()
+        val other = MarkdownHeightKey("other", 900, 2f, 1f, 16f)
+        cache.storeHeight(other, 15)
+        cache.storeBlockHeights(other, intArrayOf(15))
+        val text = "a".repeat(32_000)
+        fun key(width: Int) = MarkdownHeightKey(text, width, 2f, 1f, 16f)
+        for (width in 900..1100) {
+            cache.storeHeight(key(width), width * 2)
+            cache.storeBlockHeights(key(width), intArrayOf(width, width))
+        }
+        assertEquals(15, cache.height(other))
+        assertArrayEquals(intArrayOf(15), cache.blockHeights(other))
+        assertNull(cache.height(key(1097)))
+        assertNull(cache.blockHeights(key(1097)))
+        assertEquals(2196, cache.height(key(1098)))
+        assertArrayEquals(intArrayOf(1098, 1098), cache.blockHeights(key(1098)))
+        cache.storeHeight(key(1101), 50)
+        cache.storeBlockHeights(key(1101), intArrayOf(50))
+        assertNull(cache.height(key(1099)))
+        assertNull(cache.blockHeights(key(1099)))
+        assertEquals(2196, cache.height(key(1098)))
+        assertNull(cache.blockHeights(key(1100).copy(proseWidth = 1099)))
+    }
+
     private fun row(text: String, type: String = "assistant_message", latest: Boolean = false): StreamRow {
         val entry = Entry("id", json("type" to type, "text" to text), "turn", 1L)
         val footer = if (latest) StreamFooter(entry, "", "", true, null, false, listOf(text)) else null

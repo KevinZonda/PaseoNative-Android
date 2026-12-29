@@ -66,7 +66,14 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
     private val values = TabletColumn.entries.associateWith { column ->
         mutableIntStateOf(prefs.getInt(column.key(landscape), AUTO))
     }
-    var dragging by mutableStateOf<TabletColumn?>(null)
+    private var activeDrag by mutableStateOf<TabletColumn?>(null)
+    private var preview by mutableIntStateOf(AUTO)
+    var dragging: TabletColumn?
+        get() = activeDrag
+        set(column) {
+            preview = AUTO
+            activeDrag = column
+        }
     val chatLimit get() = limit(TabletColumn.Chat, DEFAULT_CHAT_WIDTH)
     val composerLimit get() = limit(TabletColumn.Composer, DEFAULT_COMPOSER_WIDTH)
 
@@ -83,11 +90,20 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
     fun width(column: TabletColumn, automatic: Int, range: IntRange) =
         (get(column).takeIf { it > 0 } ?: automatic).coerceIn(range)
 
+    // Only the divider's placement and accessibility range read intermediate
+    // widths. The workspace keeps measuring at the committed size until release.
+    fun handleWidth(column: TabletColumn, width: Dp): Dp =
+        if (column == dragging && preview > 0) preview.dp else width
+
     fun customWidth(column: TabletColumn, automatic: Int): Int =
         (get(column).takeIf { it > 0 } ?: prefs.getInt("${column.key(landscape)}.custom", automatic))
             .coerceIn(column.range)
 
     fun update(column: TabletColumn, value: Int, save: Boolean = true) {
+        if (!save && dragging == column) {
+            preview = value
+            return
+        }
         val previous = get(column)
         values.getValue(column).intValue = value
         if (!save) return
@@ -99,6 +115,7 @@ internal class TabletSizing(private val prefs: SharedPreferences, val landscape:
     }
 
     fun reset() {
+        dragging = null
         val editor = prefs.edit()
         for (column in TabletColumn.entries) {
             update(column, AUTO, save = false)
@@ -124,14 +141,17 @@ internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, wid
     val reset = { sizing.update(column, AUTO) }
     Box(
         Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd)
-            .offset(x = if (left) width - 10.dp else 10.dp - width)
+            .offset {
+                val distance = sizing.handleWidth(column, width) - 10.dp
+                IntOffset(if (left) distance.roundToPx() else -distance.roundToPx(), 0)
+            }
             .width(20.dp).fillMaxHeight()
             .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
             .semantics {
                 contentDescription = column.label
                 onClick(ui("恢复自动宽度")) { reset(); true }
                 val limits = range.first.toFloat()..range.last.toFloat()
-                progressBarRangeInfo = ProgressBarRangeInfo(width.value.coerceIn(limits), limits)
+                progressBarRangeInfo = ProgressBarRangeInfo(sizing.handleWidth(column, width).value.coerceIn(limits), limits)
                 setProgress {
                     val target = it.roundToInt().coerceIn(range)
                     if (target == width.value.roundToInt()) false
@@ -142,39 +162,35 @@ internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, wid
             .pointerInput(sizing, column, direction) {
                 var position = 0f
                 var initialWidth = 0
-                var original = AUTO
                 try {
                     detectHorizontalDragGestures(
                         onDragStart = {
                             position = currentWidth
                             initialWidth = position.roundToInt()
-                            original = sizing[column]
                             sizing.dragging = column
                         },
                         onDragEnd = {
                             // A clamped pane can start narrower than its saved width.
-                            if (position.roundToInt() == initialWidth) sizing.update(column, original, save = false)
-                            else sizing.update(column, position.roundToInt())
-                            sizing.dragging = null
+                            if (sizing.dragging == column) {
+                                val target = position.roundToInt().coerceIn(bounds)
+                                if (target != initialWidth) sizing.update(column, target)
+                                sizing.dragging = null
+                            }
                         },
-                        onDragCancel = {
-                            sizing.update(column, original, save = false)
-                            sizing.dragging = null
-                        },
+                        onDragCancel = { if (sizing.dragging == column) sizing.dragging = null },
                     ) { _, delta ->
+                        if (sizing.dragging != column) return@detectHorizontalDragGestures
                         position = (position + direction * delta.toDp().value)
                             .coerceIn(bounds.first.toFloat(), bounds.last.toFloat())
                         sizing.update(column, position.roundToInt(), save = false)
                     }
                 } finally {
-                    if (sizing.dragging == column) {
-                        sizing.update(column, original, save = false)
-                        sizing.dragging = null
-                    }
+                    if (sizing.dragging == column) sizing.dragging = null
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (active) Spacer(Modifier.fillMaxHeight().width(1.dp).background(accent.copy(alpha = .7f)))
         Spacer(Modifier.size(4.dp, 36.dp).background(lerp(muted.copy(alpha = .52f), accent, highlight), CircleShape))
     }
 }

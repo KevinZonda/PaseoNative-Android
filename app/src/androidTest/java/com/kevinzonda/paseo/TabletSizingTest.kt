@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.theme.CouiTheme
@@ -262,6 +264,39 @@ class TabletSizingTest {
             swipe(center, center.copy(x = center.x + 32.dp.toPx()), 200)
         }
         compose.runOnIdle {
+            assertEquals(0, sizing[column])
+            assertEquals(0, TabletSizing(prefs, true, 1280)[column])
+        }
+    }
+
+    @Test fun rtlFileHandleMovesBeforeReleaseAndCancelLeavesAutoWidthIntact() {
+        val sizing = TabletSizing(prefs, true, 1280)
+        val column = TabletColumn.Right
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Box(Modifier.fillMaxSize()) {
+                    PaneHandle(sizing, column, sizing.width(column, 280, column.range).dp, column.range)
+                }
+            }
+        }
+        val handle = compose.onNodeWithContentDescription(column.label)
+        val start = handle.fetchSemanticsNode().boundsInRoot.left
+        handle.performTouchInput {
+            down(center)
+            moveTo(center.copy(x = center.x + 18.dp.toPx()))
+            moveTo(center.copy(x = center.x + 36.dp.toPx()))
+        }
+        compose.waitForIdle()
+        assertTrue(handle.fetchSemanticsNode().boundsInRoot.left > start)
+        compose.runOnIdle {
+            assertEquals(column, sizing.dragging)
+            assertEquals(0, sizing[column])
+        }
+        handle.performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(start, handle.fetchSemanticsNode().boundsInRoot.left, 1f)
+        compose.runOnIdle {
+            assertNull(sizing.dragging)
             assertEquals(0, sizing[column])
             assertEquals(0, TabletSizing(prefs, true, 1280)[column])
         }
