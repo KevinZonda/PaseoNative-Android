@@ -45,10 +45,11 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
         choice: ComposerAction,
         config: ComposerModel,
         resolver: ContentResolver,
-        retry: ImageSend? = null,
+        retry: LocalMessage? = null,
         started: () -> Unit,
-        accepted: (messageId: String, previousUser: String?, scroll: Boolean) -> Unit,
+        accepted: (messageId: String) -> Unit,
     ) {
+        val clickedAtNanos = System.nanoTime()
         val staged = config.staged
         if (!current() || model.sending || model.uploading || draft.withdrawing || draft.staged !== staged) return
         val client = model.composerClient(sendingMessage = true) ?: return
@@ -63,16 +64,16 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
             model.error = ui("目标提供方暂不可用，请重新检测或取消切换")
             return
         }
-        val imagesOut = draft.imageSends
+        val outbox = draft.outbox
         if (retry != null && model.entries.any { it.type == "user_message" && it.sentKey == retry.id }) return
-        val outgoing = if (retry != null) imagesOut.retry(retry) ?: return
+        val outgoing = if (retry != null) outbox.retry(retry) ?: return
             else delivery.begin(choice, draft.editor.text, draft.files, staged)
         val submission = outgoing.submission
-        val instant = choice != ComposerAction.QUEUE && submission.attachments.hasImage()
-        val previousUser = model.entries.lastOrNull { it.type == "user_message" }?.id
+        val instant = choice != ComposerAction.QUEUE
+        val timing = if (instant) Diagnostics.beginSend(outgoing.id, clickedAtNanos, route.host, route.agent) else null
         Diagnostics.record(LogStep.Prepare, choice, submission.attachments.size)
         if (instant && retry == null) {
-            draft.takeImage(outgoing, provider, model.entries.lastOrNull()?.seq)
+            draft.takeSubmission(outgoing, provider, model.entries.lastOrNull()?.seq)
             persist("")
             started()
         }
@@ -81,9 +82,10 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                 delivery.fail(outgoing)
                 return current()
             }
+            timing?.cancel()
             // A timeline update may have arrived before Compose has reconciled the row.
             if (current() && model.entries.any { it.type == "user_message" && it.sentKey == outgoing.id }) return false
-            return imagesOut.update(outgoing, ImageSendPhase.Failed) && current()
+            return outbox.update(outgoing, SendPhase.Failed) && current()
         }
         model.act {
             val uploading = submission.attachments.isNotEmpty()
@@ -108,7 +110,10 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                 check(choice != ComposerAction.SEND || model.agent?.busy != true) {
                     ui("任务已开始，请重新选择发送方式")
                 }
-                if (instant && !imagesOut.update(outgoing, ImageSendPhase.Awaiting)) return@act
+                if (instant && !outbox.update(outgoing, SendPhase.Awaiting)) {
+                    timing?.cancel()
+                    return@act
+                }
                 model.send(
                     submission.text,
                     images,
@@ -119,10 +124,10 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                     failed = ::failed,
                 ) applied@{ receipt ->
                     if (instant) {
-                        if (receipt.queued) imagesOut.finish(outgoing)
-                        else imagesOut.update(outgoing, ImageSendPhase.Sent)
+                        if (receipt.queued) outbox.finish(outgoing)
+                        else outbox.update(outgoing, SendPhase.Sent)
                         if (draft.staged === staged) draft.staged = null
-                        if (current()) accepted(outgoing.id, previousUser, false)
+                        if (current()) accepted(outgoing.id)
                         return@applied
                     }
                     val applied = draft.acceptSubmission(outgoing) {
@@ -130,7 +135,7 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                             persist("")
                     }
                     if (applied && current()) {
-                        accepted(outgoing.id, previousUser, !receipt.queued && choice != ComposerAction.QUEUE)
+                        accepted(outgoing.id)
                     }
                 }
             } catch (e: Exception) {

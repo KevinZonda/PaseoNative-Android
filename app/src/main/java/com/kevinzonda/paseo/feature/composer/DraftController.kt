@@ -117,8 +117,8 @@ internal class DraftController(
                 if (client === model.daemon) {
                     if (image != null) {
                         val route = Conversation(client.host.uid, created.str("workspaceId"), created.id)
-                        model.queueDraft(route).imageSends.add(
-                            ImageSend(image, config.providerId, null, ImageSendPhase.Sent)
+                        model.queueDraft(route).outbox.add(
+                            LocalMessage(image, config.providerId, null, SendPhase.Sent)
                         )
                     }
                     tabs.created(id, created)

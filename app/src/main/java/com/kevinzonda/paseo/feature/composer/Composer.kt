@@ -58,9 +58,8 @@ internal fun Composer(
     viewport: ChatViewport,
     jump: (() -> Unit)?,
     pendingCount: Int = 0,
-    imageRetry: MutableState<ImageSend?>,
-    imageStarted: () -> Unit,
-    scroll: (messageId: String, previousUser: String?) -> Unit,
+    pendingRetry: MutableState<LocalMessage?>,
+    messageStarted: () -> Unit,
 ) {
     val route = Conversation(m.active?.uid.orEmpty(), m.workspaceId, a.id)
     val controller = remember(m, route) { ConversationComposer(m, route) }
@@ -138,31 +137,26 @@ internal fun Composer(
             !state.withdrawing && m.composerClient() != null)
             m.stopTask(route)
     }
-    fun send(choice: ComposerAction, retry: ImageSend? = null) {
+    fun send(choice: ComposerAction, retry: LocalMessage? = null) {
         if (m.isStopping(route)) return
-        val instant = retry != null || choice != ComposerAction.QUEUE && files.hasImage()
         controller.send(choice, config, resolver, retry, started = {
             input.collapse(immediate = true)
-            imageStarted()
-        }) { id, previousUser, shouldScroll ->
+            messageStarted()
+        }) { id ->
             input.recentReceipt = id
-            if (!instant) input.collapse()
-            if (shouldScroll) {
-                input.justSent = true
-                scroll(id, previousUser)
-            }
+            if (choice == ComposerAction.QUEUE) input.collapse()
         }
     }
-    imageRetry.value?.let { retry ->
+    pendingRetry.value?.let { retry ->
         val choice = retry.attempt.choice
         fun submit() {
-            imageRetry.value = null
+            pendingRetry.value = null
             if (waiting || stopping) m.error = ui("正在处理上一条消息")
             else send(choice, retry)
         }
         if (choice == ComposerAction.SEND && retry.attempt.staged == null)
             LaunchedEffect(retry) { submit() }
-        else RetryConfirmation(choice, { imageRetry.value = null }, ::submit)
+        else RetryConfirmation(choice, { pendingRetry.value = null }, ::submit)
     }
     ComposerSurface(
         m, backdrop, modifier, input, editor, { editor = it }, files,

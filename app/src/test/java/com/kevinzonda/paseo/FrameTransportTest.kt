@@ -114,6 +114,25 @@ class FrameTransportTest {
     }
 
     @Test
+    fun observeOnlyACompleteLogicalWriteAndIsolateObserverErrors() = runBlocking {
+        val transport = FrameTransport(frameBytes = 8)
+        transport.negotiate(features())
+        var frames = 0
+        val writtenAt = mutableListOf<Int>()
+        transport.enqueue(false, ByteArray(12)) { writtenAt.add(frames); error("observer") }
+        transport.enqueue(false, ByteArray(4)) { writtenAt.add(frames) }
+        transport.enqueue(false, ByteArray(4)) { writtenAt.add(frames) }
+        assertTrue(writtenAt.isEmpty())
+        val failure = runCatching {
+            transport.pump { _, _ -> if (++frames == 5) error("broken socket") }
+        }.exceptionOrNull()
+        assertEquals("broken socket", failure?.message)
+        assertEquals(listOf(3, 4), writtenAt)
+        assertEquals(0L, transport.queuedBytes)
+        transport.close()
+    }
+
+    @Test
     fun boundedQueuePreservesLogicalOrderAcrossSuspendingWrites() = runBlocking {
         val transport = FrameTransport(frameBytes = 8, maxBytes = 32)
         transport.negotiate(features())

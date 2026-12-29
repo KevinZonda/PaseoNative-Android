@@ -39,15 +39,16 @@ internal class FrameTransport(
     }
 
     private val queued = AtomicLong()
-    private val outbound = Channel<Pair<Boolean, ByteArray>>(
+    private class Outbound(val binary: Boolean, val data: ByteArray, val onWritten: (() -> Unit)?)
+    private val outbound = Channel<Outbound>(
         capacity = 1024,
-        onUndeliveredElement = { queued.addAndGet(-it.second.size.toLong()) },
+        onUndeliveredElement = { queued.addAndGet(-it.data.size.toLong()) },
     )
     val queuedBytes get() = queued.get()
 
-    fun enqueue(binary: Boolean, data: ByteArray) {
+    fun enqueue(binary: Boolean, data: ByteArray, onWritten: (() -> Unit)? = null) {
         val size = data.size.toLong()
-        if (queued.addAndGet(size) > maxBytes || outbound.trySend(binary to data).isFailure) {
+        if (queued.addAndGet(size) > maxBytes || outbound.trySend(Outbound(binary, data, onWritten)).isFailure) {
             queued.addAndGet(-size)
             error(if (size > maxBytes) ui("消息超过大小限制") else ui("上传队列已满"))
         }
@@ -55,11 +56,13 @@ internal class FrameTransport(
 
     // A single writer drains logical messages. Never interleave two sequences of chunks.
     suspend fun pump(write: suspend (Boolean, ByteArray) -> Unit) {
-        for ((binary, data) in outbound) {
+        for (message in outbound) {
             try {
-                send(binary, data, write)
+                send(message.binary, message.data, write)
+                // The last chunk has entered the WebSocket queue. Observers must never break delivery.
+                message.onWritten?.let { runCatching(it) }
             } finally {
-                queued.addAndGet(-data.size.toLong())
+                queued.addAndGet(-message.data.size.toLong())
             }
         }
     }

@@ -7,7 +7,7 @@ import android.os.Build
 import android.os.Process
 import androidx.core.content.edit
 import com.kevinzonda.paseo.BuildConfig
-import com.kevinzonda.paseo.core.network.rows
+import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.feature.composer.ComposerAction
 import java.io.File
 import java.util.concurrent.Executors
@@ -45,6 +45,16 @@ internal object Diagnostics {
     @Volatile var enabled = false
         private set
     @Volatile private var recent = emptyList<LogRow>()
+    private val sends = SendTimings { step, number, ms -> record(step, elapsed = ms, send = number) }
+
+    fun beginSend(key: String, clickedAtNanos: Long, host: String, agent: String) =
+        if (enabled) sends.begin(key, clickedAtNanos, host, agent) else null
+
+    fun sendAttempt(key: String) = sends.attempt(key)
+    fun sendVisible(key: String) { if (enabled) sends.visible(key) }
+    fun sendEvent(host: String, payload: Json) {
+        if (enabled) sends.event(host, payload)
+    }
 
     fun install(application: Application) {
         app = application
@@ -63,6 +73,7 @@ internal object Diagnostics {
 
     fun recording(value: Boolean) {
         enabled = value
+        if (!value) sends.clear()
         prefs.edit { putBoolean("enabled", value) }
     }
 
@@ -70,11 +81,12 @@ internal object Diagnostics {
     // capture it even if the last queue transition has not reached disk.
     @Synchronized
     fun record(step: LogStep, action: ComposerAction? = null, attachments: Int? = null,
-        count: Int? = null, failure: Throwable? = null, elapsed: Long? = null) {
+        count: Int? = null, failure: Throwable? = null, elapsed: Long? = null, send: Long? = null) {
         if (!enabled) return
         val info = listOfNotNull(
             action?.let { "mode=" + it.name }, attachments?.let { "attachments=$it" },
             count?.let { "queue=$it" }, failure?.let { "type=" + failureType(it) },
+            send?.let { "send=$it" },
             elapsed?.let { "ms=$it" },
         ).joinToString(" ")
         val row = LogRow(System.currentTimeMillis(), Process.myPid(), BuildConfig.VERSION_NAME, step, info)
@@ -88,6 +100,7 @@ internal object Diagnostics {
 
     @Suppress("UseKtx") // edit { } discards the result; report a failed commit to the UI.
     suspend fun clear() = withContext(writer) {
+        sends.clear()
         synchronized(this@Diagnostics) { recent = emptyList() }
         journal.clear()
         // System-owned exit history cannot be deleted by the app.

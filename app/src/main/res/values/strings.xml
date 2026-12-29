@@ -2124,6 +2124,12 @@
     <string name="ui_submitted_waiting_for_host_confirmation">"Submitted. Waiting for host confirmation."</string>
     <string name="ui_submitting">"Submitting “{0}”…"</string>
     <string name="ui_submitting_message">"Submitting message"</string>
+    <string name="ui_send_tap">"Send tapped"</string>
+    <string name="ui_send_written">"Request sent to WebSocket"</string>
+    <string name="ui_send_visible">"Message displayed"</string>
+    <string name="ui_send_receipt">"Host receipt received"</string>
+    <string name="ui_send_first_reply">"First reply received"</string>
+    <string name="ui_send_timing_hint">"For entries with a send number, ms is the time since tapping send. The first reply counts only assistant text from the same turn."</string>
     <string name="ui_subscribe">"Subscribe"</string>
     <string name="ui_subscribed_waiting_for_events">"Subscribed. Waiting for events."</string>
     <string name="ui_subscribing">"Subscribing…"</string>

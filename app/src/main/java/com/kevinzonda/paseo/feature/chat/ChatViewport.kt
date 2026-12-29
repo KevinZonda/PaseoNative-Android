@@ -66,12 +66,9 @@ internal data class TranscriptInsets(val inside: Dp, val outside: Dp)
 internal fun ChatViewport.transcriptInsets(
     dock: Dp,
     tasks: Dp,
-    pending: SentMessage?,
     tablet: Boolean,
 ): TranscriptInsets {
-    // The captured padding already includes the 12 dp gap in transcriptPadding.
-    val held = if (!singleRow && pending != null) pending.inset - 12.dp else 0.dp
-    val inset = maxOf(dock + tasks, held)
+    val inset = dock + tasks
     return if (tablet && !singleRow && tasks > 0.dp) TranscriptInsets(0.dp, inset)
         else TranscriptInsets(inset, 0.dp)
 }

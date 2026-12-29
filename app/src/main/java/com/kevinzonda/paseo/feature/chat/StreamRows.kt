@@ -3,7 +3,7 @@ package com.kevinzonda.paseo.feature.chat
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.preference.ChatDisplay
 import com.kevinzonda.paseo.core.protocol.Entry
-import com.kevinzonda.paseo.feature.composer.ImageSend
+import com.kevinzonda.paseo.feature.composer.LocalMessage
 import com.kevinzonda.paseo.feature.media.hasCopyableMarkdown
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
@@ -238,10 +238,10 @@ internal data class StreamRow(
     val turnSummary: TurnSummary? = null,
     val parentTurn: String? = null,
     val turnIndex: Int = 0,
-    val imageKey: String? = null,
-    val imageSend: ImageSend? = null,
+    val localKey: String? = null,
+    val localMessage: LocalMessage? = null,
 ) {
-    val listKey get() = imageKey?.let { "image:$it" } ?: id
+    val listKey get() = localKey?.let { "local:$it" } ?: id
     val nested get() = parentTurn != null
 
     val id
@@ -271,31 +271,62 @@ private val Entry.groupable: Boolean
 
 private fun Entry.footerEnd(tail: Entry) = stamp?.str("ended").orEmpty().ifEmpty { tail.at }
 
+private val Entry.isAsyncAnswer: Boolean
+    get() = type == "user_message" && text.startsWith("Answers to your questions:\n\n")
+
 /**
  * One projection per mounted conversation and display configuration. Timeline publishes
- * immutable snapshots, replacing entries on edits. Only an in-place tail text delta can
- * bypass grouping. Any change earlier in the list could alter async answers or compaction.
+ * immutable snapshots, replacing entries on edits. Keep settled rows across appends and
+ * busy/idle changes, but regroup the last turn so its footer and folding stay current.
  */
 internal class StreamProjection(
     private val display: ChatDisplay,
-    private val running: Boolean,
     private val expandedTurns: Set<String>,
     private val hasOlder: Boolean,
     private val unfoldedCallIds: Set<String>,
 ) {
     private var previous = emptyList<Entry>()
     private var rows = emptyList<StreamRow>()
+    private var wasRunning = false
 
-    fun project(entries: List<Entry>): List<StreamRow> {
-        val result = updateTail(entries)
+    fun project(entries: List<Entry>, running: Boolean): List<StreamRow> {
+        if (entries === previous && running == wasRunning) return rows
+        val result = updateTail(entries, running)
+            ?: regroupTail(entries, running)
             ?: streamRows(entries, display, running, expandedTurns, hasOlder, unfoldedCallIds)
         previous = entries
         rows = result
+        wasRunning = running
         return result
     }
 
-    private fun updateTail(entries: List<Entry>): List<StreamRow>? {
-        if (entries.isEmpty() || entries.size != previous.size) return null
+    private fun regroupTail(entries: List<Entry>, running: Boolean): List<StreamRow>? {
+        // The previous prompt always started a visual turn. Keeping that same boundary
+        // preserves nextSeq on the preceding footer, even when steering within a turn.
+        val start = previous.indexOfLast { it.type == "user_message" }
+        if (start <= 0 || start >= entries.size || previous[start] !== entries[start]) return null
+        val prompt = entries[start]
+        var compaction: Entry? = null
+        for (i in 0 until start) {
+            val entry = entries[i]
+            if (entry !== previous[i]) return null
+            if (entry.type == "compaction") compaction = entry
+        }
+        // A same-turn prompt can leave a compaction open across this boundary. A new
+        // async answer can also modify a question anywhere in the retained prefix.
+        if (prompt.turn.isNotEmpty() && compaction?.turn == prompt.turn &&
+            compaction.item.str("status") == "loading") return null
+        for (i in start + 1 until entries.size) if (entries[i].isAsyncAnswer) return null
+
+        val keep = rows.indexOfLast { it.entries.first() === prompt }
+        if (keep <= 0) return null
+        val tail = streamRows(entries.subList(start, entries.size), display, running, expandedTurns,
+            hasOlder = false, unfoldedCallIds = unfoldedCallIds)
+        return rows.subList(0, keep) + tail
+    }
+
+    private fun updateTail(entries: List<Entry>, running: Boolean): List<StreamRow>? {
+        if (running != wasRunning || entries.isEmpty() || entries.size != previous.size) return null
         val next = entries.last()
         val old = previous.last()
         if (next.type != "assistant_message" && next.type != "reasoning") return null
@@ -480,8 +511,7 @@ private fun timelineRows(entries: List<Entry>, groupTools: Boolean): List<Stream
             if (entry.type == "tool_call" && entry.item.str("name") == "request_user_input_async") {
                 val body = entry.item.obj("detail").str("text")
                 if (body.isNotBlank()) asyncCalls[body] = size
-            } else if (entry.type == "user_message" && asyncCalls.isNotEmpty() &&
-                entry.text.startsWith("Answers to your questions:\n\n")) {
+            } else if (asyncCalls.isNotEmpty() && entry.isAsyncAnswer) {
                 asyncCalls.remove(entry.text.substringAfter("\n\n"))?.let { index ->
                     this[index] = this[index].copy(answeredAsync = true)
                 }

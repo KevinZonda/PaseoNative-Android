@@ -16,7 +16,7 @@ import com.kevinzonda.paseo.core.storage.Storage
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.feature.chat.Chat
 import com.kevinzonda.paseo.feature.chat.StreamMessage
-import com.kevinzonda.paseo.feature.chat.imageRows
+import com.kevinzonda.paseo.feature.chat.outboxRows
 import com.kevinzonda.paseo.feature.composer.*
 import com.kevinzonda.paseo.feature.host.HostSession
 import com.kevinzonda.paseo.navigation.WorkspaceWindow
@@ -113,7 +113,10 @@ class ImageSendTest {
         }
     }
 
-    private fun show(newChat: Boolean = false, motion: Boolean = false, inlinePhotoOnly: Boolean = false) {
+    private fun mount(
+        newChat: Boolean = false, motion: Boolean = false, inlinePhotoOnly: Boolean = false,
+        withPhoto: Boolean = false,
+    ) {
         // Disable startup reconnection even if a developer has local pairings on the test device.
         prefs.edit().remove("host").remove("online-hosts").apply()
         compose.runOnIdle {
@@ -144,7 +147,7 @@ class ImageSendTest {
                 model.watch(route.agent)
                 model.queueDraft(route).apply {
                     editor = TextFieldValue(if (inlinePhotoOnly) "" else prompt)
-                    files.add(photo)
+                    if (withPhoto) files.add(photo)
                 }
             }
         }
@@ -154,6 +157,10 @@ class ImageSendTest {
                 WorkspaceWindow(model) { if (model.page == Page.NewChat) NewChat(model) else Chat(model) }
             }
         }
+    }
+
+    private fun show(newChat: Boolean = false, motion: Boolean = false, inlinePhotoOnly: Boolean = false) {
+        mount(newChat, motion, inlinePhotoOnly, withPhoto = true)
         compose.onNodeWithText(ui("{0} 个附件", 1)).assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
         compose.onNodeWithText(ui("{0} 个附件", 1)).assertDoesNotExist()
@@ -185,16 +192,20 @@ class ImageSendTest {
         return request
     }
 
-    private fun receipt(request: Json, accepted: Boolean) {
+    private fun replyToSend(request: Json, accepted: Boolean) {
         socket.reply(request, json("agentId" to route.agent, "messageId" to request.getString("messageId"),
             "accepted" to accepted))
         compose.waitUntil(10_000) { !model.sending }
+    }
+
+    private fun receipt(request: Json, accepted: Boolean) {
+        replyToSend(request, accepted)
         bubble()
     }
 
     private fun echo(request: Json, key: String) {
         val item = json("type" to "user_message", key to request.getString("messageId"),
-            "text" to prompt, "images" to request.getJSONArray("attachments"), "author" to json("label" to "Phone"))
+            "text" to prompt, "images" to request.optJSONArray("attachments"), "author" to json("label" to "Phone"))
         compose.runOnUiThread {
             socket.receive("agent_stream", json("agentId" to route.agent, "epoch" to "test", "seq" to (prior + 1),
                 "event" to json("type" to "timeline", "turnId" to "turn", "item" to item)))
@@ -202,7 +213,66 @@ class ImageSendTest {
         compose.waitUntil(10_000) { model.entries.size == prior + 1 }
     }
 
-    @Test fun echoAppearsBeforeTheTextOnlyDelayAndLateRejectionCannotBringBackRetry() {
+    private fun sendText(): Json {
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
+        // The socket has not delivered an echo or a receipt. The only copy belongs to the transcript.
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        compose.onNodeWithText(ui("上传中")).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals("", model.queueDraft(route).editor.text)
+            assertEquals(prior, model.entries.size)
+        }
+        val request = socket.next("send_agent_message_request")
+        assertEquals(prompt, request.str("text"))
+        assertFalse(request.has("attachments"))
+        assertFalse(request.has("images"))
+        return request
+    }
+
+    @Test fun textJumpsToLatestOnSendAndEarlyEchoReplacesTheBubbleBeforeReceipt() {
+        prior = 60
+        mount(motion = true)
+        val last = "Earlier $prior"
+        compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(last)))
+            .performTouchInput { swipeDown(startY = height * .3f, endY = height * .85f) }
+        compose.waitForIdle()
+        compose.onNodeWithText(last).assertIsNotDisplayed()
+        val request = sendText()
+        compose.mainClock.autoAdvance = false
+        echo(request, "clientMessageId")
+        compose.mainClock.advanceTimeBy(64)
+        compose.onNodeWithText("Phone").assertIsDisplayed()
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        compose.mainClock.autoAdvance = true
+        replyToSend(request, accepted = false)
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertDoesNotExist()
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+    }
+
+    @Test fun textRetryKeepsTheIdAndNewDraftWhenReceiptArrivesBeforeEcho() {
+        mount()
+        val request = sendText()
+        val field = compose.onNode(hasSetTextAction())
+        field.performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Next message")) }
+        replyToSend(request, accepted = false)
+        field.assertTextContains("Next message")
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
+        compose.onNodeWithText(ui("等待确认")).assertIsDisplayed()
+        val retry = socket.next("send_agent_message_request")
+        assertEquals(request.getString("messageId"), retry.getString("messageId"))
+        assertEquals(prompt, retry.str("text"))
+        replyToSend(retry, accepted = true)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).assertDoesNotExist()
+        echo(retry, "messageId")
+        compose.onNodeWithText("Phone").assertIsDisplayed()
+        compose.onNodeWithText(prompt).assertIsDisplayed()
+        field.assertTextContains("Next message")
+    }
+
+    @Test fun photoEchoAppearsBeforeReceiptAndLateRejectionCannotBringBackRetry() {
         // Fill the reverse list so a replacement or fresh arrival animation would move the text.
         prior = 40
         show(motion = true)
@@ -270,7 +340,7 @@ class ImageSendTest {
         compose.waitUntil(10_000) { !model.sending }
         compose.onNodeWithContentDescription(photo.name).assertDoesNotExist()
         compose.runOnIdle {
-            assertTrue(model.queueDraft(route).imageSends.pending.isEmpty())
+            assertTrue(model.queueDraft(route).outbox.pending.isEmpty())
             assertTrue(model.entries.isEmpty())
         }
     }
@@ -301,20 +371,30 @@ class ImageSendTest {
     }
 
     @Test fun compactBubbleKeepsImageAndDocumentAndExposesRetry() {
-        val outbox = ImageOutbox()
         val doc = PendingFile.Document("report.txt", "text/plain", "test", byteArrayOf())
-        val attempt = Outgoing(ComposerAction.SEND, ComposerSubmission(prompt, listOf(photo, doc)), null)
-        outbox.add(ImageSend(attempt, "codex", null, ImageSendPhase.Failed))
+        compactRetry(listOf(photo, doc)) {
+            bubble()
+            compose.onNodeWithText(doc.name).assertIsDisplayed()
+        }
+    }
+
+    @Test fun compactTextBubbleExposesRetryWithoutAnImage() {
+        compactRetry(emptyList()) { compose.onNodeWithText(prompt).assertIsDisplayed() }
+    }
+
+    private fun compactRetry(files: List<PendingFile>, checkContent: () -> Unit) {
+        val outbox = MessageOutbox()
+        val attempt = Outgoing(ComposerAction.SEND, ComposerSubmission(prompt, files), null)
+        outbox.add(LocalMessage(attempt, "codex", null, SendPhase.Failed))
         var retries = 0
         compose.runOnIdle { model = PaseoModel(app) }
         compose.setContent {
             if (mounted) {
-                val row = imageRows(emptyList(), outbox).single()
-                StreamMessage(model, row, compact = true, retryImage = { retries++ })
+                val row = outboxRows(emptyList(), outbox).single()
+                StreamMessage(model, row, compact = true, retrySend = { retries++ })
             }
         }
-        bubble()
-        compose.onNodeWithText(doc.name).assertIsDisplayed()
+        checkContent()
         compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, retries) }
     }
@@ -327,9 +407,7 @@ class ImageSendTest {
             .performTouchInput { swipeDown(startY = height * .3f, endY = height * .85f) }
         compose.waitForIdle()
         compose.onNodeWithText(prompt).assertIsNotDisplayed()
-        socket.reply(sent, json("agentId" to route.agent, "messageId" to sent.getString("messageId"),
-            "accepted" to true))
-        compose.waitUntil(10_000) { !model.sending }
+        replyToSend(sent, accepted = true)
         echo(sent, "messageId")
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText(prompt).assertIsNotDisplayed()

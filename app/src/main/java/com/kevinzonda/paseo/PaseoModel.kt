@@ -113,7 +113,6 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private val conversation = ConversationController(this)
     private val sender = MessageSender(this)
-    internal val sendingMessageId get() = sender.sendingMessageId
     val sending get() = sender.sending
     internal fun queueDraft(key: Conversation) = conversation.queueDraft(key)
     internal fun hasPendingFiles(agent: String) = conversation.hasPendingFiles(agent)
@@ -317,7 +316,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         navigation.keepChat()
         subagents.clear()
         uploadAttempt?.let { outgoing ->
-            openedKey?.let { queueDraft(it).imageSends.update(outgoing, ImageSendPhase.Failed) }
+            openedKey?.let { queueDraft(it).outbox.update(outgoing, SendPhase.Failed) }
         }
         stream.clear()
         chatPosition = 0 to 0
@@ -516,6 +515,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         }
         val id = p.str("agentId")
         val uid = owner.host.uid
+        if (type == "agent_stream") Diagnostics.sendEvent(uid, p)
         when (type) {
             "agent.queue.update" -> owner.daemon?.let { queueEvents.accept(it, p) }
             "agent_deleted" -> if (id.isNotBlank()) removeAgent(id, owner)

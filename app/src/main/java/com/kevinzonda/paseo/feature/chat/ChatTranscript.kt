@@ -7,7 +7,7 @@ import com.kevinzonda.paseo.core.preference.ChatDisplay
 import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.composer.QueueDraft
 
-internal enum class TranscriptActivity { Loading, Running, Image, None }
+internal enum class TranscriptActivity { Loading, Running, LocalMessage, None }
 
 internal class ChatTranscript(val rows: List<StreamRow>, val tailRunning: Boolean) {
     private val compacting = rows.any { it.pendingCompaction }
@@ -17,7 +17,7 @@ internal class ChatTranscript(val rows: List<StreamRow>, val tailRunning: Boolea
         !approvalsEmpty -> TranscriptActivity.None
         loading && rows.isEmpty() -> TranscriptActivity.Loading
         !busy || compacting || rows.firstOrNull()?.settledFooter(tailRunning) != null -> TranscriptActivity.None
-        rows.firstOrNull()?.imageKey != null -> TranscriptActivity.Image
+        rows.firstOrNull()?.localKey != null -> TranscriptActivity.LocalMessage
         else -> TranscriptActivity.Running
     }
 }
@@ -38,10 +38,12 @@ internal fun rememberTranscript(
     var idleTailId by remember(epoch) { mutableStateOf<String?>(null) }
     if (!a.busy) SideEffect { idleTailId = lastEntry?.id }
     val tailRunning = a.busy && a.activeTurnMatches(lastEntry, idleTailId)
-    val projection = remember(epoch, display, tailRunning, turns.keys, older, inspectedCall) {
-        StreamProjection(display, tailRunning, turns.keys, older, setOfNotNull(inspectedCall))
+    val projection = remember(epoch, display, turns.keys, older, inspectedCall) {
+        StreamProjection(display, turns.keys, older, setOfNotNull(inspectedCall))
     }
-    val grouped = remember(projection, entries) { projection.project(entries).asReversed() }
+    val grouped = remember(projection, entries, tailRunning) {
+        projection.project(entries, tailRunning).asReversed()
+    }
     val allRows = remember(grouped, pendingQuestions) {
         if (pendingQuestions.isEmpty()) grouped else grouped.filterNot { row ->
             val entry = row.entries.first()
@@ -49,12 +51,12 @@ internal fun rememberTranscript(
                 entry.callId in pendingQuestions)
         }
     }
-    val images = draft.imageSends
-    val projected = remember(allRows, images, images.pending.toList()) { imageRows(allRows, images) }
-    if (images.pending.isNotEmpty()) SideEffect {
+    val outbox = draft.outbox
+    val projected = remember(allRows, outbox, outbox.pending.toList()) { outboxRows(allRows, outbox) }
+    if (outbox.pending.isNotEmpty()) SideEffect {
         for (row in projected) {
-            val echo = row.imageSend?.takeIf { it.echoed } ?: continue
-            if (images.finish(echo.attempt) && draft.staged === echo.attempt.staged) draft.staged = null
+            val echo = row.localMessage?.takeIf { it.echoed } ?: continue
+            if (outbox.finish(echo.attempt) && draft.staged === echo.attempt.staged) draft.staged = null
         }
     }
     val rows = turns.visibleRows(projected)

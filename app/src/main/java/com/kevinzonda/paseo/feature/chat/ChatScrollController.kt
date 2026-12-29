@@ -3,7 +3,6 @@ package com.kevinzonda.paseo.feature.chat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
@@ -13,7 +12,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
-import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.PaseoMotion
 import com.kevinzonda.paseo.id
@@ -21,7 +19,6 @@ import com.kevinzonda.paseo.navigation.LocalPageActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 
 // Restoring a position or inserting a row can change canScrollBackward without a scroll.
 // Only a real scroll, an explicit jump or a settled pin changes follow mode.
@@ -94,7 +91,7 @@ internal class ChatScrollController(
     private val jumping get() = model.jumpTo.isNotEmpty()
 
     val reading = StreamReading()
-    private var imageAnchors = emptyMap<String, String>()
+    private var localAnchors = emptyMap<String, String>()
     val bottom by derivedStateOf { !list.canScrollBackward }
     var highlight by mutableStateOf("")
         private set
@@ -107,11 +104,11 @@ internal class ChatScrollController(
         if (!current || model.page != Page.Chat || restoring) return
         if (atEnd) model.savePosition(agentId, null)
         else reading.capture(list) { id ->
-            id in imageAnchors || id.startsWith("turn-summary:") || model.entries.any { it.id == id }
-        }?.let { model.savePosition(agentId, it.copy(row = imageAnchors[it.row] ?: it.row)) }
+            id in localAnchors || id.startsWith("turn-summary:") || model.entries.any { it.id == id }
+        }?.let { model.savePosition(agentId, it.copy(row = localAnchors[it.row] ?: it.row)) }
     }
 
-    fun imageStarted() {
+    fun messageStarted() {
         if (follow.followEcho(list.isScrollInProgress, restoring, jumping)) {
             save(true)
             list.requestScrollToItem(0)
@@ -152,9 +149,9 @@ internal class ChatScrollController(
     @Composable
     fun TrackPosition(rows: List<StreamRow>, turns: TurnExpansion, leadingItems: Int, running: Boolean) {
         val anchors = remember(rows) {
-            rows.filter { it.imageKey != null && it.imageSend?.echoed != false }.associate { it.listKey to it.id }
+            rows.filter { it.localKey != null && it.localMessage?.echoed != false }.associate { it.listKey to it.id }
         }
-        SideEffect { imageAnchors = anchors }
+        SideEffect { localAnchors = anchors }
         val spot = pendingSpot
         if (LocalPageActive.current && current && model.page == Page.Chat && model.daemon != null &&
             model.older && !model.loading && !model.paging && !model.pagingFailed &&
@@ -257,26 +254,6 @@ internal class ChatScrollController(
         }
     }
 
-    @Composable
-    fun rememberPendingSend(entries: List<Entry>, pending: MutableState<SentMessage?>): SentMessage? {
-        val sent = pending.value
-        val received = sent?.visibleIn(entries) == true
-        LaunchedEffect(sent, received) {
-            if (sent == null) return@LaunchedEffect
-            if (received) {
-                pending.value = null
-                if (follow.followEcho(list.isScrollInProgress, restoring, jumping)) {
-                    save(true)
-                    list.requestScrollToItem(0)
-                }
-                return@LaunchedEffect
-            }
-            // A lost echo or an intervening drag must not pull a reader back.
-            withTimeoutOrNull(1000) { list.interactionSource.interactions.first { it is DragInteraction.Start } }
-            if (pending.value === sent) pending.value = null
-        }
-        return if (received) null else sent
-    }
 }
 
 @Composable

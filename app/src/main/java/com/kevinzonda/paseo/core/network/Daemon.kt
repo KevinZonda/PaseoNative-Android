@@ -251,13 +251,15 @@ class Daemon(
         )
     }
 
-    private fun transmit(j: Json) {
+    private fun transmit(j: Json, onWritten: (() -> Unit)? = null) {
         check(!stopped.get()) { ui("连接已断开") }
-        frames.enqueue(false, j.toString().toByteArray())
+        frames.enqueue(false, j.toString().toByteArray(), onWritten)
     }
 
-    fun send(type: String, fields: Json) {
-        transmit(json("type" to "session", "message" to fields.put("type", type)))
+    fun send(type: String, fields: Json) = send(type, fields, null)
+
+    private fun send(type: String, fields: Json, onWritten: (() -> Unit)?) {
+        transmit(json("type" to "session", "message" to fields.put("type", type)), onWritten)
     }
 
     // The host loop owns one check per socket. A pong, any other session message or
@@ -325,6 +327,8 @@ class Daemon(
         fields: Json = Json(),
         timeout: Long = 30000,
         collectUsage: Boolean = false,
+        onWritten: (() -> Unit)? = null,
+        onReply: (() -> Unit)? = null,
         onUpdateProgress: ((String) -> Unit)? = null,
     ): Json =
         withContext(Dispatchers.IO) {
@@ -336,6 +340,9 @@ class Daemon(
                 else -> uuid()
             }
             val reply = CompletableDeferred<Json>()
+            if (onReply != null) reply.invokeOnCompletion { cause ->
+                if (cause == null) runCatching(onReply)
+            }
             if (scoped) scopedUsage[id] = linkedMapOf()
             pending[id] = reply
             if (type == "daemon.update.request" && onUpdateProgress != null)
@@ -344,8 +351,8 @@ class Daemon(
                 val catalog =
                     if (type == "get_providers_snapshot_request") providerCatalog.prepare(fields) else null
                 if (type == "plugin.rpc.invoke.request" && fields.opt("input") is ByteArray)
-                    binary(pluginInputFrame(id, fields))
-                else send(type, fields.put("requestId", id))
+                    binary(pluginInputFrame(id, fields), onWritten)
+                else send(type, fields.put("requestId", id), onWritten)
                 val p =
                     withTimeoutOrNull(timeout) { reply.await() }
                         ?: throw RequestTimeout(type)
@@ -364,9 +371,9 @@ class Daemon(
             }
         }
 
-    private fun binary(data: ByteArray) {
+    private fun binary(data: ByteArray, onWritten: (() -> Unit)? = null) {
         check(!stopped.get()) { ui("连接已断开") }
-        frames.enqueue(true, data)
+        frames.enqueue(true, data, onWritten)
     }
 
     private suspend fun writeFrame(binary: Boolean, data: ByteArray) {

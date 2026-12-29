@@ -36,7 +36,7 @@ internal class ConversationController(private val model: PaseoModel) : ApprovalA
     internal fun hasPendingFiles(agent: String) =
         queueDrafts.any { (key, draft) ->
             key.host == model.active?.uid && key.agent == agent &&
-                (draft.files.isNotEmpty() || draft.imageSends.unsentFiles > 0)
+                (draft.files.isNotEmpty() || draft.outbox.unsentFiles > 0)
         }
 
     internal fun filesFor(key: String) =

@@ -2124,6 +2124,12 @@
     <string name="ui_submitted_waiting_for_host_confirmation">"已提交，请等待主机确认。"</string>
     <string name="ui_submitting">"正在提交「{0}」…"</string>
     <string name="ui_submitting_message">"提交消息"</string>
+    <string name="ui_send_tap">"点击发送"</string>
+    <string name="ui_send_written">"发送请求已发出"</string>
+    <string name="ui_send_visible">"消息已上屏"</string>
+    <string name="ui_send_receipt">"收到主机回执"</string>
+    <string name="ui_send_first_reply">"收到首段回复"</string>
+    <string name="ui_send_timing_hint">"带有发送序号 send 的记录中，ms 表示距点击发送的毫秒数。首段回复只统计同轮的助手正文。"</string>
     <string name="ui_subscribe">"开始订阅"</string>
     <string name="ui_subscribed_waiting_for_events">"已订阅，等待插件事件"</string>
     <string name="ui_subscribing">"正在订阅…"</string>

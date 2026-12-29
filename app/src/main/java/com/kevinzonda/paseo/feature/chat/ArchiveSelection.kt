@@ -32,10 +32,10 @@ internal fun archiveWarning(host: String, ids: Set<String>, drafts: Map<Conversa
     var files = 0
     for ((key, draft) in drafts) {
         if (key.host != host || key.agent !in ids) continue
-        val images = draft.imageSends.unsentFiles
-        if (draft.empty() && draft.recovered == null && images == 0) continue
+        val outbox = draft.outbox
+        if (draft.empty() && draft.recovered == null && !outbox.hasUnsent) continue
         affected += key.agent
-        files += images + draft.files.size + (draft.recovered?.rows("attachments")?.size ?: 0)
+        files += outbox.unsentFiles + draft.files.size + (draft.recovered?.rows("attachments")?.size ?: 0)
     }
     return when {
         affected.isEmpty() -> ""

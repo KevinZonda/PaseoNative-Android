@@ -19,11 +19,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.backdrop.rememberCouiBackdrop
-import com.kevinzonda.paseo.core.network.json
-import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.feature.chat.ChatSurface
 import com.kevinzonda.paseo.feature.chat.ChatViewport
-import com.kevinzonda.paseo.feature.chat.chatEntries
 import com.kevinzonda.paseo.feature.composer.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -126,40 +123,6 @@ class ComposerRowsTest {
         compose.runOnIdle { online = true }
         retry.performClick()
         compose.onNodeWithText(ui("重试发送？")).assertIsDisplayed()
-    }
-
-    @Test fun earlyEchoWaitsForItsOwnReceiptWithABoundedFallback() {
-        val row = Entry("prompt", json("type" to "user_message", "clientMessageId" to "mine"), "t", 1)
-        var key by mutableStateOf<String?>("mine")
-        var entries by mutableStateOf(listOf<Entry>())
-        var visible = listOf<Entry>()
-        compose.setContent { visible = chatEntries(entries, key) }
-        compose.mainClock.autoAdvance = false
-        try {
-            fun frame() {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
-            compose.runOnUiThread { entries = listOf(row) }
-            frame()
-            assertTrue(visible.isEmpty())
-            compose.runOnUiThread { key = null }
-            frame()
-            assertEquals(entries, visible)
-            compose.runOnUiThread { key = "other" }
-            frame()
-            assertEquals(entries, visible)
-            compose.runOnUiThread {
-                entries = entries + row.copy(id = "second", item = json("type" to "user_message", "messageId" to "other"))
-            }
-            frame()
-            assertEquals(listOf(row), visible)
-            compose.mainClock.advanceTimeBy(300)
-            frame()
-            assertEquals(entries, visible)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
     }
 
     @Test fun firstSentFrameUsesTheCollapsedEditorInset() {

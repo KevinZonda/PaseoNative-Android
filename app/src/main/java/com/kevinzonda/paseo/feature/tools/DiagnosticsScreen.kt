@@ -153,6 +153,10 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
             } else {
                 val group = when (tab) { 1 -> LogGroup.Send; 2 -> LogGroup.Network; else -> LogGroup.App }
                 val rows = data.rows.filter { it.step.group == group }
+                if (group == LogGroup.Send && rows.isNotEmpty()) item {
+                    Hint(ui("带有发送序号 send 的记录中，ms 表示距点击发送的毫秒数。首段回复只统计同轮的助手正文。"),
+                        Modifier.padding(10.dp))
+                }
                 if (rows.isEmpty()) item { Panel { Line(I.History, ui("暂无日志")) } }
                 items(rows) { row ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {

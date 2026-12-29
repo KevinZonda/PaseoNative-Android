@@ -15,7 +15,7 @@ import com.kevinzonda.paseo.ui
 internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) {
     // The retry ID and queue preference belong to the draft across page or pane changes.
     val delivery = ComposerDelivery()
-    val imageSends = ImageOutbox()
+    val outbox = MessageOutbox()
     var preferQueue by mutableStateOf(false)
     var editor by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     var staged by mutableStateOf<Json?>(null)

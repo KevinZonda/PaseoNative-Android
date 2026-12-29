@@ -155,9 +155,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         Column(Modifier.fillMaxSize().verticalScroll(scroll, reverseScrolling = true)
                             .padding(viewport.transcriptPadding(dockDp)), horizontalAlignment = Alignment.End) {
                             ImagePrompt(m, prompt, files, singleRow, when {
-                                failedImage -> ImageSendPhase.Failed
-                                uploading -> ImageSendPhase.Uploading
-                                else -> ImageSendPhase.Awaiting
+                                failedImage -> SendPhase.Failed
+                                uploading -> SendPhase.Uploading
+                                else -> SendPhase.Awaiting
                             }, ::send)
                             if (failedImage) LinkButton(onClick = controller::continueEditing) {
                                 Text(ui("继续编辑"))

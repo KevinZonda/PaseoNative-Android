@@ -18,10 +18,10 @@ class ChatTranscriptTest {
     }
 
     @Test fun imageAndCompactionDoNotInsertAnExtraRunningRow() {
-        val image = row.copy(imageKey = "pending")
+        val image = row.copy(localKey = "pending")
         fun activity(vararg rows: StreamRow) = ChatTranscript(rows.toList(), tailRunning = true)
             .activity(loading = false, busy = true, approvalsEmpty = true)
-        assertEquals(TranscriptActivity.Image, activity(image, row))
+        assertEquals(TranscriptActivity.LocalMessage, activity(image, row))
         assertEquals(TranscriptActivity.Running, activity(row, image))
         assertEquals(TranscriptActivity.None, activity(image, row.copy(pendingCompaction = true)))
     }

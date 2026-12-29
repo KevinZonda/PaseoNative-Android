@@ -20,7 +20,7 @@ import com.kevinzonda.paseo.core.protocol.workspaceAllows
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.Composer
-import com.kevinzonda.paseo.feature.composer.ImageSend
+import com.kevinzonda.paseo.feature.composer.LocalMessage
 import com.kevinzonda.paseo.feature.composer.QueueDock
 import com.kevinzonda.paseo.feature.composer.rememberLiveQueue
 import com.kevinzonda.paseo.feature.files.ExplorerTab
@@ -108,10 +108,9 @@ private fun Conversation(
     val inspector = rememberToolInspector(a.id)
     val route = Conversation(m.active?.uid.orEmpty(), m.workspaceId, a.id)
     val draft = remember(m, route) { m.queueDraft(route) }
-    val imageRetry = remember(draft) { mutableStateOf<ImageSend?>(null) }
-    val entries = chatEntries(m.entries, m.sendingMessageId?.takeUnless { it in draft.imageSends })
+    val pendingRetry = remember(draft) { mutableStateOf<LocalMessage?>(null) }
     val transcript = rememberTranscript(
-        entries, a, m.timelineEpoch, m.chatDisplay, m.older, turns, inspector.visibleCallId,
+        m.entries, a, m.timelineEpoch, m.chatDisplay, m.older, turns, inspector.visibleCallId,
         approvals.pendingQuestions, draft,
     )
     val rows = transcript.rows
@@ -125,8 +124,6 @@ private fun Conversation(
     val reasoningHit = scroll.rememberSearchHit(rows, turns, inspector, leadingItems)
     val pin = rememberTranscriptPin(list, scroll::onPlaced)
     val toggleTurn = rememberTurnToggle(list, turns, rows, leadingItems, scroll::onPlaced)
-    val sent = remember(m.daemon) { mutableStateOf<SentMessage?>(null) }
-    val pendingSend = scroll.rememberPendingSend(entries, sent)
     fun jumpToBottom() {
         scope.launch { scroll.jumpToBottom(motion) }
     }
@@ -135,7 +132,6 @@ private fun Conversation(
         m.subagents.openLaunch(row)
         panels?.show(TabletPaneKind.Agents)
     }
-    val outsideInset = remember { mutableStateOf(0.dp) }
     ToolTranscriptBox(
         Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
         rows, connected, inspector, ::openSubagent, m.subagents,
@@ -150,19 +146,15 @@ private fun Conversation(
                 viewport,
                 jump = if (viewport.singleRow && !scroll.bottom) ::jumpToBottom else null,
                 pendingCount = inlineApprovals.size,
-                imageRetry = imageRetry,
-                imageStarted = scroll::imageStarted,
-            ) { key, previousUser ->
-                val inset = with(density) { list.layoutInfo.beforeContentPadding.toDp() } + outsideInset.value
-                sent.value = SentMessage(key, previousUser, inset)
-            }
+                pendingRetry = pendingRetry,
+                messageStarted = scroll::messageStarted,
+            )
         }) { viewport, dockDp ->
             val singleRow = viewport.singleRow
             val spacing = if (singleRow) 6.dp else 14.dp
             // Only the transcript slot needs the animated height. Keep the composer out of this read.
             val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
-            val insets = viewport.transcriptInsets(dockDp, chipDp, pendingSend, panels != null)
-            SideEffect { outsideInset.value = insets.outside }
+            val insets = viewport.transcriptInsets(dockDp, chipDp, panels != null)
             val padding = viewport.transcriptPadding(insets.inside, if (tailAnchor) spacing else 0.dp)
             val navigation = viewport.keyboardNavigation(dockDp, LocalWideWindow.current)
             navigation.Transcript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
@@ -206,8 +198,8 @@ private fun Conversation(
                                     pin = pin,
                                     compact = singleRow,
                                     toggleTurn = toggleTurn,
-                                    imageRunning = activity == TranscriptActivity.Image && it.id == tail,
-                                    retryImage = { imageRetry.value = it.imageSend },
+                                    messageRunning = activity == TranscriptActivity.LocalMessage && it.id == tail,
+                                    retrySend = { pendingRetry.value = it.localMessage },
                                 )
                             }
                         }
