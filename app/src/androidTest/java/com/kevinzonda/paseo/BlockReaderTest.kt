@@ -65,6 +65,27 @@ class BlockReaderTest {
         compose.onNodeWithContentDescription(ui("退出全屏")).assertDoesNotExist()
     }
 
+    @Test fun codeOnlyScrollsWhenTheVisibleLinesOverflow() {
+        val horizontal = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val short = "val n = 10"
+        var code by mutableStateOf(short)
+        show {
+            Box(Modifier.width(300.dp)) { RichCodeBlock(code, "kt", false) }
+        }
+        compose.onNodeWithText(short).assertIsDisplayed()
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription(ui("行号")).performClick()
+        compose.onNodeWithContentDescription(ui("行号")).assertIsSelected()
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(0)
+        compose.runOnIdle { code = "x".repeat(120) }
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithContentDescription(ui("自动换行")).performClick()
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithContentDescription(ui("自动换行")).performClick()
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(1)
+        compose.onNodeWithContentDescription(ui("复制原文")).assertHasClickAction()
+    }
+
     @Test fun fittingTableKeepsHeadingsAndActionsWithoutEmptyScrollTargets() {
         val links = MarkdownLinks("") { error("Unexpected link click") }
         var narrow by mutableStateOf(false)

@@ -9,6 +9,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodePreviewTextTest {
+    @Test fun hiddenWideLinesOnlyAffectExpandedCode() {
+        val lines = BlockLines("短行\n".repeat(14) + "x".repeat(120), splitLong = true)
+        assertEquals(4, lines.previewWidest)
+        assertEquals(120, lines.widest)
+        assertEquals(120, BlockLines("x".repeat(120), splitLong = true).previewWidest)
+    }
+
     @Test fun prefixesMatchIndividualRowsIncludingEmptyAndTrailingLines() {
         for (code in listOf("", "\n", "a\nb", "\na\n\nb\n", "a\n\n", "line\n".repeat(61))) {
             val lines = BlockLines(code, 60, splitLong = true)

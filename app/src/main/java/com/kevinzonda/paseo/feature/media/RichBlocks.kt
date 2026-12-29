@@ -245,16 +245,18 @@ internal fun rememberBlockCopy(source: String, onCopied: () -> Unit = {}): Block
 private fun BlockToolbar(
     title: String,
     full: Boolean,
+    viewport: Dp,
     toggle: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    BoxWithConstraints(
+    val start = if (full) 6.dp else 14.dp
+    Box(
         Modifier.fillMaxWidth()
             .background(if (full) palette.surface else palette.surfaceVariant)
-            .padding(start = if (full) 6.dp else 14.dp, end = 4.dp)
+            .padding(start = start, end = 4.dp)
     ) {
         // Keep the close/expand target accessible even in a narrow pane or nested list.
-        val actionWidth = (maxWidth - 92.dp).coerceAtLeast(0.dp)
+        val actionWidth = (viewport - start - 4.dp - 92.dp).coerceAtLeast(0.dp)
         Row(
             Modifier.fillMaxWidth().heightIn(min = if (full) 52.dp else 44.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -295,7 +297,7 @@ internal fun BlockReader(
     title: String,
     close: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
-    body: @Composable ColumnScope.() -> Unit,
+    body: @Composable ColumnScope.(viewport: Dp) -> Unit,
 ) {
     if (!LocalPageActive.current) return
     Dialog(
@@ -314,9 +316,12 @@ internal fun BlockReader(
         // Handle selection before dismissing the reader, independently of the underlying chat.
         BackPane(true, close) {
             TranscriptBox(Modifier.fillMaxSize().background(palette.surface).safeDrawingPadding()) {
-                Column(Modifier.fillMaxSize().semantics { paneTitle = title }) {
-                    BlockToolbar(title, true, close, actions)
-                    body()
+                BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = title }) {
+                    val viewport = maxWidth
+                    Column(Modifier.fillMaxSize()) {
+                        BlockToolbar(title, true, viewport, close, actions)
+                        body(viewport)
+                    }
                 }
             }
         }
@@ -331,20 +336,25 @@ internal val BlockPanelShape: Shape = RoundedCornerShape(17.dp)
 internal fun BlockPanel(
     title: String,
     actions: @Composable RowScope.(full: Boolean) -> Unit,
-    body: @Composable ColumnScope.(full: Boolean, open: () -> Unit) -> Unit,
+    body: @Composable ColumnScope.(full: Boolean, open: () -> Unit, viewport: Dp) -> Unit,
 ) {
     var full by rememberSaveable { mutableStateOf(false) }
     val open = { full = true }
-    Column(
+    // Share one width measurement between the toolbar and the code/table body.
+    // It must follow the actual pane, including nested lists and split-screen resizing.
+    BoxWithConstraints(
         Modifier.fillMaxWidth().clip(BlockPanelShape)
             .background(palette.surface)
             .border(1.dp, palette.outlineVariant, BlockPanelShape)
     ) {
-        BlockToolbar(title, false, open) { actions(false) }
-        body(false, open)
+        val viewport = maxWidth
+        Column(Modifier.fillMaxWidth()) {
+            BlockToolbar(title, false, viewport, open) { actions(false) }
+            body(false, open, viewport)
+        }
     }
     if (full)
-        BlockReader(title, { full = false }, actions = { actions(true) }) {
-            body(true, open)
+        BlockReader(title, { full = false }, actions = { actions(true) }) { viewport ->
+            body(true, open, viewport)
         }
 }

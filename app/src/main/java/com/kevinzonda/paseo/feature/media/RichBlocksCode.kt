@@ -21,7 +21,7 @@ import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlinx.coroutines.*
 
-private const val CODE_PREVIEW = 14
+internal const val CODE_PREVIEW = 14
 private const val CODE_INLINE = 60
 
 internal fun inlineCodeLines(code: String) = BlockLines(code, CODE_INLINE, splitLong = true)
@@ -104,7 +104,7 @@ internal fun RichCodeBlock(
             }
             BlockCopyButton(copy, enabled = canCopy)
         },
-    ) { full, open ->
+    ) { full, open, viewport ->
         if (!full && inlinePreview != null) {
             inlinePreview()
             return@BlockPanel
@@ -120,7 +120,7 @@ internal fun RichCodeBlock(
         val shown = if (expanded || full) lines.count else minOf(CODE_PREVIEW, lines.count)
         // One stable range across recycled lazy rows. Cap very wide text to Android Layout's safe
         // size.
-        val wide = lines.widest
+        val wide = if (shown < lines.count) lines.previewWidest else lines.widest
         val digits = lines.count.toString().length
         val width =
             with(LocalDensity.current) {
@@ -176,14 +176,16 @@ internal fun RichCodeBlock(
                 )
             }
         }
-        val scroll = rememberScrollState()
         TranscriptSelection(
             if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()
         ) {
-            // The scroll modifier lifts maxWidth but retains the viewport's minWidth.
-            val layout =
-                if (wrap) Modifier.fillMaxWidth()
-                else Modifier.fillMaxWidth().keepPanelStill().horizontalScroll(scroll).width(width)
+            // A fitting code block has no scroll action. Avoid its scroll semantics,
+            // clipping layer and gesture detector until there is actual overflow.
+            val overflow = with(LocalDensity.current) { width.roundToPx() > viewport.roundToPx() }
+            val scroll = if (overflow) rememberScrollState() else null
+            val layout = if (!wrap && scroll != null) {
+                Modifier.fillMaxWidth().keepPanelStill().horizontalScroll(scroll).width(width)
+            } else Modifier.fillMaxWidth()
             if (full) {
                 LazyColumn(
                     layout.fillMaxHeight(),

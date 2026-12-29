@@ -103,6 +103,7 @@ internal class BlockLines(
         get() = starts.size
 
     val widest: Int
+    val previewWidest: Int
     val longest: Int
     private val processed: Int
     val more
@@ -113,6 +114,7 @@ internal class BlockLines(
         var offsets = IntArray(minOf(limit, 128))
         var lineNumbers = IntArray(offsets.size)
         var maxUnits = 0
+        var previewUnits = 0
         var maxLength = 0
         var n = 0
         var offset = 0
@@ -131,6 +133,7 @@ internal class BlockLines(
                 offset++
             }
             maxUnits = maxOf(maxUnits, units)
+            if (n <= CODE_PREVIEW) previewUnits = maxUnits
             maxLength = maxOf(maxLength, offset - offsets[n - 1])
             if (offset == source.length) break
             if (source[offset] == '\n' || source[offset] == '\r') {
@@ -142,6 +145,7 @@ internal class BlockLines(
         starts = offsets.copyOf(n)
         numbers = lineNumbers.copyOf(n)
         widest = maxUnits
+        previewWidest = previewUnits
         longest = maxLength
         processed = offset
     }

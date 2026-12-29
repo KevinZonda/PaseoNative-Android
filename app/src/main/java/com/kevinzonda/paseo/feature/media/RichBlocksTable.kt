@@ -67,7 +67,7 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
             if ((table?.columns?.size ?: 0) > 1) BlockButton(BlockGlyph.Pin, pin) { pin = !pin }
             BlockCopyButton(copy, active = formats) { formats = !formats }
         },
-    ) { full, open ->
+    ) { full, open, viewport ->
         if (formats)
             Row(
                 Modifier.fillMaxWidth()
@@ -93,11 +93,8 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
         val shown =
             if (full) table.rowCount
             else minOf(table.rowCount, if (expanded) TABLE_INLINE else TABLE_PREVIEW)
-        BoxWithConstraints(
-            if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()
-        ) {
+        Box(if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth()) {
             val density = LocalDensity.current
-            val viewport = maxWidth
             // Limit even ultrawide spreadsheets to a safe Compose measurement range.
             val pageSize = with(density) { (12000 / 260.dp.toPx()).toInt().coerceIn(2, 12) }
             val pageCount = maxOf(1, (table.columns.size - 1 + pageSize - 2) / (pageSize - 1))
@@ -123,8 +120,9 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                     ideal.map { it + extra / indexes.size }
                 }
             val width = widths.fold(0.dp, Dp::plus)
-            val scroll = key(current) { rememberScrollState() }
-            val pinned = pin && width > viewport && viewport >= 180.dp
+            val overflow = with(density) { width.roundToPx() > viewport.roundToPx() }
+            val scroll = if (overflow) key(current) { rememberScrollState() } else null
+            val pinned = pin && viewport >= 180.dp
             val foreground = ink
             val surface = palette.surface
             val rule = foreground.copy(alpha = .10f)
@@ -167,7 +165,7 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                         // Clipped stripe covers the tallest sibling. No intrinsic measurement of
                         // subcomposed links or duplicate interactive copies of the frozen cells.
                         val freeze =
-                            if (slot != 0 || !pinned) Modifier
+                            if (slot != 0 || !pinned || scroll == null) Modifier
                             else
                                 Modifier.zIndex(1f)
                                     .graphicsLayer { translationX = scroll.value.toFloat() }
@@ -216,7 +214,7 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                         )
                     }
                 val panel = Modifier.keepPanelStill()
-                val layout = if (width > viewport) panel.horizontalScroll(scroll).width(width)
+                val layout = if (scroll != null) panel.horizontalScroll(scroll).width(width)
                     else panel.fillMaxWidth()
                 if (full)
                     LazyColumn(layout.fillMaxHeight()) {
