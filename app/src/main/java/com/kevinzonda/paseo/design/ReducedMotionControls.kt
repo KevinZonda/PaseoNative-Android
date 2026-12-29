@@ -11,7 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -23,9 +27,11 @@ import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonColors
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.effect.*
 import com.itos.coui.sheet.CouiSheetButton
 import com.itos.coui.sheet.CouiSheetDefaults
 import com.itos.coui.theme.LocalCouiContentColor
+import com.itos.coui.theme.LocalCouiTextStyle
 
 // COUI 17 owns its springs internally. Keep its color, shape, type and size tokens
 // when movement is disabled, with an immediate pressed state instead of a scale.
@@ -39,30 +45,66 @@ internal fun PaseoButton(
     contentPadding: PaddingValues = CouiButtonDefaults.contentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
-    if (LocalMotion.current) {
+    val motion = LocalMotion.current
+    if (motion && style != CouiButtonStyle.Primary) {
         Button(modifier = modifier, onClick = onClick, enabled = enabled, style = style,
             colors = colors, contentPadding = contentPadding, content = content)
         return
     }
     val source = remember { MutableInteractionSource() }
-    val held by source.collectIsPressedAsState()
     val color = if (enabled) colors.content else colors.disabledContent
-    CompositionLocalProvider(LocalCouiContentColor provides color) {
+    // At tablet widths the COUI capsule's generic path can fail hit testing even
+    // at its centre. Keep input outside the clipped drawing layer in both modes.
+    val button = modifier.defaultMinSize(minWidth = CouiButtonDefaults.minHeight, minHeight = CouiButtonDefaults.minHeight)
+        .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+        .cancelClickOnDrag()
+        .floatingMotion(motion && enabled)
+    val surface = if (enabled) colors.surface else colors.disabledSurface
+    val visual = if (motion) {
+        val dark = LocalDark.current
+        val (lightInput, light) = rememberCouiSpotlight(
+            interactive = enabled, preset = SpotlightPreset.OpaqueMedium1, dark = dark, cancelOnConsumedMove = true,
+        )
+        button.then(lightInput).clip(CouiButtonDefaults.shape).background(surface)
+            .drawWithContent {
+                drawContent()
+                light?.invoke(this)
+            }
+            .primaryContour(dark, enabled)
+            .couiButtonFeedback(dark, source, enabled)
+    } else {
+        val held by source.collectIsPressedAsState()
+        button.clip(CouiButtonDefaults.shape).background(surface)
+            .drawWithContent {
+                drawContent()
+                if (enabled && held) drawRect(color.copy(alpha = .12f))
+            }
+    }
+    CompositionLocalProvider(
+        LocalCouiContentColor provides color,
+        LocalCouiTextStyle provides if (motion) CouiButtonDefaults.textStyle() else LocalCouiTextStyle.current,
+    ) {
         Row(
-            modifier.defaultMinSize(minWidth = CouiButtonDefaults.minHeight, minHeight = CouiButtonDefaults.minHeight)
-                .clip(CouiButtonDefaults.shape)
-                .background(if (enabled) colors.surface else colors.disabledSurface)
-                .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-                .cancelClickOnDrag()
-                .drawWithContent {
-                    drawContent()
-                    if (enabled && held) drawRect(color.copy(alpha = .12f))
-                }
-                .padding(contentPadding),
+            visual.padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
             content = content,
         )
+    }
+}
+
+@Composable
+private fun Modifier.primaryContour(dark: Boolean, enabled: Boolean): Modifier {
+    if (!LocalCouiContourGlowEnabled.current) return this
+    val contour = remember { CouiContour(style = CouiContourStyle.Button) }
+    return drawWithCache {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.shader = contour.shader(
+            size, density, size.minDimension / 2f, if (size.width == size.height) 2f else 1f,
+            Color.Transparent, innerGlowAlpha = if (enabled) .1f else if (dark) .06f else .04f,
+            lineAlpha = if (!dark) .3f else if (enabled) .25f else .05f, effectAlpha = 1f,
+        )
+        onDrawBehind { drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) } }
     }
 }
 
