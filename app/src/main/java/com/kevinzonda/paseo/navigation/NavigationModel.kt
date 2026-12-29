@@ -6,6 +6,7 @@ import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.feature.host.HostSession
 import com.kevinzonda.paseo.feature.notifications.Attention
+import com.kevinzonda.paseo.feature.workspace.WorkspaceGroup
 import kotlin.math.roundToInt
 import org.json.JSONArray
 
@@ -72,13 +73,33 @@ internal fun navigationShortcuts(hosts: List<HostSession>, filter: NavigationFil
     }
 }
 
+internal class NavigationCounts(var showBackground: Boolean = false) {
+    private val totals = IntArray(NavigationFilter.entries.size)
+
+    fun add(agent: Json, scope: NavigationFilter, cached: Set<String>) {
+        totals[scope.ordinal]++
+        if (scope == NavigationFilter.Background) return
+        // Status buckets are exclusive. Attention and offline access can overlap any of them.
+        agent.statusFilter()?.let { totals[it.ordinal]++ }
+        if (agent.optBoolean("requiresAttention")) totals[NavigationFilter.Attention.ordinal]++
+        if (agent.id in cached) totals[NavigationFilter.Cached.ordinal]++
+    }
+
+    fun add(other: NavigationCounts) {
+        showBackground = showBackground || other.showBackground
+        for (i in totals.indices) totals[i] += other.totals[i]
+    }
+
+    fun options() = NavigationFilter.entries.mapNotNull {
+        if (it == NavigationFilter.Background && !showBackground) null else it to totals[it.ordinal]
+    }
+}
+
 internal fun navigationCounts(hosts: List<HostSession>, query: String = ""): List<Pair<NavigationFilter, Int>> {
-    val showBackground = hosts.any { owner ->
+    val counts = NavigationCounts(hosts.any { owner ->
         owner.info.supportsBackgroundDirectory() || owner.spaces.any { it.optBoolean("background") } ||
             owner.agents.any { it.optBoolean("background") }
-    }
-    val options = NavigationFilter.entries.filter { it != NavigationFilter.Background || showBackground }
-    val totals = IntArray(NavigationFilter.entries.size)
+    })
     for (owner in hosts) {
         val spaces = owner.workspacesById
         val cached = owner.cachedIds
@@ -96,15 +117,10 @@ internal fun navigationCounts(hosts: List<HostSession>, query: String = ""): Lis
                 }
                 if (!matched && !agent.matchesNavigationAgent(needle)) continue
             }
-            totals[scope.ordinal]++
-            if (scope == NavigationFilter.Background) continue
-            // Status buckets are exclusive. Attention and offline access can overlap any of them.
-            agent.statusFilter()?.let { totals[it.ordinal]++ }
-            if (agent.optBoolean("requiresAttention")) totals[NavigationFilter.Attention.ordinal]++
-            if (agent.id in cached) totals[NavigationFilter.Cached.ordinal]++
+            counts.add(agent, scope, cached)
         }
     }
-    return options.map { it to totals[it.ordinal] }
+    return counts.options()
 }
 
 // An explicit zero supersedes legacy counts. A heartbeat alone is not a wait.
@@ -147,7 +163,19 @@ internal fun navigationStatusLabel(status: String, agent: Json) =
         else -> ui("空闲")
     }
 
-internal data class NavigationWorkspace(val workspace: Json, val agents: List<Json>)
+internal data class NavigationWorkspace(val workspace: Json, val agents: List<Json>) {
+    // The lazy list DSL runs for the whole directory. Retain only the latest tab projection.
+    private var tabs: WorkspaceGroup? = null
+    private var summary: WorkspaceSummaryRow? = null
+
+    fun summary(saved: WorkspaceGroup, serverId: String): WorkspaceSummaryRow {
+        summary?.let { if (tabs == saved && it.serverId == serverId) return it }
+        return workspaceSummary(this, saved, serverId).also {
+            tabs = saved
+            summary = it
+        }
+    }
+}
 
 internal data class NavigationProject(
     val key: String,
@@ -181,44 +209,86 @@ internal fun navigationProjects(
     query: String,
     filter: NavigationFilter,
     hidden: Set<String> = emptySet(),
-): List<NavigationProject> {
-    val needle = query.trim()
-    val workspaces = spaces.associateBy { it.id }
-    val bySpace =
-        agents
-            .asSequence()
-            .filter {
-                val id = it.str("workspaceId")
-                id !in hidden && filter.accepts(it, cached, workspaces[id])
-            }
-            .groupBy { it.str("workspaceId") }
-            .toMutableMap()
-    val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()
-    val names = mutableMapOf<String, String>()
-    fun add(key: String, w: Json, name: String, rows: List<Json>) {
+): List<NavigationProject> =
+    NavigationProjection(query.trim(), filter, cached).projects(spaces, agents, hidden)
+
+// Scoped to one mounted host, query and filter. Incoming JSON rows are immutable snapshots.
+// A directory event can reorder rows across workspaces without changing their order within one.
+internal class NavigationProjection(
+    private val needle: String,
+    private val filter: NavigationFilter,
+    private val cached: Set<String>,
+    private val countFilters: Boolean = false,
+) {
+    private class Section(
+        val workspace: Json,
+        val rows: List<Json>,
+        val visible: NavigationWorkspace?,
+        val counts: NavigationCounts?,
+    )
+
+    private var previous = emptyMap<String, Section>()
+    var counts: NavigationCounts? = null
+        private set
+
+    private fun section(w: Json, rows: List<Json>): Section {
+        val last = previous[w.id]
+        if (last != null && last.workspace === w && last.rows == rows) return last
+        val counts = if (countFilters) NavigationCounts() else null
         val matches = needle.isEmpty() || w.matchesNavigationSpace(needle)
-        val visible = if (matches) rows else rows.filter { it.matchesNavigationAgent(needle) }
-        if (visible.isEmpty()) {
-            if (!matches || w.id.isEmpty() || w.optBoolean("internal")) return
-            val emptyFilter = if (w.optBoolean("background")) NavigationFilter.Background else NavigationFilter.All
-            if (filter != emptyFilter) return
+        val visible = rows.filter { agent ->
+            if (!matches && !agent.matchesNavigationAgent(needle)) return@filter false
+            if (counts != null) agent.navigationScope(w)?.let { counts.add(agent, it, cached) }
+            filter.accepts(agent, cached, w)
         }
-        projects.getOrPut(key) { mutableListOf() }.add(NavigationWorkspace(w, visible))
-        names[key] = name
+        val emptyFilter = if (w.optBoolean("background")) NavigationFilter.Background else NavigationFilter.All
+        val keepEmpty = matches && w.id.isNotEmpty() && !w.optBoolean("internal") && filter == emptyFilter
+        val item = if (visible.isNotEmpty() || keepEmpty) NavigationWorkspace(w, visible) else null
+        return Section(w, rows, item, counts)
     }
-    spaces
-        .filterNot { it.id in hidden }
-        .sortedByDescending { it.str("pinnedAt") }
-        .forEach { w ->
-            add(
-                projectKey(w),
-                w,
-                w.str("projectDisplayName", w.title),
-                bySpace.remove(w.id).orEmpty(),
-            )
+
+    fun projects(
+        spaces: List<Json>, agents: List<Json>, hidden: Set<String> = emptySet(),
+    ): List<NavigationProject> {
+        val totals = if (countFilters) NavigationCounts(
+            spaces.any { it.optBoolean("background") } || agents.any { it.optBoolean("background") }
+        ) else null
+        val bySpace = agents.groupBy { it.str("workspaceId") }.toMutableMap()
+        val next = mutableMapOf<String, Section>()
+        val projects = linkedMapOf<String, MutableList<NavigationWorkspace>>()
+        val names = mutableMapOf<String, String>()
+        for (w in spaces.sortedByDescending { it.str("pinnedAt") }) {
+            val rows = bySpace.remove(w.id).orEmpty()
+            if (w.id in hidden) continue
+            val section = section(w, rows)
+            next[w.id] = section
+            section.counts?.let { totals?.add(it) }
+            val item = section.visible ?: continue
+            val key = projectKey(w)
+            projects.getOrPut(key) { mutableListOf() }.add(item)
+            names[key] = w.str("projectDisplayName", w.title)
         }
-    if (bySpace.isNotEmpty()) add("other", json("name" to ui("其他会话")), ui("其他会话"), bySpace.values.flatten())
-    return projects.map { (key, items) -> NavigationProject(key, names.getValue(key), items) }
+        // Unknown workspaces share a row, ordered by the first eligible agent in each.
+        if (bySpace.isNotEmpty()) {
+            val title = ui("其他会话")
+            val matches = needle.isEmpty() || title.contains(needle, true)
+            val other = agents.asSequence().filter { agent ->
+                val id = agent.str("workspaceId")
+                if (id !in bySpace || id in hidden) return@filter false
+                if (totals != null && (matches || agent.matchesNavigationAgent(needle)))
+                    agent.navigationScope(null)?.let { totals.add(agent, it, cached) }
+                filter.accepts(agent, cached)
+            }.groupBy { it.str("workspaceId") }.values.flatten()
+            val visible = if (matches) other else other.filter { it.matchesNavigationAgent(needle) }
+            if (visible.isNotEmpty()) {
+                projects["other"] = mutableListOf(NavigationWorkspace(json("name" to title), visible))
+                names["other"] = title
+            }
+        }
+        previous = next
+        counts = totals
+        return projects.map { (key, items) -> NavigationProject(key, names.getValue(key), items) }
+    }
 }
 
 private fun projectKey(w: Json) =

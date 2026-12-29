@@ -23,6 +23,7 @@ import com.itos.coui.segmentbutton.SegmentedControl
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
+import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.protocol.ExplorerEntry
 import com.kevinzonda.paseo.core.protocol.exceedsPreview
 import com.kevinzonda.paseo.core.protocol.findWorkspaceFiles
@@ -50,7 +51,8 @@ internal fun WorkspaceDrawer(
     m: PaseoModel,
     close: () -> Unit,
 ) {
-    val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
+    val space = m.space
+    val cwd = space?.cwd ?: m.agent?.cwd.orEmpty()
     val owner = WorkspaceKey(m.active?.uid.orEmpty(), m.workspaceId, cwd)
     val client = m.daemon
     if (m.rich.refused || owner.host.isBlank() || m.hosts.none { it.uid == owner.host } ||
@@ -80,17 +82,19 @@ internal fun WorkspaceDrawer(
                     val compact = cramped && position.tab == ExplorerTab.Files && cwd.isNotBlank()
                     var revision by remember { mutableIntStateOf(0) }
                     val changes = snapshot.changes
-                    val lifecycle = LocalLifecycleOwner.current.lifecycle
-                    LaunchedEffect(client, revision, lifecycle) {
-                        if (client == null || cwd.isBlank()) return@LaunchedEffect
-                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            val feed = ExplorerChanges(snapshot.changes)
-                            snapshot.changes = feed
-                            m.explorer.feed = feed
-                            try {
-                                feed.watch(client, cwd)
-                            } finally {
-                                if (m.explorer.feed === feed) m.explorer.feed = null
+                    val target = position.tab.diffTarget(cwd, LocalPageActive.current)
+                    if (client != null && target != null) {
+                        val lifecycle = LocalLifecycleOwner.current.lifecycle
+                        LaunchedEffect(client, target, revision, lifecycle) {
+                            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                val feed = ExplorerChanges(snapshot.changes)
+                                snapshot.changes = feed
+                                m.explorer.feed = feed
+                                try {
+                                    feed.watch(client, target)
+                                } finally {
+                                    if (m.explorer.feed === feed) m.explorer.feed = null
+                                }
                             }
                         }
                     }
@@ -100,8 +104,8 @@ internal fun WorkspaceDrawer(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = if (tablet) 4.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val count = changes.files?.size ?: 0
-                        val labels = listOf(ui("文件"), ui("改动") + if (count > 0) " ${displayCount(count)}" else "")
+                        val badge = if (client == null || cwd.isBlank()) "" else position.tab.diffBadge(space, changes)
+                        val labels = listOf(ui("文件"), ui("改动") + badge)
                         val select: (Int) -> Unit = {
                             focus.clearFocus()
                             position.tab = ExplorerTab.entries[it]
@@ -130,7 +134,7 @@ internal fun WorkspaceDrawer(
                         cwd.isBlank() -> Empty(I.FolderOff, ui("此会话没有工作目录"))
                         position.tab == ExplorerTab.Files ->
                             ExplorerFiles(m, client, cwd, snapshot, position, close, compact) { preview = it }
-                        else -> ExplorerDiff(m, cwd, changes, position, client == null || !changes.fresh) {
+                        else -> ExplorerDiff(m, cwd, changes, position, client == null || target == null || !changes.fresh) {
                             if (client == null) m.retry() else revision++
                         }
                     }
@@ -138,6 +142,14 @@ internal fun WorkspaceDrawer(
             }
         }
     }
+}
+
+// The directory already supplies the working tree's dirty bit. diffStat may include
+// committed lines since the merge base, so only a live diff can supply a file count.
+internal fun ExplorerTab.diffBadge(workspace: Json?, changes: ExplorerChanges): String = when (this) {
+    ExplorerTab.Files -> if (workspace?.optJSONObject("gitRuntime")?.opt("isDirty") == true) " •" else ""
+    ExplorerTab.Changes -> changes.files?.size?.takeIf { changes.fresh && it > 0 }
+        ?.let { " ${displayCount(it)}" }.orEmpty()
 }
 
 // Keep the search field mounted while the IME animates. At landscape heights, the tabs,

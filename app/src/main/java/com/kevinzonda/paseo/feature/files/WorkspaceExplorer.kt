@@ -138,18 +138,35 @@ internal fun sortedEntries(
             ExplorerSort.Modified -> compareBy<ExplorerEntry> { it.modified }.then(name)
             ExplorerSort.Size -> compareBy<ExplorerEntry> { it.size }.then(name)
         }
-    return entries
-        .filter { showHidden || !it.hidden }
-        .sortedWith(
-            compareBy<ExplorerEntry> { !it.directory }
-                .then(if (descending) order.reversed() else order)
-        )
+    val visible = entries.filterTo(ArrayList(entries.size)) { showHidden || !it.hidden }
+    visible.sortWith(compareBy<ExplorerEntry> { !it.directory }.then(if (descending) order.reversed() else order))
+    return visible
 }
 
 internal data class FolderResult(
     val entries: List<ExplorerEntry> = emptyList(),
     val error: String? = null,
-)
+) {
+    val directories = entries.filter { it.directory }
+
+    // The listing is immutable. Replacing or evicting it also drops the cached projection.
+    // Expansion only changes which folders are visited, never the order inside a folder.
+    private class Projection(
+        val sort: ExplorerSort, val descending: Boolean, val hidden: Boolean, val depth: Int,
+        val rows: List<TreeRow.Item>,
+    )
+
+    private var projection: Projection? = null
+
+    fun rows(sort: ExplorerSort, descending: Boolean, hidden: Boolean, depth: Int): List<TreeRow.Item> {
+        val cached = projection
+        if (cached != null && cached.sort == sort && cached.descending == descending &&
+            cached.hidden == hidden && cached.depth == depth) return cached.rows
+        val rows = sortedEntries(entries, sort, descending, hidden).map { TreeRow.Item(it, depth) }
+        projection = Projection(sort, descending, hidden, depth, rows)
+        return rows
+    }
+}
 
 internal class WorkspaceTree(
     private val client: Daemon?,
@@ -193,9 +210,9 @@ internal class WorkspaceTree(
                         currentCoroutineContext().ensureActive()
                         if (client.closed.isCompleted) throw CancellationException("Disconnected")
                         // Drop removed or inaccessible subtrees, including cached search results.
-                        val retained = folder.entries.filter { it.directory }.mapTo(mutableSetOf()) { it.path }
-                        for (old in folders[path]?.entries.orEmpty()) {
-                            if (old.directory && old.path !in retained) {
+                        val retained = folder.directories.mapTo(mutableSetOf()) { it.path }
+                        for (old in folders[path]?.directories.orEmpty()) {
+                            if (old.path !in retained) {
                                 folders.keys.filter { it == old.path || it.startsWith(old.path + "/") }
                                     .forEach { folders.remove(it) }
                             }
@@ -205,15 +222,19 @@ internal class WorkspaceTree(
                         folder
                     }
             coroutineScope {
-                result.entries
-                    .filter { it.directory && it.path in expanded && (hidden || !it.hidden) }
-                    .forEach { launch { visit(it.path) } }
+                for (child in result.directories) {
+                    if (child.path in expanded && (hidden || !child.hidden)) launch { visit(child.path) }
+                }
             }
         }
         visit(".")
     }
 
     fun visibleRows(position: ExplorerPosition): List<TreeRow> = buildList {
+        val expanded = position.expanded
+        val sort = position.sort
+        val descending = position.descending
+        val hidden = position.hidden
         fun appendFolder(parent: String, level: Int) {
             val folder = folders[parent]
             if (folder == null) {
@@ -224,13 +245,12 @@ internal class WorkspaceTree(
                 add(TreeRow.Status(parent, level, folder.error, true))
                 return
             }
-            val children =
-                sortedEntries(folder.entries, position.sort, position.descending, position.hidden)
+            val children = folder.rows(sort, descending, hidden, level)
             if (children.isEmpty()) add(TreeRow.Status(parent, level, ui("空文件夹")))
-            for (entry in children) {
-                add(TreeRow.Item(entry, level))
-                if (entry.directory && entry.path in position.expanded)
-                    appendFolder(entry.path, level + 1)
+            for (row in children) {
+                add(row)
+                if (row.entry.directory && row.key in expanded)
+                    appendFolder(row.key, level + 1)
             }
         }
         appendFolder(".", 0)
@@ -243,6 +263,9 @@ internal sealed class TreeRow(val key: String, val depth: Int) {
     class Status(parent: String, depth: Int, val message: String, val retry: Boolean = false) :
         TreeRow("/$parent", depth)
 }
+
+internal fun ExplorerTab.diffTarget(cwd: String, active: Boolean): String? =
+    cwd.takeIf { this == ExplorerTab.Changes && active && it.isNotBlank() }
 
 /**
  * A modern daemon assigns a fresh subscription ID. An update may be delivered before the RPC
@@ -304,12 +327,7 @@ internal class ExplorerChanges(previous: ExplorerChanges? = null) {
                 return
             }
             branch = status.str("currentBranch", "Detached HEAD")
-            // Capture the daemon-assigned ID even if the drawer closes while the
-            // request is in flight. Never release on a replacement connection.
-            withContext(NonCancellable) {
-                start(client.subscribeWorkspaceDiff(cwd))
-            }
-            awaitCancellation()
+            observe({ client.subscribeWorkspaceDiff(cwd) }, client::release)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -318,9 +336,23 @@ internal class ExplorerChanges(previous: ExplorerChanges? = null) {
                 error = e.message ?: ui("无法读取改动")
             }
         } finally {
-            fresh = false
             early.clear()
-            client.release(id)
+        }
+    }
+
+    // Capture the daemon-assigned ID even if the user switches tabs mid-request.
+    // Preserve the last readable snapshot, but never publish a cancelled response.
+    internal suspend fun observe(subscribe: suspend () -> Json, release: (String) -> Unit) {
+        currentCoroutineContext().ensureActive()
+        val initial = withContext(NonCancellable) { subscribe() }
+        val subscription = initial.str("subscriptionId")
+        try {
+            currentCoroutineContext().ensureActive()
+            start(initial)
+            awaitCancellation()
+        } finally {
+            fresh = false
+            if (subscription.isNotBlank()) release(subscription)
         }
     }
 }

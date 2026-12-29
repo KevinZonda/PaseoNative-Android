@@ -36,7 +36,29 @@ internal fun PaseoModel.hostStatus(host: Host) =
         host.endpoint.description,
     ).joinToString("  ")
 
-internal data class HostProjects(val owner: HostSession, val projects: List<NavigationProject>)
+internal data class HostProjects(
+    val owner: HostSession,
+    val projects: List<NavigationProject>,
+    val counts: NavigationCounts? = null,
+)
+
+@Composable
+internal fun rememberHostProjects(
+    owner: HostSession, query: String, filter: NavigationFilter, split: Boolean,
+): HostProjects = key(owner) {
+    val needle = owner.navigationNeedle(query)
+    val cached = owner.cachedIds
+    val projection = remember(needle, filter, cached, split) {
+        NavigationProjection(needle, filter, cached, split)
+    }
+    val spaces = owner.spaces
+    val agents = owner.agents
+    val hidden = owner.hiddenWorkspaces
+    return@key remember(projection, spaces, agents, hidden) {
+        val projects = projection.projects(spaces, agents, hidden)
+        HostProjects(owner, projects, projection.counts)
+    }
+}
 
 internal fun HostSession.projects(query: String, filter: NavigationFilter) =
     navigationProjects(

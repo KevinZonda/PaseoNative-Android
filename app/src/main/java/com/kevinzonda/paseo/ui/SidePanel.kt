@@ -19,9 +19,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
+import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion
-import com.kevinzonda.paseo.feature.chat.Chat
-import com.kevinzonda.paseo.id
+import com.kevinzonda.paseo.design.palette
 import com.kevinzonda.paseo.navigation.*
 import com.kevinzonda.paseo.ui
 import kotlin.math.*
@@ -311,17 +311,45 @@ internal fun SidePanel(
             else sizing.width(TabletColumn.Right, automatic, rightRange).dp
         val animate = wide && !fixed && drawerState.motion && sizing?.dragging == null
         val widthSpec: FiniteAnimationSpec<Dp> = if (animate) tween(190) else snap()
-        val right by animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
-        val start by animateDpAsState(targetStart, widthSpec, label = "Session pane")
+        val animatedRight by animateDpAsState(targetRight, if (files && animate) widthSpec else snap(), label = "File pane")
+        val right = if (files && animate) animatedRight else targetRight
+        // When Files replaces Sessions, slide the two panels together. Independent
+        // spring and tween clocks can otherwise squeeze the chat below both endpoints.
+        val swap = wide && !fixed && panes.inspector == 0
+        val sessionWidth = if (swap && !(tablet && workspace.collapsed)) navigation.dp else targetStart
+        val animatedSessions by animateDpAsState(sessionWidth, widthSpec, label = "Session pane")
+        val sessions = if (animate) animatedSessions else sessionWidth
+        val fullyOpen by remember(drawerState) { derivedStateOf { drawerState.offset == -1f } }
+        val sliding = files && wide && !fixed && !fullyOpen
         LaunchedEffect(files, tablet, owner, panels.selected) {
             if (tablet && owner != null) {
                 if (files && panels.selected == TabletPaneKind.Files) workspace.filesOwner = owner
                 else if (workspace.filesOwner == owner) workspace.filesOwner = null
             }
         }
-        val chatStart = layout.hingeGap?.let { (navigation + it).dp } ?: start
-        val end = if (files && wide && !fixed) right * abs(drawerState.offset) else 0.dp
+        val moving = animate && (sessions != sessionWidth || sliding || files && right != targetRight)
         val density = LocalDensity.current
+        // Match padding's separate rounding of the two boundaries, even at fractional densities.
+        val reserved = with(density) { targetStart.roundToPx() + if (files) targetRight.roundToPx() else 0 }
+        var previous by remember(maxWidth, density, animate) { mutableIntStateOf(reserved) }
+        val inset = if (moving) maxOf(previous, reserved,
+            if (swap && sliding) with(density) { sessionWidth.roundToPx() } else 0) else reserved
+        if (previous != inset) SideEffect { previous = inset }
+        val chat = if (moving) {
+            // Measure the transcript at the narrower endpoint for the entire slide.
+            // Centre it between the moving dividers using placement only, so text,
+            // the editor and reading anchors do not reflow on each animation frame.
+            Modifier.background(if (LocalDark.current) palette.background else palette.surface)
+                .padding(end = with(density) { inset.toDp() })
+                .offset {
+                    val fraction = if (files) -drawerState.offset else 0f
+                    val start = if (swap) sessions * (1f - fraction) else sessions
+                    IntOffset((inset + start.roundToPx() - (right * fraction).roundToPx()) / 2, 0)
+                }
+        } else Modifier.padding(
+            start = layout.hingeGap?.let { (navigation + it).dp } ?: targetStart,
+            end = if (files && wide && !fixed) targetRight else 0.dp,
+        )
         val leftPx = with(density) { left.toPx() }
         val rightPx = with(density) { right.toPx() }
         val locked = editor.value && files
@@ -332,9 +360,9 @@ internal fun SidePanel(
             if (wide && drawerState.target == PanelSide.Sessions) drawerState.close()
         }
         CompositionLocalProvider(LocalPanelExclusion provides exclusion) {
-            Box(Modifier.fillMaxSize().then(gesture)) {
+            Box(Modifier.fillMaxSize().then(gesture).then(if (sliding) Modifier.clipToBounds() else Modifier)) {
                 Box(
-                    Modifier.fillMaxSize().padding(start = chatStart, end = end)
+                    Modifier.fillMaxSize().then(chat)
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
                     val toggle: (() -> Unit)? = if (fixed) close.takeIf { files }
@@ -384,8 +412,11 @@ internal fun SidePanel(
                             )
                     )
                 }
-                if (wide && start > 0.dp && !(fixed && files) || modal && !files) {
-                    val position = if (wide) Modifier.width(start).align(Alignment.CenterStart).clipToBounds()
+                if (wide && sessions > 0.dp && !(fixed && files) && !(swap && files && fullyOpen) || modal && !files) {
+                    val position = if (wide) Modifier.width(sessions).align(Alignment.CenterStart).clipToBounds()
+                        .then(if (swap && sliding) Modifier.offset {
+                            IntOffset((sessions * drawerState.offset).roundToPx(), 0)
+                        } else Modifier)
                     else Modifier.width(left).align(AbsoluteAlignment.CenterLeft)
                         .absoluteOffset { IntOffset(((drawerState.offset - 1) * leftPx).roundToInt(), 0) }
                         .graphicsLayer { shape = CouiShape(26.dp); clip = true }
@@ -413,7 +444,7 @@ internal fun SidePanel(
                 if (files) {
                     val position = if (fixed) Modifier.align(Alignment.CenterStart)
                     else if (wide) Modifier.align(Alignment.CenterEnd)
-                        .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
+                        .offset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
                     else Modifier.align(AbsoluteAlignment.CenterRight)
                         .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
                         .graphicsLayer {
@@ -435,8 +466,8 @@ internal fun SidePanel(
                     }
                 }
                 if (sizing != null && !locked && !expanded) {
-                    if (targetStart > 0.dp) PaneHandle(sizing, TabletColumn.Left, start, leftRange)
-                    if (files && drawerState.offset == -1f)
+                    if (targetStart > 0.dp) PaneHandle(sizing, TabletColumn.Left, sessions, leftRange)
+                    if (files && fullyOpen)
                         PaneHandle(sizing, TabletColumn.Right, right, rightRange)
                 }
             }

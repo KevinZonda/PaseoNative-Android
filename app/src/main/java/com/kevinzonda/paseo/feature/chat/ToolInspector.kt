@@ -101,6 +101,20 @@ internal fun rememberToolInspector(owner: String? = null): ToolInspector {
     }
 }
 
+// Only the first row can change during streaming. Keep one lookup for the
+// selected tool in the stable history instead of indexing every tool in the chat.
+@Composable
+internal fun rememberInspectedRow(rows: List<StreamRow>, id: String): StreamRow? {
+    val history = if (rows is StreamingRows) {
+        val latest = rows.first()
+        if (latest.type == "tool_call" && latest.containsId(id)) return latest
+        rows.history
+    } else rows
+    return remember(history, id) {
+        history.firstOrNull { it.type == "tool_call" && it.containsId(id) }
+    }
+}
+
 // An inspector must outlive its lazy row, e.g. when a new reply pushes it off screen.
 @Composable
 internal fun ToolInspectorHost(
@@ -113,7 +127,7 @@ internal fun ToolInspectorHost(
     val local = inspector.takeUnless { it.inline }
     CompositionLocalProvider(LocalToolInspector provides local, content = content)
     val id = local?.visibleCallId ?: return
-    val row = rows.firstOrNull { it.type == "tool_call" && it.containsId(id) }
+    val row = rememberInspectedRow(rows, id)
     if (row == null) {
         // After recreation the saved selection may arrive before the transcript.
         if (rows.isEmpty() && LocalTabletPanels.current != null) return

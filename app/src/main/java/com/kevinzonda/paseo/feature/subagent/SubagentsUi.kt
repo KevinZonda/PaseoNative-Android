@@ -19,11 +19,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.itos.coui.backdrop.CouiBackdrop
 import com.kevinzonda.paseo.*
+import com.kevinzonda.paseo.core.TailSnapshot
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.TrackAccess
+import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.finishedManaged
 import com.kevinzonda.paseo.core.protocol.managedChild
 import com.kevinzonda.paseo.design.*
@@ -59,6 +61,21 @@ internal fun subagentSummary(children: List<Json>, managed: List<Json>): Subagen
     return SubagentSummary(approvals, failed, running)
 }
 
+private fun Entry.isSubagentLaunch() =
+    type == "tool_call" && item.optJSONObject("detail")?.str("type") == "sub_agent"
+
+// Streaming text shares the immutable prefix. A tool call can itself be the
+// changing tail, so check it separately, including replacements and removals.
+@Composable
+internal fun rememberSubagentLaunches(entries: List<Entry>): List<Entry> {
+    val prefix = (entries as? TailSnapshot<Entry>)?.prefixBeforeLast
+    val history = prefix ?: entries
+    val launches = remember(history) { history.filter { it.isSubagentLaunch() } }
+    val tail = if (prefix != null) entries.last() else null
+    return if (tail != null && tail.isSubagentLaunch()) remember(launches, tail) { launches + tail }
+        else launches
+}
+
 @Composable
 fun SubagentDock(
     m: PaseoModel,
@@ -74,13 +91,7 @@ fun SubagentDock(
     val active = m.agentId == id
     if (!active) return
 
-    val launches =
-        remember(m.entries) {
-            m.entries.filter {
-                it.type == "tool_call" &&
-                    it.item.optJSONObject("detail")?.str("type") == "sub_agent"
-            }
-        }
+    val launches = rememberSubagentLaunches(m.entries)
     LaunchedEffect(uid, id, launches) {
         state.bind(uid, id)
         state.observeLaunches(launches)

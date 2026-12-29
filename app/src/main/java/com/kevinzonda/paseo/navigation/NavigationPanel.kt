@@ -71,9 +71,13 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     val focus = LocalFocusManager.current
     val list = search.rememberList(filter, split, LocalPageActive.current && menu == null)
     val backdrop = rememberCouiBackdrop()
-    val grouped = remember(m, search) {
-        derivedStateOf { m.connections.map { HostProjects(it, it.projects(search.query, filter)) } }
-    }.value
+    val connections = m.connections
+    val grouped = connections.map { rememberHostProjects(it, search.query, filter, split) }
+    val tabletCounts = if (split) {
+        val counts = NavigationCounts(connections.any { it.info.supportsBackgroundDirectory() })
+        grouped.forEach { it.counts?.let(counts::add) }
+        counts.options().toMap()
+    } else null
     val projects = grouped.firstOrNull { it.owner.host.uid == host.uid }?.projects.orEmpty()
     val others = grouped.filterNot { it.owner.host.uid == host.uid }
     val filtered = filter != NavigationFilter.All || search.query.isNotBlank()
@@ -128,7 +132,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         ) {
             if (split && !compact) NavigationHeader(m, host) { menu = NavigationMenu.Hosts }
             NavigationSearchHeader(
-                search, m.connections, split, filter, total,
+                search, connections, split, filter, total, tabletCounts,
                 compactCreate = if (compact) ::create else null,
                 changeFilter = { filter = it },
             ) {
@@ -212,7 +216,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         project.workspaces.forEach spaces@{ section ->
                             val w = section.workspace
                             if (!filtered && w.id.isNotBlank()) {
-                                val summary = workspaceSummary(section, m.tabs.groupFor(w.id), serverId)
+                                val summary = section.summary(m.tabs.groupFor(w.id), serverId)
                                 workspaceRows(
                                     section, summary, grouped = project.workspaces.size > 1,
                                     showProvider = m.sidebarProviderIcons,

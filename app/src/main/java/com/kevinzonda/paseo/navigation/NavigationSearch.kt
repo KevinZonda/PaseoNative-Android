@@ -102,6 +102,7 @@ internal fun NavigationSearchHeader(
     split: Boolean,
     filter: NavigationFilter,
     total: Int,
+    tabletCounts: Map<NavigationFilter, Int>?,
     compactCreate: (() -> Unit)?,
     changeFilter: (NavigationFilter) -> Unit,
     phoneHeader: @Composable () -> Unit,
@@ -151,9 +152,9 @@ internal fun NavigationSearchHeader(
                 }
             }
             // Keep the search field mounted during IME transitions so it retains focus.
-            val counts by remember(connections, query) {
+            val counts = tabletCounts ?: remember(connections, query) {
                 derivedStateOf { navigationCounts(connections, query).toMap() }
-            }
+            }.value
             SessionFilters(shortcuts, counts, filter, compactCreate, changeFilter)
         } else phoneHeader()
     }
