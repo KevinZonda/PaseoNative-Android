@@ -18,11 +18,11 @@ internal class PendingTurn(val route: Conversation, val client: Daemon, private 
     var stopRequested by mutableStateOf(false)
 
     fun clear(model: PaseoModel) {
-        if (model.pendingTurn === this) model.pendingTurn = null
+        if (model.pendingTurns[route] === this) model.pendingTurns.remove(route)
     }
 
     fun accept(model: PaseoModel, receipt: SendReceipt) {
-        if (model.pendingTurn !== this) return
+        if (model.pendingTurns[route] !== this) return
         if (receipt.queued || receipt.disposition == "out_of_band") return clear(model)
 
         // The receipt and running status travel independently. Bound the wait so a
@@ -30,15 +30,17 @@ internal class PendingTurn(val route: Conversation, val client: Daemon, private 
         model.act {
             val ready = withTimeoutOrNull(5_000) {
                 snapshotFlow {
-                    model.pendingTurn !== this@PendingTurn || model.daemon !== client || model.agent?.busy == true
+                    model.pendingTurns[route] !== this@PendingTurn || model.daemon !== client ||
+                        model.activeSession?.findAgent(route.workspace, route.agent)?.busy == true
                 }.first { it }
             }
-            if (model.pendingTurn !== this) return@act
+            if (model.pendingTurns[route] !== this) return@act
             clear(model)
             if (ready != true || !stopRequested || model.daemon !== client) return@act
             // cancel_agent_request targets the entire agent. Respect turn IDs when available.
-            val active = model.agent?.optJSONObject("activeTurn")?.str("turnId").orEmpty()
-            if (active.isNotBlank()) {
+            val agent = model.activeSession?.findAgent(route.workspace, route.agent) ?: return@act
+            val active = agent.optJSONObject("activeTurn")?.str("turnId").orEmpty()
+            if (active.isNotBlank() && model.openedKey == route) {
                 val echoed = model.entries.lastOrNull { it.type == "user_message" && it.sentKey == messageId }
                 if (echoed != null && echoed.turn.isNotBlank() && echoed.turn != active) return@act
             }

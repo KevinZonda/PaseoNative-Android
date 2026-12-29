@@ -2,8 +2,12 @@ package com.kevinzonda.paseo
 
 import android.app.Application
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.AnnotatedString
@@ -20,6 +24,8 @@ import com.kevinzonda.paseo.feature.chat.outboxRows
 import com.kevinzonda.paseo.feature.composer.*
 import com.kevinzonda.paseo.feature.host.HostSession
 import com.kevinzonda.paseo.navigation.WorkspaceWindow
+import com.kevinzonda.paseo.navigation.SidebarSessionIcon
+import com.kevinzonda.paseo.navigation.sessionStatus
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -118,7 +124,7 @@ class ImageSendTest {
 
     private fun mount(
         newChat: Boolean = false, motion: Boolean = false, inlinePhotoOnly: Boolean = false,
-        withPhoto: Boolean = false,
+        withPhoto: Boolean = false, showIndicators: Boolean = false,
     ) {
         // Disable startup reconnection even if a developer has local pairings on the test device.
         prefs.edit().remove("host").remove("online-hosts").apply()
@@ -157,7 +163,15 @@ class ImageSendTest {
         compose.waitUntil(10_000) { !model.loading }
         compose.setContent {
             if (mounted) CompositionLocalProvider(LocalMotion provides motion) {
-                WorkspaceWindow(model) { if (model.page == Page.NewChat) NewChat(model) else Chat(model) }
+                WorkspaceWindow(model) {
+                    if (model.page == Page.NewChat) NewChat(model) else Chat(model)
+                    if (showIndicators) Row(Modifier.testTag("delivery-icons")) {
+                        val agent = model.agentsById.getValue(route.agent)
+                        val status = sessionStatus(agent)
+                        SidebarSessionIcon(agent, status, online = true, showProvider = true)
+                        SidebarSessionIcon(agent, status, online = true, showProvider = false)
+                    }
+                }
             }
         }
     }
@@ -414,34 +428,107 @@ class ImageSendTest {
         }
     }
 
-    @Test fun leavingDuringUploadAndReturningCannotDispatchTheAbandonedAttempt() {
+    @Test fun bothSidebarStylesShowDeliveryUntilAcceptance() {
+        mount(showIndicators = true)
+        fun indicators(text: String) = compose.onAllNodes(
+            hasAnyAncestor(hasTestTag("delivery-icons")) and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, text),
+            useUnmergedTree = true,
+        )
+        val sending = indicators(ui("正在发送"))
+        val failed = indicators(ui("发送") + " · " + ui("失败"))
+        val first = sendText()
+        compose.mainClock.advanceTimeBy(250)
+        sending.assertCountEquals(2)
+        replyToSend(first, accepted = false)
+        sending.assertCountEquals(0)
+        failed.assertCountEquals(2)
+        compose.onNodeWithText(ui("发送失败 · 点击重试")).performClick()
+        compose.onNodeWithText(ui("等待确认")).assertIsDisplayed()
+        failed.assertCountEquals(0)
+        replyToSend(socket.next("send_agent_message_request"), accepted = true)
+        sending.assertCountEquals(0)
+    }
+
+    @Test fun switchingTabsKeepsUploadsAndReceiptsOnTheirOriginalRoutes() {
         show()
-        stopBeforeReceipt()
         val upload = socket.next("file.upload.request")
+        val other = route.copy(agent = "elsewhere")
         compose.runOnIdle {
-            model.clearSelection()
+            assertFalse(model.navigationBlocked)
+            model.tabs.agent(checkNotNull(model.agent))
+            model.open(agent("idle").put("id", other.agent))
+            assertEquals(SendPhase.Uploading, model.deliveryPhase(route))
+            assertFalse(model.uploading)
+            assertFalse(model.sending)
             assertNull(model.pendingTurn)
-            model.agentId = "elsewhere"
-            assertTrue(model.queueDraft(route.copy(agent = "elsewhere")).empty())
-            model.clearSelection()
-            model.agentId = route.agent
-            model.watch(route.agent)
+            model.queueDraft(other).editor = TextFieldValue("Second")
+        }
+        compose.waitUntil(10_000) { !model.loading }
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
+        val second = socket.next("send_agent_message_request")
+        assertEquals(other.agent, second.str("agentId"))
+        assertEquals("Second", second.str("text"))
+        socket.reply(upload, json("file" to file))
+        val first = socket.next("send_agent_message_request")
+        assertEquals(route.agent, first.str("agentId"))
+        assertEquals(file.id, first.rows("attachments").single().id)
+        assertNotEquals(first.str("messageId"), second.str("messageId"))
+        socket.reply(first, json("agentId" to route.agent, "messageId" to first.str("messageId"),
+            "accepted" to false))
+        compose.waitUntil(10_000) { model.deliveryPhase(route) == SendPhase.Failed }
+        compose.runOnIdle {
+            assertEquals(other, model.currentRoute)
+            assertTrue(model.sending)
+            assertFalse(model.navigationBlocked)
+            assertEquals(SendPhase.Awaiting, model.deliveryPhase(other))
+        }
+        socket.reply(second, json("agentId" to other.agent, "messageId" to second.str("messageId"),
+            "accepted" to true))
+        compose.waitUntil(10_000) { !model.sending }
+        compose.runOnIdle {
+            assertNull(model.deliveryPhase(other))
+            model.tabs.switch(model.tabs.group.tabs.first { it.id == route.agent })
         }
         compose.waitUntil(10_000) { !model.loading }
         compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
-        compose.onNodeWithText(ui("上传中")).assertIsDisplayed()
-        val retry = socket.next("file.upload.request")
-        socket.reply(upload, json("file" to file))
-        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText(ui("等待确认")).assertIsDisplayed()
+        val retry = socket.next("send_agent_message_request")
+        assertEquals(route.agent, retry.str("agentId"))
+        assertEquals(first.str("messageId"), retry.str("messageId"))
+        assertEquals(file.id, retry.rows("attachments").single().id)
+        receipt(retry, accepted = true)
+    }
+
+    @Test fun backgroundCreationDoesNotStealTheCurrentTab() {
+        mount(newChat = true)
         compose.runOnIdle {
-            assertTrue(model.uploading)
-            assertFalse(checkNotNull(model.pendingTurn).stopRequested)
+            val doc = json("type" to "uploaded_file", "id" to "readme", "fileName" to "Readme.txt",
+                "mimeType" to "text/plain", "path" to "/repo/Readme.txt")
+            model.filesFor("draft/" + model.tabs.draft!!.id).add(PendingFile.Remote(doc))
         }
-        socket.reply(retry, json("file" to json("type" to "uploaded_file", "id" to "fresh",
-            "path" to "/repo/fresh.png", "fileName" to photo.name, "mimeType" to photo.mime)))
-        val request = socket.next("send_agent_message_request")
-        assertEquals("fresh", request.rows("attachments").single().id)
-        receipt(request, accepted = true)
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
+        val upload = socket.next("file.upload.request")
+        compose.runOnIdle {
+            assertFalse(model.navigationBlocked)
+            model.open(model.agentsById.getValue(route.agent))
+            assertTrue(model.tabs.creatingDrafts)
+            assertFalse(model.tabs.submitting)
+        }
+        socket.reply(upload, json("file" to file))
+        val request = socket.next("agent.create.request")
+        socket.reply(request, json("agent" to agent("idle").put("id", "created")))
+        compose.waitUntil(10_000) { !model.tabs.creatingDrafts && !model.loading }
+        compose.runOnIdle {
+            assertEquals(route, model.currentRoute)
+            assertEquals(route.agent, model.tabs.group.current?.id)
+            assertTrue(model.tabs.group.tabs.any { it.id == "created" })
+            assertTrue("created" in model.agentsById)
+            val message = json("clientMessageId" to request.str("clientMessageId"))
+            assertTrue(model.sentDocuments.forItem(message).isEmpty())
+            val created = model.queueDraft(route.copy(agent = "created"))
+            assertEquals("readme", created.sentDocuments.forItem(message).single().id)
+        }
     }
 
     @Test fun compactBubbleKeepsImageAndDocumentAndExposesRetry() {

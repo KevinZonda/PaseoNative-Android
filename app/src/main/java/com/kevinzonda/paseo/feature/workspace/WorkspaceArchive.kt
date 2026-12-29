@@ -173,7 +173,7 @@ internal suspend fun PaseoModel.archiveWorkspace(
         current?.cwd == w.cwd && current.str("archivingAt").isEmpty() &&
             !owner.refreshing && archiveChecksSupported() == review.supported &&
             archiveContents(current) == review.contents &&
-            !sending && !uploading && !tabs.submitting && !tabs.creatingTerminal &&
+            !submittingAnywhere && !tabs.creatingTerminal &&
             !withdrawingFrom(review.contents.sessions)
     ) { ui("工作区状态已变化，请重新检查") }
     check(info.workspaceAllows("workspace.manage", hub = true) &&

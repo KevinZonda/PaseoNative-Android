@@ -40,7 +40,7 @@ internal class NavigationController(private val model: PaseoModel) {
             return
         }
         if (to == Page.NewChat) {
-            if (!model.canSwitch()) {
+            if (!model.canSwitch(sameHostNavigation = true)) {
                 model.forkContext = null
                 return
             }

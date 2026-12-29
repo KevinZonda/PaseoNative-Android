@@ -106,22 +106,26 @@ internal class TimelineController(private val model: PaseoModel, private val cac
                     if (!loading) publish(true)
                 }
             }
-            "agent_stream" ->
-                if (id == model.agentId && model.daemon != null) {
-                    val finished = when (p.obj("event").str("type")) {
-                        "turn_completed", "turn_failed", "turn_canceled" -> true
-                        else -> false
-                    }
-                    if (finished) model.pendingTurn = null
-                    if (!timeline.delta(p)) {
-                        watch(id)
-                        return
-                    }
-                    if (!loading) {
-                        if (finished) publish(true) else schedulePublish()
-                    }
-                    if (finished) model.reloadAgent(id)
+            "agent_stream" -> {
+                if (model.daemon == null) return
+                val finished = when (p.obj("event").str("type")) {
+                    "turn_completed", "turn_failed", "turn_canceled" -> true
+                    else -> false
                 }
+                // A final event from the previous subscription can arrive after a tab switch.
+                if (finished) model.pendingTurns.keys.firstOrNull { it.agent == id }?.let {
+                    model.pendingTurns.remove(it)
+                }
+                if (id != model.agentId) return
+                if (!timeline.delta(p)) {
+                    watch(id)
+                    return
+                }
+                if (!loading) {
+                    if (finished) publish(true) else schedulePublish()
+                }
+                if (finished) model.reloadAgent(id)
+            }
         }
     }
 
@@ -231,7 +235,6 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         flush()
         val first = openedKey != key
         if (first && openedKey != null) {
-            model.sentDocuments.clear()
             restoreSpot = null
             lastSpot = null
             timelineEpoch = ""

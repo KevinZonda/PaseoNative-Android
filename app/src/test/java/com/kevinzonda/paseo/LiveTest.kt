@@ -200,7 +200,7 @@ class LiveTest {
                     val observation = checkNotNull(pending.recoveryProgress(next.host.uid, hello, key, w.id))
                     val snapshot = checkNotNull(next.observeInterruptedCreation(observation, hello))
                     assertEquals(created.id, observation.recovered(snapshot, pending)?.id)
-                    assertNull(next.creating.value)
+                    assertTrue(next.creating.value.isEmpty())
                     next.rpc("archive_agent_request", id)
                 } finally {
                     next.close()

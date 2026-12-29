@@ -362,10 +362,10 @@ internal fun ImagePrompt(
 }
 
 @Composable
-private fun SendStatus(phase: SendPhase, retry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SendStatus(phase: SendPhase, retry: () -> Unit, modifier: Modifier = Modifier, label: String? = null) {
     val failed = phase == SendPhase.Failed
     val tint = if (failed) palette.error else muted
-    val text = when (phase) {
+    val text = label ?: when (phase) {
         SendPhase.Uploading -> ui("上传中")
         SendPhase.Awaiting -> ui("等待确认")
         SendPhase.Sent -> ui("已发送")
@@ -380,9 +380,14 @@ private fun SendStatus(phase: SendPhase, retry: () -> Unit, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (phase) {
-            SendPhase.Failed -> Icon(I.SyncProblem, null, Modifier.size(16.dp), tint)
+            SendPhase.Failed -> Icon(I.ErrorOutline, null, Modifier.size(16.dp), tint)
             SendPhase.Sent -> Icon(I.Check, null, Modifier.size(16.dp), green)
-            else -> Spinner(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = muted)
+            else -> {
+                var visible by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { kotlinx.coroutines.delay(200); visible = true }
+                if (visible) Spinner(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = muted)
+                else Spacer(Modifier.size(14.dp))
+            }
         }
         Text(text, color = tint, fontSize = if (failed) 13.sp else 12.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis)

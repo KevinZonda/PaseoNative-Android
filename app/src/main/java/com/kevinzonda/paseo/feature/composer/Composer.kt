@@ -188,6 +188,7 @@ internal fun Composer(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
                 iconSize, { send(it) },
                 stopTask = ::stopCurrentTask, stopping = stopping, guardStop = input.recentSend != null,
+                showBusy = state.withdrawing || (attempt?.choice == ComposerAction.QUEUE && !delivery.failed),
                 narrow = narrow,
                 singleRow = viewport.singleRow,
                 ready = ::readyToSend,
@@ -609,6 +610,7 @@ internal fun ComposerSendControls(
     singleRow: Boolean,
     ready: () -> Boolean,
     unsupported: () -> Unit,
+    showBusy: Boolean = true,
     beforeSend: @Composable () -> Unit,
 ) {
     val canChoose = !stopping && !switchProvider && action.behavior != null
@@ -669,6 +671,7 @@ internal fun ComposerSendControls(
         val primaryStop = action == ComposerAction.STOP
         ComposerSendButton(action, size, choose.takeIf { canChoose }, singleRow,
             stopping = primaryStop && stopping, blocked = if (primaryStop) guardStop else stopping,
+            showBusy = showBusy,
         ) {
             if (primaryStop) stopTask() else submit(action)
         }
@@ -735,13 +738,14 @@ internal fun ComposerSendControls(
 @Composable
 internal fun ComposerSendButton(
     action: ComposerAction, size: Dp, choose: (() -> Unit)?, singleRow: Boolean,
-    stopping: Boolean = false, blocked: Boolean = false, send: () -> Unit,
+    stopping: Boolean = false, blocked: Boolean = false, showBusy: Boolean = true, send: () -> Unit,
 ) {
     val enabled = !blocked && !stopping && action != ComposerAction.BUSY && action != ComposerAction.EMPTY
+    val visual = if (action == ComposerAction.BUSY && !showBusy) ComposerAction.EMPTY else action
     val ms = if (LocalMotion.current) PaseoMotion.Fade else 0
     val bg by
         animateColorAsState(
-            when (action) {
+            when (visual) {
                 ComposerAction.EMPTY -> muted.copy(alpha = .14f)
                 ComposerAction.STOP -> ink
                 ComposerAction.INTERRUPT -> palette.error
@@ -769,7 +773,7 @@ internal fun ComposerSendButton(
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
-            if (stopping) ComposerAction.BUSY else action,
+            if (stopping) ComposerAction.BUSY else visual,
             transitionSpec = {
                 (fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = .68f)) togetherWith
                     (fadeOut(tween(ms / 2)) + scaleOut(tween(ms / 2), targetScale = .64f))

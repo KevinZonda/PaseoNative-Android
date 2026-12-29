@@ -173,6 +173,7 @@ internal fun WorkspaceWindow(m: PaseoModel, content: @Composable BoxScope.() -> 
             m.tabletWorkspace.sizing(landscape, widthDp)
         } else null
         CompositionLocalProvider(
+            LocalDeliveryModel provides m,
             LocalWideWindow provides wide,
             LocalComposerWidth provides (sizing?.composerLimit ?: Dp.Infinity),
             LocalTabletSizing provides sizing,

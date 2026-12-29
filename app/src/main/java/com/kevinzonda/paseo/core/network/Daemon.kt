@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import okhttp3.*
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
@@ -286,7 +288,21 @@ class Daemon(
         }
     }
 
-    internal val creating = kotlinx.coroutines.flow.MutableStateFlow<CreationProgress?>(null)
+    internal val creating = MutableStateFlow<Map<Pair<String, String>, CreationProgress>>(emptyMap())
+
+    internal fun trackCreation(progress: CreationProgress): Boolean {
+        val key = progress.kind to progress.key
+        creating.update {
+            if (key in it) return false
+            it + (key to progress)
+        }
+        return true
+    }
+
+    internal fun forgetCreation(progress: CreationProgress) {
+        val key = progress.kind to progress.key
+        creating.update { if (it[key] === progress) it - key else it }
+    }
 
     internal suspend fun createWithProgress(type: String, fields: Json, timeout: Long): Json {
         val kind = type.substringBefore('.')
@@ -294,7 +310,7 @@ class Daemon(
         if (!info.obj("features").optBoolean("creationLifecycle"))
             return rpc(type, fields, timeout).getJSONObject(kind)
         val progress = CreationProgress(kind, fields.getString("idempotencyKey"))
-        creating.value = progress
+        check(trackCreation(progress)) { ui("请等待当前操作完成") }
         try {
             val result = rpc(type, fields.put("subscribe", true), timeout).getJSONObject(kind)
             if (stopped.get()) throw IOException(ui("已断开"))
@@ -318,7 +334,7 @@ class Daemon(
             }
             throw InterruptedCreation(progress, info.str("serverId"), fields.str("workspaceId"), failure)
         } finally {
-            creating.compareAndSet(progress, null)
+            forgetCreation(progress)
         }
     }
 
@@ -505,7 +521,7 @@ class Daemon(
                 if (hostChannels.message(type, p) || pluginStreams.message(type, p)) return
                 when (type) {
                     "agent.create.update", "workspace.create.update" -> {
-                        creating.value?.update(p)
+                        creating.value[p.str("kind") to p.str("idempotencyKey")]?.update(p)
                         return
                     }
                     "terminals_changed" -> if (requestId.isBlank()) {

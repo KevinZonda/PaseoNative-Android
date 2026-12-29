@@ -3,6 +3,7 @@ package com.kevinzonda.paseo.feature.composer
 import androidx.compose.runtime.*
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.feature.tools.Diagnostics
 import com.kevinzonda.paseo.feature.tools.LogStep
 import com.kevinzonda.paseo.feature.tools.SendTimings
@@ -11,13 +12,15 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 
 internal class MessageSender(private val model: PaseoModel) {
-    private class Request(val timing: SendTimings.Attempt?)
-    private var request by mutableStateOf<Request?>(null)
-    val sending get() = request != null
+    private class Request(val timing: SendTimings.Attempt?, val foreground: Boolean)
+    private val requests = mutableStateMapOf<Conversation, Request>()
+    val active get() = requests.isNotEmpty()
+    val blocksNavigation get() = requests.values.any { it.foreground }
+    fun sending(route: Conversation) = route in requests
 
     fun detach() {
-        request?.timing?.cancel()
-        request = null
+        requests.values.forEach { it.timing?.cancel() }
+        requests.clear()
     }
 
     internal fun send(
@@ -27,20 +30,23 @@ internal class MessageSender(private val model: PaseoModel) {
         behavior: String,
         staged: Json? = null,
         messageKey: String = "msg_" + uuid().replace("-", ""),
+        target: Conversation? = null,
         failed: () -> Boolean = { true },
         success: (SendReceipt) -> Unit,
     ) {
-        val id = model.agentId
-        val conversation = model.openedKey
+        // An attachment upload can finish while another tab is foregrounded.
+        val conversation = target ?: model.currentRoute
+        val id = conversation.agent
         val c = model.daemon
-        if (c == null || sending || id.isBlank() || model.loading) {
+        if (c == null || c.host.uid != conversation.host || sending(conversation) || id.isBlank() ||
+            (target == null && model.loading)) {
             Diagnostics.sendAttempt(messageKey)?.cancel()
             failed()
             return
         }
         val timing = Diagnostics.sendAttempt(messageKey)
-        val current = Request(timing)
-        request = current
+        val current = Request(timing, foreground = target == null)
+        requests[conversation] = current
         model.act {
             val started = System.nanoTime()
             var acknowledged = false
@@ -63,7 +69,7 @@ internal class MessageSender(private val model: PaseoModel) {
                     if (staged != null && model.daemon === c && e !is CancellationException) model.reloadAgent(id)
                     throw e
                 }
-                if (model.daemon !== c || request !== current) {
+                if (model.daemon !== c || requests[conversation] !== current) {
                     failed()
                     return@act
                 }
@@ -85,9 +91,9 @@ internal class MessageSender(private val model: PaseoModel) {
                         if (updated?.id == id) model.upsert(updated) else model.reloadAgent(id)
                     }
                 }
-                if (conversation != null && model.openedKey == conversation && attachments.length() > 0) {
-                    model.sentDocuments.accept(fields.str("messageId"), attachments.objects())
-                    model.scheduleSave()
+                if (attachments.length() > 0) {
+                    model.queueDraft(conversation).sentDocuments.accept(messageKey, attachments.objects())
+                    if (model.openedKey == conversation) model.scheduleSave()
                 }
                 Diagnostics.record(LogStep.Applied)
             } catch (e: Exception) {
@@ -95,7 +101,7 @@ internal class MessageSender(private val model: PaseoModel) {
                 if (acknowledged || failed()) throw e
             } finally {
                 if (!acknowledged) timing?.cancel()
-                if (request === current) request = null
+                if (requests[conversation] === current) requests.remove(conversation)
             }
         }
     }

@@ -24,7 +24,7 @@ internal fun PairingLinkHost(m: PaseoModel) {
         }
         var name by remember(endpoint) { mutableStateOf("") }
         var password by remember(endpoint) { mutableStateOf("") }
-        val busy = m.sending || m.uploading || m.tabs.submitting
+        val busy = m.submittingAnywhere
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Hint(ui("请向发送者核对主机和公钥指纹。仅在信任该主机时继续。"))
             Text(ui("主机 ID {0}", endpoint.id))
@@ -40,7 +40,7 @@ internal fun PairingLinkHost(m: PaseoModel) {
             if (m.active != null) Hint(ui("继续将切换到新主机，连接成功后保存。其他主机会保持连接。"))
             if (busy) Hint(ui("请等待发送或上传完成。"))
             Cta(ui("添加并连接"), !busy) {
-                if (!m.sending && !m.uploading && !m.tabs.submitting && review.consume(endpoint)) {
+                if (!m.submittingAnywhere && review.consume(endpoint)) {
                     val target = endpoint.copy(password = password.ifEmpty { endpoint.password })
                     m.act {
                         val host = existing?.withRoute(target)?.copy(alias = name.trim().ifBlank { existing.alias })

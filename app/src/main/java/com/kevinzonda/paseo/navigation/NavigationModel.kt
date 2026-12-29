@@ -157,6 +157,8 @@ internal fun Json.workspaceWaitingLabel(): String? =
 
 internal fun navigationStatusLabel(status: String, agent: Json) =
     when (status) {
+        "sending" -> ui("正在发送")
+        "send_failed" -> ui("发送") + " · " + ui("失败")
         "approval" -> ui("等待批准")
         "running" -> ui("正在运行")
         "waiting" -> waitingLabel(agent.waitingCount)
