@@ -17,3 +17,140 @@ jobs:
       variant: Release
       lint: true
       upload_apk: true
+
+  # Fresh runner, no checkout, build scripts, caches or repository write token.
+  sign:
+    needs: package
+    if: vars.ANDROID_CLOUD_SIGNING == 'true' && github.ref_type == 'tag' && github.ref_protected
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      signed_id: ${{ steps.signed.outputs.artifact-id }}
+    steps:
+      - name: Require owner approval and the original tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_ID: ${{ needs.package.outputs.bundle_id }}
+        run: |
+          set -euo pipefail
+          [[ "$BUNDLE_ID" =~ ^[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg owner "$GITHUB_REPOSITORY_OWNER_ID" 'any(.[];
+              .state == "approved" and (.user.id | tostring) == $owner and
+              any(.environments[]; .name == "production"))'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+      - name: Download the approved run's unsigned package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.bundle_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: bundle
+      - name: Verify manifest, package and Android version
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+          MAPPING_CERT: ${{ vars.MAPPING_CERT }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          code=$(python3 -I - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path("bundle")
+          meta = json.loads((root / "manifest.json").read_bytes())
+          files = {"app-release-unsigned.apk", "mapping.txt.cms", "notes.md"}
+          cert = os.environ["MAPPING_CERT"].strip().replace("\r\n", "\n").encode()
+          if (not cert or meta["mapping_cert"] != hashlib.sha256(cert).hexdigest()
+                  or meta["sha"] != os.environ["GITHUB_SHA"]
+                  or "v" + meta["version"] != os.environ["GITHUB_REF_NAME"]
+                  or type(meta["code"]) is not int or meta["code"] <= 0
+                  or set(meta["files"]) != files
+                  or {p.name for p in root.iterdir()} != files | {"manifest.json"}):
+              raise SystemExit("Unexpected release manifest")
+          for name in files:
+              data = (root / name).read_bytes()
+              if not data or hashlib.sha256(data).hexdigest() != meta["files"][name]:
+                  raise SystemExit("Missing or damaged " + name)
+          if not (root / "notes.md").read_bytes().strip():
+              raise SystemExit("Missing release notes")
+          print(meta["code"])
+          PY
+          )
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;37.0.0'
+          fi
+          apk=bundle/app-release-unsigned.apk
+          version=${GITHUB_REF_NAME#v}
+          package=$("$tools/aapt2" dump badging "$apk" | sed -n '1p')
+          [[ "$package" == "package: name='com.kevinzonda.paseo' versionCode='$code' versionName='$version'"* ]]
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          mkdir signed
+          cp bundle/notes.md signed/
+      - name: Sign with Android Build Tools
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false \
+            --out "signed/PaseoNative-${GITHUB_REF_NAME#v}.apk" bundle/app-release-unsigned.apk
+      - name: Verify signer and calculate SHA256
+        working-directory: signed
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk="PaseoNative-${GITHUB_REF_NAME#v}.apk"
+          actual=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" |
+            tr -d '\r' | awk '/ certificate SHA-256 digest: / {print $NF}')
+          test "$actual" = "$EXPECTED_CERT"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Transfer verified release
+        id: signed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ github.sha }}-${{ github.run_attempt }}
+          path: signed/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: sign
+    if: needs.sign.outputs.signed_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.signed_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: signed
+      - name: Publish APK and checksum
+        working-directory: signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          apk="PaseoNative-$version.apk"
+          test "$(sha256sum "$apk")" = "$(cat "$apk.sha256")"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+          flags=()
+          if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Paseo Native $version" --notes-file notes.md "${flags[@]}" "$apk" "$apk.sha256"

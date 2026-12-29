@@ -24,18 +24,27 @@ Transfer `app/build/outputs/apk/debug/app-debug.apk` to your device and open it 
 
 Debug builds use `com.kevinzonda.paseo.debug`. They can coexist with the release app, `com.kevinzonda.paseo`. Each has its own paired hosts, drafts and cache. [Connect to your computer](getting-started.md#connect-your-phone-or-tablet) after installation.
 
-## GitHub Actions and local publishing
+## GitHub Actions and publishing
 
 **Fast CI** checks every main push and pull request. A newer run cancels the old run on the same branch or PR. Plain documentation skips Android setup. Policy edits merge the release assets. App changes run unit tests, compile device tests and check core imports and release notices. Only main pushes populate the shared Gradle cache.
 
 Under **Actions → Build APK → Run workflow**, choose Debug for an installable test APK (7 days), or Release for an unsigned bundle (14 days). Lint, emulator tests and artifact upload are independent options. Emulator tests use the Debug app. Each hosted runner may use a different debug signing key. Back up any test data before uninstalling an older debug build.
 
-**Release candidate** runs on a pushed version tag. Signing stays on your computer. Use a trusted checkout with PowerShell, JDK 17, Python 3.10+, Git, GitHub CLI, OpenSSL 3 and Android Build Tools 37.0.0. Sign in with `gh auth login`. Keep the signing configuration described below outside the repository.
+**Release candidate** runs on a pushed version tag. For mapping backups and local signing, use a trusted checkout with PowerShell, JDK 17, Python 3.10+, Git, GitHub CLI, OpenSSL 3 and Android Build Tools 37.0.0. Sign in with `gh auth login`. Keep the signing configuration described below outside the repository.
 
 1. Once per repository, run `./tools/publish.ps1 -InitMapping` if the Actions variable `MAPPING_CERT` is absent. It stores a public encryption certificate on GitHub. Back up the corresponding private key and certificate in `~/.android/paseo-native/ci-mapping` securely. They protect R8 mappings and are separate from the APK signing key.
 2. Commit an increased versionCode, a versionName such as `0.42.0` and a matching `## 0.42.0` section with notes in CHANGELOG.md. Push main. A successful manual Release build from main with lint and upload enabled can be reused for the identical commit while the artifact is available.
-3. Tag that commit with `git tag v0.42.0` and `git push origin v0.42.0`. Wait for Release candidate to succeed. If no matching candidate exists, the workflow runs checks and builds the APK. The unsigned APK, notes and encrypted mapping expire after 14 days.
-4. Run `./tools/publish.ps1 -Tag v0.42.0` to verify the run, digest, app ID and version, sign locally and archive the result and private mapping under `~/.android/paseo-native/releases`. Add `-Publish` to sign and create a GitHub Release with just the APK and SHA256 file. Tags like `v0.42.0-beta.1` produce prereleases. This command never creates a tag or overwrites an existing release.
+3. Check the commit before running `git tag v0.42.0` and `git push origin v0.42.0`. Only administrators can create `v*` tags here. Tags cannot be moved or deleted under the release rules. If no matching candidate exists, the workflow checks and builds the APK.
+4. With cloud signing enabled, open **Actions → Release candidate → Review deployments**. Verify the tag, commit, workflow changes and package before approving **production**. Approval authorizes signing and publication of the APK and SHA256 file. Tags like `v0.42.0-beta.1` produce prereleases.
+5. **Within 14 days**, run `./tools/publish.ps1 -Tag v0.42.0 -ArchiveOnly` to verify the unsigned package and decrypt the R8 mapping under `~/.android/paseo-native/releases`. Keep this directory private.
+
+For local signing, disable the repository variable `ANDROID_CLOUD_SIGNING` before pushing the tag. After a successful run, use `./tools/publish.ps1 -Tag v0.42.0` to sign and archive locally. Add `-Publish` to create a release. The script never creates tags or overwrites releases.
+
+### Cloud signing setup for a personal repository
+
+Protect `v*` tags as above. Restrict the **production** environment to matching tags only, require the repository owner as reviewer and disable administrator bypass. The owner can approve their own run. Never approve an unexpected deployment.
+
+Store `ANDROID_KEYSTORE_BASE64` (single-key keystore), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` as **environment secrets**. Set the environment variable `ANDROID_SIGNING_CERT_SHA256` to the existing APK certificate digest (64 lowercase hex digits). Keep an offline backup. Set the repository variable `ANDROID_CLOUD_SIGNING` to `true` last. Without protected environments, use local signing.
 
 ## Run checks
 

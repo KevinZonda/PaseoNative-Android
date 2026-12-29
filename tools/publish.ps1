@@ -2,7 +2,9 @@
 [CmdletBinding(DefaultParameterSetName = "Sign")]
 param(
     [Parameter(Mandatory, ParameterSetName = "Init")][switch]$InitMapping,
+    [Parameter(Mandatory, ParameterSetName = "Archive")]
     [Parameter(Mandatory, ParameterSetName = "Sign")][string]$Tag,
+    [Parameter(Mandatory, ParameterSetName = "Archive")][switch]$ArchiveOnly,
     [Parameter(ParameterSetName = "Sign")][switch]$Publish,
     [Parameter(ParameterSetName = "Sign")][string]$SigningFile = "$HOME/.android/paseo-native/signing.properties",
     [string]$DataDirectory = "$HOME/.android/paseo-native"
@@ -60,7 +62,6 @@ try {
     } else { Join-Path $env:LOCALAPPDATA "Android/Sdk" }
     $tools = Join-Path $sdk "build-tools/37.0.0"
     $signer = Join-Path $tools "lib/apksigner.jar"
-    $config = (Resolve-Path -LiteralPath $SigningFile).Path
     $archive = Join-Path $base "releases/$Tag"
     $dir = Join-Path $archive ([Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -77,6 +78,11 @@ try {
     Invoke-PaseoTool openssl @("cms", "-decrypt", "-binary", "-inform", "DER",
         "-in", (Join-Path $dir "mapping.txt.cms"), "-recip", $cert, "-inkey", $private,
         "-out", (Join-Path $dir "mapping.txt"))
+    if ($ArchiveOnly) {
+        Write-Host "Verified unsigned package and private R8 mapping saved to $dir"
+        return
+    }
+    $config = (Resolve-Path -LiteralPath $SigningFile).Path
     Invoke-PaseoTool java @("tools/SignApk.java", $config, $signer, $inputApk, $outputApk)
     Invoke-PaseoTool java @("-jar", $signer, "verify", "--print-certs", $outputApk)
     $hash = (Get-FileHash $outputApk -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -28,18 +28,27 @@
 
 把 `app/build/outputs/apk/debug/app-debug.apk` 传到设备上，打开安装。只连接了一台已开启 USB 调试的设备时，也可以运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。安装后按[使用指南](getting-started.zh-CN.md)连接主机。
 
-### GitHub Actions 与本地发布
+### GitHub Actions 与发布
 
 **Fast CI** 在 main 推送或 PR 更新时运行，同一分支或 PR 只保留最新一次检查。普通文档跳过 Android 环境，内置政策文档会验证正式包资源合并。应用代码改动会跑单测、编译设备测试、检查核心层依赖及正式包授权清单。只有 main 推送会写入共享 Gradle 缓存。
 
 在 **Actions → Build APK → Run workflow** 选择 Debug 可下载测试安装包（保留 7 天），选择 Release 可下载未签名产物（保留 14 天）。可单独开关 Lint、模拟器测试和产物上传。模拟器测试运行 Debug 版。不同构建机的调试签名可能不同，卸载旧调试版前请备份需要的测试数据。
 
-**Release candidate** 由版本标签触发，正式签名在本机完成。请在可信的代码目录使用 PowerShell、JDK 17、Python 3.10 以上、Git、GitHub CLI、OpenSSL 3 和 Android Build Tools 37.0.0。用 `gh auth login` 登录，按下文将签名配置保存在仓库外。
+**Release candidate** 由版本标签触发。本机归档和签名需要 PowerShell、JDK 17、Python 3.10 以上、Git、GitHub CLI、OpenSSL 3 和 Android Build Tools 37.0.0。请在可信的代码目录用 `gh auth login` 登录，按下文将签名配置保存在仓库外。
 
 1. 首次配置时，如果仓库尚无 Actions 变量 `MAPPING_CERT`，运行 `.\tools\publish.ps1 -InitMapping`。GitHub 仅保存公开加密证书。请妥善备份 `~/.android/paseo-native/ci-mapping` 里的私钥和证书。它们只用于保护 R8 映射文件，与 APK 签名密钥分开。
 2. 递增 versionCode，修改 versionName，例如 `0.42.0`，在 CHANGELOG.md 增加对应的 `## 0.42.0` 小节及更新内容，提交并推送到 main。若已在 main 手动构建 Release，并启用 Lint 和产物上传，标签指向同一提交时可复用有效期内的成功产物。
-3. 在目标提交执行 `git tag v0.42.0` 和 `git push origin v0.42.0`。等待 Release candidate 成功。没有可复用产物时会自动检查并构建。未签名 APK、更新说明和加密映射保留 14 天。
-4. 运行 `.\tools\publish.ps1 -Tag v0.42.0` 核验来源、摘要、包名和版本，在本机签名，并将产物和私有映射归档到 `~/.android/paseo-native/releases`。加上 `-Publish` 会在签名后创建 GitHub Release，只上传 APK 和 SHA256 文件。形如 `v0.42.0-beta.1` 的标签会发布为预览版。脚本不会创建标签或覆盖已有发布。
+3. 核对目标提交后执行 `git tag v0.42.0` 和 `git push origin v0.42.0`。本仓库仅允许管理员创建 `v*` 标签，保护规则禁止移动或删除标签。没有可复用产物时会自动检查并构建。
+4. 启用云端签名时，打开 **Actions → Release candidate → Review deployments**，核对标签、提交、工作流改动和构建产物后批准 **production**。批准后会自动签名，发布 APK 和 SHA256 文件。形如 `v0.42.0-beta.1` 的标签会发布为预览版。
+5. **在 14 天内**运行 `.\tools\publish.ps1 -Tag v0.42.0 -ArchiveOnly` 核验未签名产物，在本机解密 R8 映射并归档到 `~/.android/paseo-native/releases`。请勿公开该目录。
+
+若需本机签名，请在推送标签前将仓库变量 `ANDROID_CLOUD_SIGNING` 设为 `false`。工作流成功后运行 `.\tools\publish.ps1 -Tag v0.42.0` 签名并归档。加上 `-Publish` 会创建 GitHub Release。脚本不会创建标签或覆盖已有发布。
+
+#### 个人仓库的云端签名配置
+
+按上文保护 `v*` 标签。将 **production** 环境的部署来源限制为匹配的标签，指定仓库所有者为必审人，关闭管理员绕过审批。所有者可以批准自己触发的发布。请拒绝来源不明的部署请求。
+
+在该环境的 **Secrets** 中保存 `ANDROID_KEYSTORE_BASE64`（仅含一把签名密钥的密钥库）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。将环境变量 `ANDROID_SIGNING_CERT_SHA256` 设为已有正式 APK 的证书指纹（64 位小写十六进制）。妥善保留离线备份，最后将仓库变量 `ANDROID_CLOUD_SIGNING` 设为 `true`。如果无法启用环境保护，请使用本机签名。
 
 ### 本地检查和正式构建
 
