@@ -12,14 +12,47 @@ class RichMarkdownTest {
 
     @Test fun initialPlainTextMatchesTheParserAndNeverRevealsMarkup() {
         for (text in listOf("Hi", "Hello world!", "你好，我在看。", "第 2 次")) {
-            val page = requireNotNull(initialMarkdownPage(text))
             for (streaming in listOf(true, false)) {
+                val page = requireNotNull(initialMarkdownPage(text, streaming, scrolling = false))
                 assertEquals(RichMarkdownParser().update(text, streaming), page)
             }
         }
         for (text in listOf("", "    code", "1. list", "**strong**", "a\nb", "a&amp;b",
             "[label](https://private", "www.example.org", "x".repeat(257))) {
-            assertNull(initialMarkdownPage(text))
+            assertNull(initialMarkdownPage(text, streaming = true, scrolling = false))
+            assertNull(initialMarkdownPage(text, streaming = true, scrolling = true))
+        }
+    }
+
+    @Test fun scrollingHistoryRendersSmallFormattedRepliesOnTheFirstFrame() {
+        val review = "### Layout review 119\n\n" +
+            "Keep **reading position** stable as the window changes. " +
+            "多栏布局中，展开侧栏时保持当前段落可见。\n\n" +
+            "- Check the `LazyColumn` viewport\n- Verify the floating controls"
+        for (text in listOf(review, "See [notes](https://example.org/private)", "a&amp;b", "1. list")) {
+            val page = requireNotNull(initialMarkdownPage(text, streaming = false, scrolling = true))
+            assertEquals(parse(text), page.blocks)
+            assertNull(initialMarkdownPage(text, streaming = false, scrolling = false))
+            assertNull(initialMarkdownPage(text, streaming = true, scrolling = true))
+        }
+    }
+
+    @Test fun onlyOneFormattedMissPerFrameCanUseTheImmediateParser() {
+        val cache = TranscriptMarkdownCache()
+        fun first(text: String, frame: Long) =
+            initialMarkdownPage(text, streaming = false, scrolling = true) { cache.claimImmediateParse(frame) }
+        assertNotNull(first("plain", 10))
+        assertNull(first("**long**".repeat(100), 10))
+        assertNotNull(first("**first**", 10))
+        assertNull(first("**another**", 10))
+        assertNotNull(first("**another**", 18))
+    }
+
+    @Test fun immediateHistoryProjectionBoundsLiteralAndFormattedWorkSeparately() {
+        val literal = "你好，世界。".repeat(300)
+        assertEquals(parse(literal), initialMarkdownPage(literal, streaming = false, scrolling = true)?.blocks)
+        for (text in listOf("x".repeat(2049), "**text**".repeat(33), "a\n".repeat(10), "[x]".repeat(15))) {
+            assertNull(initialMarkdownPage(text, streaming = false, scrolling = true))
         }
     }
 

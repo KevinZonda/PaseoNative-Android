@@ -16,17 +16,29 @@ import kotlin.math.roundToInt
 
 // One reverse-list item keeps the reply's identity, selection, gallery, footer and
 // saved position together. Only the blocks around the viewport need Compose nodes.
-private data class Viewport(val bottom: Int, val height: Int)
+internal data class MarkdownViewport(val bottom: Int?, val height: Int) {
+    // A prefetched reply entering from the composer needs its first paragraphs.
+    // Keep that window anchored to the top even if measuring changes the total.
+    fun edge(total: Int): Int =
+        if (bottom == null) minOf(total, height) else (total - bottom).coerceAtLeast(0)
+}
 
-private fun LazyListState.viewport(id: String, fallback: Int): Viewport {
+internal fun markdownViewport(bottom: Int?, height: Int, towardLatest: Boolean): MarkdownViewport {
+    if (bottom == null) return MarkdownViewport(if (towardLatest) null else 0, height)
+    // Quantize around the nearest step. With half a screen of overscan, at least
+    // 40% of a screen remains on either side for the next placement-only scroll.
+    val step = (height / 5).coerceAtLeast(1)
+    return MarkdownViewport((bottom.coerceAtLeast(0) + step / 2) / step * step, height)
+}
+
+private fun LazyListState.viewport(id: String, fallback: Int): MarkdownViewport {
     val info = layoutInfo
     val height = info.viewportSize.height.takeIf { it > 0 } ?: fallback.coerceAtLeast(1)
-    val step = (height / 5).coerceAtLeast(1)
     val row = info.visibleItemsInfo.firstOrNull { it.key == id }
-    // Offset is measured from the composer in reverseLayout. Round it down so a
-    // placement-only scroll doesn't force a child remeasure on every pixel.
-    val bottom = (info.viewportStartOffset - (row?.offset ?: 0)).coerceAtLeast(0)
-    return Viewport(bottom / step * step, height)
+    // LazyColumn can premeasure the next row before it appears in layoutInfo.
+    // In reverseLayout a backward scroll reveals the top of that reply first.
+    return markdownViewport(row?.let { info.viewportStartOffset - it.offset }, height,
+        towardLatest = row == null && lastScrolledBackward)
 }
 
 private fun MdBlock.estimatedLines(columns: Int): Int = when (this) {
@@ -138,7 +150,7 @@ internal fun WindowedMarkdown(
     }
     val selecting by remember(selection) { derivedStateOf { selection.selectedTexts.isNotEmpty() } }
     val reading = LocalStreamReading.current
-    val placed = remember { mutableStateOf<Viewport?>(null) }
+    val placed = remember { mutableStateOf<MarkdownViewport?>(null) }
     if (reading != null) DisposableEffect(reading, id, list, fallback) {
         reading.windows[id] = { placed.value == viewport }
         onDispose { reading.windows.remove(id) }
@@ -160,7 +172,7 @@ internal fun WindowedMarkdown(
         val view = viewport
         val total = page.offsets.last()
         val overscan = view.height / 2
-        val bottom = (total - view.bottom).coerceAtLeast(0)
+        val bottom = view.edge(total)
         var last = page.blockAt(bottom + overscan)
         var first = page.blockAt(bottom - view.height - overscan)
         // Keep both handles and everything between them mounted while extending
@@ -188,7 +200,7 @@ internal fun WindowedMarkdown(
             updateFrom = minOf(updateFrom, changed + 1)
             page.update(changed)
             changed = Int.MAX_VALUE
-            val edge = (page.offsets.last() - view.bottom).coerceAtLeast(0)
+            val edge = view.edge(page.offsets.last())
             val start = page.blockAt(edge - view.height - overscan)
             val end = page.blockAt(edge + overscan)
             while (first > start) measured.addFirst(measure(--first))

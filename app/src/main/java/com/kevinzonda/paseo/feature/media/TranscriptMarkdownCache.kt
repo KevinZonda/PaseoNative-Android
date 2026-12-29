@@ -20,6 +20,15 @@ internal class TranscriptMarkdownCache {
     private val pages = WeightedLru<String, MdPage>(48, 4L * 1024 * 1024)
     private val heights = MeasuredLayouts<Int>(96)
     private val blockMeasurements = MeasuredLayouts<IntArray>(48)
+    private var lastImmediateFrame = Long.MIN_VALUE
+
+    // A fling can expose several uncached rows in a single measure pass. Allow
+    // only one synchronous GFM fallback across the whole transcript per frame.
+    fun claimImmediateParse(frameMillis: Long): Boolean {
+        if (frameMillis == lastImmediateFrame) return false
+        lastImmediateFrame = frameMillis
+        return true
+    }
 
     operator fun get(text: String): MdPage? = if (text.length <= MaxChars) pages[text] else null
 

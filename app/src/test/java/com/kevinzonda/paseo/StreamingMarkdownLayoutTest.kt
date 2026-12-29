@@ -10,6 +10,36 @@ class StreamingMarkdownLayoutTest {
     private fun body(text: String) = MdBlock.Body(listOf(MdRun(text)))
     private fun layout(chunks: MarkdownBodyChunks) = BlockLayout(live, chunks, 5, 20f, 50, null)
 
+    @Test fun prefetchTracksTheEnteringEdgeAcrossDirectionChangesAndHeightCorrections() {
+        val page = layout(splitLongMarkdownBodies(List(240) { body("row $it") }))
+        val newer = markdownViewport(null, 400, towardLatest = true)
+        val older = markdownViewport(null, 400, towardLatest = false)
+        val estimated = page.offsets.last()
+        assertEquals(400, newer.edge(estimated))
+        assertEquals(estimated, older.edge(estimated))
+        page.measure(0, 800)
+        page.update(0)
+        val measured = page.offsets.last()
+        assertTrue(measured > estimated)
+        assertEquals(400, newer.edge(measured))
+        assertEquals(measured, older.edge(measured))
+        assertEquals(100, newer.edge(100))
+    }
+
+    @Test fun visibleRepliesKeepAnOverscanMarginInEitherDirectionWithoutPixelRemeasures() {
+        val height = 400
+        val total = 10_000
+        val windows = (0 until height).map { bottom ->
+            val view = markdownViewport(bottom, height, towardLatest = true)
+            assertEquals(view, markdownViewport(bottom, height, towardLatest = false))
+            val error = view.edge(total) - (total - bottom)
+            assertTrue(error in -40..40)
+            view
+        }
+        assertEquals(6, windows.distinct().size)
+        assertEquals(total, markdownViewport(-100, height, towardLatest = true).edge(total))
+    }
+
     @Test fun changingOnlyTheTailSkipsAllEarlierBlocksAndRetainsMeasuredHeights() {
         val prefix = object : AbstractList<MdBlock>() {
             var reads = 0

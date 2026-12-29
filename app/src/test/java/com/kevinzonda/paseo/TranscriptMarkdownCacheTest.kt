@@ -2,6 +2,7 @@ package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.protocol.Entry
+import com.kevinzonda.paseo.feature.chat.MarkdownLookahead
 import com.kevinzonda.paseo.feature.chat.StreamFooter
 import com.kevinzonda.paseo.feature.chat.StreamRow
 import com.kevinzonda.paseo.feature.chat.adjacentMarkdown
@@ -95,11 +96,58 @@ class TranscriptMarkdownCacheTest {
     @Test fun prefetchSkipsVisibleStreamingAndNonMarkdownRowsInBothDirections() {
         val rows = listOf(
             row("**new**", latest = true), row("**visible**"), row("visible"),
-            row("**prompt**", "user_message"), row("plain"), row("**old**"), row("**too far**"),
+            row("**prompt**", "user_message"), row("plain"), row("**old**"), row("**large**".repeat(100)),
         )
         assertEquals(listOf("**old**"), adjacentMarkdown(rows, 1, 2, running = true))
         assertEquals(listOf("**old**", "**new**"), adjacentMarkdown(rows, 1, 2, running = false))
         assertEquals(listOf("**old**"), adjacentMarkdown(rows, -2, 2, running = false))
         assertTrue(adjacentMarkdown(rows, 0, rows.size, running = false).isEmpty())
+    }
+
+    @Test fun idlePrefetchWarmsShortBurstsOnEitherSideWithoutBatchingLongParses() {
+        val long = "**large**".repeat(100)
+        val rows = listOf(row("**a**"), row(long), row("**b**"), row("visible")) +
+            (1..6).map { row("**$it**") }
+        assertEquals(
+            listOf("**1**", "**2**", "**3**", "**4**", "**5**", "**b**", "**a**"),
+            adjacentMarkdown(rows, 3, 3, running = false),
+        )
+    }
+
+    @Test fun prefetchExpandsOnFastEdgeCrossingsAndResetsOnReversalOrRest() {
+        val ahead = MarkdownLookahead()
+        assertEquals(0, ahead.update(0, 4, 0, 0))
+        assertEquals(2, ahead.update(0, 4, 1, 10))
+        assertEquals(2, ahead.update(1, 5, 1, 300))
+        assertEquals(5, ahead.update(2, 6, 1, 340))
+        assertEquals(5, ahead.update(3, 6, 1, 350))
+        assertEquals(-2, ahead.update(3, 6, -1, 375))
+        assertEquals(-5, ahead.update(1, 4, -1, 550))
+        assertEquals(-2, ahead.update(0, 3, -1, 800))
+        assertEquals(0, ahead.update(0, 3, 0, 810))
+    }
+
+    @Test fun prefetchPrioritizesNearestRepliesInDirectionOfTravelAndKeepsOneBehind() {
+        val rows = (0..15).map { row("**$it**") }
+        assertEquals(
+            listOf(9, 10, 11, 12, 13, 5).map { "**$it**" },
+            adjacentMarkdown(rows, 6, 8, running = false, ahead = 5),
+        )
+        assertEquals(
+            listOf(5, 4, 3, 2, 1, 9).map { "**$it**" },
+            adjacentMarkdown(rows, 6, 8, running = false, ahead = -5),
+        )
+    }
+
+    @Test fun prefetchBoundsTotalTextAndSkipsDuplicatesEvenDuringFastScroll() {
+        val large = "**a**".repeat(20_000)
+        val rows = listOf(
+            row("**new**", latest = true), row("visible"), row(large), row("**b**".repeat(18_000)),
+            row("**small**"), row("**small**"), row("**last**"),
+        )
+        assertEquals(
+            listOf(large, "**small**", "**last**"),
+            adjacentMarkdown(rows, 1, 1, running = true, ahead = 5),
+        )
     }
 }

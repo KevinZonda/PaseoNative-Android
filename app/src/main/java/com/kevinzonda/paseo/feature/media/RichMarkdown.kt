@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo.feature.media
 
+import android.view.animation.AnimationUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -8,6 +9,7 @@ import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import com.kevinzonda.paseo.navigation.chatColumn
 import com.kevinzonda.paseo.navigation.LocalChatWidth
@@ -49,12 +51,23 @@ internal class MarkdownLinks(val cwd: String, val open: (RichTarget) -> Unit)
 
 private data class MdInput(val text: String, val streaming: Boolean)
 
-// The first tokens often form an ordinary sentence. Give them their real wrapping and
-// font metrics immediately, without parsing markup or exposing link destinations.
-internal fun initialMarkdownPage(text: String): MdPage? {
-    if (text.length !in 1..256 || text.first() == ' ' || text.last() == ' ') return null
-    if (!text.isPlainMarkdown(0)) return null
-    return MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
+internal fun String.isImmediateMarkdownLiteral(): Boolean =
+    length in 1..2048 && first() != ' ' && last() != ' ' && isPlainMarkdown(0)
+
+internal fun initialMarkdownPage(
+    text: String, streaming: Boolean, scrolling: Boolean,
+    allowParse: () -> Boolean = { true },
+): MdPage? {
+    if (streaming && text.length > 256) return null
+    if (text.isImmediateMarkdownLiteral()) return MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
+
+    // A fling can overtake prefetch. Resolve small settled replies with the same GFM
+    // parser so the first frame has real line breaks and never exposes raw link targets.
+    // Leave cold opens, streaming tails and dense markup to the background worker.
+    if (!scrolling || streaming || text.length !in 1..256) return null
+    if (text.count { it == '\n' || it == '\r' } > 8 ||
+        text.count { it in "[]<>`*_~$\\#|" } > 24) return null
+    return if (allowParse()) RichMarkdownParser().update(text, streaming = false) else null
 }
 
 @Composable
@@ -75,7 +88,12 @@ internal fun RichMarkdown(
     val cache = LocalTranscriptMarkdown.current
     var page by remember(cache) {
         val initial = if (streaming) null else cache?.get(text)
-        mutableStateOf(initial ?: initialMarkdownPage(text), referentialEqualityPolicy())
+        val first = initial ?: initialMarkdownPage(
+            text, streaming, scrolling = Snapshot.withoutReadObservation { listState?.isScrollInProgress == true },
+        ) {
+            cache?.claimImmediateParse(AnimationUtils.currentAnimationTimeMillis()) != false
+        }
+        mutableStateOf(first, referentialEqualityPolicy())
     }
     // Input may already be final while the worker is still resolving the last
     // chunk. Never cache an unfinished layout under the final source text.
@@ -84,8 +102,11 @@ internal fun RichMarkdown(
         var activeParser: RichMarkdownParser? = null
         snapshotFlow { input }.conflate().collect { next ->
             val wasStreaming = activeParser != null
-            val cached = if (!next.streaming && !wasStreaming) cache?.get(next.text) else null
-            val updated = cached ?: run {
+            val settled = !next.streaming && !wasStreaming
+            val cached = if (settled) cache?.get(next.text) else null
+            // Publish a synchronous first frame to the cache without parsing it a second time.
+            val ready = if (settled && settledText == next.text) page else null
+            val updated = cached ?: ready ?: run {
                 val parser = activeParser ?: RichMarkdownParser { ensureActive() }
                 activeParser = parser.takeIf { next.streaming }
                 withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
@@ -110,7 +131,10 @@ internal fun RichMarkdown(
     val proseLimit = with(density) { LocalChatWidth.current.roundToPx() }
     val settled = !streaming && text == settledText
     val rememberHeight = settled && cache != null && text.length > 256
-    fun heightKey(width: Int) = MarkdownHeightKey(text, minOf(width, proseLimit), density.density, density.fontScale, size)
+    // Tables and fences use the whole pane even when prose has reached its width limit.
+    fun heightKey(width: Int) = MarkdownHeightKey(
+        text, width, density.density, density.fontScale, size, minOf(width, proseLimit),
+    )
     if (blocks == null) {
         // A nonzero first measurement prevents the LazyColumn from composing the whole history
         // while waiting for its first parse. Don't briefly expose raw markup or destination URLs.
@@ -142,14 +166,17 @@ internal fun RichMarkdown(
             layout(placeable.width, px) { placeable.place(0, 0) }
         }
         Spacer(
-            modifier.chatColumn().fillMaxWidth().drawBehind {
+            // Measure at the same width as TranscriptSelection. Only the bars use the prose column.
+            modifier.fillMaxWidth().drawBehind {
                 val step = line.toPx()
                 val radius = CornerRadius(5.dp.toPx())
+                val column = minOf(this.size.width, proseLimit.toFloat())
+                val left = (this.size.width - column) / 2
                 val lines = (this.size.height / step).toInt().coerceIn(1, 32)
                 repeat(lines) { i ->
                     val width = if (i == lines - 1) .5f else if (i % 3 == 0) .87f else .96f
-                    drawRoundRect(tint, Offset(0f, i * step + step * .25f),
-                        Size(this.size.width * width, step * .5f), radius)
+                    drawRoundRect(tint, Offset(left, i * step + step * .25f),
+                        Size(column * width, step * .5f), radius)
                 }
             }.then(placeholder)
         )

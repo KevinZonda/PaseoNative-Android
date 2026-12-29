@@ -24,10 +24,14 @@ import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.storage.ReadingSpot
 import com.kevinzonda.paseo.feature.chat.*
+import com.kevinzonda.paseo.feature.media.LocalTranscriptMarkdown
+import com.kevinzonda.paseo.feature.media.MarkdownHeightKey
 import com.kevinzonda.paseo.feature.media.RichMarkdown
 import com.kevinzonda.paseo.feature.media.RichMarkdownParser
+import com.kevinzonda.paseo.feature.media.TranscriptMarkdownCache
 import com.kevinzonda.paseo.feature.media.WindowedMarkdown
 import com.kevinzonda.paseo.feature.media.splitLongMarkdownBodies
+import com.kevinzonda.paseo.navigation.LocalChatWidth
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -155,6 +159,36 @@ class StreamReadingTest {
     @Test fun slightScrollWithRunningIndicatorVisible() = readAt(0)
 
     @Test fun readingInsideTheReply() = readAt(1)
+
+    @Test fun placeholderReusesOnlyTheMatchingPaneAndProseWidths() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val text = "A paragraph that wraps. ".repeat(15) + "\n\n```kt\nval ready = true\n```"
+        val cache = TranscriptMarkdownCache()
+        val heights = mutableListOf<Int>()
+        val key = with(compose.density) {
+            MarkdownHeightKey(text, 310.dp.roundToPx(), density, fontScale, 16f, 200.dp.roundToPx())
+        }
+        cache.storeHeight(key, 480)
+        cache.storeHeight(key.copy(width = key.proseWidth), 360)
+        compose.setContent {
+            if (!mounted) return@setContent
+            CompositionLocalProvider(LocalChatWidth provides 200.dp, LocalTranscriptMarkdown provides cache) {
+                LazyColumn(Modifier.size(310.dp, 390.dp), state = list, reverseLayout = true) {
+                    item("reply") {
+                        RichMarkdown(model, text, 16f, "reply", streaming = false,
+                            modifier = Modifier.onSizeChanged { heights.add(it.height) }, listState = list)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(15_000) { heights.size >= 2 }
+        compose.runOnIdle {
+            assertEquals(480, heights.first())
+            assertEquals(height, cache.height(key))
+            assertEquals(360, cache.height(key.copy(width = key.proseWidth)))
+        }
+    }
 
     @Test fun aDeepParagraphSurvivesReopeningAtADifferentWidthAndHeight() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
