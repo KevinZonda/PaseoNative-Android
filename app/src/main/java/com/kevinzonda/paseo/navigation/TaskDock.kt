@@ -17,6 +17,10 @@ import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.effect.*
 import com.kevinzonda.paseo.design.*
 
+// The compact editor hides the dock. Task subscriptions and open sheets sit
+// outside the visual slots and must stay mounted while the keyboard is up.
+internal val LocalTaskDockVisible = compositionLocalOf { true }
+
 // Keep the last non-empty label while closing. Animate the occupied width, so
 // the other controls on the same horizontally scrolling row also move with it.
 @Composable
@@ -25,6 +29,7 @@ internal fun <T : Any> TaskDockSlot(
     modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit,
 ) {
+    if (!LocalTaskDockVisible.current) return
     val motion = LocalMotion.current
     AnimatedVisibility(
         item != null,
@@ -49,10 +54,14 @@ internal fun <T : Any> TaskDockSlot(
 @Composable
 internal fun TaskDockRow(content: @Composable RowScope.() -> Unit) {
     val scroll = rememberScrollState()
+    // Measuring an empty row would clamp the remembered scroll position to zero.
+    val viewport = if (LocalTaskDockVisible.current)
+        Modifier.horizontalScroll(scroll, enabled = scroll.maxValue > 0)
+    else Modifier
     Row(
         // Keep the viewport steady while the last slot expands or shrinks.
         Modifier.fillMaxWidth()
-            .horizontalScroll(scroll, enabled = scroll.maxValue > 0)
+            .then(viewport)
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,

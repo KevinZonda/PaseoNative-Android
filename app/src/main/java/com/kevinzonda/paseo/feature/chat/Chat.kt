@@ -311,6 +311,7 @@ private fun BoxScope.ChatScrollDock(
             .padding(end = jumpInset, bottom = dockDp + 12.dp)
             .onSizeChanged { chipHeight.intValue = it.height },
         verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalTaskDockVisible provides !singleRow) { content() }
+    }
 }

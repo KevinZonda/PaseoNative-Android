@@ -144,7 +144,10 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 val bottom = dockDp + 12.dp
                 val room = (viewport.height - viewport.header - bottom).coerceAtLeast(0.dp)
                 if (recovery != null) {
-                    Box(Modifier.fillMaxSize().glassBackdrop(backdrop, m.glass).background(bg)
+                    // Recovery has no composer. Only the regular, two-row header samples this source.
+                    Box(Modifier.fillMaxSize()
+                        .then(if (singleRow) Modifier else Modifier.glassBackdrop(backdrop, m.glass))
+                        .background(bg)
                         .padding(top = viewport.header).navigationBarsPadding(),
                         contentAlignment = Alignment.Center) {
                         CreationRecoveryPanel(m, tab, recovery, prompt)

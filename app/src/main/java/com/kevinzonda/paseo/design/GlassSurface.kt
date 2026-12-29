@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
@@ -16,10 +13,7 @@ import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.effect.CouiFloatingRenderer
-import com.itos.coui.effect.CouiFloatingSurface
 import com.itos.coui.effect.CouiGlassPanelDefaults
-import com.itos.coui.effect.couiFloatingSurface
-import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.shape.CouiShape
 
 // These kit components have built-in glass and springs that cannot be disabled individually.
@@ -40,10 +34,15 @@ internal fun Modifier.glassBackdrop(source: CouiBackdrop, level: Int): Modifier 
 // Collect only the backing surface. Sampling an ancestor that includes the control itself
 // would feed a glass layer back into its own renderer when hosted inside a drawer.
 @Composable
-internal fun ControlSurface(modifier: Modifier, content: @Composable (CouiBackdrop) -> Unit) {
+internal fun ControlSurface(
+    modifier: Modifier,
+    capture: Boolean = true,
+    content: @Composable (CouiBackdrop) -> Unit,
+) {
     val source = rememberCouiBackdrop()
     Box(modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().couiBackdrop(source).background(palette.background))
+        val backing = Modifier.matchParentSize()
+        Box((if (capture) backing.couiBackdrop(source) else backing).background(palette.background))
         content(source)
     }
 }
@@ -115,29 +114,8 @@ private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: 
             1f to Color.White.copy(alpha = if (dark) .15f else .61f),
         )
     }
-    val surface = if (shape is CouiShape) {
-        couiGlassPanel(
-            backdrop = backdrop,
-            renderer = renderer,
-            dark = dark,
-            shape = shape,
-            material = material,
-            shadow = shadow,
-            contourGlowEnabled = glow,
-        )
-    } else {
-        // The button capsule needs the same contour for its glass shader and its outline.
-        val layer = rememberGraphicsLayer()
-        var bounds by remember { mutableStateOf(IntSize.Zero) }
-        onSizeChanged { bounds = it }
-            .couiFloatingSurface(
-                backdrop, renderer, material, shadow, shape, layer, glow, foregroundComposition = true,
-            ) {
-                CouiFloatingSurface(bounds = Rect(Offset.Zero, bounds.toSize()))
-            }
-            .drawWithContent { layer.record { this@drawWithContent.drawContent() } }
-    }
-    return surface
-        .background(solid.copy(alpha = veil), shape)
-        .border(.75.dp, rim, shape)
+    val outlineShape = rememberGlassShape(shape)
+    return cachedGlassPanel(backdrop, renderer, outlineShape, material, shadow, glow)
+        .background(solid.copy(alpha = veil), outlineShape)
+        .border(.75.dp, rim, outlineShape)
 }

@@ -19,7 +19,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
-import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.floatingtoolbar.CouiFloatingToolbarDefaults
 import com.itos.coui.motion.couiPressMotion
 import com.itos.coui.motion.couiTouchMotion
@@ -89,8 +88,8 @@ internal fun NavigationIsland(
                 Color.White.copy(if (style.dark) .11f else .56f),
             ))
         }
-        Modifier.couiGlassPanel(
-            backdrop = backdrop, renderer = renderer, dark = style.dark,
+        Modifier.cachedGlassPanel(
+            backdrop = backdrop, renderer = renderer,
             shape = remember(height) { CouiShape(height / 2, 2f) },
             material = style.material, shadow = shadow,
             contourGlowEnabled = level >= 2,

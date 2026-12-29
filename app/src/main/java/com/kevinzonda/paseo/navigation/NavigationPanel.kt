@@ -136,7 +136,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                 compactCreate = if (compact) ::create else null,
                 changeFilter = { filter = it },
             ) {
-                ControlSurface(Modifier) { header ->
+                ControlSurface(Modifier, capture = canRenderGlass(m.glass)) { header ->
                     PhoneNavigationHeader(
                         m, host, header, filter,
                         filters = { menu = NavigationMenu.Filter },

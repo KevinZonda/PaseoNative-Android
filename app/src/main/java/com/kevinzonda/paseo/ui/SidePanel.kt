@@ -417,9 +417,16 @@ internal fun SidePanel(
                         .then(if (swap && sliding) Modifier.offset {
                             IntOffset((sessions * drawerState.offset).roundToPx(), 0)
                         } else Modifier)
-                    else Modifier.width(left).align(AbsoluteAlignment.CenterLeft)
-                        .absoluteOffset { IntOffset(((drawerState.offset - 1) * leftPx).roundToInt(), 0) }
-                        .graphicsLayer { shape = CouiShape(26.dp); clip = true }
+                    else {
+                        // A phone drawer only translates. Move the existing clip layer at
+                        // whole pixels without placing the entire glass subtree on every drag.
+                        val outline = remember { CouiShape(26.dp) }
+                        Modifier.width(left).align(AbsoluteAlignment.CenterLeft).graphicsLayer {
+                            translationX = ((drawerState.offset - 1) * leftPx).roundToInt().toFloat()
+                            shape = outline
+                            clip = true
+                        }
+                    }
                     Box(position.fillMaxHeight().semantics {
                         paneTitle = ui("工作区与会话")
                         if (!wide) dismiss { close(); true }
@@ -445,12 +452,15 @@ internal fun SidePanel(
                     val position = if (fixed) Modifier.align(Alignment.CenterStart)
                     else if (wide) Modifier.align(Alignment.CenterEnd)
                         .offset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
-                    else Modifier.align(AbsoluteAlignment.CenterRight)
-                        .absoluteOffset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
-                        .graphicsLayer {
-                            shape = CouiShape(if (right == this@BoxWithConstraints.maxWidth) 0.dp else 26.dp)
+                    else {
+                        val full = right == this@BoxWithConstraints.maxWidth
+                        val outline = remember(full) { CouiShape(if (full) 0.dp else 26.dp) }
+                        Modifier.align(AbsoluteAlignment.CenterRight).graphicsLayer {
+                            translationX = ((drawerState.offset + 1) * rightPx).roundToInt().toFloat()
+                            shape = outline
                             clip = true
                         }
+                    }
                     Box(position.width(if (fixed) navigation.dp else right).fillMaxHeight().semantics {
                         paneTitle = ui("文件与改动")
                         if (!locked) dismiss { close(); true }
