@@ -251,6 +251,10 @@ internal data class StreamRow(
     val type
         get() = if (turnSummary != null) "turn_summary" else entries.first().type
 
+    // A grouped tool row and a standalone launch share the same visual rhythm.
+    val isExecutionRow
+        get() = turnSummary == null && entries.first().let { it.groupable || it.isLaunch }
+
     // A folded row owns its hidden anchors only until the real rows are mounted.
     fun containsId(id: String) =
         this.id == id || (turnSummary?.expanded != true && entries.any { it.id == id })

@@ -219,11 +219,9 @@ internal fun LazyListScope.turnItems(
             }
         // Include spacing in the animated height. Arrangement.spacedBy would still
         // insert a gap for each collapsed row, even at zero height.
-        // Both transcripts are newest first. Keep adjacent launches in the same
-        // turn visually together without merging their individual click targets.
+        // Newest first: the older row owns the gap, including any turn boundary.
         val compact = index > 0 && row.footer == null &&
-            row.entries.singleOrNull()?.isLaunch == true &&
-            rows[index - 1].entries.singleOrNull()?.isLaunch == true
+            row.isExecutionRow && rows[index - 1].isExecutionRow
         Column(modifier.padding(bottom = if (index == 0 || compact) 0.dp else spacing)) {
             CompositionLocalProvider(LocalBeforeTurnReflow provides remember(turns) { { turns.beforeReflow() } }) {
                 val summary = row.turnSummary

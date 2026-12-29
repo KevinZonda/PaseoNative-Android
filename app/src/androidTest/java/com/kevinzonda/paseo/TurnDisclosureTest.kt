@@ -73,6 +73,45 @@ class TurnDisclosureTest {
         compose.runOnIdle { assertEquals(listOf("alpha", "beta"), opened) }
     }
 
+    @Test fun toolsAndLaunchesShareSpacingInBothTranscripts() {
+        val source = listOf(
+            entries.first(), entries[1], entries[2],
+            entries[3].copy(item = json("type" to "tool_call", "name" to "spawn_agent")),
+            entries[4],
+            entries[5].copy(item = json("type" to "tool_call", "name" to "request_user_input")),
+            entries[6], entries.last(),
+        )
+        var display by mutableStateOf(ChatDisplay.Grouped)
+        compose.setContent {
+            val turns = rememberTurnExpansion("tools")
+            val rows = streamRows(source, display).asReversed()
+            val spacing = if (display == ChatDisplay.Grouped) 12.dp else 14.dp
+            LazyColumn(reverseLayout = true) {
+                turnItems(rows, turns, spacing) { row -> BasicText(row.id, Modifier.height(42.dp)) }
+            }
+        }
+        fun bounds(i: Int) = compose.onNodeWithText("row-$i").fetchSemanticsNode().boundsInRoot
+        fun checkGap(a: Int, b: Int, dp: Int) {
+            val expected = with(compose.density) { dp.dp.roundToPx().toFloat() }
+            assertEquals("Gap between $a and $b", expected, bounds(b).top - bounds(a).bottom, .5f)
+        }
+        // A two-call group, a launch, then a single tool, as in the child sheet.
+        compose.onNodeWithText("row-2").assertDoesNotExist()
+        checkGap(0, 1, 12)
+        checkGap(1, 3, 0)
+        checkGap(3, 4, 0)
+        checkGap(4, 5, 12)
+        checkGap(5, 6, 12)
+        checkGap(6, 41, 12)
+
+        compose.runOnIdle { display = ChatDisplay.Full }
+        checkGap(0, 1, 14)
+        checkGap(1, 2, 0)
+        checkGap(2, 3, 0)
+        checkGap(3, 4, 0)
+        checkGap(6, 41, 14)
+    }
+
     @Test fun reverseListKeepsSummaryInPlaceAcrossLargeChanges() {
         val atEnd = mutableListOf<Boolean>()
         lateinit var list: LazyListState
