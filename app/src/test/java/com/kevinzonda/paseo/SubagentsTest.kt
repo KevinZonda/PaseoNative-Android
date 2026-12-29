@@ -1,7 +1,10 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.preference.ChatDisplay
 import com.kevinzonda.paseo.core.protocol.Entry
+import com.kevinzonda.paseo.feature.chat.StreamProjection
+import com.kevinzonda.paseo.feature.chat.streamRows
 import com.kevinzonda.paseo.feature.subagent.*
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -207,6 +210,58 @@ class SubagentsTest {
         log.live(frame(4))
         assertEquals(listOf(1L, 2L, 3L, 4L), log.rows.map { it.seq })
         assertEquals("message-4", log.rows.last().text)
+    }
+
+    @Test
+    fun childProjectionReusesHistoryAcrossTextDeltasAndRegroupsAfterPaging() {
+        val worker = child()
+        for (display in ChatDisplay.entries) {
+            val log = SubagentLog()
+            assertTrue(log.install(page(4, 5), false))
+            val projection = StreamProjection(display, emptySet(), true, emptySet())
+            fun checkRows() = log.project(projection, worker).also {
+                assertEquals(streamRows(log.rows, display, running = true, hasOlder = true).asReversed(), it)
+            }
+            log.live(frame(6, json("type" to "assistant_message", "text" to "A")))
+            val before = checkRows()
+            log.live(frame(7, json("type" to "assistant_message", "text" to "B")))
+            val after = checkRows()
+            assertEquals("A", before.first().entries.single().text)
+            assertEquals("AB", after.first().entries.single().text)
+            assertSame(before.last(), after.last())
+            assertTrue(log.install(page(2, 3), true))
+            assertEquals(2L, checkRows().last().entries.single().seq)
+        }
+    }
+
+    @Test
+    fun childProjectionSettlesToolsAndKeepsExpandedOrInspectedCallsVisible() {
+        val log = SubagentLog()
+        assertTrue(log.install(page(1, 1), false))
+        val tool = json("type" to "tool_call", "callId" to "x", "status" to "running")
+        log.live(frame(2, tool))
+        log.live(frame(3, json("type" to "assistant_message", "text" to "done")))
+        fun projector(expanded: Set<String> = emptySet(), inspected: Set<String> = emptySet()) =
+            StreamProjection(ChatDisplay.Turns, expanded, false, inspected)
+        val projection = projector()
+        val active = log.project(projection, child())
+        assertTrue(active.first().footer!!.hasRunning)
+        val finished = child(status = "completed")
+        val collapsed = log.project(projection, finished)
+        val summary = collapsed.single { it.turnSummary != null }.turnSummary!!
+        assertEquals("unknown", summary.tools.single().item.str("status"))
+        assertEquals("turn_completed", collapsed.first().footer!!.status)
+        assertEquals("running", log.rows[1].item.str("status"))
+        val expanded = log.project(projector(expanded = setOf(summary.key)), finished)
+        assertEquals(summary.key, expanded.single { it.id == "tool:x" }.parentTurn)
+        val inspected = log.project(projector(inspected = setOf("tool:x")), finished)
+        assertTrue(inspected.any { it.id == "tool:x" })
+        assertTrue(inspected.none { it.turnSummary != null })
+
+        log.live(frame(4, json("type" to "tool_call", "callId" to "x", "status" to "completed")))
+        val updated = log.project(projection, finished).single { it.turnSummary != null }.turnSummary!!
+        assertEquals("completed", updated.tools.single().item.str("status"))
+        assertEquals("unknown", summary.tools.single().item.str("status"))
     }
 
     @Test

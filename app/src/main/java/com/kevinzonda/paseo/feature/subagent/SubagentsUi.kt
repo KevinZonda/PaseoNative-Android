@@ -417,14 +417,13 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
     val child = state.find(state.selected)
     val turns = rememberTurnExpansion(state.selected)
     val inspector = rememberToolInspector(state.selected)
-    val allRows =
-        remember(log.rows, child?.str("status"), child?.str("updatedAt"), log.cursor,
-            m.chatDisplay, turns.keys, inspector.visibleCallId) {
-            streamRows(
-                settledChildRows(log.rows, child), m.chatDisplay, child?.runningChild == true,
-                turns.keys, log.cursor != null, setOfNotNull(inspector.visibleCallId),
-            ).asReversed()
-        }
+    val hasOlder = log.cursor != null
+    val projection = remember(log, m.chatDisplay, turns.keys, hasOlder, inspector.visibleCallId) {
+        StreamProjection(m.chatDisplay, turns.keys, hasOlder, setOfNotNull(inspector.visibleCallId))
+    }
+    val allRows = remember(projection, log.rows, child?.str("status"), child?.str("updatedAt")) {
+        log.project(projection, child)
+    }
     val rows = turns.visibleRows(allRows)
     val list = rememberLazyListState()
     LaunchedEffect(client, log, state.detailRevision) {

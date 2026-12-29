@@ -5,6 +5,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.protocol.Entry
+import com.kevinzonda.paseo.feature.chat.StreamProjection
 import com.kevinzonda.paseo.feature.chat.Timeline
 import com.kevinzonda.paseo.feature.chat.streamTurnEvent
 import com.kevinzonda.paseo.id
@@ -24,6 +25,7 @@ internal class SubagentLog {
         generation
         window.snapshot()
     }
+
     var cursor by mutableStateOf<Json?>(null)
         private set
 
@@ -33,6 +35,10 @@ internal class SubagentLog {
 
     var needsRefresh by mutableStateOf(false)
         private set
+
+    // Keep timeline order for incremental updates. Only the reverse-layout list needs newest first.
+    fun project(projection: StreamProjection, child: Json?) =
+        projection.project(settledChildRows(rows, child), child?.runningChild == true).asReversed()
 
     fun begin(older: Boolean) {
         loading = true
