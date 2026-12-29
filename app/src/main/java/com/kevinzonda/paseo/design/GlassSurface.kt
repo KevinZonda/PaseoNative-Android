@@ -75,11 +75,13 @@ private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: 
         remember(canBlur) {
             if (canBlur) runCatching { CouiFloatingRenderer.standalone() }.getOrNull() else null
         }
-    if (renderer == null || backdrop == null)
-        return shadow(5.dp, shape, clip = false)
-            .background(solid, shape)
-            .border(0.8.dp, palette.outlineVariant.copy(alpha = .8f), shape)
-            .clip(shape)
+    val outlineShape = rememberGlassShape(shape)
+    if (renderer == null || backdrop == null) {
+        // Share the shadow's outline and graphics layer with the content clip.
+        return shadow(5.dp, outlineShape, clip = true)
+            .background(solid)
+            .border(0.8.dp, palette.outlineVariant.copy(alpha = .8f), outlineShape)
+    }
 
     val glow = level >= 2
     val density = LocalDensity.current.density
@@ -120,7 +122,6 @@ private fun Modifier.glassSurface(backdrop: CouiBackdrop?, shape: Shape, level: 
             1f to Color.White.copy(alpha = if (dark) .15f else .61f),
         )
     }
-    val outlineShape = rememberGlassShape(shape)
     return cachedGlassPanel(backdrop, renderer, outlineShape, material, shadow, glow)
         .background(solid.copy(alpha = veil), outlineShape)
         .border(.75.dp, rim, outlineShape)

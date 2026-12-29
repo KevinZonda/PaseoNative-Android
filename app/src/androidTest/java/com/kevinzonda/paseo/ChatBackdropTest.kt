@@ -29,6 +29,25 @@ import org.junit.Test
 class ChatBackdropTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun opaqueEdgeCullingMatchesTheUnclippedTranscript() {
+        var level by mutableIntStateOf(1)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.125f), LocalGlassLevel provides level) {
+                val viewport = ChatViewport(387.dp, 21.dp, 60.dp, keyboard = false)
+                val source = rememberCouiBackdrop()
+                Box(Modifier.size(200.dp, viewport.height).background(Color.Red).testTag("chat")) {
+                    ChatTranscript(source, viewport, 91.dp, false) {
+                        Box(Modifier.fillMaxSize().background(Color.Blue))
+                    }
+                }
+            }
+        }
+        val pane = compose.onNodeWithTag("chat")
+        val full = pane.captureToImage().asAndroidBitmap()
+        compose.runOnIdle { level = 0 }
+        assertTrue(full.sameAs(pane.captureToImage().asAndroidBitmap()))
+    }
+
     @Test fun bothGlassEdgesMatchFullCaptureAndKeepTheTranscriptInteractive() {
         var split by mutableStateOf(false)
         var joined by mutableStateOf(true)

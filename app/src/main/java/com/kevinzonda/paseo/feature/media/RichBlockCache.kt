@@ -41,11 +41,14 @@ internal class DisplayTable private constructor(
 
 internal data class HighlightKey(val code: String, val language: String, val dark: Boolean)
 
+internal class HighlightedCode(val full: AnnotatedString, val preview: AnnotatedString?)
+
 // UI-thread only. A transcript owns these caches. Never retain a composable,
 // its selection state, or link callbacks.
 internal class RichBlockCache {
     private val tables = WeightedLru<String, DisplayTable>(32, 1024L * 1024)
-    private val highlights = WeightedLru<HighlightKey, AnnotatedString>(48, 1024L * 1024)
+    private val highlights = WeightedLru<HighlightKey, HighlightedCode>(48, 1024L * 1024)
+    private val codeLines = WeightedLru<String, BlockLines>(48, 512L * 1024)
     private val cells = WeightedLru<Pair<String, String>, MdPiece.Line>(192, 256L * 1024)
 
     // Keep the inline parse and resolved destinations independent of font, theme
@@ -71,10 +74,23 @@ internal class RichBlockCache {
             32L * display.columnUnits.size + display.previewBytes)
     }
 
-    fun highlight(key: HighlightKey): AnnotatedString? = highlights[key]
+    fun codePreview(source: String): BlockLines {
+        // Avoid hashing a multi-megabyte paste just to look up its first 60 rows.
+        if (source.length > 64 * 1024) return inlineCodeLines(source)
+        return codeLines[source] ?: inlineCodeLines(source).also {
+            codeLines.put(source, it, 256L + 2L * source.length + 8L * it.count)
+        }
+    }
 
-    fun storeHighlight(key: HighlightKey, text: AnnotatedString) {
+    fun highlight(key: HighlightKey): HighlightedCode? = highlights[key]
+
+    fun storeHighlight(key: HighlightKey, highlight: HighlightedCode) {
+        val text = highlight.full
         val estimate = 256L + 4L * key.code.length + 2L * key.language.length + 256L * text.spanStyles.size
-        highlights.put(key, text, estimate)
+        // Prefix ranges share the styles with the full block.
+        val extra = highlight.preview?.takeUnless { it === text }?.let {
+            128L + 2L * it.length + 64L * it.spanStyles.size
+        } ?: 0L
+        highlights.put(key, highlight, estimate + extra)
     }
 }

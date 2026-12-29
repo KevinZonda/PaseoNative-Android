@@ -99,11 +99,15 @@ internal fun TranscriptDetails(
     pin: (settled: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // Most recycled rows stay folded. Don't allocate an Animatable or launch
+    // a coroutine until there is a body to show or a collapse to finish.
+    var mounted by remember { mutableStateOf(expanded) }
+    if (!expanded && !mounted) return
     val motion = LocalMotion.current
     val anchor by rememberUpdatedState(pin)
     val target = if (expanded) 1f else 0f
-    val reveal = remember { Animatable(target) }
-    var mounted by remember { mutableStateOf(expanded) }
+    // Restored open rows begin at full height. A click on a folded row starts at zero.
+    val reveal = remember { Animatable(if (mounted) 1f else 0f) }
     LaunchedEffect(expanded, motion) {
         if (reveal.value != target) {
             mounted = true
@@ -116,20 +120,18 @@ internal fun TranscriptDetails(
         }
         mounted = expanded
     }
-    if (mounted || expanded) {
-        val window = LocalWindowInfo.current.containerSize.height
-        Column(
-            Modifier.clipToBounds().layout { measurable, constraints ->
-                val body = measurable.measure(constraints)
-                // A command may have hundreds of lines. Animate only the portion that
-                // can reach the screen, then let the full output scroll normally.
-                val visible = if (window > 0) minOf(body.height, window) else body.height
-                val fraction = reveal.value
-                val height = if (fraction >= 1f) body.height else (visible * fraction).roundToInt()
-                layout(body.width, height) { body.placeRelative(0, 0) }
-            }
-        ) { content() }
-    }
+    val window = LocalWindowInfo.current.containerSize.height
+    Column(
+        Modifier.clipToBounds().layout { measurable, constraints ->
+            val body = measurable.measure(constraints)
+            // A command may have hundreds of lines. Animate only the portion that
+            // can reach the screen, then let the full output scroll normally.
+            val visible = if (window > 0) minOf(body.height, window) else body.height
+            val fraction = reveal.value
+            val height = if (fraction >= 1f) body.height else (visible * fraction).roundToInt()
+            layout(body.width, height) { body.placeRelative(0, 0) }
+        }
+    ) { content() }
 }
 
 @Composable
@@ -162,7 +164,7 @@ internal fun StreamMessage(
 ) {
     val summary = row.turnSummary
     if (summary != null) {
-        val label = toolSummary(summary.tools).ifBlank { ui("本轮过程") }
+        val label = remember(summary.tools) { toolSummary(summary.tools).ifBlank { ui("本轮过程") } }
         StreamDisclosure(
             if (summary.expanded) I.ExpandLess else I.Layers,
             if (summary.partial) label + ui("，") + ui("部分记录") else label,

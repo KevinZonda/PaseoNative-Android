@@ -52,7 +52,8 @@ class RichBlockCacheTest {
     @Test fun highlightKeysIncludeLanguageSourceAndThemeAndDenseSpansCannotMonopolizeTheBudget() {
         val cache = RichBlockCache()
         val key = HighlightKey("val item = 2", "kt", false)
-        val text = AnnotatedString(key.code)
+        val full = AnnotatedString(key.code)
+        val text = HighlightedCode(full, full)
         cache.storeHighlight(key, text)
         assertSame(text, cache.highlight(key))
         assertNull(cache.highlight(key.copy(code = "val item = 3")))
@@ -65,8 +66,20 @@ class RichBlockCacheTest {
             val style = SpanStyle()
             for (i in dense.code.indices) addStyle(style, i, i + 1)
         }
-        cache.storeHighlight(dense, annotated)
+        cache.storeHighlight(dense, HighlightedCode(annotated, null))
         assertNull(cache.highlight(dense))
         assertSame(text, cache.highlight(key))
+    }
+
+    @Test fun codePreviewReusesOnlyBoundedOffsetsWithinOneTranscript() {
+        val cache = RichBlockCache()
+        val source = "value\n".repeat(61)
+        val first = cache.codePreview(source)
+        assertEquals(60, first.count)
+        assertTrue(first.more)
+        assertSame(first, cache.codePreview(source.toCharArray().concatToString()))
+        assertNotSame(first, RichBlockCache().codePreview(source))
+        val large = "x".repeat(65537)
+        assertNotSame(cache.codePreview(large), cache.codePreview(large))
     }
 }

@@ -33,6 +33,36 @@ import org.junit.Test
 class PhonePanelMotionTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun scrimTracksTheDragWithoutRedrawingTheTranscript() {
+        val drawer = SidePanelState(PanelSide.Chat)
+        val token = drawer.begin()
+        drawer.drag(token, PanelSide.Sessions, .25f)
+        var draws = 0
+        compose.setContent {
+            Box(Modifier.size(300.dp, 240.dp).testTag("viewport")) {
+                SidePanel(
+                    drawerState = drawer,
+                    drawerContent = { Box(Modifier.fillMaxSize().background(Color.Blue)) },
+                    filesContent = {},
+                ) {
+                    Box(Modifier.fillMaxSize().drawBehind { draws++; drawRect(Color.White) })
+                }
+            }
+        }
+        fun checkScrim(progress: Float) {
+            val image = compose.onNodeWithTag("viewport").captureToImage().toPixelMap()
+            val pixel = image[image.width * 9 / 10, image.height / 2]
+            assertEquals(1f - .46f * progress, pixel.red, .025f)
+        }
+        checkScrim(.25f)
+        val before = compose.runOnIdle { draws }
+        for (progress in listOf(.5f, .75f, .35f)) {
+            compose.runOnIdle { drawer.drag(token, PanelSide.Sessions, progress) }
+            checkScrim(progress)
+        }
+        compose.runOnIdle { assertEquals(before, draws) }
+    }
+
     @Test fun repeatedVisitsReuseOnlyTheRecentDrawerAndLeaveChatInteractive() {
         val drawer = SidePanelState(PanelSide.Chat).apply { drag(begin(), PanelSide.Sessions, 1f) }
         var mounts = 0

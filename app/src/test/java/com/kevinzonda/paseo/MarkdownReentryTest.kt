@@ -11,6 +11,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MarkdownReentryTest {
+    @Test fun plainProseKeepsTheOriginalTextOnlyForUnformattedParagraphs() {
+        val text = "长段落 English 👩‍💻\n".repeat(100)
+        val run = MdRun(text)
+        val body = MdBlock.Body(listOf(run))
+        assertSame(text, body.plainProse())
+        assertNull(body.copy(heading = 1).plainProse())
+        assertNull(MdBlock.Body(listOf(run, run)).plainProse())
+        for (special in listOf(
+            MdRun("  "), run.copy(bold = true), run.copy(italic = true), run.copy(strike = true),
+            run.copy(mark = true), run.copy(code = true), run.copy(math = true), run.copy(display = true),
+            run.copy(image = true), run.copy(url = "https://example.org"),
+        )) assertNull(MdBlock.Body(listOf(special)).plainProse())
+    }
+
     @Test fun singleRunKeepsOriginalTextAndExplicitSizeAcrossScales() {
         val text = "中文和 English 👩‍💻\n".repeat(90)
         for (size in listOf(13.5f, 18f)) {

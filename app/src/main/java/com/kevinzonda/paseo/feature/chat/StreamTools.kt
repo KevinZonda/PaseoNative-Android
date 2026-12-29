@@ -320,18 +320,25 @@ internal fun StreamToolGroup(
     val inspector = LocalToolInspector.current
     val first = entries.first()
     val group = first.id
-    val active = entries.lastOrNull { it.toolStatus == "running" }
+    val active = remember(entries) { entries.lastOrNull { it.toolStatus == "running" } }
     val sweep = if (first.isLaunch) null else key(group) {
         rememberToolSweep(
             running = active != null,
             enabled = connected && LocalMotion.current,
             // Parallel calls keep their start position when a newer completion arrives.
-            bridge = active == null && turnActive && entries.maxBy { it.seqEnd }.toolStatus == "completed",
+            bridge = active == null && turnActive && connected && LocalMotion.current &&
+                remember(entries) { entries.maxBy { it.seqEnd }.toolStatus == "completed" },
         )
     }
     val single = entries.size == 1
-    if (single && inspector != null) {
-        ToolEntry(first, connected, first.id == highlight, onSubagent, pin, inspector = inspector, groupSweep = sweep)
+    // The sheet or tablet pane owns expansion and search state. Scrolling a
+    // group header into view shouldn't also create an inline log reader.
+    if (inspector != null) {
+        if (single) {
+            ToolEntry(first, connected, first.id == highlight, onSubagent, pin, inspector = inspector, groupSweep = sweep)
+        } else {
+            ToolGroupHeader(entries, active, sweep, expanded = false, leaf = true) { inspector.open(entries) }
+        }
         return
     }
     // A second live call moves the open inline reader under a group header. Keep the
@@ -354,44 +361,23 @@ internal fun StreamToolGroup(
     // A search hit inside a collapsed group opens the right child, even when it was beyond
     // the display limit. Only the matching row appears first for precise search positioning.
     var focus by rememberSaveable(group) { mutableStateOf("") }
-    LaunchedEffect(highlight, inspector) {
-        if (inspector == null && highlight.isNotEmpty() && entries.any { it.id == highlight }) {
+    if (highlight.isNotEmpty()) LaunchedEffect(highlight) {
+        if (entries.any { it.id == highlight }) {
             expanded = true
             focus = highlight
         }
     }
-    val detail = if (active == null) "" else {
-        val kind = toolKind(active)
-        (ui("正在") + kind.label + " " + toolSubject(active, kind)).trimEnd()
-    }
     Column {
-        StreamDisclosure(
-            I.Build,
-            remember(entries) { toolSummary(entries) },
-            expanded && inspector == null,
-            {
-                if (inspector != null) inspector.open(entries)
-                else {
-                    if (!expanded) {
-                        // Explicitly reopening a collapsed group starts at the summary,
-                        // unlike the automatic handoff from a single open reader.
-                        focus = ""
-                        firstExpanded.value = false
-                    }
-                    expanded = !expanded
-                }
-            },
-            detail = detail,
-            // Leave a blank line during handoff rather than moving the transcript twice.
-            reserveDetail = active == null && sweep != null,
-            sweep = sweep,
-            running = active != null && sweep != null,
-            showChevron = false,
-            leaf = inspector != null,
-        ) {
-            if (active != null && sweep == null) ToolStatus("running")
+        ToolGroupHeader(entries, active, sweep, expanded, leaf = false) {
+            if (!expanded) {
+                // Explicitly reopening a collapsed group starts at the summary,
+                // unlike the automatic handoff from a single open reader.
+                focus = ""
+                firstExpanded.value = false
+            }
+            expanded = !expanded
         }
-        if (inspector == null) TranscriptDetails(expanded, pin) {
+        TranscriptDetails(expanded, pin) {
             Column(Modifier.padding(start = 11.dp)) {
                 val hit = entries.firstOrNull { it.id == focus }
                 if (hit != null) {
@@ -425,6 +411,36 @@ internal fun StreamToolGroup(
 }
 
 @Composable
+private fun ToolGroupHeader(
+    entries: List<Entry>,
+    active: Entry?,
+    sweep: State<Float>?,
+    expanded: Boolean,
+    leaf: Boolean,
+    open: () -> Unit,
+) {
+    val detail = if (active == null) "" else {
+        val kind = toolKind(active)
+        (ui("正在") + kind.label + " " + toolSubject(active, kind)).trimEnd()
+    }
+    StreamDisclosure(
+        I.Build,
+        remember(entries) { toolSummary(entries) },
+        expanded,
+        open,
+        detail = detail,
+        // Leave a blank line during handoff rather than moving the transcript twice.
+        reserveDetail = active == null && sweep != null,
+        sweep = sweep,
+        running = active != null && sweep != null,
+        showChevron = false,
+        leaf = leaf,
+    ) {
+        if (active != null && sweep == null) ToolStatus("running")
+    }
+}
+
+@Composable
 internal fun ToolEntry(
     row: Entry,
     connected: Boolean,
@@ -437,16 +453,16 @@ internal fun ToolEntry(
     expandedState: MutableState<Boolean>? = null,
     onToggle: () -> Unit = {},
 ) {
-    val expansion: MutableState<Boolean> = expandedState
-        ?: rememberSaveable(row.id) { mutableStateOf(highlighted && inspector == null) }
-    var expanded by expansion
-    LaunchedEffect(highlighted, inspector) {
-        // The sheet already opened at the requested id. Don't undo a manual collapse
-        // when a lazy child is disposed and composed again.
-        if (highlighted && inspector == null && !inDetails) expanded = true
+    val expansion = if (inspector != null) null else {
+        expandedState ?: rememberSaveable(row.id) { mutableStateOf(highlighted) }
     }
-    val kind = toolKind(row)
-    val subject = toolSubject(row, kind)
+    val expanded = expansion?.value == true
+    // Inspector search opens the matching id itself. Only inline rows need this effect.
+    if (highlighted && expansion != null && !inDetails) LaunchedEffect(row.id) {
+        expansion.value = true
+    }
+    val kind = remember(row) { toolKind(row) }
+    val subject = remember(row) { toolSubject(row, kind) }
     val status = row.toolStatus
     val agent = kind == ToolKind.Agent
     val childStatus = if (agent) LocalSubagents.current?.launchStatus(row) else null
@@ -461,19 +477,18 @@ internal fun ToolEntry(
             connected &&
             status != "failed" &&
             status != "canceled"
-    val inspecting = inDetails || (expanded && inspector == null)
+    val inspecting = inDetails || expanded
     Column {
         StreamDisclosure(
             kind.icon(),
-            if (kind == ToolKind.Command) kind.label
-            else listOf(kind.label, subject).filter { it.isNotEmpty() }.joinToString("  "),
-            expanded && inspector == null,
+            if (kind == ToolKind.Command || subject.isEmpty()) kind.label else kind.label + "  " + subject,
+            expanded,
             {
                 if (launch) onSubagent(row)
                 else if (inspector != null) inspector.open(listOf(row))
                 else {
                     onToggle()
-                    expanded = !expanded
+                    expansion?.let { it.value = !it.value }
                 }
             },
             tint = if (launch) accent else muted,

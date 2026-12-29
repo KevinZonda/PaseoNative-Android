@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
@@ -19,6 +21,10 @@ import com.kevinzonda.paseo.navigation.LocalChatWidth
 import com.kevinzonda.paseo.navigation.LocalComposerWidth
 import com.kevinzonda.paseo.navigation.LocalTabletSizing
 import com.kevinzonda.paseo.ui.keepPanelStill
+import kotlin.math.floor
+
+private const val HeaderOpaqueEnd = .56f
+private const val DockOpaqueStart = 2f / 3f
 
 // The reverse list needs the new inset in the same measure pass as the sent
 // bubble. Feeding the editor height back through onSizeChanged is a frame late.
@@ -68,11 +74,26 @@ internal fun BoxScope.ChatTranscript(
 ) {
     val singleRow = viewport.singleRow
     val bg = if (LocalDark.current) palette.background else palette.surface
+    val level = LocalGlassLevel.current
+    val topFade = viewport.header + 3.dp
+    val bottomFade = dockDp + 14.dp
+    val capture = when {
+        singleRow -> Modifier
+        bands != null -> bands.body
+        level > 0 || bg.alpha < 1f -> Modifier.glassBackdrop(backdrop, level)
+        // No glass reader needs pixels beneath the opaque part of each fade.
+        // Round inward to preserve every partially transparent scanline.
+        else -> Modifier.drawWithContent {
+            val top = floor(topFade.roundToPx().coerceAtMost(size.height.toInt()) * HeaderOpaqueEnd)
+            val bottom = floor(bottomFade.roundToPx().coerceAtMost(size.height.toInt()) * (1f - DockOpaqueStart))
+            clipRect(top = top, bottom = size.height - bottom) { this@drawWithContent.drawContent() }
+        }
+    }
     Box(
         Modifier.fillMaxSize()
             // The compact keyboard strip and single-row editor are solid. The
             // task dock is clipped away, so no visible control can sample this layer.
-            .then(if (singleRow) Modifier else bands?.body ?: Modifier.glassBackdrop(backdrop, LocalGlassLevel.current))
+            .then(capture)
             .background(bg)
             .then(if (singleRow) Modifier.padding(top = viewport.status, bottom = dockDp)
                 .clipToBounds() else Modifier),
@@ -90,11 +111,11 @@ internal fun BoxScope.ChatTranscript(
     }
     if (!singleRow) Box(
         Modifier.fillMaxWidth()
-            .height(viewport.header + 3.dp)
+            .height(topFade)
             .background(remember(bg) {
                 Brush.verticalGradient(
                     0f to bg,
-                    .56f to bg,
+                    HeaderOpaqueEnd to bg,
                     .77f to bg.copy(alpha = .58f),
                     1f to bg.copy(alpha = 0f),
                 )
@@ -103,10 +124,11 @@ internal fun BoxScope.ChatTranscript(
     if (!singleRow) Box(
         Modifier.align(Alignment.BottomCenter)
             .fillMaxWidth()
-            .height(dockDp + 14.dp)
+            .height(bottomFade)
             .background(remember(bg) {
                 Brush.verticalGradient(
-                    listOf(bg.copy(alpha = 0f), bg.copy(alpha = .76f), bg, bg)
+                    0f to bg.copy(alpha = 0f), 1f / 3f to bg.copy(alpha = .76f),
+                    DockOpaqueStart to bg, 1f to bg,
                 )
             })
     )

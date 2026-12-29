@@ -82,9 +82,6 @@ internal fun RichMarkdown(
     listState: LazyListState? = null,
     beforeStreamReflow: () -> Unit = {},
 ) = key(messageId) {
-    val input by rememberUpdatedState(MdInput(text, streaming))
-    val pin by rememberUpdatedState(beforeStreamReflow)
-    val beforeTurnReflow by rememberUpdatedState(LocalBeforeTurnReflow.current)
     val cache = LocalTranscriptMarkdown.current
     var page by remember(cache) {
         val initial = if (streaming) null else cache?.get(text)
@@ -98,38 +95,46 @@ internal fun RichMarkdown(
     // Input may already be final while the worker is still resolving the last
     // chunk. Never cache an unfinished layout under the final source text.
     var settledText by remember(cache) { mutableStateOf(text.takeUnless { streaming }) }
-    LaunchedEffect(cache) {
-        var activeParser: RichMarkdownParser? = null
-        snapshotFlow { input }.conflate().collect { next ->
-            val wasStreaming = activeParser != null
-            val settled = !next.streaming && !wasStreaming
-            val cached = if (settled) cache?.get(next.text) else null
-            // Publish a synchronous first frame to the cache without parsing it a second time.
-            val ready = if (settled && settledText == next.text) page else null
-            val updated = cached ?: ready ?: run {
-                val parser = activeParser ?: RichMarkdownParser { ensureActive() }
-                activeParser = parser.takeIf { next.streaming }
-                withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
-            }
-            // Keep up during a burst of deltas, but never flash a discarded draft on retry.
-            val latest = input.text
-            if (latest === next.text || latest.startsWith(next.text)) {
-                settledText = next.text.takeUnless { next.streaming }
-                if (!next.streaming && cached == null) cache?.store(next.text, updated)
-                if (page == null) beforeTurnReflow()
-                // Include the final render, which may resolve incomplete Markdown.
-                if (page != updated) {
-                    if (wasStreaming && page != null) pin()
-                    page = updated
+    val settled = !streaming && text == settledText
+    val rendered = page
+    // Settled rows usually re-enter from the cache. Only keep a snapshot collector
+    // alive while there is work to do. A replacement or a new stream re-enters below.
+    if (settled && rendered != null) {
+        if (cache != null && cache[text] == null) SideEffect { cache.store(text, rendered) }
+    } else {
+        val input by rememberUpdatedState(MdInput(text, streaming))
+        val pin by rememberUpdatedState(beforeStreamReflow)
+        val beforeTurnReflow by rememberUpdatedState(LocalBeforeTurnReflow.current)
+        LaunchedEffect(cache) {
+            var activeParser: RichMarkdownParser? = null
+            snapshotFlow { input }.conflate().collect { next ->
+                val wasStreaming = activeParser != null
+                val canReuse = !next.streaming && !wasStreaming
+                val cached = if (canReuse) cache?.get(next.text) else null
+                val updated = cached ?: run {
+                    val parser = activeParser ?: RichMarkdownParser { ensureActive() }
+                    activeParser = parser.takeIf { next.streaming }
+                    withContext(Dispatchers.Default) { parser.update(next.text, next.streaming) }
                 }
+                // Keep up during a burst of deltas, but never flash a discarded draft on retry.
+                val latest = input.text
+                if (latest === next.text || latest.startsWith(next.text)) {
+                    settledText = next.text.takeUnless { next.streaming }
+                    if (!next.streaming && cached == null) cache?.store(next.text, updated)
+                    if (page == null) beforeTurnReflow()
+                    // Include the final render, which may resolve incomplete Markdown.
+                    if (page != updated) {
+                        if (wasStreaming && page != null) pin()
+                        page = updated
+                    }
+                }
+                if (next.streaming) delay(if (next.text.length > 24_000) 90L else 40L)
             }
-            if (next.streaming) delay(if (next.text.length > 24_000) 90L else 40L)
         }
     }
-    val blocks = page?.blocks
+    val blocks = rendered?.blocks
     val density = LocalDensity.current
     val proseLimit = with(density) { LocalChatWidth.current.roundToPx() }
-    val settled = !streaming && text == settledText
     val rememberHeight = settled && cache != null && text.length > 256
     // Tables and fences use the whole pane even when prose has reached its width limit.
     fun heightKey(width: Int) = MarkdownHeightKey(
@@ -303,6 +308,13 @@ private fun MarkdownBlock(
             }
         }
         is MdBlock.Body -> {
+            // Ordinary paragraphs need neither an inline-content map nor a full
+            // paragraph span. Keep the annotated path for links, styles and fades.
+            val prose = if (fadeMs == 0) block.plainProse() else null
+            if (prose != null) {
+                BasicText(prose, Modifier.fillMaxWidth(), style = markdownStyle(ink, size, false, TextAlign.Start))
+                return
+            }
             val pieces = remember(links.cwd, block) { mdPieces(block.runs, links.cwd) }
             val font = size * when (block.heading) {
                 1 -> 1.35f
@@ -323,6 +335,22 @@ private fun MarkdownBlock(
         }
     }
 }
+
+internal fun MdBlock.Body.plainProse(): String? {
+    if (heading != 0) return null
+    val run = runs.singleOrNull() ?: return null
+    if (run.url != null || run.bold || run.italic || run.strike || run.mark || run.code ||
+        run.image || run.math || run.display || run.text.isBlank()) return null
+    return run.text
+}
+
+private fun markdownStyle(foreground: Color, size: Float, title: Boolean, alignment: TextAlign) = TextStyle(
+    color = foreground,
+    fontSize = size.sp,
+    lineHeight = (size * if (title) 1.36f else 1.54f).sp,
+    fontWeight = if (title) FontWeight.SemiBold else FontWeight.Normal,
+    textAlign = alignment,
+)
 
 @Immutable
 internal sealed interface MdPiece {
@@ -460,12 +488,6 @@ private fun MarkdownLine(
             .then(fade?.modifier ?: Modifier),
         onTextLayout = fade?.onLayout,
         inlineContent = inline,
-        style = TextStyle(
-            color = foreground,
-            fontSize = size.sp,
-            lineHeight = (size * if (title) 1.36f else 1.54f).sp,
-            fontWeight = if (title) FontWeight.SemiBold else FontWeight.Normal,
-            textAlign = alignment,
-        ),
+        style = markdownStyle(foreground, size, title, alignment),
     )
 }

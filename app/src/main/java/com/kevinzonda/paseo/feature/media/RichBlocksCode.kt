@@ -24,6 +24,8 @@ import kotlinx.coroutines.*
 private const val CODE_PREVIEW = 14
 private const val CODE_INLINE = 60
 
+internal fun inlineCodeLines(code: String) = BlockLines(code, CODE_INLINE, splitLong = true)
+
 // Slice the visible prefix once, including its syntax spans. Keep separate rows when
 // the source contains hard splits or CR separators that BasicText wouldn't reproduce.
 internal fun codePreviewText(
@@ -33,13 +35,14 @@ internal fun codePreviewText(
 ): AnnotatedString? {
     val last = shown - 1
     if (lines.lineNumber(last) != shown) return null
-    val end = lines.start(last) + lines.text(last).length
+    val end = lines.end(last)
     if (lines.source.lastIndexOf('\r', end - 1) >= 0) return null
     return highlighted?.subSequence(0, end) ?: AnnotatedString(lines.source.substring(0, end))
 }
 
 @Composable
-private fun rememberCodeHighlight(code: String, id: String, dark: Boolean, streaming: Boolean): AnnotatedString? {
+private fun rememberCodeHighlight(lines: BlockLines, id: String, dark: Boolean, streaming: Boolean): HighlightedCode? {
+    val code = lines.source
     if (code.length !in 1..16384 || id.isEmpty() || !remember(id) { syntaxForBlock(id) != null }) return null
     // A growing fence would fill the cache with transient prefixes. Only retain
     // the completed block, and make a theme change invalidate the colors immediately.
@@ -49,16 +52,20 @@ private fun rememberCodeHighlight(code: String, id: String, dark: Boolean, strea
     if (result == null) LaunchedEffect(key, cache, streaming) {
         delay(if (streaming) 210 else 40)
         result = cache?.highlight(key) ?: withContext(blockWorkers) {
-            buildAnnotatedString {
+            val full = buildAnnotatedString {
                 append(code)
+                val styles = mutableMapOf<Int, SpanStyle>()
                 for (span in blockHighlights(code, id, dark)) {
                     addStyle(
-                        SpanStyle(color = Color(span.rgb or 0xff000000.toInt())),
+                        styles.getOrPut(span.rgb) { SpanStyle(color = Color(span.rgb or 0xff000000.toInt())) },
                         span.location.start,
                         span.location.end,
                     )
                 }
             }
+            // AnnotatedString.subSequence scans all spans. Clip on the worker once,
+            // so a recycled code row can draw the colored prefix directly.
+            HighlightedCode(full, codePreviewText(lines, minOf(CODE_PREVIEW, lines.count), full))
         }.also { cache?.storeHighlight(key, it) }
     }
     return result
@@ -84,9 +91,10 @@ internal fun RichCodeBlock(
     var wrap by rememberSaveable { mutableStateOf(initialWrap) }
     var numbers by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val preview = remember(code) { BlockLines(code, CODE_INLINE, splitLong = true) }
+    val cache = if (streaming) null else LocalTranscriptMarkdown.current?.richBlocks
+    val preview = remember(code, cache) { cache?.codePreview(code) ?: inlineCodeLines(code) }
     val size = (fontSize * .86f).coerceIn(11f, 24f)
-    val highlighted = rememberCodeHighlight(code, id, dark, streaming)
+    val highlighted = rememberCodeHighlight(preview, id, dark, streaming)
     BlockPanel(
         title ?: id.ifBlank { ui("代码") },
         actions = { full ->
@@ -129,7 +137,9 @@ internal fun RichCodeBlock(
                 lineHeight = (size * 1.55f).sp,
                 textDirection = TextDirection.Ltr,
             )
-        val source = highlighted?.takeIf { it.text == lines.source }
+        // The full-screen line index can still belong to the previous streaming
+        // value while its replacement is being built on the worker.
+        val source = highlighted?.full?.takeIf { it.text == lines.source }
         @Composable
         fun Line(index: Int) {
             val raw = remember(lines, index) { lines.text(index) }
@@ -183,7 +193,8 @@ internal fun RichCodeBlock(
                 }
             } else {
                 val text = if (!diff && !numbers && !wrap && !expanded && title == null) {
-                    remember(lines, shown, source) { codePreviewText(lines, shown, source) }
+                    if (highlighted != null) highlighted.preview
+                    else remember(lines, shown) { codePreviewText(lines, shown, null) }
                 } else null
                 if (text != null) {
                     // Individual rows trim the extra leading above and below each line.

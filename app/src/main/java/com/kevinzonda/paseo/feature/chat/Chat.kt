@@ -3,13 +3,13 @@ package com.kevinzonda.paseo.feature.chat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -138,8 +138,12 @@ private fun Conversation(
         m.subagents.openLaunch(row)
         panels?.show(TabletPaneKind.Agents)
     }
+    val ime = WindowInsets.ime
+    val canvas = if (LocalDark.current) palette.background else palette.surface
     ToolTranscriptBox(
-        Modifier.fillMaxSize().background(if (LocalDark.current) palette.background else palette.surface),
+        // The transcript already paints the entire pane unless keyboard insets
+        // leave a strip or side gutters outside its sampled bounds.
+        Modifier.fillMaxSize().drawBehind { if (ime.getBottom(this) > 0) drawRect(canvas) },
         rows, connected, inspector, ::openSubagent, m.subagents,
         contentAlignment = Alignment.TopCenter,
     ) {

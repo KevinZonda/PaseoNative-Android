@@ -63,7 +63,14 @@ internal fun diffLine(line: String) =
 // source.
 internal fun blockHighlights(code: String, language: String, dark: Boolean): List<ColorHighlight> {
     val syntax = syntaxForBlock(language) ?: return emptyList()
-    if (code.length !in 1..16384 || code.lineSequence().any { it.length > 1024 }) return emptyList()
+    if (code.length !in 1..16384) return emptyList()
+    if (code.length > 1024) {
+        var length = 0
+        for (ch in code) {
+            if (ch == '\n' || ch == '\r') length = 0
+            else if (++length > 1024) return emptyList()
+        }
+    }
     val theme =
         if (dark) SyntaxTheme.basic("night", 0xe3e1df, 0x92d6af, 0xc6aeff, 0xffb891, 0xa3a2a6)
         else SyntaxTheme.basic("day", 0x252425, 0x16673f, 0x7940b4, 0xa3401b, 0x65646b)
@@ -144,12 +151,14 @@ internal class BlockLines(
 
     fun start(index: Int) = starts[index]
 
-    fun text(index: Int): String {
+    fun end(index: Int): Int {
         val start = starts[index]
         var end = starts.getOrElse(index + 1) { processed }
         while (end > start && (source[end - 1] == '\r' || source[end - 1] == '\n')) end--
-        return source.substring(start, end)
+        return end
     }
+
+    fun text(index: Int): String = source.substring(starts[index], end(index))
 }
 
 internal enum class BlockCopyFormat {

@@ -10,7 +10,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -429,11 +428,13 @@ internal fun SidePanel(
                 .then(if (sliding || tracking) Modifier.clipToBounds() else Modifier)) {
                 Box(
                     Modifier.fillMaxSize().then(chat)
-                        // Move the existing layers around the centre of the visible
-                        // chat. Reflow exactly once when a new width is committed.
-                        .then(if (tracking) Modifier.graphicsLayer {
-                            val origin = if (shown) 1f else 0f
-                            translationX = ((reveal.fraction - origin) * span / 2).roundToInt().toFloat()
+                        // Keep the transcript's display list across gesture boundaries,
+                        // including cancelled drags that never change the chat width.
+                        .then(if (reveal != null) Modifier.graphicsLayer {
+                            translationX = if (tracking) {
+                                val origin = if (shown) 1f else 0f
+                                ((reveal.fraction - origin) * span / 2).roundToInt().toFloat()
+                            } else 0f
                         } else Modifier)
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
@@ -466,9 +467,12 @@ internal fun SidePanel(
                 if (modal) {
                     Box(
                         Modifier.fillMaxSize()
-                            .drawBehind {
-                                drawRect(Color.Black.copy(alpha = .46f * abs(drawerState.offset)))
-                            }
+                            // One solid rectangle can modulate alpha without a full-screen
+                            // offscreen buffer or re-recording its parent's display list.
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                                alpha = .46f * abs(drawerState.offset)
+                            }.background(Color.Black)
                             .then(if (locked) Modifier.clearAndSetSemantics {}
                                 else Modifier.semantics { contentDescription = ui("关闭侧栏") })
                             .clickable(
@@ -544,9 +548,11 @@ internal fun SidePanel(
                 )
                 if (files) {
                     val position = if (fixed) Modifier.align(Alignment.CenterStart)
-                    else if (wide) Modifier.align(Alignment.CenterEnd)
-                        .offset { IntOffset(((drawerState.offset + 1) * rightPx).roundToInt(), 0) }
-                        .clipToBounds()
+                    else if (wide) Modifier.align(Alignment.CenterEnd).graphicsLayer {
+                        // Reuse the clip layer for translation, preserving logical-end placement.
+                        translationX = ((drawerState.offset + 1) * rightPx).roundToInt() * direction
+                        clip = true
+                    }
                     else {
                         val full = right == this@BoxWithConstraints.maxWidth
                         val outline = remember(full) { CouiShape(if (full) 0.dp else 26.dp) }

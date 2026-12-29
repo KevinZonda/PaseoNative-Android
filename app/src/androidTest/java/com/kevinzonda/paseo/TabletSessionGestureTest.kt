@@ -44,6 +44,7 @@ class TabletSessionGestureTest {
     private var mounts = 0
     private val measured = AtomicBoolean()
     private var draws = 0
+    private var excludedY = 0f
     private val chatWidths = mutableSetOf<Int>()
     private val pane get() = compose.onNodeWithTag("pane")
     private var visible by mutableStateOf(true)
@@ -76,7 +77,14 @@ class TabletSessionGestureTest {
                     LocalWorkspaceLayout provides WorkspaceLayout(navigation = 268),
                     LocalTabletSizing provides sizing,
                 ) {
-                    Box(Modifier.requiredSize(820.dp, 380.dp).testTag("pane")) {
+                    // The fixture uses 1 px/dp but Android reports the real device's
+                    // gesture insets in pixels. Keep the test strokes inside the app.
+                    val edge = WindowInsets.systemGestures
+                    val top = edge.getTop(LocalDensity.current)
+                    val bottom = edge.getBottom(LocalDensity.current)
+                    val height = 380 + 2 * maxOf(top, bottom)
+                    SideEffect { excludedY = height - bottom - 45f }
+                    Box(Modifier.requiredSize(820.dp, height.dp).testTag("pane")) {
                         SidePanel(
                             drawerState = drawer, workspace = workspace, owner = "host" to "chat",
                             filesContent = {}, prepareSessions = prepare,
@@ -101,7 +109,7 @@ class TabletSessionGestureTest {
                             Box(Modifier.fillMaxSize().onSizeChanged { chatWidths.add(it.width) }) {
                                 SessionPaneAction(inDrawer = false)
                                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                    .height(90.dp).keepPanelStill())
+                                    .height((bottom + 90).dp).keepPanelStill())
                             }
                         }
                     }
@@ -235,13 +243,13 @@ class TabletSessionGestureTest {
     @Test fun verticalMotionAndExcludedInputNeverStealTheDrawer() {
         show()
         pane.performTouchInput {
-            down(Offset(310f, 70f))
+            down(Offset(310f, centerY))
             moveBy(Offset(3f, 85f))
             moveBy(Offset(200f, 30f))
             up()
         }
         assertSettled(true)
-        pane.performTouchInput { swipe(Offset(310f, 330f), Offset(530f, 330f)) }
+        pane.performTouchInput { swipe(Offset(310f, excludedY), Offset(530f, excludedY)) }
         assertSettled(true)
         pane.performTouchInput {
             down(center)
