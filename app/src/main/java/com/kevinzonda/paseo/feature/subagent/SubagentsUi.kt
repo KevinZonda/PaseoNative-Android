@@ -215,8 +215,9 @@ private fun SubagentPanel(
             key(selected) {
                 val child = record ?: json("id" to selected, "title" to selected)
                 Column(Modifier.fillMaxWidth().fillMaxHeight(if (pane) 1f else .93f)) {
+                    val headerInset = 20.dp
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        Modifier.fillMaxWidth().padding(start = headerInset, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ProviderIcon(child.str("provider", parent.str("provider")))
@@ -231,7 +232,7 @@ private fun SubagentPanel(
                     if (!typing && desc.isNotBlank() && desc != child.childTitle)
                         Text(
                             desc,
-                            Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            Modifier.padding(start = headerInset, top = 2.dp, end = headerInset, bottom = 6.dp),
                             fontSize = 15.sp,
                             lineHeight = 22.sp,
                             maxLines = 3,

@@ -35,11 +35,12 @@ class SubagentPaneTest {
         val model = compose.runOnIdle { PaseoModel(app) }
         val state = model.subagents
         val panels = TabletPanels()
-        val parent = json("id" to "parent", "title" to "Parent", "provider" to "codex")
+        val parent = json("id" to "parent", "title" to "Parent", "provider" to "claude")
         var clicks = 0
         fun update(title: String, status: String) {
             state.accept(json("kind" to "upsert", "subagent" to json(
                 "id" to "child", "parentAgentId" to parent.id, "title" to title,
+                "description" to "Check sync results",
                 "status" to status, "provider" to "codex",
             )))
         }
@@ -70,6 +71,9 @@ class SubagentPaneTest {
             update("Done", "completed")
         }
         compose.onNodeWithText("Done").assertIsDisplayed()
+        val provider = compose.onNodeWithContentDescription("Codex").getUnclippedBoundsInRoot()
+        val description = compose.onNodeWithText("Check sync results").getUnclippedBoundsInRoot()
+        assertEquals(provider.left, description.left)
         compose.runOnIdle { panels.show(TabletPaneKind.Files) }
         compose.onNodeWithText("Done").assertDoesNotExist()
         compose.runOnIdle { panels.show(TabletPaneKind.Agents) }
