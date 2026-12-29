@@ -69,16 +69,16 @@ internal fun LazyListScope.projectRows(
 ) {
     val collapsed = canFold && folds.collapsed(project.key)
     item("project/" + project.key) {
-        val single = project.workspaces.size == 1
         NavigationHeading(
             Modifier.navigationRow(this).fillMaxWidth()
                 .heightIn(min = 48.dp),
             narrow = narrow,
             tabs = 0,
             resume = {},
-            actions = single && project.first.id.isNotEmpty(),
+            actions = project.first.id.isNotBlank(),
             more = more,
             toggle = if (canFold) ({ folds.toggle(project.key) }) else null,
+            addLabel = ui("新建会话") + " · " + project.name,
             create = create,
         ) {
             val angle by
@@ -149,7 +149,7 @@ internal fun LazyListScope.workspaceDetails(
                 narrow = narrow,
                 tabs = tabs,
                 resume = resume,
-                actions = project.workspaces.size > 1,
+                actions = w.id.isNotBlank(),
                 more = more,
                 create = create,
             ) {

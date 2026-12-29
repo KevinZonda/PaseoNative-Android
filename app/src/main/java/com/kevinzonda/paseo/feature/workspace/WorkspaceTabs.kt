@@ -246,11 +246,22 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     fun isEmptyDraft(tab: WorkspaceTab) =
         tab.hasOnlyDraftDefaults() && !m.hasFiles("draft/${tab.id}")
 
+    // Only explicit creation reveals a group. Restoring tabs or receiving a host
+    // refresh must not reopen a workspace the user just collapsed.
+    private fun revealNewTab(workspace: String) {
+        if (host.isBlank() || workspace.isBlank()) return
+        val owner = m.pool[host] ?: return
+        if (size(workspace) < 2 && owner.agents.none { it.str("workspaceId") == workspace }) return
+        if (!m.workspaceExpansion.isExpanded(host, workspace))
+            m.workspaceExpansion.toggle(host, workspace)
+    }
+
     fun newDraft() {
         if (m.forkContext == null) {
             val empty = draft?.takeIf(::isEmptyDraft) ?: group.tabs.lastOrNull(::isEmptyDraft)
             if (empty != null) {
                 switch(empty)
+                revealNewTab(m.workspaceId)
                 return
             }
         }
@@ -267,6 +278,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
             )
         val tab = WorkspaceTab(TabKind.Draft, uuid(), draft = data.toString())
         update(book.enter(m.workspaceId, tab))
+        revealNewTab(m.workspaceId)
         terminalId = ""
         m.enterWorkspacePage(Page.NewChat)
     }
@@ -294,6 +306,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         val fields = old.fields().resetPlacement(workspace, placement)
         val target = workspace.ifBlank { m.workspaceId }
         update(book.replace(m.workspaceId, old, target, old.copy(draft = fields.toString())))
+        if (target != m.workspaceId) revealNewTab(target)
         m.workspaceId = target
     }
 
@@ -329,7 +342,9 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         if (term.id.isBlank() || term.str("workspaceId", workspace) != workspace) return
         rememberReturn()
         val tab = WorkspaceTab(TabKind.Terminal, term.id, term.title)
+        val isNew = group.tabs.none { it.key == tab.key }
         update(book.enter(workspace, tab))
+        if (isNew) revealNewTab(workspace)
         exits.remove(term.id)
         terminalId = term.id
         m.enterWorkspacePage(Page.Terminal)

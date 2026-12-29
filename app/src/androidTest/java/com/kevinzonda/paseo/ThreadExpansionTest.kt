@@ -118,6 +118,73 @@ class ThreadExpansionTest {
         compose.runOnIdle { assertEquals(1, closes) }
     }
 
+    @Test fun addingASecondTabRevealsBothAndClosingItRestoresDirectEntry() {
+        drawer("a", chats = 1)
+        compose.onNodeWithContentDescription(ui("在此新建会话")).performClick()
+        compose.onNodeWithText("Thread").assertIsDisplayed()
+        compose.onNodeWithText("Current").assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("新会话草稿")).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(2, model.tabs.size("w"))
+            model.tabs.closeDraft("w", checkNotNull(model.tabs.draft))
+        }
+        compose.onNodeWithText("Thread").assertDoesNotExist()
+        compose.onNodeWithText("Current").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(2, closes) }
+    }
+
+    private fun projectWithTwoWorkspaces() {
+        drawer("a", chats = 1)
+        compose.runOnIdle {
+            val owner = model.pool.getValue(host.uid)
+            owner.spaces = listOf(
+                json("id" to "w", "title" to "Thread", "projectDisplayName" to "Repo", "projectId" to "repo"),
+                json("id" to "w2", "title" to "Second", "projectDisplayName" to "Repo", "projectId" to "repo"),
+            )
+            owner.agents = owner.agents + json("id" to "other", "title" to "Sibling", "workspaceId" to "w2")
+        }
+    }
+
+    @Test fun longPressOnAProjectOffersAllItsWorkspacesWithoutOpeningOne() {
+        projectWithTwoWorkspaces()
+        compose.onNodeWithText("Repo").performTouchInput { longClick() }
+        compose.onNodeWithText("Thread").assertIsDisplayed()
+        compose.onNodeWithText("Second").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, closes)
+            assertEquals("w", model.workspaceId)
+            assertNull(model.tabs.draft)
+        }
+    }
+
+    @Test fun projectPlusAsksWhereToCreateAndUsesTheChosenWorkspace() {
+        projectWithTwoWorkspaces()
+        compose.onNodeWithContentDescription(ui("新建会话") + " · Repo").performClick()
+        compose.onNodeWithText(ui("选择工作区")).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(0, closes)
+            assertNull(model.tabs.draft)
+        }
+        compose.onNodeWithText("Second").performClick()
+        compose.runOnIdle {
+            assertEquals("w2", model.workspaceId)
+            assertEquals(1, model.tabs.size("w"))
+            assertNotNull(model.tabs.draft)
+            assertEquals(1, closes)
+        }
+    }
+
+    @Test fun inspectingARemoteChatDoesNotSelectTheSameIdOnTheCurrentHost() {
+        drawer("a", chats = 1, remote = true)
+        compose.onNodeWithText("Remote project").performScrollTo().performClick()
+        compose.onNodeWithText("Remote chat").performScrollTo().performTouchInput { longClick() }
+        compose.onNodeWithText(ui("打开会话")).assertIsDisplayed()
+        compose.runOnIdle {
+            assertNull(model.active)
+            assertEquals(0, closes)
+        }
+    }
+
     @Test fun singleUntabbedChatKeepsItsActionsEvenWithSavedExpansion() {
         val agent = json("id" to "a", "title" to "Review changes", "provider" to "codex")
         val section = NavigationWorkspace(json("id" to "w", "title" to "main"), listOf(agent))

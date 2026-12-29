@@ -155,8 +155,13 @@ internal fun LazyListScope.workspaceRows(
             (grouped || workspace.title != workspace.str("projectDisplayName", workspace.title))
         val workspaceTitle = namedWorkspace || showingChildren || summary.empty
         val action = if (showingChildren) ui("收起") else ui("展开")
-        val draft = current?.takeIf { !workspaceTitle && it.kind == TabKind.Draft }
-        val session = agent?.takeUnless { workspaceTitle }
+        // The action belongs to the row, even when a collapsed group previews its selected tab.
+        val draft = current?.takeIf {
+            !workspaceTitle && group.tabs.size == 1 && summary.agents.isEmpty() && it.kind == TabKind.Draft
+        }
+        val actions = {
+            if (draft != null) draftActions(draft) else more(single)
+        }
         val label = when {
             namedWorkspace -> if (split && grouped) workspaceIdentity(workspace) else workspace.title
             showingChildren || summary.empty -> if (multi) ui("工作区标签") else ui("会话")
@@ -173,10 +178,10 @@ internal fun LazyListScope.workspaceRows(
                     onClickLabel = if (single != null) ui("打开会话") else action,
                     onLongClickLabel = when {
                         draft != null -> ui("草稿操作")
-                        session != null -> ui("会话操作")
+                        single != null -> ui("会话操作")
                         else -> ui("工作区操作")
                     },
-                    onLongClick = { if (draft != null) draftActions(draft) else more(session) },
+                    onLongClick = actions,
                     onClick = {
                         when {
                             single == null -> toggle()
@@ -217,10 +222,10 @@ internal fun LazyListScope.workspaceRows(
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (parent != null) {
-                SessionDisclosure(rows.first(), parent.id in expandedParents, online, toggleParent)
+                SessionDisclosure(rows.first(), parent.id in expandedParents, online, actions, toggleParent)
             } else if (single == null) Row(
                 Modifier.heightIn(min = 48.dp).widthIn(min = 44.dp).clip(CircleShape)
-                    .clickable(onClick = toggle).semantics {
+                    .combinedClickable(onClick = toggle, onLongClick = actions).semantics {
                         contentDescription = if (multi) ui("{0}，{1} 个标签", action, group.tabs.size)
                             else action + ui("会话")
                     },
@@ -229,7 +234,8 @@ internal fun LazyListScope.workspaceRows(
             ) {
                 if (multi) Text(
                     if (group.tabs.size > 99) "99+" else group.tabs.size.toString(),
-                    Modifier.background(accent.copy(.1f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                    Modifier.background(accent.copy(.1f), CircleShape)
+                        .padding(horizontal = if (narrow) 3.dp else 6.dp, vertical = 2.dp),
                     color = accent, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
                 )
                 if (!workspaceTitle) summary.otherAttention?.let { other ->
@@ -244,11 +250,7 @@ internal fun LazyListScope.workspaceRows(
                 )
                 Icon(I.ExpandMore, null, Modifier.size(17.dp).rotate(rotation), muted)
             }
-            // On narrow panes a single chat has room for Add in place of the chevron.
-            // Offline the workspace menu leads to connection settings, so keep the direct action.
-            if (grouped && (single != null || !narrow || !online))
-                Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
-            else Spacer(Modifier.width(8.dp))
+            Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
         }
     }
     if (!showingChildren && parent == null) return
@@ -340,7 +342,9 @@ internal fun LazyListScope.workspaceRows(
                         "approval" -> if (LocalDark.current) Color(0xffffb849) else Color(0xff985100)
                         else -> muted
                     })
-            if (row.childCount > 0) SessionDisclosure(row, tab.id in expandedParents, online, toggleParent)
+            if (row.childCount > 0) SessionDisclosure(
+                row, tab.id in expandedParents, online, { more(agent) }, toggleParent,
+            )
         }
     }
 }
@@ -350,7 +354,7 @@ internal fun sessionIndent(depth: Int) = (depth.coerceAtMost(MaxIndent) * 26).dp
 
 @Composable
 internal fun SessionDisclosure(
-    row: SessionTreeRow, expanded: Boolean, online: Boolean, toggle: (String) -> Unit,
+    row: SessionTreeRow, expanded: Boolean, online: Boolean, more: () -> Unit, toggle: (String) -> Unit,
 ) {
     val action = if (expanded) ui("收起子代理（{0}）", row.childCount) else ui("展开子代理（{0}）", row.childCount)
     val rotation by animateFloatAsState(
@@ -359,7 +363,7 @@ internal fun SessionDisclosure(
     )
     Row(
         Modifier.heightIn(min = 44.dp).widthIn(min = 48.dp).clip(CircleShape)
-            .clickable(role = Role.Button) { toggle(row.tab.id) }
+            .combinedClickable(role = Role.Button, onClick = { toggle(row.tab.id) }, onLongClick = more)
             .semantics { contentDescription = action }
             .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

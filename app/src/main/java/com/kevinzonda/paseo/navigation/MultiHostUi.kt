@@ -51,6 +51,7 @@ internal fun LazyListScope.otherHosts(
     filtered: Boolean,
     guard: (() -> Unit) -> Unit,
     close: () -> Unit,
+    more: (NavigationMenu.RemoteAgent) -> Unit,
 ) {
     groups.forEach { (owner, projects) ->
         if (filtered && projects.isEmpty()) return@forEach
@@ -103,12 +104,14 @@ internal fun LazyListScope.otherHosts(
             }
             if (showing && section.agents.isEmpty() && canCreate) newChatRow("$key/new", create = ::create)
             if (showing) sessionRows(section, m.workspaceExpansion, host.uid, owner.info.str("serverId", host.endpoint.id),
-                filtered, "$prefix/agent/", owner.daemon != null) { agent, indent, disclosure ->
+                filtered, "$prefix/agent/", owner.daemon != null,
+                actions = { more(NavigationMenu.RemoteAgent(host.uid, it)) }) { agent, indent, disclosure ->
                 NavigationSession(
                     agent, false, owner.daemon != null,
                     showProvider = m.sidebarProviderIcons,
                     startPadding = 23.dp + indent,
                     disclosure = disclosure,
+                    more = { more(NavigationMenu.RemoteAgent(host.uid, agent.id)) },
                     open = {
                         guard {
                             close()

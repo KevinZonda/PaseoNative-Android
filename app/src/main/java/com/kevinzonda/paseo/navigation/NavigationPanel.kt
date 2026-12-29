@@ -198,10 +198,16 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         else Line(I.Dns, host.name, m.status) { menu = NavigationMenu.Connection }
                     }
                 projects.forEach { project ->
+                    fun projectAction(create: Boolean) {
+                        if (project.workspaces.size > 1)
+                            menu = NavigationMenu.Project(project.key, create)
+                        else if (create) enterWorkspace(project.first, Page.NewChat)
+                        else menu = workspaceMenu(project.first.id, online)
+                    }
                     projectRows(
                         project, m.daemon, folds, canFold = !filtered, narrow = narrow,
-                        more = { menu = workspaceMenu(project.first.id, online) },
-                        create = { enterWorkspace(project.first, Page.NewChat) },
+                        more = { projectAction(create = false) },
+                        create = { projectAction(create = true) },
                     ) { closing ->
                         project.workspaces.forEach spaces@{ section ->
                             val w = section.workspace
@@ -246,7 +252,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                                 create = { enterWorkspace(w, Page.NewChat) },
                             )
                             sessionRows(section, m.workspaceExpansion, host.uid, serverId, filtered,
-                                prefix = "agent/", online = online) { a, indent, disclosure ->
+                                prefix = "agent/", online = online,
+                                actions = { menu = NavigationMenu.Agent(it) }) { a, indent, disclosure ->
                                 NavigationSession(
                                     a,
                                     a.id == current,
@@ -263,7 +270,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                         }
                     }
                 }
-                otherHosts(m, others, filtered, guard, ::end)
+                otherHosts(m, others, filtered, guard, ::end) { menu = it }
             }
         }
         AnimatedVisibility(
@@ -299,6 +306,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     NavigationMenus(
         m,
         menu,
+        projects,
         filter,
         changeFilter = { filter = it },
         setMenu = { menu = it },
@@ -321,6 +329,7 @@ internal fun NavigationHeading(
     create: () -> Unit,
     narrow: Boolean = false,
     toggle: (() -> Unit)? = null,
+    addLabel: String = ui("在此新建会话"),
     title: @Composable RowScope.() -> Unit,
 ) {
     val heading = when {
@@ -335,7 +344,7 @@ internal fun NavigationHeading(
     val controls: @Composable RowScope.() -> Unit = {
         if (tabs > 0) TabCount(tabs, ui("恢复工作区标签"), resume)
         if (actions) {
-            Action(I.Add, ui("在此新建会话"), Modifier.size(NavigationActionWidth), muted, create)
+            Action(I.Add, addLabel, Modifier.size(NavigationActionWidth), muted, create)
         }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
@@ -362,6 +371,7 @@ internal fun NavigationHeading(
 internal fun LazyListScope.sessionRows(
     section: NavigationWorkspace, expansion: WorkspaceExpansion, host: String, serverId: String,
     filtered: Boolean, prefix: String, online: Boolean,
+    actions: (String) -> Unit,
     render: @Composable LazyItemScope.(Json, Dp, @Composable () -> Unit) -> Unit,
 ) {
     if (filtered) {
@@ -374,7 +384,7 @@ internal fun LazyListScope.sessionRows(
     val rows = sessionTree(tabs, agents, serverId, expanded)
     items(rows, key = { prefix + it.tab.id }) { row ->
         render(agents.getValue(row.tab.id), sessionIndent(row.depth)) {
-            if (row.childCount > 0) SessionDisclosure(row, row.tab.id in expanded, online) {
+            if (row.childCount > 0) SessionDisclosure(row, row.tab.id in expanded, online, { actions(row.tab.id) }) {
                 expansion.toggleParent(host, it)
             }
         }

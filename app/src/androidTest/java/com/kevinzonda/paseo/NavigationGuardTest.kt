@@ -229,9 +229,11 @@ class NavigationGuardTest {
         for (label in listOf("Project", "Workspace", "a", "b", "closed")) {
             compose.onNodeWithText(label).performTouchInput { longClick() }
         }
+        compose.onNodeWithContentDescription(ui("{0}，{1} 个标签", ui("收起"), 2))
+            .performTouchInput { longClick() }
         compose.onNodeWithText("Project").performClick()
         compose.runOnIdle {
-            assertEquals(listOf("project", "workspace", "a", "b", "closed", "fold"), events)
+            assertEquals(listOf("project", "workspace", "a", "b", "closed", "workspace", "fold"), events)
         }
     }
 

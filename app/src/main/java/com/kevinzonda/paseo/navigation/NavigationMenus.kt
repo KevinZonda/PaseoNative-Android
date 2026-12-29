@@ -106,6 +106,7 @@ internal fun DraftActions(
 internal fun NavigationMenus(
     m: PaseoModel,
     menu: NavigationMenu?,
+    projects: List<NavigationProject>,
     filter: NavigationFilter,
     changeFilter: (NavigationFilter) -> Unit,
     setMenu: (NavigationMenu?) -> Unit,
@@ -124,6 +125,48 @@ internal fun NavigationMenus(
         return
     }
     when (menu) {
+        is NavigationMenu.Project -> {
+            val project = projects.firstOrNull { it.key == menu.key }
+            if (project == null) {
+                LaunchedEffect(menu) { dismiss() }
+                return
+            }
+            Sheet(if (menu.create) ui("选择工作区") else project.name, dismiss) {
+                if (!menu.create) ProjectActions(m, project.first)
+                project.workspaces.forEach { section ->
+                    val w = section.workspace
+                    val hint = section.agents.singleOrNull()?.title ?: w.cwd
+                    Line(if (menu.create) I.Add else I.FolderOpen, workspaceIdentity(w), hint) {
+                        if (menu.create) {
+                            dismiss()
+                            enter(w, Page.NewChat)
+                        } else setMenu(workspaceMenu(w.id, online))
+                    }
+                }
+            }
+        }
+        is NavigationMenu.RemoteAgent -> {
+            // Host-local IDs can collide. Don't activate the host merely to inspect a row.
+            val owner = m.pool[menu.hostId]
+            val agent = owner?.agents?.firstOrNull { it.id == menu.agentId }
+            if (owner == null || agent == null) {
+                LaunchedEffect(menu) { dismiss() }
+                return
+            }
+            Sheet(agent.title, dismiss) {
+                val workspace = agent.str("workspaceId")
+                fun visit(newChat: Boolean) = guard {
+                    if (m.openOnHost(owner.host, workspace, if (newChat) "" else agent.id)) {
+                        dismiss()
+                        close()
+                        if (newChat) m.navigate(Page.NewChat)
+                    }
+                }
+                Line(I.ChatBubbleOutline, ui("打开会话"), owner.host.name) { visit(false) }
+                owner.spaces.firstOrNull { it.id == workspace && it.id.isNotBlank() && !it.optBoolean("background") }
+                    ?.let { w -> Line(I.Add, ui("在此新建会话"), w.title) { visit(true) } }
+            }
+        }
         is NavigationMenu.Draft ->
             DraftActions(m, menu.workspaceId, menu.draftKey, dismiss) {
                 setMenu(workspaceMenu(menu.workspaceId, online))
