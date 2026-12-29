@@ -1267,7 +1267,11 @@
     <string name="ui_maximum_size_per_attachment_is_mib">"单个附件上限为 {0} MiB"</string>
     <string name="ui_mcp_access">"MCP 授权"</string>
     <string name="ui_mcp_server">"MCP 服务器"</string>
+    <string name="ui_minimal">"极低"</string>
+    <string name="ui_low">"低"</string>
     <string name="ui_medium">"中"</string>
+    <string name="ui_high">"高"</string>
+    <string name="ui_extra_high">"极高"</string>
     <string name="ui_member_name_up_to_128_characters">"成员名称（最多 128 个字符）"</string>
     <string name="ui_merge_from_base">"从基线合并"</string>
     <string name="ui_merge_into_local_base">"合并到本地基线"</string>

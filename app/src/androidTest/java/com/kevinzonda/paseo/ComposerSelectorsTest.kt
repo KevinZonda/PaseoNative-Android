@@ -26,6 +26,58 @@ class ComposerSelectorsTest {
         compose.waitForIdle()
     }
 
+    @Test fun modelAndEffortStayTogetherAndYieldToTheFullModelName() {
+        val provider = Json("""{"models":[{"id":"astra","label":"GPT-6.3-Astra","thinkingOptions":[
+            {"id":"low","label":"Low"},{"id":"high","label":"High"}
+        ]}],"modes":[{"id":"full-access","label":"Full Access"}]}""")
+        val agent = json("model" to "astra", "currentModeId" to "full-access",
+            "effectiveThinkingOptionId" to "high", "thinkingOptionId" to "low")
+        var config by mutableStateOf(ComposerModel(agent, provider))
+        var width by mutableIntStateOf(480)
+        val tabs = mutableListOf<String>()
+        compose.setContent {
+            if (!mounted) return@setContent
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                ComposerSelectors("codex", config.label, config, 44.dp, false, false,
+                    { tabs.add(it) }, Modifier.width(width.dp))
+            }
+        }
+        val model = compose.onNodeWithText("GPT-6.3-Astra")
+        val effort = compose.onNodeWithText(ui("高"))
+        val permission = compose.onNodeWithText("Full Access")
+        model.assertIsDisplayed()
+        fun trailingSpace(button: SemanticsNodeInteraction, lastLabel: String): Float {
+            val text = compose.onNodeWithText(lastLabel, useUnmergedTree = true).fetchSemanticsNode()
+            return button.fetchSemanticsNode().boundsInRoot.right - text.boundsInRoot.right
+        }
+        // Wide selectors both have a 16 dp chevron and 3 dp of trailing padding.
+        assertEquals(19f, trailingSpace(model, ui("高")), 1f)
+        assertEquals(19f, trailingSpace(permission, "Full Access"), 1f)
+        effort.assertIsDisplayed().performClick()
+        permission.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("model", "mode"), tabs)
+            width = 265
+        }
+        permission.assertDoesNotExist()
+        effort.assertIsDisplayed()
+        val shield = compose.onNodeWithContentDescription(ui("权限"))
+        val group = model.fetchSemanticsNode().boundsInRoot
+        assertEquals(3f, trailingSpace(model, ui("高")), 1f)
+        assertEquals(group.right, shield.fetchSemanticsNode().boundsInRoot.left, 1f)
+        compose.runOnIdle { width = group.width.toInt() + 44 - 2 }
+        effort.assertDoesNotExist()
+        model.assertIsDisplayed().assertHasClickAction()
+        shield.assertWidthIsEqualTo(44.dp).performClick()
+        compose.runOnIdle {
+            width = 480
+            config = ComposerModel(agent, provider, json("model" to "astra", "thinkingOptionId" to "unknown"))
+        }
+        effort.assertDoesNotExist()
+        compose.onNodeWithText("unknown").assertDoesNotExist()
+        model.assertIsDisplayed()
+    }
+
     @Test fun permissionShortcutUsesRemainingWidthAndOpensItsOwnTab() {
         val provider = Json("""{"provider":"codex","defaultModeId":"safe","modes":[
             {"id":"safe","label":"Read Only"},{"id":"full-access","label":"Full Access","isUnattended":true}

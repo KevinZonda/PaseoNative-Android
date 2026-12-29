@@ -193,6 +193,17 @@ internal class ComposerModel(
             "effectiveThinkingOptionId",
             target.str("thinkingOptionId", selected?.str("defaultThinkingOptionId").orEmpty()),
         )
+    val effortLabel = thinking.find { effort.isNotBlank() && it.id == effort }?.let { option ->
+        val label = option.str("label", effort)
+        when (label.lowercase()) {
+            "minimal" -> ui("极低")
+            "low" -> ui("低")
+            "medium" -> ui("中")
+            "high" -> ui("高")
+            "xhigh", "extra high" -> ui("极高")
+            else -> label
+        }
+    }
 }
 
 @Composable
@@ -297,7 +308,7 @@ internal fun ModelSettings(
                 available.forEach { (id, _) ->
                     val selection = when (id) {
                         "mode" -> modes.find { it.id == config.mode }?.str("label", config.mode)
-                        "thinking" -> thoughts.find { it.id == config.effort }?.str("label", config.effort)
+                        "thinking" -> config.effortLabel
                         else -> config.label
                     }
                     Box(Modifier.weight(1f).padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {

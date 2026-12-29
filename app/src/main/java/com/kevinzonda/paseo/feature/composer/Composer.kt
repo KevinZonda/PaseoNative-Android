@@ -27,6 +27,7 @@ import com.itos.coui.menu.CouiMenuItem
 import com.itos.coui.menu.Menu
 import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
+import com.itos.coui.theme.LocalCouiTextStyle
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
@@ -501,14 +502,35 @@ internal fun ComposerSelectors(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
-        // Reserve the two icons, chevrons and spacing, then scale the label budget with the font.
         val fontSize = if (compact) 14.sp else 15.sp
-        val em = with(LocalDensity.current) { fontSize.toDp() }
-        val labelsFit = maxWidth >= 104.dp + em * 14
-        // Reserve a full permission target before allocating space to the model name.
+        val density = LocalDensity.current
+        val em = with(density) { fontSize.toDp() }
         val showMode = config != null && config.modes.isNotEmpty() && maxWidth >= iconSize * 2
-        val iconsOnly = showMode && maxWidth - iconSize < 47.dp + em * 2
-        val modeWidth = maxWidth * .48f
+        val iconsOnly = showMode && maxWidth - iconSize < 31.dp + em * 2
+        val mode = config?.modes?.find { it.id == config.mode }
+        val modeLabel = mode?.str("label", mode.id) ?: config?.mode.orEmpty().ifBlank { ui("权限") }
+
+        // Keep the provider's name intact before adding effort, then the full permission label.
+        val measurer = rememberTextMeasurer()
+        val style = LocalCouiTextStyle.current.copy(fontSize = fontSize)
+        fun textWidth(label: String, weight: FontWeight = FontWeight.Medium) =
+            measurer.measure(label, style.copy(fontWeight = weight), softWrap = false, maxLines = 1).size.width
+        val selectorTrim = with(density) { 2 * 3.dp.roundToPx() + 5.dp.roundToPx() }
+        val chevronSize = 16.dp
+        val spare = with(density) {
+            constraints.maxWidth - selectorTrim - 20.dp.roundToPx() - textWidth(modelLabel) -
+                (if (showMode) iconSize.roundToPx() else 0)
+        }
+        val effortWidth = config?.effortLabel?.let {
+            with(density) { 4.dp.roundToPx() } + textWidth(it, FontWeight.Normal)
+        } ?: 0
+        val effort = config?.effortLabel?.takeIf { !iconsOnly && spare >= effortWidth }
+        // Both selectors show chevrons together, only when the full labels fit.
+        val showFullSelectors = showMode && maxWidth >= 102.dp + em * 14 && with(density) {
+            val modeWidth = selectorTrim + 18.dp.roundToPx() + textWidth(modeLabel)
+            spare + iconSize.roundToPx() - effortWidth >=
+                10.dp.roundToPx() + modeWidth + 2 * chevronSize.roundToPx()
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             @Composable
             fun Shortcut(tab: String, label: String, value: String, icon: @Composable () -> Unit) {
@@ -524,10 +546,14 @@ internal fun ComposerSelectors(
             }
 
             @Composable
-            fun Selector(tab: String, label: String, bounds: Modifier, tint: Color, icon: @Composable () -> Unit) {
+            fun Selector(
+                tab: String, label: String, bounds: Modifier, tint: Color,
+                suffix: String? = null, icon: @Composable () -> Unit,
+            ) {
                 val action = if (waiting) Modifier.semantics { disabled() } else Modifier.tactile { open(tab) }
                 Row(
-                    bounds.then(action).heightIn(min = iconSize).padding(horizontal = 3.dp),
+                    bounds.then(action).semantics { role = Role.Button }
+                        .heightIn(min = iconSize).padding(horizontal = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     icon()
@@ -537,33 +563,36 @@ internal fun ComposerSelectors(
                         color = tint, fontWeight = FontWeight.Medium, fontSize = fontSize,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(I.ExpandMore, null, Modifier.size(16.dp), tint = muted)
+                    if (suffix != null) {
+                        Text(
+                            suffix, Modifier.padding(start = 4.dp), color = muted,
+                            fontSize = fontSize, fontWeight = FontWeight.Normal, maxLines = 1,
+                        )
+                    }
+                    if (showFullSelectors) Icon(I.ExpandMore, null, Modifier.size(chevronSize), tint = muted)
                 }
             }
             if (iconsOnly) {
                 Shortcut("model", ui("模型"), modelLabel) {
                     ProviderIcon(providerId, size = 20.dp, tint = muted)
                 }
-                Spacer(Modifier.weight(1f))
             } else {
-                Selector("model", modelLabel, Modifier.weight(1f, fill = !(showMode && labelsFit)), ink) {
+                Selector("model", modelLabel, Modifier.weight(1f, fill = false), ink, effort) {
                     ProviderIcon(providerId, size = 20.dp, tint = muted)
                 }
             }
             if (showMode) {
-                val mode = config.modes.find { it.id == config.mode }
-                val label = mode?.str("label", mode.id) ?: config.mode.ifBlank { ui("权限") }
                 val elevated = mode?.optBoolean("isUnattended") == true || config.mode == "full-access"
                 val tint = if (!elevated) null else if (LocalDark.current) Color(0xffffb54a) else Color(0xffa55b08)
                 val icon = mode?.let(config::modeIcon)?.takeUnless { it == I.SmartToy }
                     ?: if (elevated) I.ShieldAlert else I.Shield
-                if (labelsFit) {
+                if (showFullSelectors) {
                     Spacer(Modifier.width(10.dp))
-                    Selector("mode", label, Modifier.widthIn(max = modeWidth), tint ?: ink) {
+                    Selector("mode", modeLabel, Modifier, tint ?: ink) {
                         Icon(icon, ui("权限"), Modifier.size(18.dp), tint = tint ?: muted)
                     }
                 } else {
-                    Shortcut("mode", ui("权限"), label) {
+                    Shortcut("mode", ui("权限"), modeLabel) {
                         Icon(icon, null, Modifier.size(20.dp), tint = tint ?: muted)
                     }
                 }

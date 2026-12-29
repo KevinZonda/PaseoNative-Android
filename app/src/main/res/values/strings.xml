@@ -1267,7 +1267,11 @@
     <string name="ui_maximum_size_per_attachment_is_mib">"Maximum size per attachment is {0} MiB"</string>
     <string name="ui_mcp_access">"MCP access"</string>
     <string name="ui_mcp_server">"MCP server"</string>
+    <string name="ui_minimal">"Minimal"</string>
+    <string name="ui_low">"Low"</string>
     <string name="ui_medium">"Medium"</string>
+    <string name="ui_high">"High"</string>
+    <string name="ui_extra_high">"Extra High"</string>
     <string name="ui_member_name_up_to_128_characters">"Member name (up to 128 characters)"</string>
     <string name="ui_merge_from_base">"Merge from base"</string>
     <string name="ui_merge_into_local_base">"Merge into local base"</string>
