@@ -206,12 +206,16 @@ internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onEx
             when (snapshot.kind) {
                 "text" -> {
                     val text = snapshot.text
-                    val lines = remember(text) { BlockLines(text, splitLong = true) }
-                    val position = rememberFilePosition(m, path, 0, lines.count)
                     var save by remember(m.daemon) { mutableStateOf(false) }
                     var cancel by remember { mutableStateOf(false) }
                     val editing = draft
-                    val sourceView: @Composable () -> Unit = {
+                    val sourceView: @Composable () -> Unit = source@ {
+                        val lines = if (editing == null) rememberFileLines(text) else null
+                        if (editing == null && lines == null) {
+                            BusyLine(Modifier.fillMaxWidth())
+                            return@source
+                        }
+                        val position = lines?.let { rememberFilePosition(m, path, 0, it.count) }
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
                                 .clip(CouiShape(22.dp)).background(palette.surface)
@@ -230,10 +234,10 @@ internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onEx
                             )
                             BlockButton(BlockGlyph.Numbers, numbers) { numbers = !numbers }
                             FileTextExport(m, path, text, editing)
-                            if (editing == null) {
+                            if (lines != null && position != null) {
                                 if (snapshot.editable && offlinePreview == null) Action(I.Edit, ui("编辑文件"), tint = accent) {
                                     val row = position.firstVisibleItemIndex.coerceIn(0, lines.count - 1)
-                                    edits[editKey] = FileDraft(data, lines.start(row))
+                                    edits[editKey] = FileDraft(data, lines.start(row), lines.count)
                                 }
                             } else if (!saving) {
                                 Action(I.Close, ui("取消")) {
@@ -245,14 +249,14 @@ internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onEx
                                 ) { Text(ui("保存")) }
                             }
                         }
-                        if (editing == null) {
+                        if (lines != null && position != null) {
                             if (m.daemon == null) Hint(ui("已离线，状态可能已变化"), Modifier.padding(horizontal = 14.dp))
                             if (snapshot.truncated) Hint(ui("文件较大，仅显示部分内容。"))
                             FileTextReader(
                                 position, lines.count, Modifier.fillMaxSize().background(palette.surface),
                                 numbers = numbers, lineNumber = lines::lineNumber, line = lines::text,
                             )
-                        } else {
+                        } else if (editing != null) {
                             if (m.daemon == null) Hint(ui("主机已离线"), Modifier.padding(horizontal = 14.dp))
                             FileTextEditor(editing, numbers, saving)
                             if (cancel)

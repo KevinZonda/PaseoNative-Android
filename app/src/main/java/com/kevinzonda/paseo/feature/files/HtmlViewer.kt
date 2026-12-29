@@ -43,7 +43,7 @@ private fun HtmlSurface(text: String, modifier: Modifier) {
 
 @Composable
 internal fun HtmlSource(text: String) {
-    val lines = remember(text) { BlockLines(text, splitLong = true) }
+    val lines = rememberFileLines(text) ?: return BusyLine(Modifier.fillMaxWidth())
     FileTextReader(
         rememberLazyListState(), lines.count, Modifier.fillMaxSize(),
         lineNumber = lines::lineNumber, line = lines::text,

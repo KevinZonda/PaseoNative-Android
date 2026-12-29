@@ -4,6 +4,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.rows
 import com.kevinzonda.paseo.core.network.str
+import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.id
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -140,61 +141,70 @@ internal class OfflineStore(
         return Json(bytes.decodeToString())
     }
 
+    private class Checkpoint(val delta: DirectoryDelta, var ids: Set<String>, var revision: Long)
+    private val checkpoints = LinkedHashMap<String, Checkpoint>(4, .75f, true)
+    private val writer = Any()
+
     fun loadDirectory(host: String): Directory? {
-        val j = load(File(root(host), "index")) ?: return null
-        return Directory(j.rows("work"), j.rows("agents"), j.getLong("time"))
+        val dir = root(host)
+        val j = load(File(dir, "index")) ?: return null
+        val base = Directory(j.rows("work"), j.rows("agents"), j.getLong("time"))
+        val checkpoint = j.str("checkpoint")
+        if (checkpoint.isEmpty()) return base // Original v1 index.
+        val patch = load(File(dir, "updates")) ?: return base
+        // A crash after committing a new index can leave the old update behind.
+        return if (patch.str("checkpoint") == checkpoint) base.updated(patch) else base
     }
 
     fun saveDirectory(host: String, data: Directory): Set<String> {
-        // Do not persist capability tokens, approval requests or provider configuration.
-        fun Json.select(vararg keys: String) =
-            Json().also { out -> keys.forEach { if (!isNull(it)) out.put(it, get(it)) } }
-        val work =
-            data.work.map {
-                it.select(
-                    "id",
-                    "background",
-                    "internal",
-                    "title",
-                    "name",
-                    "projectDisplayName",
-                    "pinnedAt",
-                    "workspaceDirectory",
-                    "cwd",
-                )
-            }
-        val agents =
-            data.agents.map {
-                it.select(
-                    "id",
-                    "background",
-                    "internal",
-                    "title",
-                    "name",
-                    "workspaceId",
-                    "cwd",
-                    "model",
-                    "provider",
-                    "updatedAt",
-                )
-            }
         val dir = root(host)
-        save(
-            File(dir, "index"),
-            json("time" to data.time, "work" to JSONArray(work), "agents" to JSONArray(agents)),
-        )
+        // Another model can own the serial dispatcher between two of our writes.
+        if (directoryWriter !== writer) {
+            checkpoints.clear()
+            directoryWriter = writer
+        }
+        val previous = checkpoints[host]
+        if (previous != null) {
+            val update = previous.delta.encode(data)
+            if (update != null) {
+                save(File(dir, "updates"), arrayOf(update))
+                if (previous.revision != diskRevision) {
+                    // A history write (including from an older model) may have
+                    // added a chat that isn't part of this directory.
+                    previous.ids = prune(dir, data.agents)
+                    previous.revision = diskRevision
+                }
+                activeIn(dir)?.remember(data.agents, previous.ids)
+                return previous.ids
+            }
+        }
+
+        checkpoints.remove(host)
+        val id = uuid()
+        val bytes = data.checkpoint(id).toString().toByteArray()
+        save(File(dir, "index"), arrayOf(bytes))
+        Files.deleteIfExists(File(dir, "updates").toPath())
+        val cached = prune(dir, data.agents)
+        if (bytes.size <= MAX_CLEAR / 2) {
+            checkpoints[host] = Checkpoint(DirectoryDelta(id, data), cached, diskRevision)
+            if (checkpoints.size > 3) checkpoints.remove(checkpoints.keys.first())
+        }
+        activeIn(dir)?.remember(data.agents, cached)
+        return cached
+    }
+
+    private fun prune(dir: File, agents: List<Json>): Set<String> {
         val keep = agents.associate { digest(it.str("workspaceId"), it.id) to it.id }
         val cached = mutableSetOf<String>()
         val files = dir.listFiles() ?: return emptySet()
         files.forEach { f ->
-            if (f.name == "index") return@forEach
+            if (f.name == "index" || f.name == "updates") return@forEach
             val id = keep[f.nameWithoutExtension]
             if (id == null) {
                 if (f.extension == "chat") invalidate()
                 Files.deleteIfExists(f.toPath())
             } else if (f.extension == "chat") cached.add(id)
         }
-        activeIn(dir)?.remember(data.agents, cached)
         return cached
     }
 
@@ -224,6 +234,10 @@ internal class OfflineStore(
         // Large windows are still saved intact, but don't pin a second large copy in memory.
         val retained = prefix?.takeIf { it.bytes.size <= 2 * 1024 * 1024 }
         if (previous != null && (previous.otherBytes == 0L || previous.otherBytes + bytes <= budget)) {
+            // Replacing the current document without eviction preserves membership.
+            for (checkpoint in checkpoints.values) {
+                if (checkpoint.revision == previous.revision) checkpoint.revision = diskRevision
+            }
             previous.revision = diskRevision
             previous.prefix = retained
             active = previous
@@ -265,6 +279,8 @@ internal class OfflineStore(
         }
 
     fun clear(host: String) {
+        checkpoints.remove(host)
+        directoryWriter = null
         invalidate()
         val dir = root(host)
         dir.listFiles()?.forEach { Files.deleteIfExists(it.toPath()) }
@@ -281,5 +297,6 @@ internal class OfflineStore(
         const val MAX_CLEAR = 16 * 1024 * 1024
         // All stores share the same serial disk dispatcher, including across model recreation.
         private var diskRevision = 0L
+        private var directoryWriter: Any? = null
     }
 }

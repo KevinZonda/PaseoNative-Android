@@ -77,6 +77,9 @@ internal fun RichMarkdown(
         val initial = if (streaming) null else cache?.get(text)
         mutableStateOf(initial ?: initialMarkdownPage(text), referentialEqualityPolicy())
     }
+    // Input may already be final while the worker is still resolving the last
+    // chunk. Never cache an unfinished layout under the final source text.
+    var settledText by remember(cache) { mutableStateOf(text.takeUnless { streaming }) }
     LaunchedEffect(cache) {
         var activeParser: RichMarkdownParser? = null
         snapshotFlow { input }.conflate().collect { next ->
@@ -90,6 +93,7 @@ internal fun RichMarkdown(
             // Keep up during a burst of deltas, but never flash a discarded draft on retry.
             val latest = input.text
             if (latest === next.text || latest.startsWith(next.text)) {
+                settledText = next.text.takeUnless { next.streaming }
                 if (!next.streaming && cached == null) cache?.store(next.text, updated)
                 if (page == null) beforeTurnReflow()
                 // Include the final render, which may resolve incomplete Markdown.
@@ -104,7 +108,8 @@ internal fun RichMarkdown(
     val blocks = page?.blocks
     val density = LocalDensity.current
     val proseLimit = with(density) { LocalChatWidth.current.roundToPx() }
-    val rememberHeight = !streaming && cache != null && text.length > 256
+    val settled = !streaming && text == settledText
+    val rememberHeight = settled && cache != null && text.length > 256
     fun heightKey(width: Int) = MarkdownHeightKey(text, minOf(width, proseLimit), density.density, density.fontScale, size)
     if (blocks == null) {
         // A nonzero first measurement prevents the LazyColumn from composing the whole history
@@ -171,11 +176,18 @@ internal fun RichMarkdown(
                 val position = Modifier.fillMaxWidth().onPlaced {
                     if (reading != null && starts != null) reading.blocks[messageId] = starts
                 }
-                val chunks = if (streaming || listState == null || (blocks.size < 24 && text.length <= 2048))
-                    null else remember(blocks) { splitLongMarkdownBodies(blocks) }
-                if (chunks != null && listState != null && (chunks.blocks.size >= 24 || chunks.blocks !== blocks)) {
-                    WindowedMarkdown(position, listState, messageId, text, size, chunks, starts, selection) { index ->
-                        MarkdownRow(links, chunks.blocks[index], size, 0, false, preview, index, null)
+                val chunks = if (listState == null || (blocks.size < 24 && text.length <= 2048))
+                    null else {
+                        val previous = remember { object { var value: MarkdownBodyChunks? = null } }
+                        remember(blocks) { splitLongMarkdownBodies(blocks, previous.value).also { previous.value = it } }
+                    }
+                if (chunks != null && listState != null && (chunks.blocks.size >= 24 || chunks.split)) {
+                    WindowedMarkdown(position, listState, messageId, text, size, chunks, starts, selection,
+                        streaming = !settled) { index ->
+                        // A retry can shorten the page before an old slot is disposed.
+                        val row = chunks.blocks.getOrNull(index) ?: return@WindowedMarkdown
+                        val fresh = chunks.sourceIndex(index) >= baseline && !chunks.isContinuation(index)
+                        MarkdownRow(links, row, size, fadeMs, fresh, preview, index, null)
                     }
                 } else Column(position, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     blocks.forEachIndexed { index, block ->

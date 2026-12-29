@@ -41,7 +41,7 @@ internal fun AgentTaskTracks(m: PaseoModel, a: Json, backdrop: CouiBackdrop, men
     val access = currentAccess()
     key(client, a.id, a.str("workspaceId")) {
         val parent = a.parentOn(m.info.str("serverId"))
-        val session = m.agents.find { parent.isNotBlank() && it.id == parent }
+        val session = if (parent.isBlank()) null else m.agentsById[parent]
         val guard = navigationGuard(m)
         TaskDockSlot(session) {
             TaskChip(I.AccountTree, ui("父会话"), m.glass, backdrop) {

@@ -100,6 +100,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     val status get() = ui(selected?.status ?: "未连接")
     val info get() = selected?.info ?: Json()
     val agents get() = selected?.agents.orEmpty()
+    internal val agentsById get() = selected?.agentsById.orEmpty()
     val spaces get() = selected?.spaces.orEmpty()
     internal var accessRevision by mutableIntStateOf(0)
         private set
@@ -149,11 +150,8 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal var jumpMatch: IntRange? = null
     var agentId by mutableStateOf("")
     var workspaceId by mutableStateOf("")
-    val agent
-        get() = agents.find { it.id == agentId }
-
-    val space
-        get() = spaces.find { it.id == workspaceId }
+    val agent by derivedStateOf(structuralEqualityPolicy()) { agentsById[agentId] }
+    val space by derivedStateOf(structuralEqualityPolicy()) { selected?.workspacesById?.get(workspaceId) }
 
     private val navigation = NavigationController(this)
     val page get() = navigation.page

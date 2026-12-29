@@ -150,7 +150,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
             }
         }
         if (complete) {
-            val agents = m.agents.associateBy { it.id }
+            val agents = m.agentsById
             for ((space, group) in next.groups) {
                 val stale =
                     group.tabs.filter {
@@ -233,7 +233,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
                 TabKind.Terminal -> m.page == Page.Terminal && terminalId == live.id
             }) return
         if (live.kind == TabKind.Agent) {
-            val agent = m.agents.find { it.id == live.id && it.str("workspaceId") == m.workspaceId }
+            val agent = m.activeSession?.findAgent(m.workspaceId, live.id)
             if (agent != null) m.open(agent) else m.error = ui("当前无法打开这条会话")
             return
         }
@@ -429,7 +429,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         if (current.current?.kind == TabKind.Draft && m.page != Page.NewChat) return
         val chosen = next.current
         if (chosen != null) {
-            if (chosen.kind == TabKind.Agent && m.agents.none { it.id == chosen.id }) m.home()
+            if (chosen.kind == TabKind.Agent && chosen.id !in m.agentsById) m.home()
             else switch(chosen)
         } else m.home()
         lastTab = null

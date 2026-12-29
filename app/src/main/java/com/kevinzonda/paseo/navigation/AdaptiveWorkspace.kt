@@ -231,7 +231,7 @@ internal fun SessionOverview(m: PaseoModel, modifier: Modifier) {
                     PanelSection(listOf(ui("等待批准"), ui("正在运行"), ui("等待中"), ui("需要关注"), ui("其他会话"))[index] + " " + rows.size, inset = LineInset)
                 }
                 items(rows, key = { it.id }) { a ->
-                    val space = m.spaces.firstOrNull { it.id == a.str("workspaceId") }
+                    val space = m.activeSession?.workspacesById?.get(a.str("workspaceId"))
                     val status = navigationStatus(a)
                     val detail = listOfNotNull(space?.title, navigationStatusLabel(status, a))
                     Line(

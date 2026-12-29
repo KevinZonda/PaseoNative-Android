@@ -13,6 +13,9 @@ import com.kevinzonda.paseo.id
  */
 class Timeline {
     private val buffer = mutableListOf<Entry>()
+    // Merge metadata in wire order, but copy the growing text only once per publication.
+    // A stream may interleave several anchors. Indices stay stable until a prepend or rewind.
+    private val pendingText = mutableMapOf<Int, CharSequence>()
     // Invalidate on structural or earlier edits. Text deltas can reuse the prefix even
     // while an older snapshot is being rendered or written to disk.
     private var published: TailSnapshot<Entry>? = null
@@ -28,7 +31,33 @@ class Timeline {
     var cursor: Json? = null
         private set
 
+    private fun appendText(index: Int, text: String) {
+        if (text.isEmpty()) return
+        // A single delta between frames needs no builder.
+        when (val suffix = pendingText[index]) {
+            null -> pendingText[index] = text
+            is StringBuilder -> suffix.append(text)
+            else -> pendingText[index] = StringBuilder(suffix).append(text)
+        }
+    }
+
+    private fun flushText() {
+        if (pendingText.isEmpty()) return
+        for ((index, suffix) in pendingText) {
+            val row = buffer[index]
+            buffer[index] = row.copy(text = row.text + suffix.toString())
+        }
+        pendingText.clear()
+    }
+
+    private fun clearRows() {
+        published = null
+        pendingText.clear()
+        buffer.clear()
+    }
+
     fun snapshot(): List<Entry> {
+        flushText()
         val tail = buffer.lastOrNull() ?: return emptyList()
         val previous = published
         if (previous != null && previous.last() === tail) return previous
@@ -40,13 +69,12 @@ class Timeline {
         else History(epoch, checkpoint, last, cursor, snapshot())
 
     internal fun restore(history: History) {
-        published = null
+        clearRows()
         retiredBefore = null
         epoch = history.epoch
         checkpoint = history.checkpoint
         last = history.head
         cursor = history.older
-        buffer.clear()
         buffer.addAll(history.entries)
         loading = false
     }
@@ -109,8 +137,7 @@ class Timeline {
             head = end
         }
         if (head < history.head) return false
-        published = null
-        buffer.clear()
+        clearRows()
         buffer.addAll(rows.values.sortedBy { it.seq })
         epoch = history.epoch
         last = head
@@ -121,8 +148,7 @@ class Timeline {
     }
 
     fun replace(page: Json): Boolean {
-        published = null
-        buffer.clear()
+        clearRows()
         retiredBefore = null
         epoch = page.str("epoch")
         last = page.obj("endCursor").optLong("seq", 0L)
@@ -151,6 +177,7 @@ class Timeline {
             val next = page.optJSONObject("startCursor")?.optLong("seq", Long.MAX_VALUE) ?: Long.MAX_VALUE
             require(next < (cursor?.optLong("seq") ?: Long.MAX_VALUE)) { "History cursor did not advance" }
         }
+        flushText()
         published = null
         install(page, true)
         return true
@@ -207,6 +234,7 @@ class Timeline {
         if (type == "rewind") {
             val from = event.optLong("retireFromSeq", -1)
             if (seq != last + 1 || from !in 0..seq) return false
+            flushText()
             if (buffer.removeAll { it.seq in from until seq }) published = null
             if (from < (cursor?.optLong("seq") ?: 0L))
                 retiredBefore = minOf(retiredBefore ?: from, from)
@@ -215,6 +243,7 @@ class Timeline {
         }
         if (seq >= 0) last = seq
         if (type.startsWith("turn_")) {
+            flushText()
             published = null
             streamTurnEvent(buffer, event, p.str("timestamp"))
         }
@@ -251,16 +280,14 @@ class Timeline {
                         (message.isBlank() || prev.item.str("messageId", message) == message)))
         ) {
             if (index != buffer.lastIndex) published = null
-            buffer[index] =
-                prev.copy(
-                    text = prev.text + next.text,
-                    item = streamMergedItem(prev.item, next.item),
-                )
+            buffer[index] = prev.copy(item = streamMergedItem(prev.item, next.item))
+            appendText(index, next.text)
         } else {
             published = null
-            if (prev != null && prev.id == next.id)
+            if (prev != null && prev.id == next.id) {
+                pendingText.remove(index)
                 buffer[index] = next.copy(item = streamMergedItem(prev.item, next.item))
-            else buffer.add(next)
+            } else buffer.add(next)
         }
         return true
     }

@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo.feature.host
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Host
@@ -29,11 +30,19 @@ internal class HostSession(initial: Host) {
     var projectClone by mutableStateOf<HostWrite<Json>?>(null)
     val questionDrafts = QuestionDrafts()
     private var directory by mutableStateOf(emptyList<Json>())
+    // Keep the display order and point lookups in the same snapshot. toMap()
+    // shares the persistent backing map, including between updates to other IDs.
+    private val index = mutableStateMapOf<String, Json>()
+    val agentsById get() = index.toMap()
     var agents: List<Json>
         get() = directory
         set(value) {
             questionDrafts.retainPending(value)
-            directory = value
+            Snapshot.withMutableSnapshot {
+                index.clear()
+                index.putAll(value.associateBy { it.id })
+                directory = value
+            }
         }
     // Keep optimistic hides out of the host directory and offline cache.
     val pendingArchives = mutableStateMapOf<String, ArchiveUndo>()
@@ -144,12 +153,20 @@ internal class HostSession(initial: Host) {
         candidate === session && host.sameSettings(original) && session.wire?.closed?.isCompleted == false
 
     fun findAgent(space: String, id: String) =
-        agents.firstOrNull { it.id == id && it.str("workspaceId") == space }
+        agentsById[id]?.takeIf { it.str("workspaceId") == space }
 
     fun upsert(a: Json) {
-        if (a.id.isBlank()) return
-        agents = (listOf(a) + agents.filterNot { it.id == a.id }).sortedByDescending {
-            it.str("updatedAt")
+        val id = a.id
+        if (id.isBlank()) return
+        val next = buildList(directory.size + 1) {
+            add(a)
+            directory.filterNotTo(this) { it.id == id }
+            sortByDescending { it.str("updatedAt") }
+        }
+        questionDrafts.retainPending(next)
+        Snapshot.withMutableSnapshot {
+            index[id] = a
+            directory = next
         }
     }
 

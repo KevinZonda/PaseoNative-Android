@@ -40,6 +40,26 @@ class MultiHostTest {
         assertEquals("w", b.spaces.single().id)
     }
 
+    @Test fun directorySnapshotsStayConsistentThroughMovesAndReplacements() {
+        val owner = session("test")
+        val old = owner.agents.single()
+        val second = json("id" to "b", "workspaceId" to "w", "updatedAt" to "2")
+        owner.agents = listOf(old, second)
+        val original = owner.agentsById
+        assertSame(original, owner.agentsById)
+        val moved = json("id" to "a", "workspaceId" to "other", "updatedAt" to "2")
+        owner.upsert(moved)
+        assertEquals(listOf(moved, second), owner.agents)
+        assertSame(old, original["a"])
+        assertSame(moved, owner.findAgent("other", "a"))
+        assertNull(owner.findAgent("w", "a"))
+        assertSame(second, owner.agentsById["b"])
+        owner.removeWorkspace("other")
+        assertEquals(mapOf("b" to second), owner.agentsById)
+        owner.agents = emptyList()
+        assertTrue(owner.agentsById.isEmpty())
+    }
+
     @Test fun removingOneSocketLeavesOtherJobsAndPendingEventsIntact() {
         val a = session("first")
         val b = session("second")

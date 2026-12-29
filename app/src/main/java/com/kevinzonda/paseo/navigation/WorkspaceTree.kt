@@ -471,9 +471,9 @@ internal fun WorkspaceTabStrip(
     val showContext = !LocalSessionsShown.current && (workspaceLabel.isNotBlank() || host.isNotBlank())
     val selected = group.tabs.indexOfFirst { it.key == group.selected }.coerceAtLeast(0)
     val state = rememberLazyListState(selected)
-    val agents = remember(m.agents) { m.agents.associateBy { it.id } }
     val blanks = remember(group.tabs) { blankDraftKeys(group.tabs) }
-    LaunchedEffect(group.selected, selected, showContext, blanks, state.layoutInfo.viewportSize.width) {
+    val viewportWidth by remember(state) { derivedStateOf { state.layoutInfo.viewportSize.width } }
+    LaunchedEffect(group.selected, selected, showContext, blanks, viewportWidth) {
         val layout = state.layoutInfo
         val item = layout.visibleItemsInfo.find { it.index == selected }
         if (item == null || item.offset < layout.viewportStartOffset ||
@@ -494,7 +494,9 @@ internal fun WorkspaceTabStrip(
                 ) { guard { m.tabs.switch(tab) } }
                 return@items
             }
-            val agent = if (tab.kind == TabKind.Agent) agents[tab.id] else null
+            val agent = if (tab.kind == TabKind.Agent) remember(m, tab.id) {
+                derivedStateOf(structuralEqualityPolicy()) { m.agentsById[tab.id] }
+            }.value else null
             Row(
                 Modifier.clip(CircleShape).background(if (active) accent.copy(.115f) else Color.Transparent)
                     .clickable(role = Role.Tab) { guard { m.tabs.switch(tab) } }

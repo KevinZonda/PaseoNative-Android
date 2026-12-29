@@ -117,7 +117,7 @@ fun NavigationTabs(
         ) {
             items(group.tabs, key = { it.key }) { tab ->
                 val agent =
-                    if (tab.kind == TabKind.Agent) m.agents.find { it.id == tab.id } else null
+                    if (tab.kind == TabKind.Agent) m.agentsById[tab.id] else null
                 val ended = tab.kind == TabKind.Terminal && m.tabs.ended(tab.id)
                 val active =
                     tab.key == group.selected &&

@@ -34,6 +34,30 @@ import com.kevinzonda.paseo.design.palette
 import com.kevinzonda.paseo.feature.media.BlockLines
 import com.kevinzonda.paseo.feature.media.richCwd
 import com.kevinzonda.paseo.navigation.LocalPanelEditor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun rememberFileLines(text: String): BlockLines? {
+    if (text.length <= 16_384) return remember(text) { BlockLines(text, splitLong = true) }
+    // Never display the old file's rows or restore its position while indexing a replacement.
+    return key(text) {
+        produceState<BlockLines?>(null) {
+            value = withContext(Dispatchers.Default) { BlockLines(text, splitLong = true) }
+        }.value
+    }
+}
+
+@Composable
+private fun rememberEditorLines(draft: FileDraft): EditorLineIndex? = key(draft) {
+    produceState<EditorLineIndex?>(null) {
+        snapshotFlow { draft.field.text.toString() }.conflate().collect { text ->
+            val old = value
+            value = withContext(Dispatchers.Default) { EditorLineIndex(text, old) }
+        }
+    }.value
+}
 
 // UI thread only. Retain offsets for recently opened files, never file contents or drafts.
 internal class FileReadingPositions {
@@ -50,7 +74,7 @@ internal class FileReadingPositions {
     }
 }
 
-internal class FileDraft(val base: Json, offset: Int) {
+internal class FileDraft(val base: Json, offset: Int, val previewRows: Int = 1) {
     private val original = base.getString("content")
     val field = TextFieldState(original, TextRange(offset))
     val dirty by derivedStateOf { !original.contentEquals(field.text) }
@@ -84,26 +108,34 @@ internal fun FileTextEditor(draft: FileDraft, numbers: Boolean, saving: Boolean)
     var layout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
     Row(Modifier.fillMaxSize().background(palette.surface).padding(10.dp)) {
         if (numbers) {
-            val lines by remember(draft) { derivedStateOf { BlockLines(draft.field.text.toString()) } }
-            val digits = lines.count.toString().length
+            val lines = rememberEditorLines(draft)
+            val digits = (lines?.count ?: draft.previewRows).toString().length
             val measure = rememberTextMeasurer()
             val tint = muted
             val active = accent
             val width = with(LocalDensity.current) {
                 measure.measure("0".repeat(digits) + "  ", style).size.width.toDp()
             }
+            // Indexing and layout can finish in either order. Match them once per
+            // revision, not on every scroll or cursor movement.
+            val matchingLayout by remember(lines) {
+                derivedStateOf(referentialEqualityPolicy()) {
+                    layout?.invoke()?.takeIf { lines?.text == it.layoutInput.text.text }
+                }
+            }
             // The text layout knows about soft wraps. Paint only visible logical line starts
             // and leave the gutter outside both the editable value and the selection.
             Canvas(Modifier.width(width).fillMaxHeight()) {
-                val result = layout?.invoke() ?: return@Canvas
+                val result = matchingLayout ?: return@Canvas
+                if (lines == null) return@Canvas
                 val top = scroll.value.toFloat()
                 val first = result.getLineForVerticalPosition(top)
                 val last = result.getLineForVerticalPosition(top + size.height)
                 val current = lines.rowForOffset(draft.field.selection.start)
                 for (row in first..last) {
                     val start = result.getLineStart(row)
+                    if (!lines.isStart(start)) continue
                     val index = lines.rowForOffset(start)
-                    if (lines.start(index) != start) continue
                     drawText(
                         measure, (index + 1).toString().padStart(digits),
                         topLeft = Offset(0f, result.getLineTop(row) - top),

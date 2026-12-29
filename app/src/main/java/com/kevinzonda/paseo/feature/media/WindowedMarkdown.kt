@@ -53,26 +53,50 @@ private fun MdBlock.estimatedLines(columns: Int): Int = when (this) {
     MdBlock.Rule -> 1
 }
 
-private class BlockLayout(
-    val key: MarkdownHeightKey,
-    val chunks: MarkdownBodyChunks,
+internal class BlockLayout(
+    key: MarkdownHeightKey,
+    chunks: MarkdownBodyChunks,
     private val gap: Int,
-    line: Float,
-    columns: Int,
+    private val line: Float,
+    private val columns: Int,
     cache: TranscriptMarkdownCache?,
 ) {
+    var key = key
+        private set
+    private var chunks = chunks
+
+    private fun estimate(index: Int) = (this.chunks.blocks[index].estimatedLines(columns) * line).roundToInt()
+
     // A duplicate reply can be mounted at the same time. Each layout must own
     // the heights used to compute its own offsets.
-    private val heights = (cache?.blockHeights(key)?.takeIf { it.size == chunks.blocks.size }?.copyOf()
-        ?: IntArray(chunks.blocks.size) {
-            (chunks.blocks[it].estimatedLines(columns) * line).roundToInt()
-        }).also { cache?.storeBlockHeights(key, it) }
-    val offsets = IntArray(heights.size + 1)
+    private var heights = (cache?.blockHeights(key)?.takeIf { it.size == chunks.blocks.size }?.copyOf()
+        ?: IntArray(chunks.blocks.size, ::estimate)).also { cache?.storeBlockHeights(key, it) }
+    var offsets = IntArray(heights.size + 1)
+        private set
     var mounted = IntRange.EMPTY
     val slots = mutableMapOf<Int, @Composable () -> Unit>()
     var registered: IntArray? = null
 
     init { update(0) }
+
+    // Return the first changed offset. The common streaming case reuses both
+    // arrays and the measured prefix, including offscreen tables and images.
+    fun refresh(next: MarkdownBodyChunks, nextKey: MarkdownHeightKey, cache: TranscriptMarkdownCache?): Int {
+        if (next === chunks && nextKey == key) return Int.MAX_VALUE
+        val same = next.sharedPrefix(chunks)
+        val size = next.blocks.size
+        // Published height arrays belong to the settled reply's cache entry.
+        if (size != heights.size || key.text.isNotEmpty()) heights = heights.copyOf(size)
+        if (size + 1 != offsets.size) offsets = offsets.copyOf(size + 1)
+        chunks = next
+        key = nextKey
+        for (i in same until size) heights[i] = estimate(i)
+        // Adding or removing a block can change the gap after the last shared row.
+        update((same - 1).coerceAtLeast(0))
+        if (mounted.last >= size) mounted = mounted.first until size
+        cache?.storeBlockHeights(key, heights)
+        return same
+    }
 
     fun update(from: Int) {
         for (i in from until heights.size) {
@@ -103,6 +127,7 @@ internal fun WindowedMarkdown(
     chunks: MarkdownBodyChunks,
     starts: IntArray?,
     selection: SelectionState,
+    streaming: Boolean = false,
     block: @Composable (Int) -> Unit,
 ) {
     val cache = LocalTranscriptMarkdown.current
@@ -118,16 +143,20 @@ internal fun WindowedMarkdown(
         reading.windows[id] = { placed.value == viewport }
         onDispose { reading.windows.remove(id) }
     }
-    val holder = remember(chunks, cache, widthLimit) { object { var layout: BlockLayout? = null } }
+    val holder = remember(cache, widthLimit, font) { object { var layout: BlockLayout? = null } }
     val render by rememberUpdatedState(block)
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth
         val prose = if (widthLimit == Dp.Infinity) width else minOf(width, widthLimit.roundToPx())
-        val key = MarkdownHeightKey(text, width, density, fontScale, font, prose)
-        val page = holder.layout?.takeIf { it.key == key } ?: BlockLayout(
+        val key = MarkdownHeightKey(if (streaming) "" else text, width, density, fontScale, font, prose)
+        val saved = if (streaming) null else cache
+        val page = holder.layout?.takeIf {
+            it.key.width == width && it.key.density == density && it.key.fontScale == fontScale
+        } ?: BlockLayout(
             key, chunks, 10.dp.roundToPx(), (font * 1.54f).sp.toPx(),
-            (prose * 2 / font.sp.toPx()).toInt().coerceAtLeast(1), cache,
+            (prose * 2 / font.sp.toPx()).toInt().coerceAtLeast(1), saved,
         ).also { holder.layout = it }
+        val changedFrom = page.refresh(chunks, key, saved)
         val view = viewport
         val total = page.offsets.last()
         val overscan = view.height / 2
@@ -143,7 +172,7 @@ internal fun WindowedMarkdown(
         val measured = ArrayDeque<Placeable>(last - first + 1)
         val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
         var changed = Int.MAX_VALUE
-        var updateStarts = starts !== page.registered
+        var updateFrom = if (starts !== page.registered) 0 else changedFrom
         fun measure(i: Int): Placeable {
             // Keep the same subcomposition for overlapping blocks as the window
             // moves. In particular a table shouldn't recompose on every step.
@@ -156,7 +185,7 @@ internal fun WindowedMarkdown(
         // Lines can be shorter than estimated, especially on wide screens. Fill
         // any newly exposed space now, even if the gesture stops on this frame.
         while (changed != Int.MAX_VALUE) {
-            updateStarts = true
+            updateFrom = minOf(updateFrom, changed + 1)
             page.update(changed)
             changed = Int.MAX_VALUE
             val edge = (page.offsets.last() - view.bottom).coerceAtLeast(0)
@@ -167,9 +196,9 @@ internal fun WindowedMarkdown(
         }
         page.mounted = first..last
         page.slots.keys.removeAll { it !in page.mounted }
-        if (starts != null && updateStarts) {
+        if (starts != null && updateFrom != Int.MAX_VALUE) {
             page.registered = starts
-            for (i in chunks.blocks.indices) {
+            for (i in updateFrom until chunks.blocks.size) {
                 if (!chunks.isContinuation(i)) starts[chunks.sourceIndex(i)] = page.offsets[i]
             }
         }
