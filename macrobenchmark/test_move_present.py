@@ -59,9 +59,24 @@ class MovePresentationTest(unittest.TestCase):
             layer(42, 1, 9000, "Dropped Frame"), layer(42, 2, None),
             layer(43, 3, 9000), layer(42, 4, 12000),
         ]
-        queries = iter([[], [], draws])
+        markers = [SimpleNamespace(upid=42, name="PaseoScroll 100", frame="Choreographer#doFrame 4")]
+        queries = iter([[], [], markers, draws])
         trace = MoveTrace.read(SimpleNamespace(query=lambda sql: next(queries)), layers)
         self.assertEqual(trace.draws[42], [(4000, 12000, 4)])
+        self.assertEqual(trace.moved, {(42, 100_000_000, 4)})
+
+    def test_scroll_requires_presented_marker_for_same_gesture_and_process(self):
+        self.t.draws[42].append((250_000_000, 360_000_000, 3))
+        self.t.moved.update({(99, self.g["start"], 2), (42, 0, 2), (42, self.g["start"], 9)})
+        self.assertNotIn("downToScrollMs", self.t.match(self.g))
+        self.t.moved.add((42, self.g["start"], 3))
+        record = self.t.match(self.g)
+        self.assertEqual(record["token"], 2)
+        self.assertEqual(record["scrollToken"], 3)
+        self.assertEqual(record["downToScrollMs"], 260)
+        self.assertTrue(record["scrollAfterUp"])
+        self.assertNotIn("downToScrollMs", self.t.match(dict(self.g, direction="left")))
+        self.assertNotIn("downToScrollMs", self.t.match(dict(self.g, until=250_000_000)))
 
     def test_missing_and_ambiguous_traces_are_not_zero_latency(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -11,6 +11,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.kevinzonda.paseo.BuildConfig
 import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.design.LocalMotion
@@ -266,9 +267,14 @@ internal class ChatScrollController(
 
 }
 
+// The benchmark activity samples the list at pre-draw without making composition
+// observe every pixel of a drag. Release builds never install the observer.
+internal val LocalBenchmarkTranscript = staticCompositionLocalOf<(@Composable (LazyListState) -> Unit)?> { null }
+
 @Composable
 internal fun rememberChatScrollController(model: PaseoModel, agentId: String): ChatScrollController {
     val list = rememberLazyListState(model.chatPosition.first, model.chatPosition.second)
+    if (BuildConfig.BUILD_TYPE == "benchmark") LocalBenchmarkTranscript.current?.invoke(list)
     val follow = rememberSaveable(saver = ChatFollowState.saver) {
         ChatFollowState(list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0)
     }

@@ -13,6 +13,7 @@ class MoveTrace:
     def __init__(self):
         self.inputs = defaultdict(list)
         self.draws = defaultdict(list)
+        self.moved = set()
         self.waits = defaultdict(list)
         self.render = {}
 
@@ -47,6 +48,18 @@ class MoveTrace:
         for row in layers:
             if row.shown is not None and "Dropped" not in (row.present_type or ""):
                 shown[row.upid, row.token] = row.shown
+        # The recorder marks pre-draw when the list has moved relative to DOWN.
+        # Match the marker to the exact doFrame, never just a nearby timestamp.
+        positions = tp.query(f"""
+            select p.upid, s.name, (select name from ancestor_slice(s.id)
+                where name glob 'Choreographer#doFrame [0-9]*' limit 1) as frame
+            {main} and s.name glob 'PaseoScroll *'""")
+        for marker in positions:
+            frame = re.fullmatch(r"Choreographer#doFrame (\d+)", marker.frame or "")
+            down = re.fullmatch(r"PaseoScroll (\d+)", marker.name)
+            if frame and down:
+                trace.moved.add((marker.upid, int(down[1]) * 1_000_000, int(frame[1])))
+
         draws = tp.query(f"""
             select p.upid, s.ts, (select name from ancestor_slice(s.id)
                 where name glob 'Choreographer#doFrame [0-9]*' limit 1) as frame
@@ -98,6 +111,16 @@ class MoveTrace:
             postAndWaitMs=overlap / 1e6,
             moveHandlingMs=duration / 1e6,
         )
+        if gesture["direction"] in ("up", "down"):
+            for draw, shown, token in self.draws[pid]:
+                if (finished <= draw < gesture["until"]
+                        and (pid, gesture["start"], token) in self.moved):
+                    result.update(
+                        scrollToken=token,
+                        downToScrollMs=(shown - gesture["start"]) / 1e6,
+                        scrollAfterUp=shown >= gesture["end"],
+                    )
+                    break
         for draw, shown, token in self.draws[pid]:
             if finished <= draw < gesture["until"]:
                 return dict(
@@ -129,7 +152,8 @@ def save_moves(root, gestures, traces, selected):
         records.append(dict(**g, **result))
     df = pd.DataFrame(records)
     for field in ("trace", "token", "moveDispatchMs", "postAndWaitMs", "moveHandlingMs",
-                  "drawWaitMs", "moveToShowMs", "downToShowMs", "afterUp"):
+                  "drawWaitMs", "moveToShowMs", "downToShowMs", "afterUp",
+                  "scrollToken", "downToScrollMs", "scrollAfterUp"):
         if field not in df:
             df[field] = None
     df["axis"] = df.direction.map(
@@ -137,10 +161,11 @@ def save_moves(root, gestures, traces, selected):
     )
     save_render(root, df)
     df.drop(columns=FIELDS, errors="ignore").to_csv(root / "move-present.csv", index=False)
-    df = df.astype({"moveToShowMs": float, "downToShowMs": float})
+    df = df.astype({"moveToShowMs": float, "downToShowMs": float, "downToScrollMs": float})
     groups = df.groupby(["run", "screen", "content", "axis", "glass"])
     summary = groups.agg(gestures=("gesture", "size"), matched=("downToShowMs", "count"))
-    for col in ("moveToShowMs", "downToShowMs"):
+    summary["scrollMatched"] = groups.downToScrollMs.count()
+    for col in ("moveToShowMs", "downToShowMs", "downToScrollMs"):
         for pct in (50, 95, 99):
             summary[f"{col}P{pct}"] = groups[col].quantile(pct / 100)
     summary.round(2).to_csv(root / "move-present-runs.csv")

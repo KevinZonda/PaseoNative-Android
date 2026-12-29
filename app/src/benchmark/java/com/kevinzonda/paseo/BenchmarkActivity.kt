@@ -18,6 +18,7 @@ import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.core.storage.History
+import com.kevinzonda.paseo.feature.chat.LocalBenchmarkTranscript
 import com.kevinzonda.paseo.feature.host.HostSession
 
 // Only installed with the profileable benchmark APK. Use the normal cached-chat
@@ -54,10 +55,19 @@ class BenchmarkActivity : ComponentActivity() {
                     recorder?.ready()
                 }
             }
-            PaseoContent(model, Modifier.semantics {
-                testTagsAsResourceId = true
-                if (ready) testTag = "benchmark_ready"
-            })
+            CompositionLocalProvider(LocalBenchmarkTranscript provides { list ->
+                DisposableEffect(list) {
+                    recorder?.transcript = list
+                    onDispose {
+                        if (recorder?.transcript === list) recorder?.transcript = null
+                    }
+                }
+            }) {
+                PaseoContent(model, Modifier.semantics {
+                    testTagsAsResourceId = true
+                    if (ready) testTag = "benchmark_ready"
+                })
+            }
         }
     }
 
