@@ -17,6 +17,8 @@ internal val LocalTabletPanels = compositionLocalOf<TabletPanels?> { null }
 internal val LocalTabletPaneTabs = compositionLocalOf { false }
 internal val LocalSessionToggle = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalSessionsShown = compositionLocalOf { false }
+// Read during drawing or placement. Only a collapsible tablet pane has a reveal fraction.
+internal val LocalSessionReveal = compositionLocalOf<(() -> Float)?> { null }
 
 // Layout preferences persist, but never persist a live task, callback or file path to disk.
 internal class TabletWorkspace(context: Context) {

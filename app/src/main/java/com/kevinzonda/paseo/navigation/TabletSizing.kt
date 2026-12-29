@@ -29,6 +29,7 @@ import com.kevinzonda.paseo.SelectRow
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.Screen
+import com.kevinzonda.paseo.ui.keepPanelStill
 import kotlin.math.roundToInt
 
 internal enum class TabletColumn(val range: IntRange) {
@@ -146,6 +147,7 @@ internal fun BoxScope.PaneHandle(sizing: TabletSizing, column: TabletColumn, wid
                 IntOffset(if (left) distance.roundToPx() else -distance.roundToPx(), 0)
             }
             .width(20.dp).fillMaxHeight()
+            .keepPanelStill()
             .pointerHoverIcon(PointerIcon(android.view.PointerIcon.TYPE_HORIZONTAL_DOUBLE_ARROW))
             .semantics {
                 contentDescription = column.label

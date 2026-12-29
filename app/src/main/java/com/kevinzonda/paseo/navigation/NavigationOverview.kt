@@ -223,7 +223,7 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit) {
             PaseoLogo(Modifier.size(34.dp), contentDescription = "Paseo")
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(ui("工作区"), fontWeight = FontWeight.SemiBold,
-                    fontSize = 22.sp, lineHeight = 30.sp)
+                    fontSize = 22.sp, lineHeight = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     m.activeSession?.let { ConnectionIcon(it) }
                     Text(
@@ -235,6 +235,7 @@ internal fun NavigationHeader(m: PaseoModel, host: Host, hosts: () -> Unit) {
                 }
             }
         }
+        SessionPaneAction(inDrawer = true)
     }
 }
 
@@ -303,7 +304,12 @@ internal fun SessionFilters(
         if (LocalWorkspaceLayout.current.split) {
             // Measure after the fixed actions, including the IME-only create button.
             BoxWithConstraints(Modifier.weight(1f)) {
-                val slot = (maxWidth - gap * (choices.size - 1)) / choices.size - 6.dp
+                // The IME hides the workspace heading. Pin its collapse action
+                // here without squeezing counters into unusable touch targets.
+                val gaps = gap * (choices.size - 1)
+                val width = if (compactCreate != null && LocalSessionReveal.current != null)
+                    maxOf(maxWidth, 44.dp * choices.size + gaps) else maxWidth
+                val slot = (width - gaps) / choices.size - 6.dp
                 val density = LocalDensity.current
                 val measurer = rememberTextMeasurer()
                 val style = LocalCouiTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -311,14 +317,19 @@ internal fun SessionFilters(
                     measurer.measure(label(it), style, maxLines = 1).size.width > with(density) { slot.toPx() }
                 }
                 val stacked = slot < 18.dp + with(density) { 12.sp.toDp() * 2 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                val chipsModifier = if (width > maxWidth)
+                    Modifier.keepPanelStill().horizontalScroll(rememberScrollState()).width(width)
+                    else Modifier.fillMaxWidth()
+                Row(chipsModifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
                     chips(symbols, stacked)
                 }
             }
         } else chips()
         SessionFilterButton(counts, filter, change)
-        if (compactCreate != null)
+        if (compactCreate != null) {
             Action(I.Add, ui("新建会话"), Modifier.size(44.dp, 48.dp), accent, compactCreate)
+            SessionPaneAction(inDrawer = true)
+        }
     }
 }
 

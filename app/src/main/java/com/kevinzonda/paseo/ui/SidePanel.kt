@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
@@ -236,9 +237,9 @@ private fun Modifier.panelGestures(
     }
 }
 
-// Keep exactly one recently used phone drawer for quick session switches.
+// Keep one recently used drawer for quick session switches.
 // A closed drawer has no measured/placed children. Release the whole subtree
-// after a short pause, immediately on opening Files or leaving the phone layout.
+// after a short pause or when the layout can no longer show it.
 @Composable
 private fun rememberRecentDrawer(shown: Boolean): Boolean {
     var recent by remember { mutableStateOf(shown) }
@@ -347,7 +348,9 @@ internal fun SidePanel(
         // spring and tween clocks can otherwise squeeze the chat below both endpoints.
         val swap = wide && !fixed && panes.inspector == 0
         val sessionWidth = if (swap && !(tablet && workspace.collapsed)) navigation.dp else targetStart
-        val animatedSessions by key(resizing) {
+        // A manual reveal already animated to this endpoint. Only file-pane
+        // transitions still need their own session width animation.
+        val animatedSessions by key(resizing, workspace?.collapsed) {
             animateDpAsState(sessionWidth, widthSpec, label = "Session pane")
         }
         val sessions = if (animate) animatedSessions else sessionWidth
@@ -385,35 +388,60 @@ internal fun SidePanel(
         val leftPx = with(density) { left.toPx() }
         val rightPx = with(density) { right.toPx() }
         val locked = editor.value && files
-        val warmup = if (wide) null else rememberDrawerWarmup(
-            drawerState, owner?.first, maxHeight.value.toInt(), prepareSessions,
-        )
+        val reveal = if (wide && !fixed && workspace != null && !expanded && panes.sessionsWidth(files) > 0)
+            rememberTabletSessionMotion(workspace, drawerState) else null
+        val tracking = reveal?.moving == true
+        val shown = targetStart > 0.dp
+        val visible = if (wide) sessions > 0.dp || tracking else modal
+        val warmup = if (!wide || reveal != null) rememberDrawerWarmup(
+            drawerState, owner?.first, maxHeight.value.toInt(), prepareSessions, visible || files,
+        ) else null
         val observe = if (warmup != null && !warmup.ready) warmup.observeInput else Modifier
-        val gesture = if (wide || locked) Modifier else
-            Modifier.panelGestures(drawerState, leftPx, rightPx, exclusion, filesEnabled)
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+        val span = with(density) { navigation.dp.roundToPx() } * direction
+        val gesture = when {
+            locked -> Modifier
+            !wide -> Modifier.panelGestures(drawerState, leftPx, rightPx, exclusion, filesEnabled)
+            reveal != null -> Modifier.tabletSessionGestures(
+                !resizing && !moving, shown, abs(span), reveal,
+            ) { id -> exclusion.down == id }
+            else -> Modifier
+        }
+        val progress: (() -> Float)? = reveal?.let { { it.fraction } }
+        val toggle: (() -> Unit)? = when {
+            fixed -> close.takeIf { files }
+            reveal != null -> reveal::toggle
+            wide && workspace != null -> ({
+                workspace.collapse(false)
+                if (expanded && layout.inspector > 0) enlarged.value = false
+                if (files && layout.inspector == 0) close()
+            })
+            else -> null
+        }
         LaunchedEffect(wide, filesEnabled) {
             if (!filesEnabled && drawerState.target == PanelSide.Files) drawerState.close()
             if (wide && drawerState.target == PanelSide.Sessions) drawerState.close()
         }
         CompositionLocalProvider(LocalPanelExclusion provides exclusion) {
-            Box(Modifier.fillMaxSize().then(observe).then(gesture).then(if (sliding) Modifier.clipToBounds() else Modifier)) {
+            // A winning swipe removes the warmup observer. Keep the gesture
+            // node before it so the same pointer stream survives that change.
+            Box(Modifier.fillMaxSize().then(gesture).then(observe)
+                .then(if (sliding || tracking) Modifier.clipToBounds() else Modifier)) {
                 Box(
                     Modifier.fillMaxSize().then(chat)
+                        // Move the existing layers around the centre of the visible
+                        // chat. Reflow exactly once when a new width is committed.
+                        .then(if (tracking) Modifier.graphicsLayer {
+                            val origin = if (shown) 1f else 0f
+                            translationX = ((reveal.fraction - origin) * span / 2).roundToInt().toFloat()
+                        } else Modifier)
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
                 ) {
-                    val toggle: (() -> Unit)? = if (fixed) close.takeIf { files }
-                    else if (wide && workspace != null) ({
-                        if (targetStart > 0.dp) workspace.collapse(true)
-                        else {
-                            workspace.collapse(false)
-                            if (expanded && layout.inspector > 0) enlarged.value = false
-                            if (files && layout.inspector == 0) close()
-                        }
-                    }) else null
                     CompositionLocalProvider(
                         LocalTabletPanels provides if (tablet) panels else null,
                         LocalSessionToggle provides toggle,
-                        LocalSessionsShown provides (targetStart > 0.dp),
+                        LocalSessionsShown provides shown,
+                        LocalSessionReveal provides progress,
                     ) {
                         ChatMotionCoverage(modal, drawerState, leftPx, this@BoxWithConstraints.constraints, content)
                     }
@@ -450,11 +478,19 @@ internal fun SidePanel(
                             )
                     )
                 }
-                val showSessions = if (wide) sessions > 0.dp && !(fixed && files) && !(swap && files && fullyOpen)
-                    else !files && (rememberRecentDrawer(modal) || warmup?.mounted == true)
+                val showSessions = when {
+                    reveal != null -> rememberRecentDrawer(visible) || warmup?.mounted == true
+                    wide -> visible && !(fixed && files) && !(swap && files && fullyOpen)
+                    else -> !files && (rememberRecentDrawer(modal) || warmup?.mounted == true)
+                }
                 if (showSessions) {
-                    val parked = !wide && !modal
-                    val position = if (wide) Modifier.width(sessions).align(Alignment.CenterStart).clipToBounds()
+                    val parked = !visible
+                    val position = if (reveal != null && !moving) {
+                        Modifier.width(navigation.dp).align(Alignment.CenterStart).graphicsLayer {
+                            translationX = ((reveal.fraction - 1f) * span).roundToInt().toFloat()
+                            clip = true
+                        }
+                    } else if (wide) Modifier.width(sessions).align(Alignment.CenterStart).clipToBounds()
                         .then(if (swap && sliding) Modifier.offset {
                             IntOffset((sessions * drawerState.offset).roundToPx(), 0)
                         } else Modifier)
@@ -462,16 +498,7 @@ internal fun SidePanel(
                         // A phone drawer only translates. Move the existing clip layer at
                         // whole pixels without placing the entire glass subtree on every drag.
                         val outline = remember { CouiShape(26.dp) }
-                        Modifier.width(left).align(AbsoluteAlignment.CenterLeft).layout { child, bounds ->
-                            if (parked) {
-                                if (warmup != null && warmup.measure && !warmup.ready) child.measure(bounds)
-                                layout(bounds.minWidth, bounds.minHeight) {}
-                            }
-                            else {
-                                val pane = child.measure(bounds)
-                                layout(pane.width, pane.height) { pane.place(0, 0) }
-                            }
-                        }.graphicsLayer {
+                        Modifier.width(left).align(AbsoluteAlignment.CenterLeft).graphicsLayer {
                             translationX = ((drawerState.offset - 1) * leftPx).roundToInt().toFloat()
                             shape = outline
                             clip = true
@@ -482,7 +509,15 @@ internal fun SidePanel(
                         paneTitle = ui("工作区与会话")
                         if (!wide) dismiss { close(); true }
                     }
-                    Box(position.fillMaxHeight().then(accessibility)) {
+                    Box(position.fillMaxHeight().then(accessibility).layout { child, bounds ->
+                        if (parked) {
+                            if (warmup != null && warmup.measure && !warmup.ready) child.measure(bounds)
+                            layout(bounds.minWidth, bounds.minHeight) {}
+                        } else {
+                            val pane = child.measure(bounds)
+                            layout(pane.width, pane.height) { pane.place(0, 0) }
+                        }
+                    }) {
                         // Reveal a full-size drawer instead of squeezing text during each frame.
                         Box(if (wide) Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                             .width(navigation.dp) else Modifier.fillMaxSize()) {
@@ -491,6 +526,9 @@ internal fun SidePanel(
                                 LocalPageActive provides (LocalPageActive.current && !locked && !parked),
                                 LocalActivityPaused provides parked,
                                 LocalDrawerWarmup provides warmup,
+                                LocalSessionToggle provides if (wide) toggle else null,
+                                LocalSessionsShown provides shown,
+                                LocalSessionReveal provides progress,
                             ) {
                                 savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
                             }
@@ -518,10 +556,11 @@ internal fun SidePanel(
                             clip = true
                         }
                     }
-                    Box(position.width(if (fixed) navigation.dp else right).fillMaxHeight().semantics {
-                        paneTitle = ui("文件与改动")
-                        if (!locked) dismiss { close(); true }
-                    }) {
+                    Box(position.width(if (fixed) navigation.dp else right).fillMaxHeight()
+                        .then(if (reveal != null) Modifier.keepPanelStill() else Modifier).semantics {
+                            paneTitle = ui("文件与改动")
+                            if (!locked) dismiss { close(); true }
+                        }) {
                         Box(if (wide && !fixed) Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
                             .width(contentRight) else Modifier.fillMaxSize()) {
                             CompositionLocalProvider(
@@ -536,7 +575,7 @@ internal fun SidePanel(
                     }
                 }
                 if (sizing != null && !locked && !expanded) {
-                    if (targetStart > 0.dp) PaneHandle(sizing, TabletColumn.Left, sessions, leftRange)
+                    if (shown && !tracking) PaneHandle(sizing, TabletColumn.Left, sessions, leftRange)
                     if (files && fullyOpen)
                         PaneHandle(sizing, TabletColumn.Right, right, rightRange)
                 }

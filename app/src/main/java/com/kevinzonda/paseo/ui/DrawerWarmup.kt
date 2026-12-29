@@ -100,7 +100,7 @@ internal class DrawerWarmup : NestedScrollConnection {
     }
 }
 
-// One attempt per phone chat host. A real drag always wins, even mid-slice.
+// One attempt per chat host. A real drag always wins, even mid-slice.
 // After the first visit the usual ten-second close policy is solely in charge.
 @Composable
 internal fun rememberDrawerWarmup(
@@ -108,10 +108,11 @@ internal fun rememberDrawerWarmup(
     host: String?,
     heightDp: Int,
     prepare: (suspend () -> Unit)?,
+    visible: Boolean = drawer.isOpen,
 ): DrawerWarmup? {
     if (prepare == null) return null
     var visited by remember(drawer, host) { mutableStateOf(false) }
-    if (drawer.isOpen) {
+    if (visible) {
         SideEffect { visited = true }
         return null
     }

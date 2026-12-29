@@ -29,6 +29,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.values
 import com.kevinzonda.paseo.design.*
+import com.kevinzonda.paseo.ui.keepPanelStill
 import com.kevinzonda.paseo.feature.provider.ProviderIcon
 import com.kevinzonda.paseo.feature.workspace.*
 
@@ -480,7 +481,7 @@ internal fun WorkspaceTabStrip(
             item.offset + item.size > layout.viewportEndOffset) state.scrollToItem(selected)
     }
     LazyRow(
-        modifier, state = state, verticalAlignment = Alignment.CenterVertically,
+        modifier.keepPanelStill(), state = state, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(group.tabs, key = { it.key }) { tab ->

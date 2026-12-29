@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +46,38 @@ internal fun ChatFilesAction(drawer: SidePanelState, scope: CoroutineScope) {
         tint = if (showingFiles) accent else ink,
     ) {
         scope.launch { if (showingFiles) drawer.close() else drawer.files() }
+    }
+}
+
+// Keep the title at its committed width until the pane settles. During a drag
+// the moving drawer carries the glyph, but never a second clickable action.
+@Composable
+internal fun SessionPaneAction(inDrawer: Boolean, size: Dp = 44.dp) {
+    val toggle = LocalSessionToggle.current ?: return
+    val reveal = LocalSessionReveal.current
+    val shown = LocalSessionsShown.current
+    if (inDrawer && reveal == null || !inDrawer && shown && reveal != null) return
+    val settled by remember(shown, reveal) {
+        derivedStateOf {
+            reveal == null || reveal() == (if (shown) 1f else 0f)
+        }
+    }
+    val mirror = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val modifier = Modifier.size(size).graphicsLayer {
+        scaleX = if (mirror) -1f else 1f
+        if (reveal != null) {
+            val handoff = (reveal() * 4f).coerceIn(0f, 1f)
+            alpha = if (inDrawer) handoff else 1f - handoff
+        }
+    }
+    val tint = if (inDrawer || shown) accent else ink
+    if (settled && (!inDrawer || shown)) {
+        Action(I.ViewSidebar, if (shown) ui("收起会话栏") else ui("展开会话栏"),
+            modifier, tint, toggle)
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Icon(I.ViewSidebar, null, Modifier.size(22.dp), tint)
+        }
     }
 }
 
@@ -149,12 +182,7 @@ fun ChatIsland(
         ) {
             if (!LocalWorkspaceLayout.current.split)
                 Action(I.Menu, ui("切换会话"), Modifier.size(48.dp).then(buttonBackground), click = onDrawer)
-            else LocalSessionToggle.current?.let { toggle ->
-                val shown = LocalSessionsShown.current
-                Action(I.ViewSidebar, if (shown) ui("收起会话栏") else ui("展开会话栏"),
-                    Modifier.size(44.dp).graphicsLayer { scaleX = -1f },
-                    tint = if (shown) accent else ink, click = toggle)
-            }
+            else SessionPaneAction(inDrawer = false)
             val workspace = m.space
             val project = if (a == null) draftProject
                 else workspace?.let { it.str("projectDisplayName", it.title) }.orEmpty()

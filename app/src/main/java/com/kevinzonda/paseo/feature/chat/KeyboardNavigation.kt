@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,15 +58,9 @@ internal fun KeyboardNavigation.ChatHeader(
                     .padding(horizontal = if (edges) 0.dp else 12.dp).height(KeyboardActionSize),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val toggle = LocalSessionToggle.current
-                if (toggle == null && !LocalWorkspaceLayout.current.split) {
+                if (!LocalWorkspaceLayout.current.split) {
                     Action(I.Menu, ui("切换会话"), Modifier.size(KeyboardActionSize), click = onDrawer)
-                } else if (toggle != null) {
-                    val shown = LocalSessionsShown.current
-                    Action(I.ViewSidebar, if (shown) ui("收起会话栏") else ui("展开会话栏"),
-                        Modifier.size(KeyboardActionSize).graphicsLayer { scaleX = -1f },
-                        tint = if (shown) accent else ink, click = toggle)
-                }
+                } else SessionPaneAction(inDrawer = false, size = KeyboardActionSize)
                 if (edges) {
                     Box(Modifier.size(KeyboardActionSize), contentAlignment = Alignment.Center) {
                         TabCount(count, ui("工作区标签"), open)
