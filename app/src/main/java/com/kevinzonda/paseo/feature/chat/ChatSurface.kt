@@ -78,7 +78,9 @@ internal fun BoxScope.ChatTranscript(
     val bg = if (LocalDark.current) palette.background else palette.surface
     Box(
         Modifier.fillMaxSize()
-            .glassBackdrop(backdrop, LocalGlassLevel.current)
+            // The compact keyboard strip and single-row editor are solid. The
+            // task dock is clipped away, so no visible control can sample this layer.
+            .then(if (singleRow) Modifier else Modifier.glassBackdrop(backdrop, LocalGlassLevel.current))
             .background(bg)
             .then(if (singleRow) Modifier.padding(top = viewport.status, bottom = dockDp)
                 .clipToBounds() else Modifier),

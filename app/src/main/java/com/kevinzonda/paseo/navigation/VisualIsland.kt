@@ -57,7 +57,7 @@ fun ChatIsland(
     m: PaseoModel,
     a: Json?,
     backdrop: CouiBackdrop,
-    progress: Float,
+    progress: () -> Float,
     onDrawer: () -> Unit,
     onTabs: () -> Unit,
     tabCount: Int,
@@ -67,7 +67,9 @@ fun ChatIsland(
     actions: @Composable RowScope.() -> Unit,
 ) {
     val motion = LocalMotion.current
-    val p = progress.coerceIn(0f, 1f)
+    // Mount the glass only when visible. Intermediate offsets change the material
+    // and button backgrounds in the drawing phase, leaving title and tabs alone.
+    val joined by remember(progress) { derivedStateOf { progress() > 0f } }
     var pressed by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(Offset.Unspecified) }
     val highlight =
@@ -101,10 +103,11 @@ fun ChatIsland(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (p > 0f) {
+        if (joined) {
             Box(
                 Modifier.matchParentSize()
                     .graphicsLayer {
+                        val p = progress().coerceIn(0f, 1f)
                         alpha = p
                         if (motion) {
                             scaleX = 1f + .064f * (1f - p) - .012f * depth
@@ -131,13 +134,20 @@ fun ChatIsland(
                     }
             )
         }
-        val fill = palette.surfaceVariant.copy(alpha = 1f - p)
+        val fill = palette.surfaceVariant
+        val buttonBackground = Modifier.drawWithCache {
+            val outline = CircleShape.createOutline(size, layoutDirection, this)
+            onDrawBehind {
+                val alpha = 1f - progress().coerceIn(0f, 1f)
+                if (alpha > 0f) drawOutline(outline, fill.copy(alpha = alpha))
+            }
+        }
         Row(
             Modifier.fillMaxSize().padding(horizontal = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!LocalWorkspaceLayout.current.split)
-                Action(I.Menu, ui("切换会话"), Modifier.size(48.dp).background(fill, CircleShape), click = onDrawer)
+                Action(I.Menu, ui("切换会话"), Modifier.size(48.dp).then(buttonBackground), click = onDrawer)
             else LocalSessionToggle.current?.let { toggle ->
                 val shown = LocalSessionsShown.current
                 Action(I.ViewSidebar, if (shown) ui("收起会话栏") else ui("展开会话栏"),
@@ -169,7 +179,7 @@ fun ChatIsland(
                 }
             }
             Row(
-                Modifier.background(if (LocalWorkspaceLayout.current.split) Color.Transparent else fill, CircleShape),
+                if (LocalWorkspaceLayout.current.split) Modifier else buttonBackground,
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )

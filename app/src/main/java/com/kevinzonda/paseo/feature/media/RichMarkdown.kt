@@ -2,12 +2,15 @@ package com.kevinzonda.paseo.feature.media
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.rememberSelectionState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import com.kevinzonda.paseo.navigation.chatColumn
+import com.kevinzonda.paseo.navigation.LocalChatWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -15,6 +18,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
@@ -52,22 +57,6 @@ internal fun initialMarkdownPage(text: String): MdPage? {
     return MdPage(listOf(MdBlock.Body(listOf(MdRun(text)))))
 }
 
-// Keep only small, settled projections for this transcript. Reopening a turn can
-// measure its text immediately without keeping the parser or lazy rows alive.
-internal class TranscriptMarkdownCache {
-    private val pages = LinkedHashMap<String, MdPage>(48, .75f, true)
-
-    operator fun get(text: String): MdPage? = if (text.length <= 8192) pages[text] else null
-
-    fun store(text: String, page: MdPage) {
-        if (text.length > 8192) return
-        pages[text] = page
-        if (pages.size > 48) pages.remove(pages.keys.first())
-    }
-}
-
-internal val LocalTranscriptMarkdown = staticCompositionLocalOf<TranscriptMarkdownCache?> { null }
-
 @Composable
 internal fun RichMarkdown(
     m: PaseoModel,
@@ -77,6 +66,7 @@ internal fun RichMarkdown(
     streaming: Boolean,
     modifier: Modifier = Modifier,
     fadeMs: Int = 0,
+    listState: LazyListState? = null,
     beforeStreamReflow: () -> Unit = {},
 ) = key(messageId) {
     val input by rememberUpdatedState(MdInput(text, streaming))
@@ -112,6 +102,10 @@ internal fun RichMarkdown(
         }
     }
     val blocks = page?.blocks
+    val density = LocalDensity.current
+    val proseLimit = with(density) { LocalChatWidth.current.roundToPx() }
+    val rememberHeight = !streaming && cache != null && text.length > 256
+    fun heightKey(width: Int) = MarkdownHeightKey(text, minOf(width, proseLimit), density.density, density.fontScale, size)
     if (blocks == null) {
         // A nonzero first measurement prevents the LazyColumn from composing the whole history
         // while waiting for its first parse. Don't briefly expose raw markup or destination URLs.
@@ -136,8 +130,14 @@ internal fun RichMarkdown(
         }
         val height = maxOf(line * estimatedLines, with(LocalDensity.current) { restorePx.toDp() } + line)
         val tint = muted.copy(alpha = .10f)
+        val placeholder = if (!rememberHeight) Modifier.height(height) else Modifier.layout { child, constraints ->
+            val saved = cache.height(heightKey(constraints.maxWidth))
+            val px = (saved ?: height.roundToPx()).coerceIn(constraints.minHeight, constraints.maxHeight)
+            val placeable = child.measure(constraints)
+            layout(placeable.width, px) { placeable.place(0, 0) }
+        }
         Spacer(
-            modifier.chatColumn().fillMaxWidth().height(height).drawBehind {
+            modifier.chatColumn().fillMaxWidth().drawBehind {
                 val step = line.toPx()
                 val radius = CornerRadius(5.dp.toPx())
                 val lines = (this.size.height / step).toInt().coerceIn(1, 32)
@@ -146,7 +146,7 @@ internal fun RichMarkdown(
                     drawRoundRect(tint, Offset(0f, i * step + step * .25f),
                         Size(this.size.width * width, step * .5f), radius)
                 }
-            }
+            }.then(placeholder)
         )
     } else {
         // First parse, reconnect and returning to the bottom all start with a visible baseline.
@@ -157,16 +157,27 @@ internal fun RichMarkdown(
             if (piece.target.kind == RichKind.IMAGE) RichImage(m, piece.target, piece.label)
             else RichMedia(m, piece.target, piece.label)
         }
-        TranscriptSelection(modifier) {
+        val selection = rememberSelectionState()
+        val measured = if (!rememberHeight) modifier else modifier.onSizeChanged {
+            cache.storeHeight(heightKey(it.width), it.height)
+        }
+        TranscriptSelection(measured, selection) {
             WithMarkdownGallery(cwd, blocks, messageId) {
                 val reading = LocalStreamReading.current
                 val starts = if (reading != null) remember(blocks.size) { IntArray(blocks.size) } else null
                 if (starts != null && reading != null) DisposableEffect(reading, messageId, starts) {
                     onDispose { reading.blocks.remove(messageId) }
                 }
-                Column(Modifier.fillMaxWidth().onPlaced {
+                val position = Modifier.fillMaxWidth().onPlaced {
                     if (reading != null && starts != null) reading.blocks[messageId] = starts
-                }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                }
+                val chunks = if (streaming || listState == null || (blocks.size < 24 && text.length <= 2048))
+                    null else remember(blocks) { splitLongMarkdownBodies(blocks) }
+                if (chunks != null && listState != null && (chunks.blocks.size >= 24 || chunks.blocks !== blocks)) {
+                    WindowedMarkdown(position, listState, messageId, text, size, chunks, starts, selection) { index ->
+                        MarkdownRow(links, chunks.blocks[index], size, 0, false, preview, index, null)
+                    }
+                } else Column(position, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     blocks.forEachIndexed { index, block ->
                         key(index) {
                             MarkdownRow(links, block, size, fadeMs, index >= baseline, preview, index, starts)

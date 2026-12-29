@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
@@ -133,9 +134,17 @@ internal class ChatScrollController(
         }
     }
 
+    // Watching list.layoutInfo would wake the width observer on every pixel of
+    // scroll. Report the measured viewport and ignore height-only IME changes.
+    private var viewportWidth by mutableIntStateOf(0)
+
+    fun onViewportSize(size: IntSize) {
+        viewportWidth = size.width
+    }
+
     suspend fun observeWidth() {
         var width = 0
-        snapshotFlow { list.layoutInfo.viewportSize.width }.collectLatest { next ->
+        snapshotFlow { viewportWidth }.collectLatest { next ->
             val previousWidth = width
             width = next
             if (previousWidth == 0 || next == 0) return@collectLatest
@@ -242,7 +251,7 @@ internal class ChatScrollController(
     fun rememberHeaderProgress(): State<Float> {
         val distance = with(LocalDensity.current) { 40.dp.toPx() }
         return remember(list, distance) {
-            derivedStateOf {
+            derivedStateOf(structuralEqualityPolicy()) {
                 val layout = list.layoutInfo
                 val first = layout.visibleItemsInfo.lastOrNull()
                 when {

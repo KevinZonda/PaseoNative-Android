@@ -11,7 +11,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
@@ -98,7 +100,7 @@ private fun Conversation(
     val backdrop = rememberCouiBackdrop()
     val density = LocalDensity.current
     val motion = LocalMotion.current
-    var chipHeight by remember { mutableIntStateOf(0) }
+    val chipHeight = remember { mutableIntStateOf(0) }
     val queue = rememberLiveQueue(m, a.id)
     val menu = remember { mutableStateOf<ChatPanel?>(null) }
     val progress by scroll.rememberHeaderProgress()
@@ -137,6 +139,7 @@ private fun Conversation(
         rows, connected, inspector, ::openSubagent, m.subagents,
         contentAlignment = Alignment.TopCenter,
     ) {
+        PrefetchTranscriptMarkdown(list, rows, leadingItems, transcript.tailRunning)
         ChatSurface(composer = { viewport, composer ->
             Composer(
                 m,
@@ -153,14 +156,16 @@ private fun Conversation(
             val singleRow = viewport.singleRow
             val spacing = if (singleRow) 6.dp else 14.dp
             // Only the transcript slot needs the animated height. Keep the composer out of this read.
-            val chipDp = with(density) { chipHeight.toDp() }.let { it + minOf(it, 10.dp) }
+            val chipDp = with(density) { chipHeight.intValue.toDp() }.let { it + minOf(it, 10.dp) }
             val insets = viewport.transcriptInsets(dockDp, chipDp, panels != null)
             val padding = viewport.transcriptPadding(insets.inside, if (tailAnchor) spacing else 0.dp)
             val navigation = viewport.keyboardNavigation(dockDp, LocalWideWindow.current)
             navigation.Transcript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
+                val viewportModifier = if (insets.outside > 0.dp)
+                    Modifier.fillMaxSize().padding(bottom = insets.outside).clipToBounds()
+                else Modifier.fillMaxSize()
                 LazyColumn(
-                    if (insets.outside > 0.dp) Modifier.fillMaxSize().padding(bottom = insets.outside).clipToBounds()
-                    else Modifier.fillMaxSize(),
+                    viewportModifier.onSizeChanged(scroll::onViewportSize),
                     state = list,
                     reverseLayout = true,
                     contentPadding = padding,
@@ -243,34 +248,8 @@ private fun Conversation(
                 ChatFilesAction(drawer, scope)
                 Action(I.MoreHoriz, ui("更多操作"), Modifier.size(48.dp)) { menu.value = ChatPanel.More }
             }
-            // Leave the middle of the dock free for horizontally scrolling task chips.
-            val bottom = scroll.bottom
-            var jumpWidth by remember { mutableIntStateOf(0) }
-            val jumpInset = if (bottom || inlineApprovals.isEmpty()) 64.dp
-                else with(density) { maxOf(64.dp, jumpWidth.toDp() + 20.dp) }
-            val arrowBias = animateFloatAsState(
-                if (chipHeight > 0) 1f else 0f,
-                tween(if (motion) PaseoMotion.Move else 0),
-                label = "Scroll button position",
-            )
-            if (!singleRow) JumpToLatestButton(
-                onClick = if (bottom) null else ::jumpToBottom,
-                pendingCount = inlineApprovals.size,
-                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
-                    .wrapContentWidth(rememberJumpAlignment(arrowBias))
-                    .onSizeChanged { jumpWidth = it.width },
-                backdrop = backdrop,
-                glass = m.glass,
-            )
-            // Keep task subscriptions and their sheets mounted while typing.
-            Row(
-                Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
-                    .then(if (singleRow) Modifier.height(0.dp).clipToBounds().clearAndSetSemantics {}
-                        else Modifier)
-                    .padding(end = jumpInset, bottom = dockDp + 12.dp)
-                    .onSizeChanged { chipHeight = it.height },
-                verticalAlignment = Alignment.CenterVertically,
+            ChatScrollDock(
+                scroll, ::jumpToBottom, inlineApprovals.size, chipHeight, dockDp, singleRow, backdrop, m.glass,
             ) {
                 QueueDock(m.glass, queue, backdrop) { menu.value = ChatPanel.Queue }
                 TaskDockRow {
@@ -288,4 +267,50 @@ private fun Conversation(
         }
     }
     ChatMenus(m, a, menu, queue)
+}
+
+// Crossing the live edge or measuring the jump button should invalidate the
+// controls only, not the transcript slot that owns the lazy list and header.
+@Composable
+private fun BoxScope.ChatScrollDock(
+    scroll: ChatScrollController,
+    onJump: () -> Unit,
+    pendingCount: Int,
+    chipHeight: MutableIntState,
+    dockDp: Dp,
+    singleRow: Boolean,
+    backdrop: CouiBackdrop,
+    glass: Int,
+    content: @Composable RowScope.() -> Unit,
+) {
+    // Leave the middle of the dock free for horizontally scrolling task chips.
+    val bottom = singleRow || scroll.bottom
+    var jumpWidth by remember { mutableIntStateOf(0) }
+    val jumpInset = if (bottom || pendingCount == 0) 64.dp
+        else with(LocalDensity.current) { maxOf(64.dp, jumpWidth.toDp() + 20.dp) }
+    val arrowBias = animateFloatAsState(
+        if (chipHeight.intValue > 0) 1f else 0f,
+        tween(if (LocalMotion.current) PaseoMotion.Move else 0),
+        label = "Scroll button position",
+    )
+    if (!singleRow) JumpToLatestButton(
+        onClick = if (bottom) null else onJump,
+        pendingCount = pendingCount,
+        modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = dockDp + 12.dp)
+            .wrapContentWidth(rememberJumpAlignment(arrowBias))
+            .onSizeChanged { jumpWidth = it.width },
+        backdrop = backdrop,
+        glass = glass,
+    )
+    // Keep task subscriptions and their sheets mounted while typing.
+    Row(
+        Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).fillMaxWidth()
+            .then(if (singleRow) Modifier.height(0.dp).clipToBounds().clearAndSetSemantics {}
+                else Modifier)
+            .padding(end = jumpInset, bottom = dockDp + 12.dp)
+            .onSizeChanged { chipHeight.intValue = it.height },
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }

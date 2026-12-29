@@ -458,6 +458,7 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
     val toggleTurn = rememberTurnToggle(list, turns, rows) { following = !list.canScrollBackward }
     val tailAnchor = log.cursor == null && rows.lastOrNull()?.needsTopAnchor == true
     ToolTranscriptBox(modifier.fillMaxWidth(), rows, client != null, inspector, state::openLaunch, state) {
+        PrefetchTranscriptMarkdown(list, rows, leadingItems = 0, running = child?.runningChild == true)
         LazyColumn(
             Modifier.fillMaxSize(),
             state = list,

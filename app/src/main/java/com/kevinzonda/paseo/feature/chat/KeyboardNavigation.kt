@@ -49,8 +49,7 @@ internal fun KeyboardNavigation.ChatHeader(
     // Keep the tabs sheet mounted as it dismisses the keyboard and the full island returns.
     NavigationTabs(m) { count, open ->
         if (!viewport.singleRow) {
-            // Scroll progress only invalidates this trigger, never the transcript or keyboard strip.
-            ChatIsland(m, agent, backdrop, progress(), onDrawer, open, count, onConnection,
+            ChatIsland(m, agent, backdrop, progress, onDrawer, open, count, onConnection,
                 draftTitle, draftProject, actions)
         } else if (this != KeyboardNavigation.Hidden) {
             val edges = this == KeyboardNavigation.Edges

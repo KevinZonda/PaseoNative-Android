@@ -1,0 +1,181 @@
+package com.kevinzonda.paseo.feature.media
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kevinzonda.paseo.feature.chat.LocalStreamReading
+import com.kevinzonda.paseo.navigation.LocalChatWidth
+import kotlin.math.roundToInt
+
+// One reverse-list item keeps the reply's identity, selection, gallery, footer and
+// saved position together. Only the blocks around the viewport need Compose nodes.
+private data class Viewport(val bottom: Int, val height: Int)
+
+private fun LazyListState.viewport(id: String, fallback: Int): Viewport {
+    val info = layoutInfo
+    val height = info.viewportSize.height.takeIf { it > 0 } ?: fallback.coerceAtLeast(1)
+    val step = (height / 5).coerceAtLeast(1)
+    val row = info.visibleItemsInfo.firstOrNull { it.key == id }
+    // Offset is measured from the composer in reverseLayout. Round it down so a
+    // placement-only scroll doesn't force a child remeasure on every pixel.
+    val bottom = (info.viewportStartOffset - (row?.offset ?: 0)).coerceAtLeast(0)
+    return Viewport(bottom / step * step, height)
+}
+
+private fun MdBlock.estimatedLines(columns: Int): Int = when (this) {
+    is MdBlock.Body -> {
+        var units = 0
+        var lines = 1
+        for (run in runs) for (ch in run.text) {
+            if (ch == '\n') {
+                lines++
+                units = 0
+            } else {
+                units += if (ch.code < 128) 1 else 2
+                if (units > columns) {
+                    lines++
+                    units = 1
+                }
+            }
+        }
+        lines
+    }
+    is MdBlock.Fence -> 3 + code.count { it == '\n' }
+    is MdBlock.Table -> 2 * source.count { it == '\n' }.coerceAtLeast(1)
+    is MdBlock.Group -> children.sumOf { it.estimatedLines(columns) }.coerceAtLeast(1)
+    MdBlock.Rule -> 1
+}
+
+private class BlockLayout(
+    val key: MarkdownHeightKey,
+    val chunks: MarkdownBodyChunks,
+    private val gap: Int,
+    line: Float,
+    columns: Int,
+    cache: TranscriptMarkdownCache?,
+) {
+    // A duplicate reply can be mounted at the same time. Each layout must own
+    // the heights used to compute its own offsets.
+    private val heights = (cache?.blockHeights(key)?.takeIf { it.size == chunks.blocks.size }?.copyOf()
+        ?: IntArray(chunks.blocks.size) {
+            (chunks.blocks[it].estimatedLines(columns) * line).roundToInt()
+        }).also { cache?.storeBlockHeights(key, it) }
+    val offsets = IntArray(heights.size + 1)
+    var mounted = IntRange.EMPTY
+    val slots = mutableMapOf<Int, @Composable () -> Unit>()
+    var registered: IntArray? = null
+
+    init { update(0) }
+
+    fun update(from: Int) {
+        for (i in from until heights.size) {
+            val spacing = if (i == heights.lastIndex || chunks.isContinuation(i + 1)) 0 else gap
+            offsets[i + 1] = offsets[i] + heights[i] + spacing
+        }
+    }
+
+    fun measure(index: Int, height: Int): Boolean {
+        if (heights[index] == height) return false
+        heights[index] = height
+        return true
+    }
+
+    fun blockAt(y: Int): Int {
+        val index = offsets.binarySearch(y)
+        return (if (index >= 0) index else -index - 2).coerceIn(0, heights.lastIndex)
+    }
+}
+
+@Composable
+internal fun WindowedMarkdown(
+    modifier: Modifier,
+    list: LazyListState,
+    id: String,
+    text: String,
+    font: Float,
+    chunks: MarkdownBodyChunks,
+    starts: IntArray?,
+    selection: SelectionState,
+    block: @Composable (Int) -> Unit,
+) {
+    val cache = LocalTranscriptMarkdown.current
+    val widthLimit = LocalChatWidth.current
+    val fallback = LocalWindowInfo.current.containerSize.height
+    val viewport by remember(list, id, fallback) {
+        derivedStateOf(structuralEqualityPolicy()) { list.viewport(id, fallback) }
+    }
+    val selecting by remember(selection) { derivedStateOf { selection.selectedTexts.isNotEmpty() } }
+    val reading = LocalStreamReading.current
+    val placed = remember { mutableStateOf<Viewport?>(null) }
+    if (reading != null) DisposableEffect(reading, id, list, fallback) {
+        reading.windows[id] = { placed.value == viewport }
+        onDispose { reading.windows.remove(id) }
+    }
+    val holder = remember(chunks, cache, widthLimit) { object { var layout: BlockLayout? = null } }
+    val render by rememberUpdatedState(block)
+    SubcomposeLayout(modifier) { constraints ->
+        val width = constraints.maxWidth
+        val prose = if (widthLimit == Dp.Infinity) width else minOf(width, widthLimit.roundToPx())
+        val key = MarkdownHeightKey(text, width, density, fontScale, font, prose)
+        val page = holder.layout?.takeIf { it.key == key } ?: BlockLayout(
+            key, chunks, 10.dp.roundToPx(), (font * 1.54f).sp.toPx(),
+            (prose * 2 / font.sp.toPx()).toInt().coerceAtLeast(1), cache,
+        ).also { holder.layout = it }
+        val view = viewport
+        val total = page.offsets.last()
+        val overscan = view.height / 2
+        val bottom = (total - view.bottom).coerceAtLeast(0)
+        var last = page.blockAt(bottom + overscan)
+        var first = page.blockAt(bottom - view.height - overscan)
+        // Keep both handles and everything between them mounted while extending
+        // a selection. Reclaim the extra nodes as soon as the selection clears.
+        if (selecting && !page.mounted.isEmpty()) {
+            first = minOf(first, page.mounted.first)
+            last = maxOf(last, page.mounted.last)
+        }
+        val measured = ArrayDeque<Placeable>(last - first + 1)
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        var changed = Int.MAX_VALUE
+        var updateStarts = starts !== page.registered
+        fun measure(i: Int): Placeable {
+            // Keep the same subcomposition for overlapping blocks as the window
+            // moves. In particular a table shouldn't recompose on every step.
+            val slot = page.slots.getOrPut(i) { { render(i) } }
+            val placeable = subcompose(i, slot).single().measure(childConstraints)
+            if (page.measure(i, placeable.height)) changed = minOf(changed, i)
+            return placeable
+        }
+        for (i in first..last) measured.addLast(measure(i))
+        // Lines can be shorter than estimated, especially on wide screens. Fill
+        // any newly exposed space now, even if the gesture stops on this frame.
+        while (changed != Int.MAX_VALUE) {
+            updateStarts = true
+            page.update(changed)
+            changed = Int.MAX_VALUE
+            val edge = (page.offsets.last() - view.bottom).coerceAtLeast(0)
+            val start = page.blockAt(edge - view.height - overscan)
+            val end = page.blockAt(edge + overscan)
+            while (first > start) measured.addFirst(measure(--first))
+            while (last < end) measured.addLast(measure(++last))
+        }
+        page.mounted = first..last
+        page.slots.keys.removeAll { it !in page.mounted }
+        if (starts != null && updateStarts) {
+            page.registered = starts
+            for (i in chunks.blocks.indices) {
+                if (!chunks.isContinuation(i)) starts[chunks.sourceIndex(i)] = page.offsets[i]
+            }
+        }
+        layout(width, page.offsets.last()) {
+            measured.forEachIndexed { i, child -> child.placeRelative(0, page.offsets[first + i]) }
+            placed.value = view
+        }
+    }
+}

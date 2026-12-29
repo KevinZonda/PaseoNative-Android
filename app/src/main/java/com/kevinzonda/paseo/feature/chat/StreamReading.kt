@@ -13,6 +13,7 @@ private val LazyListLayoutInfo.readingHeight get() = viewportEndOffset - afterCo
 internal class StreamReading {
     // Only mounted Markdown rows register their laid-out block positions.
     val blocks = mutableStateMapOf<String, IntArray>()
+    val windows = mutableStateMapOf<String, () -> Boolean>()
 
     fun capture(list: LazyListState, isMessage: (String) -> Boolean): ReadingSpot? {
         val info = list.layoutInfo
@@ -39,10 +40,23 @@ internal class StreamReading {
                 list.layoutInfo.visibleItemsInfo.none { it.key == spot.row }
         }.first { it }
         if (list.isScrollInProgress) return
-        val info = list.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.key == spot.row } ?: return
-        val before = blocks[spot.row]?.getOrNull(spot.block) ?: 0
-        list.scrollToItem(item.index, item.size - before - spot.top - info.readingHeight)
+        // A deep jump into a windowed reply first uses estimates. Once the target
+        // paragraphs are measured, correct their offset against the new width.
+        // Stop on a real gesture, a clamped list edge, or a disappearing row.
+        repeat(3) {
+            val info = list.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.key == spot.row } ?: return
+            val before = blocks[spot.row]?.getOrNull(spot.block) ?: 0
+            val offset = item.size - before - spot.top - info.readingHeight
+            if (item.offset == -offset) return
+            list.scrollToItem(item.index, offset)
+            if (windows[spot.row] == null) return
+            snapshotFlow {
+                windows[spot.row]?.invoke() != false || list.isScrollInProgress ||
+                    list.layoutInfo.visibleItemsInfo.none { it.key == spot.row }
+            }.first { it }
+            if (list.isScrollInProgress) return
+        }
     }
 }
 

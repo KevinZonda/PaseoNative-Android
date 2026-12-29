@@ -4,9 +4,12 @@ import android.app.Application
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -22,6 +25,9 @@ import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.storage.ReadingSpot
 import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.feature.media.RichMarkdown
+import com.kevinzonda.paseo.feature.media.RichMarkdownParser
+import com.kevinzonda.paseo.feature.media.WindowedMarkdown
+import com.kevinzonda.paseo.feature.media.splitLongMarkdownBodies
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -156,12 +162,13 @@ class StreamReadingTest {
         val text = (1..40).joinToString("\n\n") { "## Paragraph $it\n\nA sentence that wraps on a narrow display." }
         val reading = StreamReading()
         var reopen by mutableStateOf<ReadingSpot?>(null)
+        val reopened = LazyListState()
         var restored by mutableStateOf(false)
         compose.setContent {
             if (!mounted) return@setContent
             val target = reopen
             key(target) {
-                val state = if (target == null) list else remember { LazyListState() }
+                val state = if (target == null) list else reopened
                 LazyColumn(
                     if (target == null) Modifier.size(320.dp, 260.dp) else Modifier.size(225.dp, 390.dp),
                     state = state, reverseLayout = true,
@@ -169,7 +176,7 @@ class StreamReadingTest {
                 ) {
                     item("reply") {
                         CompositionLocalProvider(LocalStreamReading provides reading) {
-                            RichMarkdown(model, text, 16f, "reply", streaming = false)
+                            RichMarkdown(model, text, 16f, "reply", streaming = false, listState = state)
                         }
                     }
                 }
@@ -191,6 +198,79 @@ class StreamReadingTest {
             reopen = before
         }
         compose.waitUntil(45_000) { restored }
+        compose.runOnIdle {
+            val settled = checkNotNull(reading.capture(reopened) { true })
+            assertEquals(reopen?.block, settled.block)
+            assertEquals(reopen?.top, settled.top)
+        }
+    }
+
+    @Test fun longHistoryComposesOnlyNearbyParagraphsInBothDirections() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val text = (1..240).joinToString("\n\n") { "Paragraph $it" }
+        val reading = StreamReading()
+        compose.setContent {
+            if (!mounted) return@setContent
+            LazyColumn(Modifier.size(310.dp, 390.dp), state = list, reverseLayout = true) {
+                item("reply") {
+                    CompositionLocalProvider(LocalStreamReading provides reading) {
+                        RichMarkdown(model, text, 16f, "reply", streaming = false, listState = list)
+                    }
+                }
+            }
+        }
+        compose.waitUntil(15_000) { reading.blocks.containsKey("reply") }
+        fun visible(number: Int) {
+            compose.onNodeWithText("Paragraph $number").assertIsDisplayed()
+            val mounted = compose.onAllNodes(hasText("Paragraph ", substring = true)).fetchSemanticsNodes()
+            assertTrue("Too many off-screen paragraphs: ${mounted.size}", mounted.size in 2..45)
+        }
+        visible(240)
+        fun seek(paragraph: Int) {
+            compose.runOnIdle {
+                val top = reading.blocks.getValue("reply")[paragraph - 1]
+                val row = list.layoutInfo.visibleItemsInfo.single()
+                list.requestScrollToItem(0, (row.size - top - list.layoutInfo.viewportSize.height / 2).coerceAtLeast(0))
+            }
+            compose.waitForIdle()
+            visible(paragraph)
+        }
+        seek(128)
+        seek(1)
+        seek(194)
+        seek(240)
+    }
+
+    @Test fun longPressDragSelectsAcrossWindowedParagraphs() {
+        val text = (1..120).joinToString("\n\n") { "Paragraph $it" }
+        val chunks = splitLongMarkdownBodies(RichMarkdownParser().update(text, false).blocks)
+        val selection = SelectionState()
+        compose.setContent {
+            if (!mounted) return@setContent
+            LazyColumn(Modifier.size(310.dp, 400.dp), state = list, reverseLayout = true) {
+                item("reply") {
+                    TranscriptSelection(state = selection) {
+                        WindowedMarkdown(Modifier.fillMaxWidth(), list, "reply", text, 16f, chunks, null, selection) {
+                            BasicText("Paragraph ${it + 1}")
+                        }
+                    }
+                }
+            }
+        }
+        val start = compose.onNodeWithText("Paragraph 116")
+        val from = start.fetchSemanticsNode().boundsInRoot
+        val to = compose.onNodeWithText("Paragraph 119").fetchSemanticsNode().boundsInRoot
+        start.performTouchInput {
+            down(Offset(5f, centerY))
+            advanceEventTime(700)
+            moveTo(Offset(centerX, centerY + to.top - from.top), delayMillis = 100)
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue(selection.selectedTexts.size >= 3)
+            selection.clear()
+        }
     }
 
     @Test fun readingALongReplyWithNoOlderMessages() {
