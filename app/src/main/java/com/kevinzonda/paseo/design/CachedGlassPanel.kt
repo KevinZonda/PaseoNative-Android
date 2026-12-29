@@ -25,7 +25,7 @@ import com.itos.coui.shape.CouiShape
 
 // The path is local to one panel. Moving it changes COUI's viewport and shadow inputs,
 // but only a change to its geometry requires sampling the smooth corners again.
-internal class GlassOutline(val shape: CouiShape) : Shape {
+internal class GlassOutline(val shape: Shape) : Shape {
     private var lastSize = Size.Unspecified
     private var lastDirection: LayoutDirection? = null
     private var lastDensity = Float.NaN
@@ -60,7 +60,7 @@ internal fun Modifier.cachedGlassPanel(
     contourGlowEnabled: Boolean,
 ): Modifier {
     val clip = rememberGlassShape(shape)
-    val panel = (clip as? GlassOutline)?.shape
+    val panel = (clip as? GlassOutline)?.shape as? CouiShape
     val radius = with(LocalDensity.current) { panel?.radius?.toPx() }
     val layer = rememberGraphicsLayer()
     var size by remember { mutableStateOf(IntSize.Zero) }

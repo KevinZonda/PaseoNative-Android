@@ -59,15 +59,34 @@ internal fun NavigationIsland(
     content: @Composable RowScope.() -> Unit,
 ) {
     val target = height.coerceAtLeast(48.dp)
+    Box(Modifier.islandMotion(), contentAlignment = Alignment.Center) {
+        NavigationIslandSurface(backdrop, level, height, (target - height) / 2)
+        // Keep targets at least 48dp high, independent of the visible capsule.
+        Row(Modifier.padding(horizontal = 4.dp).height(target), content = content)
+    }
+}
+
+// Action labels, callbacks and filter tints can change without rebuilding COUI's
+// draw modifiers. Real movement still updates its viewport and light position.
+@Composable
+private fun BoxScope.NavigationIslandSurface(
+    backdrop: CouiBackdrop,
+    level: Int,
+    height: Dp,
+    inset: Dp,
+) {
     val style = CouiFloatingToolbarDefaults.style(dark = LocalDark.current)
+    // The kit's capsule is distinct from the round clip used by the material.
+    // Share its sampled path only across the shadow, fill and border.
+    val capsule = remember(style.shape) { GlassOutline(style.shape) }
     val canBlur = canRenderGlass(level)
     val renderer = remember(canBlur) {
         if (canBlur) runCatching { CouiFloatingRenderer.standalone() }.getOrNull() else null
     }
     val surface = if (renderer == null) {
-        Modifier.shadow(3.dp, style.shape, clip = false)
-            .background(palette.surface, style.shape)
-            .border(.75.dp, palette.outlineVariant, style.shape)
+        Modifier.shadow(3.dp, capsule, clip = false)
+            .background(palette.surface, capsule)
+            .border(.75.dp, palette.outlineVariant, capsule)
     } else {
         // The default toolbar projects over a full bottom inset area. Keep the shadow
         // local to these edge-aligned controls, especially under a light status bar.
@@ -93,14 +112,10 @@ internal fun NavigationIsland(
             shape = remember(height) { CouiShape(height / 2, 2f) },
             material = style.material, shadow = shadow,
             contourGlowEnabled = level >= 2,
-        ).background(palette.surface.copy(if (level >= 2) .24f else .5f), style.shape)
-            .border(.65.dp, rim, style.shape)
+        ).background(palette.surface.copy(if (level >= 2) .24f else .5f), capsule)
+            .border(.65.dp, rim, capsule)
     }
-    Box(Modifier.islandMotion(), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().padding(vertical = (target - height) / 2).then(surface))
-        // Keep targets at least 48dp high, independent of the visible capsule.
-        Row(Modifier.padding(horizontal = 4.dp).height(target), content = content)
-    }
+    Box(Modifier.matchParentSize().padding(vertical = inset).then(surface))
 }
 
 @Composable

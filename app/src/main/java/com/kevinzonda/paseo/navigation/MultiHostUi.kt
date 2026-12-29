@@ -47,9 +47,10 @@ internal fun rememberHostProjects(
     owner: HostSession, query: String, filter: NavigationFilter, split: Boolean,
 ): HostProjects = key(owner) {
     val needle = owner.navigationNeedle(query)
-    val cached = owner.cachedIds
-    val projection = remember(needle, filter, cached, split) {
-        NavigationProjection(needle, filter, cached, split)
+    // Only tablet counts and the offline filter depend on changes to the cache index.
+    val cached = if (split || filter == NavigationFilter.Cached) owner.cachedIds else emptySet()
+    val projection = remember(needle, filter, cached, split, uiLocale) {
+        owner.navigationProjection.get(needle, filter, cached, split)
     }
     val spaces = owner.spaces
     val agents = owner.agents

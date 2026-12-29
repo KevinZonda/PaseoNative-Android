@@ -27,6 +27,7 @@ import com.itos.coui.textfield.CouiTextFieldDefaults
 import com.itos.coui.textfield.TextField
 import com.itos.coui.theme.CouiTheme
 import com.itos.coui.theme.LocalCouiTextStyle
+import com.kevinzonda.paseo.ui.activityCoverage
 
 /** Free-form chat and code typography inherits COUI's current slot (e.g. button or sheet). */
 @Composable
@@ -189,7 +190,7 @@ internal fun UsageBar(
 }
 
 @Composable
-internal fun busyPhase(): State<Float> = activityPhase(ActivityCycle.Loading)
+internal fun busyPhase(visible: Boolean = true): State<Float> = activityPhase(ActivityCycle.Loading, visible)
 
 @Composable
 internal fun Spinner(
@@ -197,8 +198,9 @@ internal fun Spinner(
     strokeWidth: Dp = 3.dp,
     color: Color = accent,
 ) {
-    val phase by busyPhase()
-    Canvas(modifier.size(32.dp).progressSemantics()) {
+    val cover = activityCoverage()
+    val phase by busyPhase(cover?.hidden != true)
+    Canvas(modifier.size(32.dp).progressSemantics().then(cover?.modifier ?: Modifier)) {
         val w = strokeWidth.toPx()
         inset(w / 2) {
             drawArc(color.copy(alpha = .15f), 0f, 360f, false, style = Stroke(w))
@@ -215,7 +217,8 @@ internal fun Spinner(
 
 @Composable
 internal fun BusyLine(modifier: Modifier = Modifier) {
-    val phase by busyPhase()
+    val cover = activityCoverage()
+    val phase by busyPhase(cover?.hidden != true)
     val tint = accent
     Canvas(
         modifier
@@ -223,6 +226,7 @@ internal fun BusyLine(modifier: Modifier = Modifier) {
             .clip(CircleShape)
             .background(tint.copy(alpha = .13f))
             .progressSemantics()
+            .then(cover?.modifier ?: Modifier)
     ) {
         val x = size.width * phase
         val segment = Size(size.width * .34f, size.height)

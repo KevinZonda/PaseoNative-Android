@@ -27,14 +27,13 @@ internal class NavigationBackdrop(val body: Modifier, val strip: Modifier? = nul
 internal fun BoxWithConstraintsScope.navigationBackdrop(
     source: CouiBackdrop,
     enabled: Boolean,
-    split: Boolean,
     dockSize: Dp,
 ): NavigationBackdrop {
     if (!enabled) return NavigationBackdrop(Modifier)
     // Include vertical padding, press/drag travel and the FAB's optical bounds.
     val height = dockSize + 96.dp
     val top = constraints.maxHeight - with(LocalDensity.current) { height.roundToPx() }
-    if (!split || top <= 0) return NavigationBackdrop(Modifier.couiBackdrop(source))
+    if (top <= 0) return NavigationBackdrop(Modifier.couiBackdrop(source))
 
     val layer = rememberGraphicsLayer()
     return remember(source, layer, height, top) {

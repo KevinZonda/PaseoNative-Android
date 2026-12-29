@@ -11,6 +11,7 @@ import com.kevinzonda.paseo.feature.chat.ArchiveUndo
 import com.kevinzonda.paseo.feature.chat.QuestionDrafts
 import com.kevinzonda.paseo.feature.tools.ScheduleSave
 import com.kevinzonda.paseo.id
+import com.kevinzonda.paseo.navigation.HostNavigationProjection
 import com.kevinzonda.paseo.navigation.NavigationFilter
 import kotlinx.coroutines.*
 
@@ -29,6 +30,7 @@ internal class HostSession(initial: Host) {
     var tunnelChange by mutableStateOf<HostWrite<Unit>?>(null)
     var projectClone by mutableStateOf<HostWrite<Json>?>(null)
     val questionDrafts = QuestionDrafts()
+    val navigationProjection = HostNavigationProjection()
     private var directory by mutableStateOf(emptyList<Json>())
     // Keep the display order and point lookups in the same snapshot. toMap()
     // shares the persistent backing map, including between updates to other IDs.

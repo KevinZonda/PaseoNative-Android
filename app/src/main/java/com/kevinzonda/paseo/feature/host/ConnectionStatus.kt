@@ -71,7 +71,7 @@ internal fun ConnectionIcon(owner: HostSession, size: Dp = 16.dp, server: Boolea
         ConnectionPhase.Refused -> palette.error
         else -> if (LocalDark.current) Color(0xffffb849) else Color(0xffa65c00)
     }
-    val rotation = if (pending && LocalMotion.current)
+    val rotation = if (pending && LocalMotion.current && !LocalActivityPaused.current)
         rememberInfiniteTransition(label = "Host connection").animateFloat(
             0f, -360f, infiniteRepeatable(tween(2100, easing = LinearEasing)), label = "Retry",
         )

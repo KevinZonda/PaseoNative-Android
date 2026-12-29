@@ -51,6 +51,12 @@ internal fun ControlSurface(
 fun Modifier.glass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
     glassOrSolid(backdrop, radius, level)
 
+// Keep caret and progress redraws inside the editor. A plain display list
+// doesn't force a texture, and COUI still owns the clip and live backdrop.
+@Composable
+internal fun Modifier.composerGlass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
+    glass(backdrop, radius, level).then(if (canRenderGlass(level)) Modifier.graphicsLayer() else Modifier)
+
 @Composable
 fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modifier =
     glassSurface(backdrop, remember(radius) { CouiShape(radius, cornerWeight = 2.22f) }, level)

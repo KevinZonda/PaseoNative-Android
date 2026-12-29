@@ -14,11 +14,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.itos.coui.shape.CouiShape
+import com.kevinzonda.paseo.design.LocalActivityPaused
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.palette
@@ -234,6 +236,22 @@ private fun Modifier.panelGestures(
     }
 }
 
+// Keep exactly one recently used phone drawer for quick session switches.
+// A closed drawer has no measured/placed children. Release the whole subtree
+// after a short pause, immediately on opening Files or leaving the phone layout.
+@Composable
+private fun rememberRecentDrawer(shown: Boolean): Boolean {
+    var recent by remember { mutableStateOf(shown) }
+    LaunchedEffect(shown) {
+        if (shown) recent = true
+        else if (recent) {
+            kotlinx.coroutines.delay(10_000)
+            recent = false
+        }
+    }
+    return shown || recent
+}
+
 @Composable
 internal fun SidePanel(
     drawerContent: @Composable () -> Unit,
@@ -391,7 +409,9 @@ internal fun SidePanel(
                         LocalTabletPanels provides if (tablet) panels else null,
                         LocalSessionToggle provides toggle,
                         LocalSessionsShown provides (targetStart > 0.dp),
-                    ) { content() }
+                    ) {
+                        ChatMotionCoverage(modal, drawerState, leftPx, this@BoxWithConstraints.constraints, content)
+                    }
                 }
                 // Register before the editor so unsaved changes get the first Back event.
                 PredictiveBackHandler(LocalPageActive.current && (modal || files)) { events ->
@@ -425,7 +445,10 @@ internal fun SidePanel(
                             )
                     )
                 }
-                if (wide && sessions > 0.dp && !(fixed && files) && !(swap && files && fullyOpen) || modal && !files) {
+                val showSessions = if (wide) sessions > 0.dp && !(fixed && files) && !(swap && files && fullyOpen)
+                    else !files && rememberRecentDrawer(modal)
+                if (showSessions) {
+                    val parked = !wide && !modal
                     val position = if (wide) Modifier.width(sessions).align(Alignment.CenterStart).clipToBounds()
                         .then(if (swap && sliding) Modifier.offset {
                             IntOffset((sessions * drawerState.offset).roundToPx(), 0)
@@ -434,21 +457,32 @@ internal fun SidePanel(
                         // A phone drawer only translates. Move the existing clip layer at
                         // whole pixels without placing the entire glass subtree on every drag.
                         val outline = remember { CouiShape(26.dp) }
-                        Modifier.width(left).align(AbsoluteAlignment.CenterLeft).graphicsLayer {
+                        Modifier.width(left).align(AbsoluteAlignment.CenterLeft).layout { child, bounds ->
+                            if (parked) layout(bounds.minWidth, bounds.minHeight) {}
+                            else {
+                                val pane = child.measure(bounds)
+                                layout(pane.width, pane.height) { pane.place(0, 0) }
+                            }
+                        }.graphicsLayer {
                             translationX = ((drawerState.offset - 1) * leftPx).roundToInt().toFloat()
                             shape = outline
                             clip = true
                         }
                     }
-                    Box(position.fillMaxHeight().semantics {
+                    val accessibility = if (parked || locked) Modifier.clearAndSetSemantics {}
+                    else Modifier.semantics {
                         paneTitle = ui("工作区与会话")
                         if (!wide) dismiss { close(); true }
-                    }.then(if (locked) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    }
+                    Box(position.fillMaxHeight().then(accessibility)) {
                         // Reveal a full-size drawer instead of squeezing text during each frame.
                         Box(if (wide) Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                             .width(navigation.dp) else Modifier.fillMaxSize()) {
                             // A hidden sidebar must not take Ctrl+F or Back from the file editor.
-                            CompositionLocalProvider(LocalPageActive provides (LocalPageActive.current && !locked)) {
+                            CompositionLocalProvider(
+                                LocalPageActive provides (LocalPageActive.current && !locked && !parked),
+                                LocalActivityPaused provides parked,
+                            ) {
                                 savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
                             }
                         }

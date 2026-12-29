@@ -20,6 +20,7 @@ import com.kevinzonda.paseo.feature.composer.UsageLine
 import com.kevinzonda.paseo.feature.composer.tokenCount
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
+import com.kevinzonda.paseo.ui.activityCoverage
 import kotlin.math.cos
 
 internal val StreamRow.compactionTrigger: String
@@ -50,14 +51,15 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
     }
     // Finish folding from the last live frame, even while other rows keep ticking.
     val stopped = remember(row.id) { mutableFloatStateOf(0f) }
-    val phase = if (animating) {
+    val cover = if (animating) activityCoverage() else null
+    val phase = if (animating && cover?.hidden != true) {
         val live = activityPhase(ActivityCycle.Running)
         DisposableEffect(live, stopped) {
             onDispose { stopped.floatValue = live.value }
         }
         live
     } else {
-        if (!completed) SideEffect { stopped.floatValue = 0f }
+        if (!completed && !animating) SideEffect { stopped.floatValue = 0f }
         stopped
     }
     val settled = animateFloatAsState(
@@ -85,6 +87,7 @@ internal fun CompactionMarker(row: StreamRow, active: Boolean) {
         }
         Rule(true)
         Row(
+            modifier = cover?.modifier ?: Modifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

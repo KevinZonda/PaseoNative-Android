@@ -351,7 +351,7 @@ internal fun ComposerSurface(
                 .background(palette.surfaceVariant, RoundedCornerShape(22.dp))
                 .padding(start = 4.dp, end = 1.dp)
         } else {
-            Modifier.glass(backdrop, if (short) 23.dp else 28.dp, m.glass)
+            Modifier.composerGlass(backdrop, if (short) 23.dp else 28.dp, m.glass)
                 .padding(horizontal = if (width.compact) 7.dp else 9.dp, vertical = if (short) 4.dp else 7.dp)
         }
         fun addAttachment() {

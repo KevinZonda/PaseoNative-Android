@@ -212,7 +212,19 @@ internal fun navigationProjects(
 ): List<NavigationProject> =
     NavigationProjection(query.trim(), filter, cached).projects(spaces, agents, hidden)
 
-// Scoped to one mounted host, query and filter. Incoming JSON rows are immutable snapshots.
+// Keep one directory projection per host across drawer mounts. Search belongs to the
+// current panel only: typing shouldn't evict the normal list or retain query text.
+internal class HostNavigationProjection {
+    private var directory: NavigationProjection? = null
+
+    fun get(needle: String, filter: NavigationFilter, cached: Set<String>, split: Boolean): NavigationProjection {
+        if (needle.isNotEmpty()) return NavigationProjection(needle, filter, cached, split)
+        directory?.let { if (it.matches(filter, cached, split)) return it }
+        return NavigationProjection("", filter, cached, split).also { directory = it }
+    }
+}
+
+// Incoming JSON rows are immutable snapshots.
 // A directory event can reorder rows across workspaces without changing their order within one.
 internal class NavigationProjection(
     private val needle: String,
@@ -220,6 +232,11 @@ internal class NavigationProjection(
     private val cached: Set<String>,
     private val countFilters: Boolean = false,
 ) {
+    private val locale = uiLocale
+
+    fun matches(filter: NavigationFilter, cached: Set<String>, split: Boolean) =
+        this.filter == filter && countFilters == split && locale == uiLocale && this.cached == cached
+
     private class Section(
         val workspace: Json,
         val rows: List<Json>,
@@ -227,6 +244,14 @@ internal class NavigationProjection(
         val counts: NavigationCounts?,
     )
 
+    private class Directory(
+        val spaces: List<Json>,
+        val agents: List<Json>,
+        val hidden: Set<String>,
+        val projects: List<NavigationProject>,
+    )
+
+    private var directory: Directory? = null
     private var previous = emptyMap<String, Section>()
     var counts: NavigationCounts? = null
         private set
@@ -250,6 +275,9 @@ internal class NavigationProjection(
     fun projects(
         spaces: List<Json>, agents: List<Json>, hidden: Set<String> = emptySet(),
     ): List<NavigationProject> {
+        directory?.let {
+            if (it.spaces === spaces && it.agents === agents && it.hidden == hidden) return it.projects
+        }
         val totals = if (countFilters) NavigationCounts(
             spaces.any { it.optBoolean("background") } || agents.any { it.optBoolean("background") }
         ) else null
@@ -287,7 +315,10 @@ internal class NavigationProjection(
         }
         previous = next
         counts = totals
-        return projects.map { (key, items) -> NavigationProject(key, names.getValue(key), items) }
+        return projects.map { (key, items) -> NavigationProject(key, names.getValue(key), items) }.also {
+            // A pending-archive key view also retains its undo objects and daemon.
+            directory = Directory(spaces, agents, hidden.toSet(), it)
+        }
     }
 }
 

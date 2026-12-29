@@ -114,7 +114,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         workspace = m.tabletWorkspace,
         owner = owner,
         drawerContent = {
-            NavigationDrawerContent(m, split || drawer.isOpen) {
+            NavigationDrawerContent(m) {
                 if (!split) scope.launch { drawer.close() }
             }
         },

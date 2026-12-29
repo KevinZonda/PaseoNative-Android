@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.ui
+import com.kevinzonda.paseo.ui.activityCoverage
 
 private val activityBlue
     @Composable get() = if (LocalDark.current) Color(0xff64b7ff) else Color(0xff1765d5)
@@ -47,12 +48,13 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
             else -> muted.copy(alpha = 0.35f)
         }
     val moving = animate && (running || approval) && LocalMotion.current
+    val cover = if (moving) activityCoverage() else null
     val p = activityPhase(
         if (running) ActivityCycle.Running else ActivityCycle.Approval,
-        enabled = moving, still = .5f,
+        enabled = moving && cover?.hidden != true, still = .5f,
     )
     // Invalidate the small indicator independently of the surrounding row or glass dock.
-    val dot = modifier.size(size).semantics { stateDescription = name }
+    val dot = modifier.size(size).semantics { stateDescription = name }.then(cover?.modifier ?: Modifier)
     Canvas(if (moving) dot.graphicsLayer() else dot) {
         val d = this.size.minDimension
         val r = d * .5f
@@ -104,9 +106,12 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
 @Composable
 internal fun Modifier.runningGlow(active: Boolean): Modifier {
     if (!active || !LocalMotion.current) return this
+    val cover = activityCoverage()
+    val tracked = then(cover?.modifier ?: Modifier)
+    if (cover?.hidden == true) return tracked
     val light = activityBlue
     val p = activityPhase(ActivityCycle.Reflection)
-    return drawWithCache {
+    return tracked.drawWithCache {
         val span = size.width * .78f
         val gleam =
             Brush.linearGradient(

@@ -32,10 +32,10 @@ internal val NavigationLeadingWidth = 40.dp
 internal val NavigationActionWidth = 48.dp
 
 @Composable
-fun NavigationDrawerContent(m: PaseoModel, visible: Boolean = true, close: () -> Unit) {
+fun NavigationDrawerContent(m: PaseoModel, close: () -> Unit) {
     Box(Modifier.fillMaxSize().background(palette.background)) {
         val host = m.active
-        if (host != null && visible)
+        if (host != null)
             key(host.uid) { NavigationPanel(m, host, drawer = true, close) }
         else Spacer(Modifier.fillMaxSize())
     }
@@ -110,7 +110,12 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         }
         if (change || to == Page.NewChat) guard(action) else action()
     }
-    LaunchedEffect(m.daemon, m.info.hostUsageMode()) {
+    val parked = LocalActivityPaused.current
+    LaunchedEffect(parked, m.daemon, m.info.hostUsageMode()) {
+        if (parked) {
+            menu = null
+            return@LaunchedEffect
+        }
         val client = m.daemon ?: return@LaunchedEffect
         // Optional, streamed capability. Never force a provider refresh from the sidebar.
         try {
@@ -124,7 +129,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         // The user may resize this pane independently of the window and of the other panes.
         val narrow = split && maxWidth < 280.dp
-        val capture = navigationBackdrop(backdrop, captureDock && canRenderGlass(m.glass), split, dockSize)
+        val capture = navigationBackdrop(backdrop, captureDock && canRenderGlass(m.glass), dockSize)
         Column(
             Modifier.fillMaxSize()
                 .then(capture.body)
@@ -309,7 +314,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
     }
-    NavigationMenus(
+    if (!parked) NavigationMenus(
         m,
         menu,
         projects,

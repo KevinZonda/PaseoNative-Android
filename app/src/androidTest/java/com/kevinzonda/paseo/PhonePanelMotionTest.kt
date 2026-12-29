@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -18,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.theme.CouiTheme
+import com.kevinzonda.paseo.design.LocalActivityPaused
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.navigation.NavigationIsland
 import com.kevinzonda.paseo.ui.PanelSide
@@ -30,6 +32,59 @@ import org.junit.Test
 
 class PhonePanelMotionTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun repeatedVisitsReuseOnlyTheRecentDrawerAndLeaveChatInteractive() {
+        val drawer = SidePanelState(PanelSide.Chat).apply { drag(begin(), PanelSide.Sessions, 1f) }
+        var mounts = 0
+        var disposals = 0
+        var paused = false
+        var chatTaps = 0
+        var draws = 0
+        var color by mutableStateOf(Color.Blue)
+        compose.setContent {
+            SidePanel(
+                drawerContent = {
+                    val inactive = LocalActivityPaused.current
+                    SideEffect { paused = inactive }
+                    DisposableEffect(Unit) {
+                        mounts++
+                        onDispose { disposals++ }
+                    }
+                    Box(Modifier.fillMaxSize().testTag("sessions").drawBehind {
+                        draws++
+                        drawRect(color)
+                    }.clickable { error("hidden drawer received a tap") })
+                },
+                drawerState = drawer, filesContent = {},
+            ) {
+                Box(Modifier.fillMaxSize().testTag("chat").clickable { chatTaps++ })
+            }
+        }
+        fun show(value: Float) = compose.runOnIdle {
+            drawer.drag(drawer.begin(), PanelSide.Sessions, value)
+        }
+        show(0f)
+        val parked = compose.runOnIdle { draws.also { color = Color.Red } }
+        compose.onNodeWithTag("sessions").assertDoesNotExist()
+        compose.onNodeWithTag("chat").performTouchInput { click(center) }
+        compose.runOnIdle {
+            assertEquals(1, chatTaps)
+            assertEquals(parked, draws)
+            assertTrue(paused)
+            assertEquals(0, disposals)
+        }
+        show(1f)
+        compose.onNodeWithTag("sessions").assertIsDisplayed()
+        compose.runOnIdle {
+            assertFalse(paused)
+            assertEquals(1, mounts)
+            assertTrue(draws > parked)
+        }
+        show(0f)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(10_200)
+        compose.runOnIdle { assertEquals(1, disposals) }
+    }
 
     @Test fun partialDrawersKeepPhysicalEdgesAndOnlyInterceptTheirVisibleArea() {
         val state = SidePanelState(PanelSide.Chat).apply { motion = false }

@@ -49,10 +49,7 @@ fun Chat(m: PaseoModel) {
     val scope = rememberCoroutineScope()
     SidePanel(
         drawerContent = {
-            NavigationDrawerContent(
-                m,
-                visible = split || drawer.isOpen,
-            ) {
+            NavigationDrawerContent(m) {
                 if (!split) scope.launch { drawer.close() }
             }
         },

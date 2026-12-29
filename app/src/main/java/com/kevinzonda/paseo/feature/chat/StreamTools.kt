@@ -27,6 +27,7 @@ import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.RichCodeBlock
 import com.kevinzonda.paseo.navigation.StatusDot
+import com.kevinzonda.paseo.ui.activityCoverage
 import kotlinx.coroutines.delay
 
 internal enum class ToolKind(private val source: String) {
@@ -265,7 +266,12 @@ internal fun StreamDisclosure(
         } else Icon(icon, null, Modifier.size(17.dp), tint = tint)
         val labels = Modifier.weight(1f)
         val base = if (sweep != null) palette.sweepBase else null
-        Column(if (sweep != null) labels.wrapContentWidth(Alignment.Start).textSweep(sweep, palette.sweepPeak) else labels) {
+        val labelModifier = if (sweep != null) {
+            val cover = activityCoverage()
+            val tracked = labels.wrapContentWidth(Alignment.Start).then(cover?.modifier ?: Modifier)
+            if (cover?.hidden == true) tracked else tracked.textSweep(sweep, palette.sweepPeak)
+        } else labels
+        Column(labelModifier) {
             Text(
                 text,
                 color = base ?: tint,

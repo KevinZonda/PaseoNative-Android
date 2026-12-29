@@ -55,6 +55,10 @@ internal class ActivityClock(private val scope: CoroutineScope, private val life
     }
 }
 
+// Parking a recently closed drawer should unsubscribe its infinite animations
+// without rebuilding every motion-aware button and row on the next gesture.
+internal val LocalActivityPaused = compositionLocalOf { false }
+
 internal val LocalActivityClock = staticCompositionLocalOf<ActivityClock?> { null }
 
 @Composable
@@ -66,7 +70,8 @@ internal fun rememberActivityClock(): ActivityClock {
 
 @Composable
 internal fun activityPhase(cycle: ActivityCycle, enabled: Boolean = true, still: Float = 0f): State<Float> {
-    if (!enabled || !LocalMotion.current) return remember(still) { mutableFloatStateOf(still) }
+    if (!enabled || !LocalMotion.current || LocalActivityPaused.current)
+        return remember(still) { mutableFloatStateOf(still) }
     // Standalone previews and component tests can also render outside the activity.
     val clock = LocalActivityClock.current ?: rememberActivityClock()
     return clock.observe(cycle)

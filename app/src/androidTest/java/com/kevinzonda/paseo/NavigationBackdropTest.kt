@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -16,11 +17,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.CouiGlassPanelDefaults
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.design.cachedGlassPanel
+import com.kevinzonda.paseo.navigation.NavigationBackdrop
 import com.kevinzonda.paseo.navigation.navigationBackdrop
 import org.junit.Assert.*
 import org.junit.Rule
@@ -32,6 +35,7 @@ class NavigationBackdropTest {
     @Test fun dockStripMatchesFullCaptureAfterContentAndSizeChanges() {
         var split by mutableStateOf(false)
         var resized by mutableStateOf(false)
+        var slide by mutableFloatStateOf(0f)
         var tint by mutableStateOf(Color.Magenta)
         var height = 0f
         var clicks = 0
@@ -47,8 +51,9 @@ class NavigationBackdropTest {
             val material = CouiGlassPanelDefaults.material(false, Color.White).copy(blurRadius = 25f)
             val shadow = CouiGlassPanelDefaults.shadow(false, density, false)
             CompositionLocalProvider(LocalLayoutDirection provides if (resized) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                BoxWithConstraints(Modifier.size(240.dp, if (resized) 260.dp else 320.dp).testTag("pane")) {
-                    val capture = navigationBackdrop(source, true, split, 48.dp)
+                BoxWithConstraints(Modifier.size(240.dp, if (resized) 260.dp else 320.dp).testTag("pane").graphicsLayer { translationX = slide }) {
+                    val capture = if (split) navigationBackdrop(source, true, 48.dp)
+                        else NavigationBackdrop(Modifier.couiBackdrop(source))
                     Box(Modifier.fillMaxSize().then(capture.body).background(tint)
                         .clickable(interactionSource = null, indication = null) { clicks++ }) {
                         Box(Modifier.align(Alignment.BottomStart).width(80.dp).fillMaxHeight().background(Color.Blue))
@@ -80,5 +85,10 @@ class NavigationBackdropTest {
         assertTrue(changed.sameAs(pixels()))
         compose.runOnIdle { resized = false }
         assertTrue(recolored.sameAs(pixels()))
+        // Compare the clipped, partially revealed phone drawer with the full source.
+        compose.runOnIdle { slide = -recolored.width * .45f }
+        val partial = pixels()
+        compose.runOnIdle { split = true }
+        assertTrue(partial.sameAs(pixels()))
     }
 }
