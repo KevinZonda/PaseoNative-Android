@@ -168,6 +168,7 @@ print(
 )
 if len(sys.argv) > 2:
     from perfetto.trace_processor import TraceProcessor
+    from first_present import first_present, save_waits
 
     # DisplayFrame ends, not SurfaceFrame work completion, measure presentation.
     q = """select a.ts,d.ts+d.dur as shown,a.present_type,a.jank_type,a.jank_tag,a.layer_name
@@ -188,12 +189,16 @@ if len(sys.argv) > 2:
     if not timelines:
         raise SystemExit("Trace has no benchmark frames. Check FrameTimeline coverage.")
     sf = pd.DataFrame(timelines)
-    presented, coverage = [], []
+    sf["shown"] = pd.to_numeric(sf.shown)
+    sf["present_type"] = sf.present_type.fillna("")
+    presented, coverage, waits = [], [], []
     for m in gestures:
         # Only pairs generated in the same active drag. No inter-swipe pauses or settling.
-        d = sf[(sf.ts >= m["start"]) & (sf.ts < m["end"])]
+        timeline = sf[(sf.ts < m["end"]) & ((sf.ts >= m["start"]) | (sf.shown >= m["start"]))]
         if selected:
-            d = d[d.trace.isin(selected[m["run"]])]
+            timeline = timeline[timeline.trace.isin(selected[m["run"]])]
+        waits.append(first_present(m, timeline))
+        d = timeline[timeline.ts >= m["start"]]
         d = d.drop_duplicates(["ts", "layer_name"]).copy()
         dropped = d.present_type.str.contains("Dropped", na=False)
         matched = len(d)
@@ -212,6 +217,7 @@ if len(sys.argv) > 2:
         for k, v in m.items():
             d[k] = v
         presented.append(d)
+    save_waits(root, waits)
     coverage = pd.DataFrame(coverage)
     coverage.to_csv(root / "coverage.csv", index=False)
     print("Gestures without any present intervals", int((coverage.gaps == 0).sum()))

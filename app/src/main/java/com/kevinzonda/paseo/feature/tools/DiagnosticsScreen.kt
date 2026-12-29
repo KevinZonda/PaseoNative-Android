@@ -91,7 +91,7 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                         }
                     })
                     Line(I.Download, ui("导出诊断报告"), if (saving) ui("正在保存…") else
-                        ui("包含全部分类和系统退出摘要")) {
+                        ui("包含全部分类、系统退出摘要和可用的线程堆栈")) {
                         if (!saving) runCatching {
                             export.launch("Paseo-${BuildConfig.VERSION_NAME}-${System.currentTimeMillis()}.txt")
                         }.onFailure { notice = ui("无法保存诊断报告") }
@@ -118,10 +118,7 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                             logTime(fault.time), color = palette.error, end = {
                                 Icon(if (open) I.ExpandLess else I.ExpandMore, null, Modifier.size(18.dp), tint = muted)
                             }) { expanded = if (open) null else fault }
-                        if (open) SelectionContainer(Modifier.padding(12.dp).horizontalScroll(rememberScrollState())) {
-                            Text(fault.stack, fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp, lineHeight = 17.sp)
-                        }
+                        if (open) StackExcerpt(fault.stack)
                     }
                     Spacer(Modifier.height(6.dp))
                 }
@@ -148,7 +145,17 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                         else -> exit.reason
                     }
                     val status = if (exit.status != 0) "  status=${exit.status}" else ""
-                    Line(I.History, reason, logTime(exit.time) + "  PID ${exit.pid}" + status)
+                    val details = logTime(exit.time) + "  PID ${exit.pid}" + status
+                    if (exit.trace == null) {
+                        Line(I.History, reason, if (exit.reason == "ANR")
+                            details + "\n" + ui("没有可用的线程堆栈") else details, unlimitedSubtitle = true)
+                    } else {
+                        var open by remember(exit) { mutableStateOf(false) }
+                        Line(I.History, reason, details, end = {
+                            Icon(if (open) I.ExpandLess else I.ExpandMore, null, Modifier.size(18.dp), tint = muted)
+                        }) { open = !open }
+                        if (open) StackExcerpt(exit.trace)
+                    }
                 }
             } else {
                 val group = when (tab) { 1 -> LogGroup.Send; 2 -> LogGroup.Network; else -> LogGroup.App }
@@ -168,5 +175,12 @@ internal fun DiagnosticsScreen(m: PaseoModel) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StackExcerpt(stack: String) {
+    SelectionContainer(Modifier.padding(12.dp).horizontalScroll(rememberScrollState())) {
+        Text(stack, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
     }
 }

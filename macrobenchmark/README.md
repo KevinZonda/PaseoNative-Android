@@ -35,6 +35,9 @@ Perfetto 配置每 2 秒落盘，最多录制 430 秒。以上示例为平板。
 - 采集器检查当前应用进程的 `am_anr` 事件和触摸序列。检测到 ANR、注入失败或手势缺失时，保留带时间戳的 `.rejected` 原始数据和 `.failure` 原因，重试一次。异常轮次须单独报告。系统级 ANR 和延迟写入的日志仍需人工核对。
 - `frames.csv` 以按下至松手后最多 450 ms 为窗口，排除首帧，下一手势会截断窗口。时间戳单位纳秒，阶段耗时单位毫秒。`late.csv` 按 TOTAL_DURATION 减 DEADLINE 的正超期值降序排列。
 - `present.csv` 按 Perfetto FrameTimeline 的 display token 关联实际显示时间，仅计算同一触摸期间生成的相邻显示帧间隔。不要将应用总耗时直接当作屏幕帧间隔。小样本 P99 易受单个极端值影响。
+- 有 Perfetto 轨迹时，`first-present.csv` 为每次手势保留一行。`waitMs` 从 DOWN 事件时间算到在这次触摸期间开始、最早实际显示的应用帧，包含延迟到 UP 之后才显示的帧。它不能证明这帧已经展示了输入造成的变化。`afterUp` 标记首个匹配帧在松手时或之后才显示，`duringTouch` 为松手前已显示的匹配帧数。`inFlightAtDown` 和 `lastInFlightMs` 单独统计按下前已开始、按下时尚未显示的帧数和最后一帧距按下的显示时间。已丢弃帧不计入。
+- `first-present-runs.csv` 按轮次、屏幕、内容、滑动轴和玻璃设置汇总首帧等待的 P50、P95、P99 和最大值，单位 ms。未匹配的手势保留空值，先核对 `gestures` 和 `matched`。只匹配一帧时仍有首帧等待，但没有相邻帧间隔。执行 `python -m unittest discover -s macrobenchmark -p test_first_present.py` 可回归这些情况。
+- 启动时脚本检查窗口连续两次持有焦点。比较首次运行和后续运行时，在独立启动的两个模拟器上分别以 0、1、1、0 和 1、0、0、1 的顺序执行同一组手势，每轮使用独立子目录。避免把首次运行开销归入某一档玻璃。
 - 对比版本时使用独立子目录，匹配编译模式、初始侧栏状态、手势参数、模拟器启动时长与后台负载，交替运行多轮。先检查 `coverage.csv` 的未匹配手势、丢帧和有效间隔数，再按 `run-layouts.csv`、`present-runs.csv` 和 `present-direction.csv` 比较同场景 P95/P99。`layouts.csv` 和 `present-summary.csv` 会合并不同轮次，不适合直接做版本对比。
 
 ## 真机横屏玻璃基准

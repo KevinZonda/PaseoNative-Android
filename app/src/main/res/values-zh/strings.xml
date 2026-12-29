@@ -67,7 +67,8 @@
     <string name="ui_alert_expired_or_belongs_to_another_host">"提醒来自其他主机或已失效"</string>
     <string name="ui_alerts_require_a_connection_the_host_prioritizes_devices">"仅在连接期间接收提醒。主机会优先提醒最近 3 分钟内活跃的设备，长时间离开或应用退出后可能收不到。"</string>
     <string name="ui_all">"全部"</string>
-    <string name="ui_all_categories_and_system_exit_summaries">"包含全部分类和系统退出摘要"</string>
+    <string name="ui_all_categories_and_system_exit_summaries">"包含全部分类、系统退出摘要和可用的线程堆栈"</string>
+    <string name="ui_no_thread_trace">"没有可用的线程堆栈"</string>
     <string name="ui_all_chats">"全部会话"</string>
     <string name="ui_all_clients_on_will_be_affected">"将影响主机 {0} 的所有客户端\n{1}"</string>
     <string name="ui_all_devices_and_running_tasks_may_be_interrupted">"{0}  {1}\n{2}所有设备的连接及运行中任务可能中断。{3}"</string>

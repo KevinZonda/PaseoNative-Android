@@ -14,7 +14,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 
-internal data class ExitRecord(val time: Long, val pid: Int, val reason: String, val status: Int, val rss: Long) {
+internal data class ExitRecord(
+    val time: Long, val pid: Int, val reason: String, val status: Int, val rss: Long,
+    val trace: String? = null,
+) {
     fun display() = "${logTime(time)}  pid=$pid  $reason  status=$status  rssKiB=$rss"
 }
 
@@ -27,7 +30,15 @@ internal data class DiagnosticReport(
         appendLine("Paseo Native ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})  Android API ${Build.VERSION.SDK_INT}")
         appendLine("Local time zone: ${java.time.ZoneId.systemDefault()}")
         appendLine("\n[System process exits]")
-        if (exits == null) appendLine("Unavailable") else exits.forEach { appendLine(it.display()) }
+        if (exits == null) appendLine("Unavailable") else exits.forEach { exit ->
+            appendLine(exit.display())
+            if (exit.trace != null) {
+                appendLine("[System trace excerpt]")
+                appendLine(exit.trace)
+            } else if (exit.reason == "ANR") {
+                appendLine("[No trace excerpt available]")
+            }
+        }
         appendLine("\n[Uncaught exceptions]")
         faults.forEach { appendLine(logTime(it.time)); appendLine(it.summary); appendLine(it.stack) }
         appendLine("\n[Events, oldest first]")
@@ -107,15 +118,25 @@ internal object Diagnostics {
         check(prefs.edit().putLong("cutoff", System.currentTimeMillis()).commit())
     }
 
-    suspend fun snapshot(): DiagnosticReport = withContext(writer) {
-        val cutoff = prefs.getLong("cutoff", 0)
+    suspend fun snapshot(): DiagnosticReport = withContext(Dispatchers.IO) {
+        // Reading system trace streams must not hold up the journal writer.
+        val (cutoff, rows, crashes) = withContext(writer) {
+            Triple(prefs.getLong("cutoff", 0), journal.rows(), journal.crashes())
+        }
         val exits = runCatching {
-            checkNotNull(app.getSystemService(ActivityManager::class.java))
+            val history = checkNotNull(app.getSystemService(ActivityManager::class.java))
                 .getHistoricalProcessExitReasons(app.packageName, 0, 32)
                 .filter { it.processName == app.packageName && it.timestamp > cutoff }
-                .map { ExitRecord(it.timestamp, it.pid, exitReason(it.reason), it.status, it.rss) }
+            // A recovered ANR can leave a trace on a later exit with another reason.
+            // Keep that reason intact and never parse binary native tombstones.
+            val candidates = history.filter { it.reason != ApplicationExitInfo.REASON_CRASH_NATIVE }
+                .sortedByDescending { it.reason == ApplicationExitInfo.REASON_ANR }.take(6)
+            history.map { info ->
+                val trace = if (info in candidates) ExitTrace.read(info.pid) { info.traceInputStream } else null
+                ExitRecord(info.timestamp, info.pid, exitReason(info.reason), info.status, info.rss, trace)
+            }
         }.getOrNull()
-        DiagnosticReport(journal.rows(), journal.crashes(), exits)
+        DiagnosticReport(rows, crashes, exits)
     }
 
     private fun exitReason(code: Int) = when (code) {

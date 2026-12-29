@@ -67,7 +67,8 @@
     <string name="ui_alert_expired_or_belongs_to_another_host">"Alert expired or belongs to another host"</string>
     <string name="ui_alerts_require_a_connection_the_host_prioritizes_devices">"Alerts require a connection. The host prioritizes devices active in the last 3 minutes. You may miss alerts after being away or quitting the app."</string>
     <string name="ui_all">"All"</string>
-    <string name="ui_all_categories_and_system_exit_summaries">"All categories and system exit summaries"</string>
+    <string name="ui_all_categories_and_system_exit_summaries">"All categories, system exit summaries and available thread stacks"</string>
+    <string name="ui_no_thread_trace">"No thread stack available"</string>
     <string name="ui_all_chats">"All chats"</string>
     <string name="ui_all_clients_on_will_be_affected">"All clients on {0} will be affected\n{1}"</string>
     <string name="ui_all_devices_and_running_tasks_may_be_interrupted">"{0}  {1}\n{2} All devices and running tasks may be interrupted. {3}"</string>

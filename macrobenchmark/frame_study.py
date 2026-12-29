@@ -52,6 +52,20 @@ def setup(name):
     return w, h, dpi
 
 
+def wait_for_input():
+    # Compose can be ready while the launch animation still owns input.
+    deadline = time.monotonic() + 10
+    previous = None
+    while time.monotonic() < deadline:
+        # SurfaceFlinger can retain hidden splash layers after the transition.
+        state = shell("dumpsys window | grep mCurrentFocus || true")
+        if ACTIVITY in state and state == previous:
+            return
+        previous = state
+        time.sleep(0.35)
+    raise RuntimeError(f"Benchmark window not ready for input: {state[:300]}")
+
+
 def run(name, dims, sample, glass=1, repeats=2, suffix=""):
     if sample not in {"text", "mixed", "code"} or glass not in range(3):
         raise ValueError(f"Invalid sample or glass level: {sample!r}, {glass}")
@@ -77,6 +91,7 @@ def run(name, dims, sample, glass=1, repeats=2, suffix=""):
     if list(map(int, ready.split(",")[2:5])) != [w, h, dpi]:
         raise RuntimeError("Unexpected window " + ready)
     time.sleep(0.65)
+    wait_for_input()
     dp = dpi / 160
     wide = min(w, h) / dp >= 480 and w / dp >= 760
     x = int(w * (0.73 if wide else 0.55))

@@ -33,6 +33,12 @@ Debug builds use `com.kevinzonda.paseo.debug`. They can coexist with the release
 
 Use `.\gradlew.bat` in PowerShell. The second command needs a connected device or emulator. For interop tests, place the [Paseo](https://github.com/getpaseo/paseo) 0.22.4 checkout next to this repository and install its Node dependencies. The [fixture instructions](development.zh-CN.md#复现集成测试) include PowerShell commands for the local daemon, relay and scripted agents. See the [tablet scrolling benchmark](../macrobenchmark/README.md) for performance tests on physical hardware. Both guides are in Chinese.
 
+## Investigate an ANR
+
+After restarting, open Settings → About → Diagnostics → Crashes. Expand a system exit to inspect available main and RenderThread frames. Exports include these excerpts. Clearing diagnostics hides earlier exits and leaves existing exports untouched.
+
+Opening, refreshing or exporting diagnostics checks the last 32 system exits for this app's main process since the last clear. It checks up to six eligible traces, prioritizing ANRs, and extracts up to 48 frames per thread from the first 512 KiB of each. [Android](https://developer.android.com/reference/android/app/ApplicationExitInfo#getTraceInputStream()) may evict a trace or attach it to a later exit if the process recovered. The displayed reason and time refer to the exit. This view cannot capture a stall in a running process.
+
 ## Sign a release
 
 ```sh
