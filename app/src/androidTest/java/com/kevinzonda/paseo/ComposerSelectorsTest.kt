@@ -58,9 +58,29 @@ class ComposerSelectorsTest {
         }
         mode.assertDoesNotExist()
         model.assertHasClickAction()
+        val shortcut = compose.onNodeWithContentDescription(ui("权限"))
+        shortcut.assertIsDisplayed().assertWidthIsEqualTo(44.dp)
+            .assert(hasStateDescription("Full Access")).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("model", "mode", "mode"), tabs)
+            extra = 280 // Exactly two 44 dp targets.
+        }
+        model.assertDoesNotExist()
+        compose.onNodeWithContentDescription(ui("模型")).assert(hasStateDescription("GPT-6.3"))
+            .assertWidthIsEqualTo(44.dp).performClick()
+        shortcut.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("model", "mode"), tabs.takeLast(2))
+            waiting = true
+        }
+        shortcut.assertIsNotEnabled().assertHasNoClickAction()
+        compose.runOnIdle { waiting = false }
         compose.runOnIdle { extra = 0; scale = 1.8f }
         mode.assertDoesNotExist()
-        compose.runOnIdle { scale = 1f; config = draft }
+        shortcut.assertIsDisplayed().assertHasClickAction()
+        compose.runOnIdle { config = draft }
+        shortcut.assert(hasStateDescription("Read Only"))
+        compose.runOnIdle { scale = 1f }
         compose.onNodeWithText("Read Only").assertIsDisplayed().performClick()
         compose.runOnIdle { waiting = true }
         compose.onNodeWithText("Read Only").assertHasNoClickAction()

@@ -63,6 +63,8 @@ class TabletComposerPermissionsTest {
         label.assertDoesNotExist()
         shield.assertIsDisplayed().assertHasClickAction()
         compose.runOnIdle { layout = WorkspaceLayout() }
+        shield.assertIsDisplayed().assertHasClickAction()
+        compose.runOnIdle { width = 87 }
         shield.assertDoesNotExist()
     }
 }

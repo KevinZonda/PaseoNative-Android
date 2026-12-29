@@ -174,8 +174,17 @@ internal class ComposerModel(
     private val providerModes = provider?.rows("modes").orEmpty()
     val modes = target.rows("availableModes").ifEmpty { providerModes }
     fun modeIcon(option: Json): ImageVector {
+        val supplied = providerModeIcon(option.str("icon"))
+        if (supplied != I.SmartToy) return supplied
         val fallback = providerModes.find { it.id == option.id }?.str("icon").orEmpty()
-        return providerModeIcon(option.str("icon", fallback))
+        val catalog = providerModeIcon(fallback)
+        if (catalog != I.SmartToy) return catalog
+        return when {
+            option.optBoolean("isUnattended") || option.id == "full-access" -> I.ShieldAlert
+            option.id == "read-only" -> I.Visibility
+            option.id in listOf("ask", "on-request") -> I.ShieldQuestion
+            else -> I.SmartToy
+        }
     }
     val mode = staged?.str("modeId", provider?.str("defaultModeId").orEmpty()) ?: agent.str("currentModeId")
     val thinking = selected?.rows("thinkingOptions").orEmpty()

@@ -47,6 +47,18 @@ class ProviderCatalogTest {
         assertSame(I.SmartToy, config.modeIcon(json("icon" to "PluginSpecificIcon")))
     }
 
+    @Test fun permissionIconsPreferRuntimeThenCatalogBeforeModeFallbacks() {
+        val provider = Json("""{"modes":[{"id":"full-access","icon":"ShieldOff"}]}""")
+        val live = ComposerModel(Json(), provider)
+        assertSame(I.ShieldOff, live.modeIcon(json("id" to "full-access")))
+        assertSame(I.ShieldPlus, live.modeIcon(json("id" to "full-access", "icon" to "ShieldPlus")))
+        val bare = ComposerModel(Json(), null)
+        assertSame(I.ShieldAlert, bare.modeIcon(json("id" to "full-access")))
+        assertSame(I.ShieldAlert, bare.modeIcon(json("isUnattended" to true)))
+        assertSame(I.Visibility, bare.modeIcon(json("id" to "read-only")))
+        assertSame(I.ShieldQuestion, bare.modeIcon(json("id" to "on-request")))
+    }
+
     @Test fun reusesContentAcrossDirectoriesAndKeepsFreshnessSeparate() {
         val first = json("cwd" to "/a")
         val initial = catalog.prepare(first).decode(compact()).rows("entries").first()
