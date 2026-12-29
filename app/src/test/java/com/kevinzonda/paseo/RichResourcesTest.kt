@@ -8,6 +8,7 @@ import com.kevinzonda.paseo.core.protocol.exceedsPreview
 import com.kevinzonda.paseo.core.storage.DeviceCipher
 import com.kevinzonda.paseo.feature.files.PreviewTooLarge
 import com.kevinzonda.paseo.feature.media.*
+import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import javax.crypto.spec.SecretKeySpec
@@ -169,6 +170,93 @@ class RichResourcesTest {
         val files = temp.root.walk().filter { it.isFile }.toList()
         assertTrue(files.size in 1..3)
         assertTrue(files.sumOf { it.length() } <= 137)
+    }
+
+    private class CacheRoot(folder: File) : File(folder.path) {
+        var scans = 0
+        var unavailable = false
+        override fun listFiles(): Array<File>? {
+            scans++
+            return if (unavailable) null else super.listFiles()
+        }
+    }
+
+    private fun RichResourceCache.put(path: String, size: Int = 12, host: String = "host") {
+        store(host, "cwd", path, RichData(ByteArray(size), "image/png", path), generation)
+    }
+
+    @Test
+    fun storesScanOnceAndEvictInAccessOrderAcrossModels() {
+        val root = CacheRoot(temp.root)
+        val cache = RichResourceCache(root, cipher, maxEntries = 2)
+        val other = RichResourceCache(root, cipher, maxEntries = 2)
+        cache.put("a")
+        other.put("b")
+        assertNotNull(cache.read("host", "cwd", "a", 12))
+        // A read rejected by the caller's byte limit must not refresh recency.
+        assertNull(cache.read("host", "cwd", "b", 1))
+        other.put("c")
+        assertNull(cache.read("host", "cwd", "b", 12))
+        assertNotNull(cache.read("host", "cwd", "a", 12))
+        repeat(12) { cache.put("c") }
+        assertEquals(1, root.scans)
+    }
+
+    @Test
+    fun coldIndexRespectsExistingFilesAndRetriesAfterScanFailure() {
+        val root = CacheRoot(temp.root)
+        val cache = RichResourceCache(root, cipher, maxEntries = 2)
+        cache.put("a")
+        val first = temp.root.walk().single { it.isFile }
+        cache.put("b")
+        assertTrue(first.setLastModified(1_600_000_000_000))
+        cache.clear("unused")
+        root.unavailable = true
+        assertNotNull(cache.read("host", "cwd", "b", 12))
+        assertThrows(IOException::class.java) { cache.put("c") }
+        root.unavailable = false
+        cache.put("c")
+        assertNull(cache.read("host", "cwd", "a", 12))
+        assertNotNull(cache.read("host", "cwd", "b", 12))
+        assertNotNull(cache.read("host", "cwd", "c", 12))
+        assertEquals(3, root.scans)
+    }
+
+    @Test
+    fun overwriteAndRemovalAccountForCiphertextExactlyOnce() {
+        // One-byte MIME length, nine MIME bytes and 28 encryption bytes per entry.
+        val cache = RichResourceCache(temp.root, cipher, budget = 100)
+        cache.put("a", size = 40)
+        cache.put("a")
+        cache.put("b")
+        assertEquals(2, temp.root.walk().count { it.isFile })
+        cache.forget("host", "cwd", "b")
+        cache.put("c", host = "other")
+        assertNotNull(cache.read("host", "cwd", "a", 12))
+        cache.clear("other")
+        cache.put("d")
+        assertNotNull(cache.read("host", "cwd", "a", 12))
+        cache.put("a", size = 13)
+        assertNull(cache.read("host", "cwd", "d", 12))
+        assertEquals(13, cache.read("host", "cwd", "a", 13)!!.bytes.size)
+    }
+
+    @Test
+    fun corruptOrReclaimedFilesDoNotEvictLiveEntries() {
+        val cache = RichResourceCache(temp.root, cipher, maxEntries = 2)
+        cache.put("a")
+        val first = temp.root.walk().single { it.isFile }
+        cache.put("b")
+        val second = temp.root.walk().single { it.isFile && it != first }
+        second.writeBytes(byteArrayOf(1))
+        assertNull(cache.read("host", "cwd", "b", 12))
+        cache.put("c")
+        assertNotNull(cache.read("host", "cwd", "a", 12))
+        assertTrue(first.delete())
+        assertNull(cache.read("host", "cwd", "a", 12))
+        cache.put("d")
+        assertNotNull(cache.read("host", "cwd", "c", 12))
+        assertNotNull(cache.read("host", "cwd", "d", 12))
     }
 
     private fun frame(id: String, op: Int, body: ByteArray = byteArrayOf()) =

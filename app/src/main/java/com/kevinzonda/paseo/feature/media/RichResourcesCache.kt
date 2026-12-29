@@ -4,6 +4,7 @@ import com.kevinzonda.paseo.core.protocol.RICH_MAX_BYTES
 import com.kevinzonda.paseo.core.storage.DeviceCipher
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -41,76 +42,120 @@ internal class RichResourceCache(
 
     private fun aad(file: File) = "rich.v1/" + file.parentFile!!.name + "/" + file.name
 
-    @Synchronized
-    fun read(uid: String, cwd: String, path: String, limit: Int): RichData? {
+    // Models may overlap during recreation. Share the disk lock and metadata, never the
+    // cipher or plaintext. A cold read only touches mtime, so it needn't scan the cache.
+    private object Disk {
+        var index: Index? = null
+    }
+
+    private class Index(val root: File) {
+        private val sizes = LinkedHashMap<File, Long>(16, .75f, true)
+        private var bytes = 0L
+
+        init {
+            // Scan on the first write. Never retain an incomplete scan.
+            fun File.children() = listFiles() ?: throw IOException("Cannot list resource cache")
+            root.children().filter(File::isDirectory)
+                .flatMap { it.children().filter(File::isFile) }
+                .map { it to it.lastModified() }
+                .sortedBy { it.second }
+                .forEach { (file, _) -> touch(file, file.length()) }
+        }
+
+        fun touch(file: File, length: Long) {
+            bytes += length - (sizes.put(file, length) ?: 0L)
+        }
+
+        fun remove(file: File) {
+            bytes -= sizes.remove(file) ?: 0L
+        }
+
+        fun trim(budget: Long, maxEntries: Int) {
+            if (bytes <= budget && sizes.size <= maxEntries) return
+            val oldest = sizes.entries.iterator()
+            while ((bytes > budget || sizes.size > maxEntries) && oldest.hasNext()) {
+                val (file, length) = oldest.next()
+                // Android may have already reclaimed this cache file independently.
+                if (file.delete() || !file.exists()) {
+                    bytes -= length
+                    oldest.remove()
+                }
+            }
+        }
+    }
+
+    private val index get() = Disk.index?.takeIf { it.root == root }
+
+    fun read(uid: String, cwd: String, path: String, limit: Int): RichData? = synchronized(Disk) {
         val file = entry(uid, cwd, path)
-        if (!file.isFile) return null
-        if (file.length() > limit + 285L) return null
-        return try {
+        if (!file.isFile) {
+            index?.remove(file)
+            return@synchronized null
+        }
+        val length = file.length()
+        if (length > limit + 285L) return@synchronized null
+        try {
             val data = cipher.decrypt(aad(file), file.readBytes())
             val n = data[0].toInt() and 255
             check(n in 1 until data.size)
-            if (data.size - n - 1 > limit) return null
+            if (data.size - n - 1 > limit) return@synchronized null
             file.setLastModified(System.currentTimeMillis())
+            index?.touch(file, length)
             RichData(
                 data.copyOfRange(n + 1, data.size),
                 data.decodeToString(1, n + 1),
                 path.substringAfterLast('/'),
             )
         } catch (_: Exception) {
-            file.delete()
+            discard(file)
             null
         }
     }
 
-    @Synchronized
-    fun store(uid: String, cwd: String, path: String, data: RichData, expected: Long) {
-        if (generation != expected || data.bytes.size > RICH_MAX_BYTES) return
+    fun store(uid: String, cwd: String, path: String, data: RichData, expected: Long): Unit = synchronized(Disk) {
+        if (generation != expected || data.bytes.size > RICH_MAX_BYTES) return@synchronized
         val mime = data.mime.toByteArray()
-        if (mime.size !in 1..255) return
+        if (mime.size !in 1..255) return@synchronized
         val file = entry(uid, cwd, path)
         val sealed = cipher.encrypt(aad(file), byteArrayOf(mime.size.toByte()) + mime + data.bytes)
-        if (sealed.size > budget || generation != expected) return
+        if (sealed.size > budget || generation != expected) return@synchronized
         file.parentFile!!.mkdirs()
+        val lru = index ?: Index(root).also { Disk.index = it }
         val temp = File.createTempFile("res", ".tmp", file.parentFile)
         try {
             FileOutputStream(temp).use { it.write(sealed) }
-            if (generation != expected) return
+            if (generation != expected) return@synchronized
             Files.move(
                 temp.toPath(),
                 file.toPath(),
                 StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE,
             )
+        } catch (e: IOException) {
+            Disk.index = null
+            throw e
         } finally {
             temp.delete()
         }
-        val all =
-            root
-                .listFiles()
-                .orEmpty()
-                .flatMap { it.listFiles().orEmpty().filter(File::isFile) }
-                .sortedBy { it.lastModified() }
-        var count = all.size
-        var size = all.sumOf { it.length() }
-        for (old in all) {
-            if (size <= budget && count <= maxEntries) break
-            val length = old.length()
-            if (old.delete()) {
-                size -= length
-                count--
-            }
-        }
+        lru.touch(file, sealed.size.toLong())
+        lru.trim(budget, maxEntries)
     }
 
-    @Synchronized
-    fun forget(uid: String, cwd: String, path: String) {
-        entry(uid, cwd, path).delete()
+    private fun discard(file: File) {
+        if (file.delete() || !file.exists()) index?.remove(file)
     }
 
-    @Synchronized
-    fun clear(uid: String) {
+    fun forget(uid: String, cwd: String, path: String) = synchronized(Disk) {
+        discard(entry(uid, cwd, path))
+    }
+
+    fun clear(uid: String): Unit = synchronized(Disk) {
+        Disk.index = null
         val folder = directory(uid)
-        if (folder.exists()) check(folder.deleteRecursively())
+        // A pending file deletion on Windows can leave an empty host directory.
+        // Only tolerate an empty directory, never an unreadable or surviving entry.
+        if (folder.exists() && !folder.deleteRecursively() && folder.exists()) {
+            check(folder.list()?.isEmpty() == true)
+        }
     }
 }
