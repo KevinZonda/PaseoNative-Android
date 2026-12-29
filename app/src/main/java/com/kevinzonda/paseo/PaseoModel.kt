@@ -39,6 +39,9 @@ enum class Page {
     Settings,
     Appearance,
     TabletLayout,
+    About,
+    Licenses,
+    Document,
     Diagnostics,
     Files,
     Git,
@@ -72,6 +75,7 @@ internal data class AppNotice(
 )
 
 class PaseoModel(app: Application) : AndroidViewModel(app) {
+    internal var document by mutableStateOf(AboutDocument.Privacy)
     internal val tabletWorkspace by lazy { TabletWorkspace(app) }
     val storage = Storage(app)
     internal var download by mutableStateOf<FileDownload?>(null)

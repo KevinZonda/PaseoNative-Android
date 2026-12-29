@@ -41,4 +41,6 @@ Previously loaded messages, recently opened workspace previews and text drafts a
 
 **Settings → Offline chats → Clear offline chats** clears cached conversations for the current host and keeps drafts. Removing a host also removes its saved connection and drafts from the device.
 
+Remote images in messages can enter the encrypted preview cache after loading. Automatic image previews are off by default. Enabling them can contact an image server and reveal your IP address as you read a chat. See the [privacy policy](../PRIVACY.md).
+
 The default build receives alerts while connected. Offline push requires [additional configuration](development.md#optional-push-notifications).

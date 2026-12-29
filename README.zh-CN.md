@@ -63,4 +63,12 @@
 
 界面使用 Kotlin、Jetpack Compose 和 [COUI-Kit](https://github.com/ItosEO/COUI-Kit) 构建，支持简体中文和英语，可切换深浅主题并调整玻璃效果。
 
-[构建与联调](docs/development.zh-CN.md) · [代码导航](docs/architecture.md) · [协议覆盖](docs/protocol.md) · [平板性能测试](macrobenchmark/README.md) · [第三方依赖说明](app/src/main/assets/NOTICE.txt)
+[构建与联调](docs/development.zh-CN.md) · [代码导航](docs/architecture.md) · [协议覆盖](docs/protocol.md) · [平板性能测试](macrobenchmark/README.md)
+
+## 开源许可
+
+[隐私政策](PRIVACY.zh-CN.md) · [使用与风险说明](TERMS.zh-CN.md) · [私下报告安全问题](SECURITY.zh-CN.md)
+
+Paseo Native 的原创代码采用 [Apache License 2.0](LICENSE)，版权与署名信息见 [NOTICE](NOTICE)。第三方组件沿用[各自的许可证](app/src/main/assets/NOTICE.txt)。
+
+在「设置 → 关于」中可离线阅读上述文档和[第三方声明](THIRD_PARTY_NOTICES.md)。

@@ -500,20 +500,10 @@ fun Settings(m: PaseoModel) {
                 Section(ui("主机工具"))
                 Panel { HostTools(m) {} }
             }
-            Section(ui("关于"))
+            Section(ui("应用信息"))
             Panel {
+                Line(I.Info, ui("关于"), "Paseo Native  " + BuildConfig.VERSION_NAME) { m.navigate(Page.About) }
                 Line(I.History, ui("诊断"), ui("崩溃历史与本地日志")) { m.navigate(Page.Diagnostics) }
-                Line(
-                    I.Info,
-                    "Paseo Native  " + BuildConfig.VERSION_NAME,
-                    ui("由 KevinZonda 开发的非官方 Android 客户端"),
-                )
-                if (m.info.has("version"))
-                    Line(
-                        I.Computer,
-                        m.active?.name ?: m.info.str("hostname", "Paseo"),
-                        "Daemon " + m.info.str("version"),
-                    )
             }
         }
     }

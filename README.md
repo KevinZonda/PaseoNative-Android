@@ -63,4 +63,12 @@ The [setup guide](docs/getting-started.md) covers installing the daemon, direct 
 
 Built with Kotlin, Jetpack Compose and [COUI-Kit](https://github.com/ItosEO/COUI-Kit). The interface supports English and Simplified Chinese, with light and dark themes and adjustable glass effects.
 
-[Build and test](docs/development.md) · [Architecture (中文)](docs/architecture.md) · [Protocol coverage (中文)](docs/protocol.md) · [Tablet benchmarks (中文)](macrobenchmark/README.md) · [Third-party notices](app/src/main/assets/NOTICE.txt)
+[Build and test](docs/development.md) · [Architecture (中文)](docs/architecture.md) · [Protocol coverage (中文)](docs/protocol.md) · [Tablet benchmarks (中文)](macrobenchmark/README.md)
+
+## License
+
+[Privacy policy](PRIVACY.md) · [Use and risks](TERMS.md) · [Report a security issue privately](SECURITY.md)
+
+Paseo Native’s original code is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for attribution. Third-party components retain their [respective licenses](app/src/main/assets/NOTICE.txt).
+
+Open **Settings → About** to read these documents and the [dependency notices](THIRD_PARTY_NOTICES.md) offline.

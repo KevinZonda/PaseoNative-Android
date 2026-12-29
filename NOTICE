@@ -1,0 +1,15 @@
+Paseo Native for Android
+Copyright 2026 KevinZonda
+
+Paseo Native is an independent client for Paseo (https://github.com/getpaseo/paseo).
+The original code in this project is licensed under the Apache License, Version 2.0.
+
+Provider icons include vector paths adapted from getpaseo/paseo
+(packages/app/src/components/icons and assets/acp-provider-icons)
+and the Kimi and Z.ai usage plugins.
+Copyright (c) 2025-present Mohamed Boudra.
+Licensed under the Apache License, Version 2.0.
+Provider trademarks belong to their respective owners.
+
+Third-party components retain their respective licenses. Additional notices
+are in app/src/main/assets/NOTICE.txt and app/src/main/assets/rich-math/NOTICE.txt.

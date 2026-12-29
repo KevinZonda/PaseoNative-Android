@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
@@ -110,6 +111,58 @@ val checkCoreImports by tasks.registering {
 
 tasks.named("check") { dependsOn(checkCoreImports) }
 
+// A new or updated runtime artifact needs a license review before it ships.
+val checkReleaseNotices by tasks.registering {
+    group = "verification"
+    val inventory = layout.projectDirectory.file("src/main/assets/notices/runtime.txt")
+    val artifacts = configurations.named("releaseRuntimeClasspath").flatMap {
+        it.incoming.artifacts.resolvedArtifacts
+    }.map { files -> files.map { it.id.componentIdentifier.displayName }.sorted() }
+    inputs.file(inventory)
+    inputs.property("coordinates", artifacts)
+    doLast {
+        val reviewed = inventory.asFile.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.toSet()
+        val actual = artifacts.get().toSet()
+        check(actual == reviewed) {
+            "Update notices/runtime.txt after reviewing licenses. Added: ${actual - reviewed}. Removed: ${reviewed - actual}"
+        }
+    }
+}
+tasks.named("check") { dependsOn(checkReleaseNotices) }
+
+// Keep the repository and offline reader on the same policy text. Google SDK AARs
+// carry additional third-party notices outside assets, so collect those explicitly.
+abstract class GenerateLegalAssets : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val documents: ConfigurableFileCollection
+
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val libraries: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val dir = output.dir("legal").get().asFile
+        dir.mkdirs()
+        documents.forEach { it.copyTo(dir.resolve(it.name), overwrite = true) }
+        val notices = linkedMapOf<String, MutableList<String>>()
+        for (library in libraries.sortedBy { it.name }) {
+            ZipFile(library).use { zip ->
+                val entry = zip.getEntry("third_party_licenses.txt") ?: return@use
+                val text = zip.getInputStream(entry).bufferedReader().use { it.readText() }
+                if (text.isNotBlank()) notices.getOrPut(text) { mutableListOf() }.add(library.name)
+            }
+        }
+        dir.resolve("sdk-notices.txt").bufferedWriter().use { writer ->
+            for ((text, sources) in notices) {
+                writer.appendLine(sources.joinToString()).appendLine().appendLine(text).appendLine()
+            }
+        }
+    }
+}
+
 tasks.withType<Test>().configureEach {
     inputs.property("liveDaemon", providers.environmentVariable("PN_FIXTURE").orElse(""))
     inputs.property("demoScenes", providers.environmentVariable("PN_DEMO").orElse(""))
@@ -147,6 +200,13 @@ abstract class GenerateUiCatalog : DefaultTask() {
 }
 
 androidComponents.onVariants { variant ->
+    val legal = tasks.register<GenerateLegalAssets>("generate${variant.name.replaceFirstChar { it.uppercase() }}LegalAssets") {
+        for (name in listOf("PRIVACY", "TERMS", "SECURITY")) {
+            documents.from(rootProject.file("$name.md"), rootProject.file("$name.zh-CN.md"))
+        }
+        libraries.from(variant.runtimeConfiguration.incoming.artifacts.artifactFiles.filter { it.extension == "aar" })
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(legal, GenerateLegalAssets::output)
     val index = tasks.register<GenerateUiCatalog>("generate${variant.name.replaceFirstChar { it.uppercase() }}UiCatalog") {
         strings.set(layout.projectDirectory.file("src/main/res/values/strings.xml"))
     }

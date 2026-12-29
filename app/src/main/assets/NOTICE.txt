@@ -1,4 +1,8 @@
 Paseo Native for Android · independent client
+Copyright 2026 KevinZonda
+Original code licensed under the Apache License, Version 2.0 (Apache-2.0.txt).
+Third-party components retain their respective licenses.
+
 The UI is implemented in Kotlin and Jetpack Compose. Paseo is an upstream project.
 Protocol reference https://github.com/getpaseo/paseo
 Provider vector paths adapted from getpaseo/paseo packages/app/src/components/icons
@@ -36,3 +40,17 @@ is the unmodified AndroidMath v1.1.0 AAR from JitPack.
 
 Lucide 0.468.0 (lucide-static), ISC and MIT (lucide-LICENSE.txt).
 SVG paths converted to Compose vectors. https://lucide.dev
+
+Release dependencies and additional credits
+
+See notices/runtime.txt for resolved versions and declared licenses. Some Google
+Play services and Firebase libraries use the Android SDK License.
+https://developer.android.com/studio/terms
+Additional SDK notices are collected from the AARs in legal/sdk-notices.txt.
+
+COUI-Kit includes AndroidX (Apache-2.0.txt) and Skia (notices/skia.txt).
+OkHttp uses the Public Suffix List (MPL-2.0.txt and notices/public-suffix.txt).
+CameraX includes libyuv (notices/libyuv.txt). DataStore includes Protobuf
+(notices/protobuf.txt). Both use the BSD 3-Clause license.
+See notices/jakarta-inject.txt, notices/checker-qual.txt and notices/mermaid.txt
+for the Jakarta, Checker Framework and Mermaid dependency notices.

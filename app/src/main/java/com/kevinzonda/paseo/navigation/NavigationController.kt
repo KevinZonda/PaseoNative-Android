@@ -34,6 +34,7 @@ internal class NavigationController(private val model: PaseoModel) {
                 to !in listOf(
                     Page.Home, Page.Chat, Page.NewChat, Page.Search, Page.CommandCenter,
                     Page.Settings, Page.Appearance, Page.TabletLayout, Page.Diagnostics, Page.Hosts,
+                    Page.About, Page.Licenses, Page.Document,
                 )
         ) {
             model.error = ui("请先连接主机")
