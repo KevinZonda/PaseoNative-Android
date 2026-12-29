@@ -21,6 +21,11 @@ class Checks(unittest.TestCase):
         self.assertIn(":app:mergeReleaseAssets", ci.plan(["app/a.kt", "PRIVACY.md"]))
         self.assertNotIn(":app:assembleRelease", ci.FAST)
 
+    def test_benchmark_analysis_is_opt_in_by_path(self):
+        self.assertTrue(ci.needs_benchmark_tests(["macrobenchmark/move_present.py", "app/main.kt"]))
+        self.assertTrue(ci.needs_benchmark_tests([".github/workflows/ci.yml"]))
+        self.assertFalse(ci.needs_benchmark_tests(["macrobenchmark/README.md", "app/main.kt"]))
+
     def test_version_notes_and_monotonic_code(self):
         name, code = release.version(Path(release.GRADLE).read_text("utf-8"))
         self.assertGreater(code, 0)

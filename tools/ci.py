@@ -29,6 +29,11 @@ def plan(files):
     return list(tasks)
 
 
+def needs_benchmark_tests(files):
+    return any((p.startswith("macrobenchmark/") and p.endswith(".py"))
+               or p in ("tools/ci.py", ".github/workflows/ci.yml") for p in files)
+
+
 def changes(base):
     # Compare a PR's synthetic merge with its base, including deletes and both sides of renames.
     if not re.fullmatch("[0-9a-f]{40}", base) or not int(base, 16):
@@ -54,10 +59,10 @@ def check_docs():
 if __name__ == "__main__":
     check_docs()
     files = changes(os.environ.get("BASE", ""))
-    if any(p.startswith("macrobenchmark/") and p.endswith(".py") for p in files):
-        subprocess.run(["python3", "-m", "unittest", "discover", "-s", "macrobenchmark"], check=True)
+    benchmark = needs_benchmark_tests(files)
     tasks = " ".join(plan(files))
     print("Gradle tasks:", tasks or "none")
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             print("tasks=" + tasks, file=out)
+            print(f"benchmark={str(benchmark).lower()}", file=out)
