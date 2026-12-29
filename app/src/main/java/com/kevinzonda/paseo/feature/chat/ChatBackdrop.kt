@@ -37,11 +37,15 @@ internal fun rememberChatBands(
     tasks: Dp,
     islandVisible: Boolean = true,
 ): ChatBands? {
-    if (viewport.singleRow || !canRenderGlass(LocalGlassLevel.current)) return null
-    // Leave a blur gutter beyond the controls. Round the animated editor height
-    // up in steps so changing one line doesn't resize a texture on every frame.
-    val top = if (islandVisible) viewport.header + 64.dp else 0.dp
-    val extent = dock + maxOf(64.dp, tasks + 12.dp) + 64.dp
+    val level = LocalGlassLevel.current
+    if (viewport.singleRow || !canRenderGlass(level)) return null
+    // COUI crops the material input before blurring it (11 px vertical
+    // extension in 17.0.2). Keep room for motion, and for the larger light
+    // patch only when contour glow is enabled. Don't shrink the jump row.
+    val gutter = if (level >= 2) 64.dp else 24.dp
+    val top = if (islandVisible) viewport.header + gutter else 0.dp
+    val extent = dock + maxOf(64.dp, tasks + 12.dp) + gutter
+    // Quantize changes to the animated editor height.
     val bottom = 32.dp * ceil(extent / 32.dp)
     // In a short window or with the editor expanded, a single source is cheaper.
     if (top + bottom > viewport.height * .75f) return null

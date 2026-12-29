@@ -19,8 +19,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -491,8 +493,14 @@ private fun SmallAction(
     tint: androidx.compose.ui.graphics.Color = muted,
     click: () -> Unit,
 ) {
-    Box(Modifier.size(ReplyActionHeight).tactile(click), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(17.dp), tint = tint)
+    Box(
+        Modifier.size(ReplyActionHeight).tactile(click).semantics {
+            role = Role.Button
+            contentDescription = label
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(17.dp), tint = tint)
     }
 }
 
@@ -501,7 +509,10 @@ private fun CopyText(text: String, label: String) = key(text) {
     val copy = rememberBlockCopy(text)
     Box(
         Modifier.size(ReplyActionHeight)
-            .semantics { contentDescription = if (copy.copied) ui("已复制") else label }
+            .semantics {
+                role = Role.Button
+                contentDescription = if (copy.copied) ui("已复制") else label
+            }
             .tactile { copy(BlockCopyFormat.Markdown) },
         contentAlignment = Alignment.Center,
     ) {

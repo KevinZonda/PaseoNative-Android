@@ -100,8 +100,18 @@ internal fun BoxScope.ChatTranscript(
         content = content,
     )
     if (bands != null) {
-        bands.top?.let { Spacer(it.align(Alignment.TopCenter)) }
-        Spacer(bands.bottom.align(Alignment.BottomCenter))
+        // Clip the replay only. The inner COUI layer must still record the
+        // entire band for the controls to sample beneath the opaque fades.
+        val upper = if (bg.alpha < 1f) Modifier else Modifier.drawWithContent {
+            val hidden = floor(topFade.roundToPx() * HeaderOpaqueEnd)
+            clipRect(top = hidden) { this@drawWithContent.drawContent() }
+        }
+        val lower = if (bg.alpha < 1f) Modifier else Modifier.drawWithContent {
+            val hidden = floor(bottomFade.roundToPx() * (1f - DockOpaqueStart))
+            clipRect(bottom = size.height - hidden) { this@drawWithContent.drawContent() }
+        }
+        bands.top?.let { Spacer(upper.then(it).align(Alignment.TopCenter)) }
+        Spacer(lower.then(bands.bottom).align(Alignment.BottomCenter))
     }
     if (singleRow && scrolled) {
         // Fade only the clipped leading edge, leaving the last full line legible.

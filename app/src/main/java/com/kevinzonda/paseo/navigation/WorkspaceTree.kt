@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
-import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
@@ -89,7 +88,7 @@ internal fun LazyListScope.newChatRow(
 ) {
     item(key) {
         Row(
-            Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(10.dp))
+            Modifier.navigationRow(this, closing).fillMaxWidth().clip(DrawerClips.session)
                 .clickable(onClick = create).padding(start = TabIndent).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -173,7 +172,7 @@ internal fun LazyListScope.workspaceRows(
         val status = indicator?.let { sessionStatus(it) }
         val state = if (status != null) navigationStatusLabel(status, indicator) else ""
         Row(
-            Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(12.dp))
+            Modifier.navigationRow(this, closing).fillMaxWidth().clip(DrawerClips.workspace)
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
                     onClickLabel = if (single != null) ui("打开会话") else action,
@@ -307,7 +306,7 @@ internal fun LazyListScope.workspaceRows(
                     }
                 }
                 drawPath(path, color, style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
-            }.padding(start = TabIndent + indent).clip(CouiShape(10.dp))
+            }.padding(start = TabIndent + indent).clip(DrawerClips.session)
                 .background(if (active) accent.copy(.09f) else Color.Transparent)
                 .combinedClickable(
                     onLongClickLabel = when {

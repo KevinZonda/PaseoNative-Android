@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
-import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.design.LocalActivityPaused
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion
@@ -236,9 +235,7 @@ private fun Modifier.panelGestures(
     }
 }
 
-// Keep one recently used drawer for quick session switches.
-// A closed drawer has no measured/placed children. Release the whole subtree
-// after a short pause or when the layout can no longer show it.
+// Drawers without speculative preparation still expire on a short timer.
 @Composable
 private fun rememberRecentDrawer(shown: Boolean): Boolean {
     var recent by remember { mutableStateOf(shown) }
@@ -390,11 +387,28 @@ internal fun SidePanel(
         val reveal = if (wide && !fixed && workspace != null && !expanded && panes.sessionsWidth(files) > 0)
             rememberTabletSessionMotion(workspace, drawerState) else null
         val tracking = reveal?.moving == true
+        MotionFrameRate {
+            tracking || resizing || moving || drawerState.offset != drawerState.target.sign.toFloat()
+        }
         val shown = targetStart > 0.dp
         val visible = if (wide) sessions > 0.dp || tracking else modal
-        val warmup = if (!wide || reveal != null) rememberDrawerWarmup(
-            drawerState, owner?.first, maxHeight.value.toInt(), prepareSessions, visible || files,
-        ) else null
+        // Keep an already visited viewport instead of expiring it only to
+        // immediately recompose and measure it again. No hidden placement.
+        val overlay = !wide || reveal != null
+        val canPark = overlay && prepareSessions != null && canParkDrawer()
+        val retained = when {
+            !overlay || files -> false
+            prepareSessions == null -> rememberRecentDrawer(visible)
+            !canPark -> false
+            else -> {
+                var visited by remember(drawerState, owner?.first) { mutableStateOf(false) }
+                if (visible) SideEffect { visited = true }
+                visible || visited
+            }
+        }
+        val warmup = if (canPark && !visible && !files && !retained)
+            rememberDrawerWarmup(drawerState, owner?.first, maxHeight.value.toInt(), prepareSessions)
+        else null
         val observe = if (warmup != null && !warmup.ready) warmup.observeInput else Modifier
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
         val span = with(density) { navigation.dp.roundToPx() } * direction
@@ -483,9 +497,9 @@ internal fun SidePanel(
                     )
                 }
                 val showSessions = when {
-                    reveal != null -> rememberRecentDrawer(visible) || warmup?.mounted == true
+                    reveal != null -> visible || retained || warmup?.mounted == true
                     wide -> visible && !(fixed && files) && !(swap && files && fullyOpen)
-                    else -> !files && (rememberRecentDrawer(modal) || warmup?.mounted == true)
+                    else -> !files && (modal || retained || warmup?.mounted == true)
                 }
                 if (showSessions) {
                     val parked = !visible
@@ -501,10 +515,9 @@ internal fun SidePanel(
                     else {
                         // A phone drawer only translates. Move the existing clip layer at
                         // whole pixels without placing the entire glass subtree on every drag.
-                        val outline = remember { CouiShape(26.dp) }
                         Modifier.width(left).align(AbsoluteAlignment.CenterLeft).graphicsLayer {
                             translationX = ((drawerState.offset - 1) * leftPx).roundToInt().toFloat()
-                            shape = outline
+                            shape = DrawerClips.panel
                             clip = true
                         }
                     }
@@ -555,10 +568,9 @@ internal fun SidePanel(
                     }
                     else {
                         val full = right == this@BoxWithConstraints.maxWidth
-                        val outline = remember(full) { CouiShape(if (full) 0.dp else 26.dp) }
                         Modifier.align(AbsoluteAlignment.CenterRight).graphicsLayer {
                             translationX = ((drawerState.offset + 1) * rightPx).roundToInt().toFloat()
-                            shape = outline
+                            shape = if (full) RectangleShape else DrawerClips.panel
                             clip = true
                         }
                     }

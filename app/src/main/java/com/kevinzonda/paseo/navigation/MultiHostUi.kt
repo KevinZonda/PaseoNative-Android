@@ -3,6 +3,7 @@ package com.kevinzonda.paseo.navigation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.*
@@ -55,16 +56,30 @@ internal fun rememberHostProjects(
 ): HostProjects = key(owner) {
     val needle = owner.navigationNeedle(query)
     // Only tablet counts and the offline filter depend on changes to the cache index.
-    val cached = if (split || filter == NavigationFilter.Cached) owner.cachedIds else emptySet()
-    val projection = remember(needle, filter, cached, split, uiLocale) {
-        owner.navigationProjection.get(needle, filter, cached, split)
-    }
-    val spaces = owner.spaces
-    val agents = owner.agents
-    val hidden = owner.hiddenWorkspaces
-    return@key remember(projection, spaces, agents, hidden) {
-        val projects = projection.projects(spaces, agents, hidden)
-        HostProjects(owner, projects, projection.counts)
+    val needCache = split || filter == NavigationFilter.Cached
+    // A parked viewport never shows live updates. Sample once without
+    // subscribing to directory traffic, then resume live reads on reveal.
+    if (LocalActivityPaused.current) {
+        remember(needle, filter, split, uiLocale) {
+            Snapshot.withoutReadObservation {
+                val cached = if (needCache) owner.cachedIds else emptySet()
+                val projection = owner.navigationProjection.get(needle, filter, cached, split)
+                val projects = projection.projects(owner.spaces, owner.agents, owner.hiddenWorkspaces)
+                HostProjects(owner, projects, projection.counts)
+            }
+        }
+    } else {
+        val cached = if (needCache) owner.cachedIds else emptySet()
+        val projection = remember(needle, filter, cached, split, uiLocale) {
+            owner.navigationProjection.get(needle, filter, cached, split)
+        }
+        val spaces = owner.spaces
+        val agents = owner.agents
+        val hidden = owner.hiddenWorkspaces
+        remember(projection, spaces, agents, hidden) {
+            val projects = projection.projects(spaces, agents, hidden)
+            HostProjects(owner, projects, projection.counts)
+        }
     }
 }
 

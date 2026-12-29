@@ -58,6 +58,8 @@ class DesignControlsTest {
             if (visible) Action(I.RemoveCircleOutline, "Remove", enabled = !saving) { removed++ }
         }
         val button = compose.onNodeWithContentDescription("Remove")
+        compose.onNodeWithContentDescription("Remove", useUnmergedTree = true)
+            .assertIsNotEnabled().assertWidthIsEqualTo(44.dp)
         button.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertIsNotEnabled().performTouchInput { click() }
         compose.runOnIdle {

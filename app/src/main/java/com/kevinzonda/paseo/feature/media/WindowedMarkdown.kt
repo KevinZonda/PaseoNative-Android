@@ -23,11 +23,13 @@ internal data class MarkdownViewport(val bottom: Int?, val height: Int) {
         if (bottom == null) minOf(total, height) else (total - bottom).coerceAtLeast(0)
 }
 
+private fun viewportStep(height: Int) = (height / 5).coerceAtLeast(1)
+
 internal fun markdownViewport(bottom: Int?, height: Int, towardLatest: Boolean): MarkdownViewport {
     if (bottom == null) return MarkdownViewport(if (towardLatest) null else 0, height)
     // Quantize around the nearest step. With half a screen of overscan, at least
     // 40% of a screen remains on either side for the next placement-only scroll.
-    val step = (height / 5).coerceAtLeast(1)
+    val step = viewportStep(height)
     return MarkdownViewport((bottom.coerceAtLeast(0) + step / 2) / step * step, height)
 }
 
@@ -127,6 +129,19 @@ internal class BlockLayout(
         val index = offsets.binarySearch(y)
         return (if (index >= 0) index else -index - 2).coerceIn(0, heights.lastIndex)
     }
+
+    // When the finger rocks across a window boundary, avoid disposing and
+    // subcomposing the same paragraph each time. Only reuse an existing slot,
+    // and only if it fits inside one extra step. Never warm a new block here.
+    fun firstBlock(top: Int, step: Int): Int {
+        val first = blockAt(top)
+        return if (first - 1 in mounted && offsets[first - 1] >= top - step) first - 1 else first
+    }
+
+    fun lastBlock(bottom: Int, step: Int): Int {
+        val last = blockAt(bottom)
+        return if (last + 1 in mounted && offsets[last + 2] <= bottom + step) last + 1 else last
+    }
 }
 
 @Composable
@@ -173,8 +188,9 @@ internal fun WindowedMarkdown(
         val total = page.offsets.last()
         val overscan = view.height / 2
         val bottom = view.edge(total)
-        var last = page.blockAt(bottom + overscan)
-        var first = page.blockAt(bottom - view.height - overscan)
+        val retain = if (changedFrom == Int.MAX_VALUE) viewportStep(view.height) else 0
+        var last = page.lastBlock(bottom + overscan, retain)
+        var first = page.firstBlock(bottom - view.height - overscan, retain)
         // Keep both handles and everything between them mounted while extending
         // a selection. Reclaim the extra nodes as soon as the selection clears.
         if (selecting && !page.mounted.isEmpty()) {

@@ -421,7 +421,7 @@ internal fun LazyItemScope.NavigationSession(
     val split = LocalWorkspaceLayout.current.split
     Row(
         Modifier.navigationRow(this, closing).fillMaxWidth()
-            .clip(com.itos.coui.shape.CouiShape(10.dp))
+            .clip(DrawerClips.session)
             .background(if (selected) ink.copy(.075f) else Color.Transparent)
             .combinedClickable(
                 onClick = open,

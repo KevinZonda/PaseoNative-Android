@@ -34,6 +34,7 @@ import com.kevinzonda.paseo.feature.git.WorkspaceChangesChip
 import com.kevinzonda.paseo.feature.git.workspaceLineSummary
 import com.kevinzonda.paseo.feature.subagent.SubagentDock
 import com.kevinzonda.paseo.navigation.*
+import com.kevinzonda.paseo.ui.MotionFrameRate
 import com.kevinzonda.paseo.ui.SidePanel
 import com.kevinzonda.paseo.ui.SidePanelState
 import com.kevinzonda.paseo.ui.rememberSidePanel
@@ -100,6 +101,7 @@ private fun Conversation(
     }
     val scroll = rememberChatScrollController(m, a.id)
     val list = scroll.list
+    MotionFrameRate { list.isScrollInProgress }
     val backdrop = rememberCouiBackdrop()
     val density = LocalDensity.current
     val motion = LocalMotion.current

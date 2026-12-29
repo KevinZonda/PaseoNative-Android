@@ -66,7 +66,7 @@ def wait_for_input():
     raise RuntimeError(f"Benchmark window not ready for input: {state[:300]}")
 
 
-def run(name, dims, sample, glass=1, repeats=2, suffix=""):
+def run(name, dims, sample, glass=1, repeats=2, suffix="", rapid=False):
     if sample not in {"text", "mixed", "code"} or glass not in range(3):
         raise ValueError(f"Invalid sample or glass level: {sample!r}, {glass}")
     if repeats < 0 or (not repeats and sample != "text"):
@@ -112,15 +112,28 @@ def run(name, dims, sample, glass=1, repeats=2, suffix=""):
     for _ in range(repeats):
         for sign in ("down", "up"):
             start, end = (a, b) if sign == "down" else (b, a)
-            for speed in (370, 310, 155):
-                swipe(sign, x, start, x, end, speed, 0.21 if speed > 200 else 0.55)
+            if rapid:
+                for speed in (340, 155, 155):
+                    swipe(sign, x, start, x, end, speed, 0.25)
+            else:
+                for speed in (370, 310, 155):
+                    swipe(sign, x, start, x, end, speed, 0.21 if speed > 200 else 0.55)
+        if rapid:
+            for _ in range(2):
+                swipe("down", x, a, x, b, 115, 0.04)
+                swipe("up", x, b, x, a, 115, 0.04)
     if sample == "text" and (not wide or repeats == 0):
         if wide:
             # The first ~80 dp on a tablet can be a non-swipeable navigation rail.
             # Start with the session pane closed, regardless of the saved preference.
             close = 230 if w < h else 300
             swipe("setup", round(close * dp), h // 2, round(44 * dp), h // 2, 360, 1)
-        for _ in range(5):
+        if rapid:
+            commands.append("sleep 1.4")
+        for cycle in range(5):
+            # Exercise both immediate reuse and the old 10 s expiry boundary.
+            if rapid and cycle in (2, 4):
+                commands.append("sleep 12")
             for side in ("right", "left"):
                 sx, ex = (242, 43) if side == "left" else (67, 351)
                 if wide:
@@ -192,6 +205,7 @@ if __name__ == "__main__":
                         sample,
                         int(os.getenv("GLASS", "1")),
                         int(os.getenv("REPEATS", "2")),
+                        rapid=os.getenv("RAPID") == "1",
                     )
                     break
                 except RuntimeError as error:

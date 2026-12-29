@@ -20,7 +20,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.itos.coui.segmentbutton.SegmentedControl
-import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.Daemon
 import com.kevinzonda.paseo.core.network.Json
@@ -552,7 +551,7 @@ private fun LazyItemScope.ExplorerLine(
     Row(
         Modifier.navigationRow(this).fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(CouiShape(14.dp))
+            .clip(DrawerClips.file)
             .background(highlight)
             .combinedClickable(onClick = open, onLongClick = more, onLongClickLabel = ui("文件操作"))
             .padding(start = treeIndent(depth) + 6.dp, end = 2.dp)

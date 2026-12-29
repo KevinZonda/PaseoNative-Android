@@ -22,21 +22,33 @@ private data class MarkdownWindow(val first: Int, val last: Int, val direction: 
 // Positive counts look towards older messages, negative towards newer, zero is idle.
 internal class MarkdownLookahead {
     private var direction = 0
+    private var lastMotion = 0
     private var edge = 0
     private var changedAt = 0L
     private var depth = 0
+    var reversing = false
+        private set
 
     fun update(first: Int, last: Int, step: Int, nowMs: Long): Int {
+        if (step == 0) {
+            // A short pause between two swipes shouldn't erase their direction.
+            // Also don't count an idle layout change as fresh motion.
+            direction = 0
+            reversing = false
+            return 0
+        }
         val next = if (step > 0) last else first
         if (step != direction || next != edge) {
             val crossed = (next - edge) * step
+            val fast = nowMs - changedAt <= 120
+            reversing = step == -lastMotion && fast
             depth = when {
-                step == 0 -> 0
                 step != direction -> 2
-                crossed > 1 || (crossed == 1 && nowMs - changedAt <= 120) -> 5
+                crossed > 1 || (crossed == 1 && fast) -> 5
                 else -> 2
             }
             direction = step
+            lastMotion = step
             edge = next
             changedAt = nowMs
         }
@@ -72,7 +84,7 @@ internal fun PrefetchTranscriptMarkdown(
             if (window == null) emptyList()
             else {
                 val count = ahead.update(window.first, window.last, window.direction, System.nanoTime() / 1_000_000L)
-                adjacentMarkdown(window.rows, window.first, window.last, running, count)
+                adjacentMarkdown(window.rows, window.first, window.last, running, count, ahead.reversing)
             }
         }.distinctUntilChanged().conflate().produceIn(this)
         // Finish one parse even during a fling. Then drop obsolete queued work before
@@ -96,6 +108,7 @@ internal fun PrefetchTranscriptMarkdown(
 // During a scroll, keep one reply behind and spend the extra work in front.
 internal fun adjacentMarkdown(
     rows: List<StreamRow>, first: Int, last: Int, running: Boolean, ahead: Int = 0,
+    reversing: Boolean = false,
 ): List<String> = buildList {
     val resting = ahead == 0
     fun candidates(step: Int, count: Int) {
@@ -117,5 +130,9 @@ internal fun adjacentMarkdown(
     }
     val step = if (ahead < 0) -1 else 1
     candidates(step, ahead * step)
+    val front = size
     candidates(-step, 1)
+    // On a quick reversal cover both edges before parsing the more distant
+    // reply. Keep the same work and byte limits, even for repeated reversals.
+    if (reversing && !resting && front > 1 && size > front) add(1, removeAt(lastIndex))
 }

@@ -40,6 +40,23 @@ class StreamingMarkdownLayoutTest {
         assertEquals(total, markdownViewport(-100, height, towardLatest = true).edge(total))
     }
 
+    @Test fun aSmallReversalReusesOnlyAdjacentMountedBlocksWithinOneStep() {
+        val page = layout(splitLongMarkdownBodies(List(50) { body("row $it") }))
+        // Each block is 25px including its gap. Cold windows stay unchanged.
+        assertEquals(6, page.firstBlock(150, 25))
+        assertEquals(14, page.lastBlock(374, 26))
+        page.mounted = 5..15
+        assertEquals(5, page.firstBlock(150, 25))
+        assertEquals(15, page.lastBlock(374, 26))
+        assertEquals(6, page.firstBlock(151, 25))
+        assertEquals(14, page.lastBlock(373, 26))
+        // A large jump can't bridge the gap to the previously mounted range.
+        assertEquals(32, page.firstBlock(800, 200))
+        assertEquals(2, page.lastBlock(50, 200))
+        assertEquals(0, page.firstBlock(-100, 80))
+        assertEquals(49, page.lastBlock(1500, 80))
+    }
+
     @Test fun changingOnlyTheTailSkipsAllEarlierBlocksAndRetainsMeasuredHeights() {
         val prefix = object : AbstractList<MdBlock>() {
             var reads = 0

@@ -1,23 +1,33 @@
 package com.kevinzonda.paseo
 
+import android.content.ComponentCallbacks
+import android.content.ComponentCallbacks2
+import android.content.ContextWrapper
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kevinzonda.paseo.core.network.Endpoint
+import com.kevinzonda.paseo.core.network.Host
+import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.design.LocalActivityPaused
+import com.kevinzonda.paseo.feature.host.HostSession
 import com.kevinzonda.paseo.navigation.LocalPageActive
+import com.kevinzonda.paseo.navigation.NavigationFilter
+import com.kevinzonda.paseo.navigation.rememberHostProjects
 import com.kevinzonda.paseo.ui.LocalDrawerWarmup
 import com.kevinzonda.paseo.ui.PanelSide
 import com.kevinzonda.paseo.ui.SidePanel
@@ -30,6 +40,86 @@ import org.junit.Test
 
 class DrawerWarmupTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun preparedChatReusesItsViewportAfterTimeoutAndRewarmsAfterTrimAndResume() {
+        val drawer = SidePanelState(PanelSide.Chat).apply { drag(begin(), PanelSide.Sessions, 1f) }
+        var active by mutableStateOf(true)
+        var mounts = 0
+        var disposals = 0
+        var listener: ComponentCallbacks2? = null
+        val prepared = AtomicBoolean()
+        val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
+            override fun getApplicationContext() = this
+            override fun registerComponentCallbacks(callback: ComponentCallbacks) {
+                listener = callback as ComponentCallbacks2
+            }
+            override fun unregisterComponentCallbacks(callback: ComponentCallbacks) {
+                if (callback === listener) listener = null
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalPageActive provides active, LocalContext provides context) {
+                SidePanel(
+                    drawerState = drawer, filesContent = {}, prepareSessions = { prepared.set(true) },
+                    drawerContent = {
+                        DisposableEffect(Unit) {
+                            mounts++
+                            onDispose { disposals++ }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("sessions"))
+                    },
+                ) {}
+            }
+        }
+        fun show(value: Float) = compose.runOnIdle { drawer.drag(drawer.begin(), PanelSide.Sessions, value) }
+        show(0f)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(12_500)
+        compose.onNodeWithTag("sessions").assertDoesNotExist()
+        show(1f)
+        compose.onNodeWithTag("sessions").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, mounts)
+            assertFalse(prepared.get())
+        }
+        show(0f)
+        compose.runOnIdle { checkNotNull(listener).onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) }
+        compose.runOnIdle {
+            assertEquals(1, disposals)
+            active = false
+        }
+        compose.runOnIdle {
+            assertNull(listener)
+            active = true
+        }
+        compose.waitUntil(5_000) { prepared.get() }
+        compose.onNodeWithTag("sessions").assertDoesNotExist()
+    }
+
+    @Test fun parkedDirectoryCoalescesHostChangesUntilReveal() {
+        val owner = HostSession(Host("host", "Demo", Endpoint("localhost"), "", ""))
+        var parked by mutableStateOf(true)
+        var size = -1
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityPaused provides parked) {
+                val directory = rememberHostProjects(owner, "", NavigationFilter.All, false)
+                SideEffect { size = directory.projects.size }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(0, size)
+            owner.spaces = listOf(json("id" to "project", "title" to "Project"))
+        }
+        compose.runOnIdle {
+            assertEquals(0, size)
+            parked = false
+        }
+        compose.runOnIdle {
+            assertEquals(1, size)
+            owner.spaces = emptyList()
+        }
+        compose.runOnIdle { assertEquals(0, size) }
+    }
 
     @Test fun idlePreparationMeasuresWithoutDisplayingAndReusesOnFirstDrag() {
         val drawer = SidePanelState(PanelSide.Chat)

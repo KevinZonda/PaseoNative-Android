@@ -122,9 +122,15 @@ private fun BoxScope.NavigationIslandSurface(
 internal fun IslandAction(
     icon: ImageVector, label: String, tint: Color = ink, click: () -> Unit,
 ) {
-    Box(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).tactile(click).semantics { role = Role.Button },
-        contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(24.dp), tint)
+    Box(
+        Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).tactile(click)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(24.dp), tint)
     }
 }
 

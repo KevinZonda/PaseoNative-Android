@@ -1,5 +1,8 @@
 package com.kevinzonda.paseo.ui
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.os.Looper
 import android.os.MessageQueue
 import android.os.SystemClock
@@ -14,13 +17,16 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.kevinzonda.paseo.navigation.LocalPageActive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 // Wait for a distinct frame AND for queued input/traversal to drain. Don't run
@@ -100,25 +106,45 @@ internal class DrawerWarmup : NestedScrollConnection {
     }
 }
 
-// One attempt per chat host. A real drag always wins, even mid-slice.
-// After the first visit the usual ten-second close policy is solely in charge.
+// One parked viewport for the active chat. Drop it on memory pressure and
+// don't immediately allocate it again while this page is still in front.
+@Composable
+internal fun canParkDrawer(): Boolean {
+    if (!LocalPageActive.current ||
+        !LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    ) return false
+    val app = LocalContext.current.applicationContext
+    val manager = remember(app) { app.getSystemService(ActivityManager::class.java) } ?: return false
+    if (manager.isLowRamDevice) return false
+    var trimmed by remember(app) { mutableStateOf(false) }
+    DisposableEffect(app) {
+        val listener = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            override fun onTrimMemory(level: Int) { trimmed = true }
+            @Deprecated("Use onTrimMemory")
+            override fun onLowMemory() { trimmed = true }
+        }
+        app.registerComponentCallbacks(listener)
+        onDispose { app.unregisterComponentCallbacks(listener) }
+    }
+    LaunchedEffect(manager) {
+        val low = withContext(Dispatchers.IO) {
+            ActivityManager.MemoryInfo().also(manager::getMemoryInfo).lowMemory
+        }
+        if (low) trimmed = true
+    }
+    return !trimmed
+}
+
+// Any release (including a visit to Files) can be followed by another idle
+// preparation. Entering a real drag removes this effect even mid-slice.
 @Composable
 internal fun rememberDrawerWarmup(
     drawer: SidePanelState,
     host: String?,
     heightDp: Int,
-    prepare: (suspend () -> Unit)?,
-    visible: Boolean = drawer.isOpen,
-): DrawerWarmup? {
-    if (prepare == null) return null
-    var visited by remember(drawer, host) { mutableStateOf(false) }
-    if (visible) {
-        SideEffect { visited = true }
-        return null
-    }
-    if (visited || !LocalPageActive.current ||
-        !LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
-    ) return null
+    prepare: suspend () -> Unit,
+): DrawerWarmup {
     val warmup = remember(drawer, host) { DrawerWarmup() }
     val latest by rememberUpdatedState(prepare)
     LaunchedEffect(warmup) { warmup.prepare(heightDp) { latest() } }

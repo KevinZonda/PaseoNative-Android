@@ -157,6 +157,24 @@ class TranscriptMarkdownCacheTest {
         )
     }
 
+    @Test fun quickReversalsWarmBothEdgesFirstWithoutGrowingTheQueue() {
+        val rows = (0..10).map { row("**$it**") }
+        val ahead = MarkdownLookahead()
+        fun next(step: Int, ms: Long): List<String> {
+            val count = ahead.update(4, 6, step, ms)
+            return adjacentMarkdown(rows, 4, 6, running = false, ahead = count, reversing = ahead.reversing)
+        }
+        assertEquals(listOf("**7**", "**8**", "**3**"), next(1, 10))
+        assertEquals(listOf("**3**", "**7**", "**2**"), next(-1, 70))
+        next(0, 80)
+        assertEquals(listOf("**7**", "**3**", "**8**"), next(1, 110))
+        next(0, 260)
+        assertEquals(listOf("**3**", "**2**", "**7**"), next(-1, 300))
+        assertEquals(listOf("**1**", "**2**"), adjacentMarkdown(
+            rows, 0, 0, running = false, ahead = 2, reversing = true,
+        ))
+    }
+
     @Test fun prefetchBoundsTotalTextAndSkipsDuplicatesEvenDuringFastScroll() {
         val large = "**a**".repeat(20_000)
         val rows = listOf(

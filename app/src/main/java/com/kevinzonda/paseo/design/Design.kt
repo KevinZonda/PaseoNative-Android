@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,8 +95,12 @@ fun Action(
     val source = remember { MutableInteractionSource() }
     val gesture = Modifier.clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = click)
     val interaction = Modifier.tactileFeedback(source, gesture, enabled = enabled)
-    Box(modifier.size(44.dp).then(interaction), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(22.dp), tint = if (enabled) tint else muted.copy(alpha = .55f))
+    // Keep the label on the hit target so accessibility tracks one node as the row moves.
+    Box(
+        modifier.size(44.dp).semantics { contentDescription = label }.then(interaction),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = if (enabled) tint else muted.copy(alpha = .55f))
     }
 }
 

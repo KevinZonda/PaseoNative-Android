@@ -91,6 +91,8 @@ class JumpToLatestButtonTest {
         show(motion = false, glass = true)
         val normal = compose.onNodeWithContentDescription("jump")
         normal.assertIsDisplayed()
+        compose.onNodeWithContentDescription("jump", useUnmergedTree = true)
+            .assertHasClickAction().assertWidthIsEqualTo(46.dp)
         compose.runOnIdle { pendingCount = 2 }
         normal.assertDoesNotExist()
         val pending = compose.onNodeWithContentDescription(ui("待处理 {0}", "2"))

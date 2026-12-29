@@ -71,9 +71,13 @@ internal fun JumpToLatestButton(
         val action = if (onClick == null) Modifier.clearAndSetSemantics {}
             else Modifier.clickable(source, indication = null, role = Role.Button, onClick = onClick,
                 onClickLabel = if (pending) ui("跳到最早的待处理请求") else null)
-        val announcement = if (pendingLabel == null || onClick == null) Modifier else Modifier.clearAndSetSemantics {
-            liveRegion = LiveRegionMode.Polite
-            contentDescription = pendingLabel
+        val announcement = when {
+            onClick == null -> Modifier
+            pendingLabel == null -> Modifier.semantics { contentDescription = label }
+            else -> Modifier.clearAndSetSemantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = pendingLabel
+            }
         }
         // One transform for both the background and the arrow. Avoid a second icon-only spring.
         Box(
@@ -82,7 +86,7 @@ internal fun JumpToLatestButton(
         ) {
             val feedback = Modifier.graphicsLayer { alpha = if (pressed) .84f else 1f }
             if (pendingLabel == null) {
-                Icon(I.ArrowDownward, label, Modifier.size(22.dp).then(feedback), tint)
+                Icon(I.ArrowDownward, null, Modifier.size(22.dp).then(feedback), tint)
             } else if (backdrop != null) {
                 Row(feedback.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)) {
