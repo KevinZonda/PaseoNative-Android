@@ -188,7 +188,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal val scope
         get() = CoroutineScope(session + Dispatchers.Main.immediate)
 
-    private val cache = CacheCoordinator(this, app)
+    internal val cache = CacheCoordinator(this, app)
     private val stream = TimelineController(this, cache)
     val entries get() = stream.entries
     val older get() = stream.older

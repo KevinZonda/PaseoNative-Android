@@ -9,8 +9,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.SubcomposeLayout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.*
 import com.kevinzonda.paseo.design.LocalDark
@@ -31,37 +29,30 @@ internal fun ChatSurface(
 ) {
     val readingWidth = (LocalTabletSizing.current?.chatLimit ?: Dp.Infinity) - 36.dp
     val composerWidth = LocalComposerWidth.current
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-        val viewport = chatViewport(maxHeight)
-        SubcomposeLayout(Modifier.fillMaxSize()) { constraints ->
-            val dock = subcompose("composer") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                    composer(viewport, Modifier.widthIn(max = composerWidth).keepPanelStill())
-                }
-            }.single().measure(constraints.copy(minHeight = 0))
-            val inset = viewport.dock(dock.height.toDp())
-            val transcript = subcompose("transcript") {
-                Box(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalChatWidth provides readingWidth) { content(viewport, inset) }
-                }
-            }.single().measure(constraints)
-            layout(transcript.width, transcript.height) {
-                transcript.placeRelative(0, 0)
-                dock.placeRelative(0, transcript.height - dock.height)
+    val status = WindowInsets.statusBars
+    val ime = WindowInsets.ime
+    SubcomposeLayout(Modifier.fillMaxSize().imePadding()) { constraints ->
+        // imePadding already removed the keyboard from these constraints. Read
+        // insets in this pass so the editor and transcript share one viewport.
+        val viewport = ChatViewport(
+            constraints.maxHeight.toDp(), status.getTop(this).toDp(), chatIslandHeight,
+            keyboard = ime.getBottom(this) > 0,
+        )
+        val dock = subcompose("composer") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                composer(viewport, Modifier.widthIn(max = composerWidth).keepPanelStill())
             }
+        }.single().measure(constraints.copy(minHeight = 0))
+        val inset = viewport.dock(dock.height.toDp())
+        val transcript = subcompose("transcript") {
+            Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalChatWidth provides readingWidth) { content(viewport, inset) }
+            }
+        }.single().measure(constraints)
+        layout(transcript.width, transcript.height) {
+            transcript.placeRelative(0, 0)
+            dock.placeRelative(0, transcript.height - dock.height)
         }
-    }
-}
-
-@Composable
-internal fun ChatSurface(content: @Composable BoxScope.(ChatViewport, Dp, Modifier) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-        val viewport = chatViewport(maxHeight)
-        var dockHeight by remember(viewport.singleRow) { mutableIntStateOf(0) }
-        val dock = viewport.dock(with(LocalDensity.current) { dockHeight.toDp() })
-        val composer = Modifier.align(Alignment.BottomCenter).widthIn(max = LocalComposerWidth.current).keepPanelStill()
-            .onSizeChanged { dockHeight = it.height }
-        content(viewport, dock, composer)
     }
 }
 
@@ -72,6 +63,7 @@ internal fun BoxScope.ChatTranscript(
     viewport: ChatViewport,
     dockDp: Dp,
     scrolled: Boolean,
+    bands: ChatBands? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val singleRow = viewport.singleRow
@@ -80,12 +72,16 @@ internal fun BoxScope.ChatTranscript(
         Modifier.fillMaxSize()
             // The compact keyboard strip and single-row editor are solid. The
             // task dock is clipped away, so no visible control can sample this layer.
-            .then(if (singleRow) Modifier else Modifier.glassBackdrop(backdrop, LocalGlassLevel.current))
+            .then(if (singleRow) Modifier else bands?.body ?: Modifier.glassBackdrop(backdrop, LocalGlassLevel.current))
             .background(bg)
             .then(if (singleRow) Modifier.padding(top = viewport.status, bottom = dockDp)
                 .clipToBounds() else Modifier),
         content = content,
     )
+    if (bands != null) {
+        bands.top?.let { Spacer(it.align(Alignment.TopCenter)) }
+        Spacer(bands.bottom.align(Alignment.BottomCenter))
+    }
     if (singleRow && scrolled) {
         // Fade only the clipped leading edge, leaving the last full line legible.
         val fade = ((viewport.usable - dockDp) / 3).coerceIn(0.dp, 12.dp)

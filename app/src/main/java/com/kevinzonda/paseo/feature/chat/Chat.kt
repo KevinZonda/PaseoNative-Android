@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,7 +101,8 @@ private fun Conversation(
     val chipHeight = remember { mutableIntStateOf(0) }
     val queue = rememberLiveQueue(m, a.id)
     val menu = remember { mutableStateOf<ChatPanel?>(null) }
-    val progress by scroll.rememberHeaderProgress()
+    val progress = scroll.rememberHeaderProgress()
+    val islandVisible by remember(progress) { derivedStateOf { progress.value > 0f } }
     val visit = LocalTabletPanels.current?.visit
     val turns = rememberTurnExpansion(a.id, visit?.turns.orEmpty())
     if (visit != null) SideEffect { visit.turns = turns.keys }
@@ -157,12 +159,15 @@ private fun Conversation(
             val insets = viewport.transcriptInsets(dockDp, chipDp, panels != null)
             val padding = viewport.transcriptPadding(insets.inside, if (tailAnchor) spacing else 0.dp)
             val navigation = viewport.keyboardNavigation(dockDp, LocalWideWindow.current)
-            navigation.Transcript(backdrop, viewport, dockDp, singleRow && list.canScrollForward) {
+            val bands = rememberChatBands(backdrop, viewport, dockDp, chipDp, islandVisible)
+            navigation.Transcript(backdrop, viewport, dockDp, singleRow && list.canScrollForward, bands) {
                 val viewportModifier = if (insets.outside > 0.dp)
                     Modifier.fillMaxSize().padding(bottom = insets.outside).clipToBounds()
                 else Modifier.fillMaxSize()
                 LazyColumn(
-                    viewportModifier.onSizeChanged(scroll::onViewportSize),
+                    viewportModifier.onSizeChanged(scroll::onViewportSize).then(
+                        if (BuildConfig.BUILD_TYPE == "benchmark") Modifier.testTag("benchmark_chat") else Modifier
+                    ),
                     state = list,
                     reverseLayout = true,
                     contentPadding = padding,
@@ -238,7 +243,7 @@ private fun Conversation(
                     }
             }
             navigation.ChatHeader(
-                m, a, viewport, backdrop, { progress },
+                m, a, viewport, bands?.header ?: backdrop, { progress.value },
                 onDrawer = { scope.launch { drawer.open() } },
                 onConnection = { menu.value = ChatPanel.Connection },
             ) {

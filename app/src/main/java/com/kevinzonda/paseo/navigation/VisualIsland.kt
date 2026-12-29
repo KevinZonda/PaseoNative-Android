@@ -154,13 +154,23 @@ fun ChatIsland(
                     Modifier.size(44.dp).graphicsLayer { scaleX = -1f },
                     tint = if (shown) accent else ink, click = toggle)
             }
-            val wide = LocalWorkspaceLayout.current.split
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val workspace = m.space
-                val project = if (a == null) draftProject
-                    else workspace?.let { it.str("projectDisplayName", it.title) }.orEmpty()
-                val label = if (tabCount > 1) workspace?.title?.ifBlank { project } ?: project else project
-                if (wide && tabCount > 1 && maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.35f) {
+            val workspace = m.space
+            val project = if (a == null) draftProject
+                else workspace?.let { it.str("projectDisplayName", it.title) }.orEmpty()
+            val label = if (tabCount > 1) workspace?.title?.ifBlank { project } ?: project else project
+            @Composable
+            fun Title(modifier: Modifier) {
+                ChatIslandTitle(
+                    title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
+                    project = label,
+                    owner = m.activeSession, tabCount = tabCount, onTabs = onTabs, onConnection = onConnection,
+                    modifier = modifier,
+                )
+            }
+            // Only the optional tablet tab strip depends on the space left by the actions.
+            if (LocalWorkspaceLayout.current.split && tabCount > 1 && LocalDensity.current.fontScale <= 1.35f) {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    if (maxWidth < 340.dp) return@BoxWithConstraints Title(Modifier.fillMaxWidth())
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                         WorkspaceTabStrip(m, Modifier.weight(1f), workspaceLabel = label)
                         Box(
@@ -169,15 +179,8 @@ fun ChatIsland(
                             contentAlignment = Alignment.Center,
                         ) { Icon(I.ExpandMore, null, Modifier.size(20.dp), muted) }
                     }
-                } else {
-                    ChatIslandTitle(
-                        title = a?.title ?: draftTitle.ifBlank { ui("新建会话") },
-                        project = label,
-                        owner = m.activeSession, tabCount = tabCount, onTabs = onTabs, onConnection = onConnection,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
-            }
+            } else Title(Modifier.weight(1f))
             Row(
                 if (LocalWorkspaceLayout.current.split) Modifier else buttonBackground,
                 verticalAlignment = Alignment.CenterVertically,

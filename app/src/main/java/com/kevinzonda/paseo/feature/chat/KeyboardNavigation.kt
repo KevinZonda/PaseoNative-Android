@@ -25,11 +25,12 @@ internal fun KeyboardNavigation.Transcript(
     viewport: ChatViewport,
     dock: Dp,
     scrolled: Boolean,
+    bands: ChatBands? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     // Resize the whole viewport so the clip, empty state and fade stay inside the message area.
     Box(Modifier.fillMaxSize().padding(start = side, top = top, end = side)) {
-        ChatTranscript(backdrop, viewport, dock, scrolled, content)
+        ChatTranscript(backdrop, viewport, dock, scrolled, bands, content)
     }
 }
 

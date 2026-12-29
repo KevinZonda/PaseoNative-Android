@@ -95,37 +95,39 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) receive(incoming)
         enableEdgeToEdge()
-        setContent {
-            val m = model
-            val dark =
-                when (m.theme) {
-                    1 -> false
-                    2 -> true
-                    else -> isSystemInDarkTheme()
-                }
-            SideEffect {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
-                }
-            }
-            val colors = paseoColors(dark, m.darkTone)
-            CompositionLocalProvider(
-                LocalDark provides dark,
-                LocalActivityClock provides rememberActivityClock(),
-                LocalMotion provides motionAllowed(m.motion),
-                LocalGlassLevel provides m.glass,
-                com.itos.coui.effect.LocalCouiContourGlowEnabled provides (m.glass == 2),
-            ) {
-                CouiTheme(darkTheme = dark, colorScheme = colors.scheme) {
-                    CompositionLocalProvider(LocalPaseoPalette provides colors) {
-                        // Record the opaque host window, never the dialog consuming its pixels.
-                        ProvideCouiMenuBackdrop(isolateContent = false) { source ->
-                            val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
-                            ProvideCouiMenuBackdrop(backdrop = window.takeIf { m.glass > 0 }) {
-                                NativeApp(m, if (m.glass > 0) source else Modifier)
-                            }
-                        }
+        setContent { PaseoContent(model) }
+    }
+}
+
+@Composable
+internal fun ComponentActivity.PaseoContent(m: PaseoModel, modifier: Modifier = Modifier) {
+    val dark =
+        when (m.theme) {
+            1 -> false
+            2 -> true
+            else -> isSystemInDarkTheme()
+        }
+    SideEffect {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    val colors = paseoColors(dark, m.darkTone)
+    CompositionLocalProvider(
+        LocalDark provides dark,
+        LocalActivityClock provides rememberActivityClock(),
+        LocalMotion provides motionAllowed(m.motion),
+        LocalGlassLevel provides m.glass,
+        com.itos.coui.effect.LocalCouiContourGlowEnabled provides (m.glass == 2),
+    ) {
+        CouiTheme(darkTheme = dark, colorScheme = colors.scheme) {
+            CompositionLocalProvider(LocalPaseoPalette provides colors) {
+                // Record the opaque host window, never the dialog consuming its pixels.
+                ProvideCouiMenuBackdrop(isolateContent = false) { source ->
+                    val window = com.itos.coui.menu.rememberCouiWindowBackdrop()
+                    ProvideCouiMenuBackdrop(backdrop = window.takeIf { m.glass > 0 }) {
+                        NativeApp(m, if (m.glass > 0) modifier.then(source) else modifier)
                     }
                 }
             }

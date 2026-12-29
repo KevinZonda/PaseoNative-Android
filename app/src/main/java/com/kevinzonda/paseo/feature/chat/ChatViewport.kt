@@ -1,10 +1,5 @@
 package com.kevinzonda.paseo.feature.chat
 
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 
 // Shared by the island and the transcript inset. Android scales 22sp and 16sp
@@ -49,14 +44,6 @@ internal fun ChatViewport.keyboardNavigation(dock: Dp, wide: Boolean): KeyboardN
         room >= KeyboardActionSize -> KeyboardNavigation.Edges
         else -> KeyboardNavigation.Hidden
     }
-}
-
-// Read inside the already IME-padded container. Subtracting IME here a second
-// time would collapse the editor while the keyboard animates into view.
-@Composable
-internal fun chatViewport(height: Dp): ChatViewport = with(LocalDensity.current) {
-    ChatViewport(height, WindowInsets.statusBars.getTop(this).toDp(), chatIslandHeight,
-        WindowInsets.ime.getBottom(this) > 0)
 }
 
 // Tablet task controls must not cover text or consume taps intended for history.

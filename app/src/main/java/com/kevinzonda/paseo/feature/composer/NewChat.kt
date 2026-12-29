@@ -135,7 +135,37 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
         },
     ) {
         Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.TopCenter) {
-            ChatSurface { viewport, dockDp, composer ->
+            ChatSurface(composer = { viewport, composer ->
+                if (recovery == null) ComposerSurface(
+                    m, backdrop, composer, input,
+                    if (creating) TextFieldValue() else controller.editor, controller::change,
+                    files, config.providerId,
+                    if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
+                    else config.label.ifBlank { ui("选择提供方") }, connected, busy,
+                    current = { current() }, modeConfig = config,
+                    openModel = { menu.open(if (it == "mode") ComposerPanel.Mode else targets.settings) },
+                    cwd = placement.cwd, editable = !busy, uploading = uploading && !imagePreview, viewport = viewport,
+                    reserved = if (missing.isEmpty()) 0.dp else 42.dp,
+                    notices = { resize ->
+                        if (missing.isNotEmpty()) Row(
+                            Modifier.fillMaxWidth().then(resize).height(42.dp)
+                                .tactile { reviewMissing = true }.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(ui("{0} 个附件未恢复，点按查看", missing.size), color = palette.error,
+                                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    onFilesChanged = { controller.rememberAttachments(it) },
+                ) { size, _, voiceInput ->
+                    val action = composerAction(
+                        waiting = m.tabs.submitting || registering.value, running = false,
+                        input = !failedImage && hasComposerInput(prompt, files), behavior = m.sendBehavior,
+                    )
+                    voiceInput()
+                    ComposerSendButton(action, size, null, viewport.singleRow) { send() }
+                }
+            }) { viewport, dockDp ->
                 val singleRow = viewport.singleRow
                 val navigation = viewport.keyboardNavigation(dockDp, LocalWideWindow.current && recovery == null)
                 val scroll = rememberScrollState()
@@ -227,35 +257,6 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                             }
                         }
                     }
-                }
-                if (recovery == null) ComposerSurface(
-                    m, backdrop, composer, input,
-                    if (creating) TextFieldValue() else controller.editor, controller::change,
-                    files, config.providerId,
-                    if (provider == null && modelId.isBlank() && preferred.isNotBlank()) preferred
-                    else config.label.ifBlank { ui("选择提供方") }, connected, busy,
-                    current = { current() }, modeConfig = config,
-                    openModel = { menu.open(if (it == "mode") ComposerPanel.Mode else targets.settings) },
-                    cwd = placement.cwd, editable = !busy, uploading = uploading && !imagePreview, viewport = viewport,
-                    reserved = if (missing.isEmpty()) 0.dp else 42.dp,
-                    notices = { resize ->
-                        if (missing.isNotEmpty()) Row(
-                            Modifier.fillMaxWidth().then(resize).height(42.dp)
-                                .tactile { reviewMissing = true }.padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(ui("{0} 个附件未恢复，点按查看", missing.size), color = palette.error,
-                                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    },
-                    onFilesChanged = { controller.rememberAttachments(it) },
-                ) { size, _, voiceInput ->
-                    val action = composerAction(
-                        waiting = m.tabs.submitting || registering.value, running = false,
-                        input = !failedImage && hasComposerInput(prompt, files), behavior = m.sendBehavior,
-                    )
-                    voiceInput()
-                    ComposerSendButton(action, size, null, singleRow) { send() }
                 }
             }
         }

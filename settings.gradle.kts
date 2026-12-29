@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "PaseoNative-Android"
-include(":app")
+include(":app", ":macrobenchmark")
