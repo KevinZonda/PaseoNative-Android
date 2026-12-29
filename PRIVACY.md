@@ -34,4 +34,4 @@ Clear app storage in Android settings to reset local data. Delete downloads and 
 
 ## Contact
 
-For privacy questions, contact KevinZonda at hi{AT}kevinzonda.com. Replace {AT} with @. Keep private data out of public issues. This policy covers the app version that includes it. Other builds may use different services.
+For privacy questions, email paseo@kevinzonda.com. Keep private data out of public issues. This policy covers the app version that includes it. Other builds may use different services.

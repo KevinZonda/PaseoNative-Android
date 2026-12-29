@@ -2,7 +2,7 @@
 
 ## 私下报告安全问题
 
-如果 GitHub 仓库的 Security 页面提供「Report a vulnerability」，请通过该入口报告。也可以发邮件至 hi{AT}kevinzonda.com（请将 {AT} 替换为 @），主题写「Paseo Native security」。可在 https://github.com/KevinZonda 核对联系方式。请勿在公开 Issue 或拉取请求中披露漏洞细节。
+如果 GitHub 仓库的 Security 页面提供「Report a vulnerability」，请通过该入口报告。也可以发邮件至 paseo@kevinzonda.com，主题写「Paseo Native security」。请勿在公开 Issue 或拉取请求中披露漏洞细节。
 
 请提供应用版本或提交号、Android 和主机版本、连接方式、影响范围，以及在测试主机上复现问题的最少步骤。请移除配对链接、二维码、密码、令牌、私人路径和会话内容，发送前检查截图及导出的报告。如果需要更安全的传输方式，可以先发简述。
 

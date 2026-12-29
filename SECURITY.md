@@ -2,7 +2,7 @@
 
 ## Report privately
 
-If GitHub shows “Report a vulnerability” under the repository’s Security tab, use it. Otherwise email the maintainer at hi{AT}kevinzonda.com (replace {AT} with @) with the subject “Paseo Native security”. You can verify this contact on https://github.com/KevinZonda. Do not put security details in public issues or pull requests.
+If GitHub shows “Report a vulnerability” under the repository’s Security tab, use it. Otherwise email paseo@kevinzonda.com with the subject “Paseo Native security”. Do not put security details in public issues or pull requests.
 
 Include the app version or commit, Android and daemon versions, connection type, impact and minimal reproduction steps using a test host. Remove pairing URLs, QR codes, credentials, tokens, private file paths and conversations. Check screenshots and exported reports before sending them. Start with a short description if you need a secure way to share more.
 

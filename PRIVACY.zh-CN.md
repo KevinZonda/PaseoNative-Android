@@ -34,4 +34,4 @@ Paseo Native 是由 KevinZonda 维护的非官方客户端。你可以自行选�
 
 ## 联系方式
 
-隐私问题可通过 hi{AT}kevinzonda.com 联系 KevinZonda，请将 {AT} 替换为 @。请勿在公开 Issue 中发布私人数据。本政策适用于随附它的应用版本，其他构建版本使用的服务可能有所不同。
+如有隐私问题，请发邮件至 paseo@kevinzonda.com。请勿在公开 Issue 中发布私人数据。本政策适用于随附它的应用版本，其他构建版本使用的服务可能有所不同。
