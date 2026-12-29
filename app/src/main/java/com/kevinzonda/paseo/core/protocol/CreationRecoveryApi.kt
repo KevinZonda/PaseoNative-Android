@@ -82,7 +82,7 @@ internal fun CreationProgress.recovered(snapshot: Json, marker: Json): Json? {
 // Register first. A progress event can arrive before the initial snapshot or carry a newer revision.
 internal suspend fun Daemon.observeInterruptedCreation(progress: CreationProgress, info: Json): Json? {
     val subscribe = info.obj("features").optBoolean("ownedSubscriptions")
-    if (!creating.compareAndSet(null, progress)) return null
+    if (!trackCreation(progress)) return null
     var subscription: String? = null
     try {
         val reply = withContext(NonCancellable) {
@@ -99,7 +99,7 @@ internal suspend fun Daemon.observeInterruptedCreation(progress: CreationProgres
             }
         }
     } finally {
-        creating.compareAndSet(progress, null)
+        forgetCreation(progress)
         release(subscription)
     }
 }

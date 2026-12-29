@@ -37,7 +37,7 @@ import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
 
 @Composable
 internal fun navigationGuard(m: PaseoModel): (() -> Unit) -> Unit = { action ->
-    if (m.uploading || m.sending || m.tabs.submitting) m.error = ui("请等待发送完成") else action()
+    if (m.navigationBlocked) m.error = ui("请等待发送完成") else action()
 }
 
 @Composable
@@ -143,7 +143,7 @@ fun NavigationTabs(
                             TabKind.Agent -> {
                                 ProviderIcon(agent?.str("provider").orEmpty())
                                 StatusDot(
-                                    if (agent != null) navigationStatus(agent)
+                                    if (agent != null) sessionStatus(agent)
                                     else "offline",
                                     Modifier.align(Alignment.BottomEnd)
                                         .offset(3.dp, 3.dp)
@@ -154,7 +154,7 @@ fun NavigationTabs(
                             TabKind.Terminal ->
                                 Icon(I.Terminal, ui("终端"), Modifier.size(22.dp), tint = muted)
                             TabKind.Draft ->
-                                Icon(I.EditNote, ui("新会话草稿"), Modifier.size(23.dp), tint = muted)
+                                DraftMark(tab.id, 23.dp)
                         }
                     }
                     Text(

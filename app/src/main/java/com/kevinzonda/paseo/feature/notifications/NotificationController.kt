@@ -72,7 +72,7 @@ internal class NotificationController(private val model: PaseoModel) {
     private var ticket by mutableStateOf<AlertRoute?>(null)
     private var checking: Job? = null
     private val tracked = TrackedTasks()
-    private val busy get() = model.uploading || model.sending || model.tabs.submitting || model.tabs.creatingTerminal
+    private val busy get() = model.submittingAnywhere || model.tabs.creatingTerminal
     private var syncRunning = false
     var tracking by mutableStateOf(model.prefs.getBoolean("tracking", false))
         private set

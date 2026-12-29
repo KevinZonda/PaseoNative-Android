@@ -74,7 +74,7 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
         // Steer and interrupt already have a running turn. Don't target it with an early stop.
         val pending = if (choice == ComposerAction.SEND) {
             PendingTurn(route, client, outgoing.id).also {
-                model.pendingTurn = it
+                model.pendingTurns[route] = it
                 guardStop()
             }
         } else null
@@ -99,24 +99,28 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
         model.act {
             val uploading = submission.attachments.isNotEmpty()
             if (uploading) {
-                model.uploadAttempt = outgoing
-                model.uploading = true
+                if (instant) model.uploads[route] = outgoing else model.queueUploading = true
             }
             try {
+                fun ownsSubmission() = if (instant) {
+                    model.daemon === client && (!uploading || model.uploads[route] === outgoing) &&
+                        model.activeSession?.findAgent(route.workspace, route.agent) != null
+                } else current() && !model.loading
                 val (images, docs) =
                     outgoing.prepared ?: submission.prepare(model, client, resolver) {
-                        check(current() && model.uploadAttempt === outgoing && !model.loading) { ui("会话已更改") }
+                        check(ownsSubmission()) { ui("会话已更改") }
                     }.also { outgoing.prepared = it }
-                if (!current() || draft.staged !== staged || (uploading && model.uploadAttempt !== outgoing)) {
+                if (!ownsSubmission() || draft.staged !== staged) {
                     if (instant) failed() else delivery.clear(outgoing)
                     return@act
                 }
-                check(!model.loading && model.daemon === client) { ui("消息未发送，连接就绪后请手动发送") }
-                check(model.agent?.str("provider") == provider) {
+                check(model.daemon === client) { ui("消息未发送，连接就绪后请手动发送") }
+                val destination = model.activeSession?.findAgent(route.workspace, route.agent)
+                check(destination?.str("provider") == provider) {
                     ui("提供方已更改，请重新确认")
                 }
                 // A new turn may have started on another device during attachment upload.
-                check(choice != ComposerAction.SEND || model.agent?.busy != true) {
+                check(choice != ComposerAction.SEND || destination?.busy != true) {
                     ui("任务已开始，请重新选择发送方式")
                 }
                 if (instant && !outbox.update(outgoing, SendPhase.Awaiting)) {
@@ -131,6 +135,7 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                     choice.behavior ?: "interrupt",
                     staged,
                     messageKey = outgoing.id,
+                    target = route.takeIf { instant },
                     failed = ::failed,
                 ) applied@{ receipt ->
                     if (instant) {
@@ -153,10 +158,8 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                 Diagnostics.record(LogStep.PrepareFailed, failure = e)
                 if (failed()) throw e
             } finally {
-                if (model.uploadAttempt === outgoing) {
-                    model.uploadAttempt = null
-                    model.uploading = false
-                }
+                if (model.uploads[route] === outgoing) model.uploads.remove(route)
+                if (uploading && !instant) model.queueUploading = false
             }
         }
     }

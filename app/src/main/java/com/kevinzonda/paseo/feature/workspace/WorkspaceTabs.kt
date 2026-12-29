@@ -8,6 +8,8 @@ import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.core.protocol.createTerminal
 import com.kevinzonda.paseo.core.protocol.workspaceAllows
+import com.kevinzonda.paseo.feature.composer.DraftDelivery
+import com.kevinzonda.paseo.feature.composer.SendPhase
 import com.kevinzonda.paseo.feature.host.foregroundAgents
 import com.kevinzonda.paseo.feature.terminal.canWriteTerminal
 import com.kevinzonda.paseo.navigation.LaunchTab
@@ -29,8 +31,9 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     var creatingTerminal by mutableStateOf(false)
         private set
 
-    var submitting by mutableStateOf(false)
-    var uploadingDraft by mutableStateOf<String?>(null)
+    val deliveries = mutableStateMapOf<String, DraftDelivery>()
+    val submitting get() = draft?.let { deliveries[it.id]?.active } == true
+    val creatingDrafts get() = deliveries.values.any { it.active }
     // The mode and draft belong to the same terminal, even while its view is disposed.
     private data class TerminalInput(val text: String = "", val commandMode: Boolean = true)
     private val commands = mutableStateMapOf<Pair<String, String>, TerminalInput>()
@@ -112,8 +115,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         terminalId = ""
         lastTab = null
         creatingTerminal = false
-        submitting = false
-        uploadingDraft = null
+        deliveries.clear()
     }
 
     private fun update(value: TabBook, defer: Boolean = false) {
@@ -285,6 +287,7 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
 
     fun editDraft(id: String, data: Json) {
         val old = draft?.takeIf { it.id == id } ?: return
+        if (deliveries[id]?.phase == SendPhase.Failed) deliveries.remove(id)
         update(
             book.enter(m.workspaceId, old.copy(title = data.str("title"), draft = data.toString())),
             true,
@@ -310,24 +313,45 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
         m.workspaceId = target
     }
 
-    fun created(id: String, agent: Json) {
-        val source =
-            book.groups.entries.find { (_, g) ->
-                g.tabs.any { it.kind == TabKind.Draft && it.id == id }
-            } ?: return
-        val old = source.value.tabs.first { it.kind == TabKind.Draft && it.id == id }
-        val destination = agent.str("workspaceId")
-        val activate = m.page == Page.NewChat && draft?.id == id
-        val replacement = WorkspaceTab(TabKind.Agent, agent.id)
-        var next = book.replace(source.key, old, destination, replacement)
+    // Asynchronous workspace creation and recovery must edit the submitted tab,
+    // even if a different workspace or another draft is now selected.
+    private fun submittedDraft(id: String) = book.groups.firstNotNullOfOrNull { (space, group) ->
+        group.tabs.find { it.kind == TabKind.Draft && it.id == id }?.let { space to it }
+    }
+
+    fun recordRecovery(id: String, marker: Json) {
+        val (space, old) = checkNotNull(submittedDraft(id))
+        val changed = old.copy(draft = old.fields().put("creationRecovery", marker).toString())
+        replaceSubmitted(space, old, space, changed)
+    }
+
+    fun placeSubmittedDraft(id: String, destination: String) {
+        if (m.page == Page.NewChat && draft?.id == id) return moveDraft(id, destination)
+        val (space, old) = checkNotNull(submittedDraft(id))
+        val fields = old.fields().resetPlacement(destination, null)
+        replaceSubmitted(space, old, destination, old.copy(draft = fields.toString()))
+    }
+
+    private fun replaceSubmitted(source: String, old: WorkspaceTab, destination: String, replacement: WorkspaceTab): Boolean {
+        val activate = m.page == Page.NewChat && draft?.id == old.id
+        var next = book.replace(source, old, destination, replacement)
         if (!activate) {
             val selected = book[destination].current
             if (selected != null && selected.key != old.key)
                 next = next.enter(destination, selected)
+            next = next.copy(lastWorkspace = book.lastWorkspace?.takeIf { it in next.groups })
         }
         update(next)
+        return activate
+    }
+
+    fun created(id: String, agent: Json) {
+        val (space, old) = submittedDraft(id) ?: return
+        val activate = replaceSubmitted(space, old, agent.str("workspaceId"), WorkspaceTab(TabKind.Agent, agent.id))
+        deliveries.remove(id)
         m.discardFiles("draft/$id")
         if (activate) m.open(agent)
+        else if (agent.id !in m.agentsById) m.upsert(agent)
     }
 
     fun showTerminals() {
@@ -415,14 +439,14 @@ internal class WorkspaceTabs(private val m: PaseoModel) {
     fun close(keys: Set<String>) = close(m.workspaceId, keys)
 
     private fun close(workspace: String, keys: Set<String>) {
-        if (submitting || m.uploading || m.sending) {
+        if (m.submittingAnywhere) {
             m.error = ui("请等待发送完成")
             return
         }
         val current = book[workspace]
         current.tabs
             .filter { it.key in keys && it.kind == TabKind.Draft }
-            .forEach { m.discardFiles("draft/${it.id}") }
+            .forEach { deliveries.remove(it.id); m.discardFiles("draft/${it.id}") }
         val next = current.close(keys)
         update(book.put(workspace, next))
         if (workspace != m.workspaceId || current.selected !in keys) return

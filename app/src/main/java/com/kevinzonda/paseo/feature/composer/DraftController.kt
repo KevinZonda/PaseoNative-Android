@@ -23,6 +23,11 @@ internal fun WorkspaceTab.updatedFields(key: String, value: Any?) = fields().app
     put(key, value)
 }
 
+internal class DraftDelivery(val image: Outgoing?, uploading: Boolean) {
+    var phase by mutableStateOf(if (uploading) SendPhase.Uploading else SendPhase.Awaiting)
+    val active get() = phase != SendPhase.Failed
+}
+
 internal class DraftController(
     private val model: PaseoModel,
     private val id: String,
@@ -32,15 +37,11 @@ internal class DraftController(
     val files = model.filesFor("draft/$id")
     var editor by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
         private set
-    var failedImage by mutableStateOf(false)
-        private set
-    private var imageAttempt: Outgoing? = null
+    private val delivery get() = tabs.deliveries[id]
+    val failedImage get() = delivery?.let { !it.active && it.image != null } == true
 
     fun continueEditing() {
-        if (!tabs.submitting) {
-            imageAttempt = null
-            failedImage = false
-        }
+        if (failedImage) tabs.deliveries.remove(id)
     }
 
     private fun editableFields(): Json? {
@@ -83,23 +84,21 @@ internal class DraftController(
         val submission = ComposerSubmission(editor.text, files)
         val messageId = data.str("message", id)
         val image = if (submission.attachments.hasImage()) {
-            imageAttempt?.takeIf { it.submission.matches(editor.text, files) && it.id == messageId }?.retry()
+            delivery?.image?.takeIf { it.submission.matches(editor.text, files) && it.id == messageId }?.retry()
                 ?: Outgoing(ComposerAction.SEND, submission, null, messageId)
         } else null
-        imageAttempt = image
-        failedImage = false
+        val attempt = DraftDelivery(image, submission.attachments.isNotEmpty())
         // The durable tab and its files stay intact throughout creation, including
         // an ambiguous result that must go through the recovery panel.
-        if (submission.attachments.isNotEmpty()) tabs.uploadingDraft = id
+        tabs.deliveries[id] = attempt
         if (image != null || submission.attachments.isEmpty()) collapse()
-        tabs.submitting = true
         tabs.flush()
         model.act {
             try {
                 val workspace = placement.resolve(client, id, data.optString("title")) { model.daemon === client }
                 check(model.daemon === client) { ui("连接已更改") }
                 if (placement.mode != Placement.Current) {
-                    tabs.moveDraft(id, workspace.id)
+                    tabs.placeSubmittedDraft(id, workspace.id)
                     model.refresh(client)
                 }
                 val launch = config.draftLaunch(workspace.cwd, client.host.uid, model.info)
@@ -109,29 +108,29 @@ internal class DraftController(
                 data.optJSONObject("fork")?.let { docs.put(it) }
                 val request = draftCreationRequest(id, messageId, workspace.id, submission.text, launch, images, docs)
                 check(model.daemon === client) { ui("连接已更改") }
-                if (tabs.uploadingDraft == id) {
-                    tabs.uploadingDraft = null
-                    if (image == null) collapse()
+                if (attempt.phase == SendPhase.Uploading) {
+                    attempt.phase = SendPhase.Awaiting
+                    if (image == null && tabs.draft?.id == id) collapse()
                 }
                 val created = client.createWithProgress("agent.create.request", request, 120000)
-                if (client === model.daemon) {
+                check(client === model.daemon) { ui("连接已更改") }
+                if (delivery === attempt) {
+                    val route = Conversation(client.host.uid, created.str("workspaceId"), created.id)
                     if (image != null) {
-                        val route = Conversation(client.host.uid, created.str("workspaceId"), created.id)
                         model.queueDraft(route).outbox.add(
                             LocalMessage(image, config.providerId, null, SendPhase.Sent)
                         )
                     }
                     tabs.created(id, created)
-                    if (model.agentId == created.id) model.sentDocuments.accept(messageId, docs.objects())
+                    if (docs.length() > 0) model.queueDraft(route).sentDocuments.accept(messageId, docs.objects())
                 }
             } catch (interrupted: InterruptedCreation) {
                 model.rememberInterruptedCreation(client, id, interrupted)
+                if (delivery === attempt) tabs.deliveries.remove(id)
             } catch (e: Exception) {
-                failedImage = image != null
-                throw e
+                if (tabs.draft?.id == id || e is kotlinx.coroutines.CancellationException) throw e
             } finally {
-                if (tabs.uploadingDraft == id) tabs.uploadingDraft = null
-                if (model.active?.uid == client.host.uid) tabs.submitting = false
+                if (delivery === attempt) attempt.phase = SendPhase.Failed
             }
         }
     }

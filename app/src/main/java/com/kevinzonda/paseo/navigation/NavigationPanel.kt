@@ -416,7 +416,7 @@ internal fun LazyItemScope.NavigationSession(
     startPadding: Dp = 0.dp,
     disclosure: @Composable () -> Unit = {},
 ) {
-    val status = navigationStatus(a)
+    val status = sessionStatus(a)
     val label = navigationStatusLabel(status, a)
     val split = LocalWorkspaceLayout.current.split
     Row(

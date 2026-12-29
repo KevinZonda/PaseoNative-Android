@@ -21,9 +21,8 @@ import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
 import kotlinx.coroutines.CancellationException
 
 internal fun PaseoModel.rememberInterruptedCreation(c: Daemon, draft: String, error: InterruptedCreation) {
-    val tab = tabs.draft
-    if (active?.uid != c.host.uid || tab?.id != draft) throw error
-    tabs.editDraft(draft, tab.fields().put("creationRecovery", error.marker(c.host.uid, draft)))
+    if (active?.uid != c.host.uid) throw error
+    tabs.recordRecovery(draft, error.marker(c.host.uid, draft))
     tabs.flush()
 }
 

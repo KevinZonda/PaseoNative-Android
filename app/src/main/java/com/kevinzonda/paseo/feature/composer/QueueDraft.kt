@@ -16,6 +16,7 @@ internal class QueueDraft(initial: String, val files: MutableList<PendingFile>) 
     // The retry ID and queue preference belong to the draft across page or pane changes.
     val delivery = ComposerDelivery()
     val outbox = MessageOutbox()
+    val sentDocuments by lazy { SentDocuments() }
     var preferQueue by mutableStateOf(false)
     var editor by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
     var staged by mutableStateOf<Json?>(null)

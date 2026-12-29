@@ -8,6 +8,7 @@ import com.kevinzonda.paseo.core.protocol.*
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.feature.composer.PendingFile
 import com.kevinzonda.paseo.feature.composer.QueueDraft
+import com.kevinzonda.paseo.feature.composer.SendPhase
 import com.kevinzonda.paseo.feature.notifications.AlertRoute
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
@@ -25,7 +26,14 @@ internal class ConversationController(private val model: PaseoModel) : ApprovalA
             Pair<String, String>,
             androidx.compose.runtime.snapshots.SnapshotStateList<PendingFile>,
         >()
-    private val queueDrafts = mutableMapOf<Conversation, QueueDraft>()
+    private val queueDrafts = mutableStateMapOf<Conversation, QueueDraft>()
+
+    // Peeking from the directory must not load a draft for every visible tab.
+    fun deliveryPhase(key: Conversation): SendPhase? {
+        val pending = queueDrafts[key]?.outbox?.pending ?: return null
+        return pending.lastOrNull { it.phase == SendPhase.Failed }?.phase
+            ?: pending.lastOrNull { it.phase != SendPhase.Sent }?.phase
+    }
 
     internal fun queueDraft(key: Conversation) =
         queueDrafts.getOrPut(key) {
@@ -114,8 +122,7 @@ internal class ConversationController(private val model: PaseoModel) : ApprovalA
 
     internal fun stopTask(route: Conversation) {
         val owner = model.selected ?: return
-        if (route.host != owner.host.uid || route.workspace != model.workspaceId ||
-            route.agent != model.agentId || model.agent?.busy != true) return
+        if (route.host != owner.host.uid || owner.findAgent(route.workspace, route.agent)?.busy != true) return
         model.hostAction(owner) { client ->
             if (stopping[route] === client) return@hostAction
             stopping[route] = client

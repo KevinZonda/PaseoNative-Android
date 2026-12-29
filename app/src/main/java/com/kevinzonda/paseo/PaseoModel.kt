@@ -114,8 +114,17 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private val conversation = ConversationController(this)
     private val sender = MessageSender(this)
-    internal var pendingTurn by mutableStateOf<PendingTurn?>(null)
-    val sending get() = sender.sending
+    internal val currentRoute get() = Conversation(active?.uid.orEmpty(), workspaceId, agentId)
+    internal val pendingTurns = mutableStateMapOf<Conversation, PendingTurn>()
+    internal val pendingTurn get() = pendingTurns[currentRoute]
+    internal val uploads = mutableStateMapOf<Conversation, Outgoing>()
+    internal var queueUploading by mutableStateOf(false)
+    val uploading get() = queueUploading || currentRoute in uploads
+    val sending get() = sender.sending(currentRoute)
+    internal val navigationBlocked get() = queueUploading || sender.blocksNavigation
+    internal val submittingAnywhere get() =
+        queueUploading || uploads.isNotEmpty() || sender.active || tabs.creatingDrafts
+    internal fun deliveryPhase(key: Conversation) = conversation.deliveryPhase(key)
     internal fun queueDraft(key: Conversation) = conversation.queueDraft(key)
     internal fun hasPendingFiles(agent: String) = conversation.hasPendingFiles(agent)
     internal fun filesFor(key: String) = conversation.filesFor(key)
@@ -139,13 +148,12 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         behavior: String,
         staged: Json? = null,
         messageKey: String = "msg_" + uuid().replace("-", ""),
+        target: Conversation? = null,
         failed: () -> Boolean = { true },
         success: (SendReceipt) -> Unit,
-    ) = sender.send(text, images, attachments, behavior, staged, messageKey, failed, success)
+    ) = sender.send(text, images, attachments, behavior, staged, messageKey, target, failed, success)
 
-    internal val sentDocuments = SentDocuments()
-    var uploading by mutableStateOf(false)
-    internal var uploadAttempt: Outgoing? = null
+    internal val sentDocuments get() = queueDraft(currentRoute).sentDocuments
     var chatPosition = 0 to 0
     var jumpTo by mutableStateOf("")
     internal var jumpMatch: IntRange? = null
@@ -297,7 +305,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun onWireRetired() {
-        pendingTurn = null
+        pendingTurns.clear()
         stream.disconnected()
         reports = emptyList()
         terminalSink = null
@@ -313,19 +321,12 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun clearSelection() {
-        pendingTurn = null
         navigation.keepChat()
         subagents.clear()
-        uploadAttempt?.let { outgoing ->
-            openedKey?.let { queueDraft(it).outbox.update(outgoing, SendPhase.Failed) }
-        }
         stream.clear()
         chatPosition = 0 to 0
         jumpTo = ""
         jumpMatch = null
-        sentDocuments.clear()
-        uploadAttempt = null
-        uploading = false
         insertText = ""
         agentId = ""
     }
@@ -355,6 +356,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         stream.detach()
         terminalSink = null
         sender.detach()
+        pendingTurns.clear()
+        uploads.clear()
+        queueUploading = false
         clearSelection()
         tabs.detach()
         workspaceId = ""
@@ -393,8 +397,9 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
         rememberHosts()
     }
 
-    internal fun canSwitch(): Boolean {
-        if (!sending && !uploading && !tabs.submitting && !tabs.creatingTerminal) return true
+    internal fun canSwitch(sameHostNavigation: Boolean = false): Boolean {
+        val blocked = if (sameHostNavigation) navigationBlocked else submittingAnywhere
+        if (!blocked && !tabs.creatingTerminal) return true
         error = ui("请等待当前操作完成")
         return false
     }
@@ -408,7 +413,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     internal fun openOnHost(host: Host, workspaceId: String, agentId: String = ""): Boolean {
         val owner = pool[host.uid] ?: return false
-        if (!canSwitch()) return false
+        if (!canSwitch(sameHostNavigation = owner === selected)) return false
         val agent = owner.findAgent(workspaceId, agentId)
         if (agentId.isNotBlank() && agent == null ||
             agentId.isBlank() && workspaceId.isNotBlank() && owner.spaces.none { it.id == workspaceId }

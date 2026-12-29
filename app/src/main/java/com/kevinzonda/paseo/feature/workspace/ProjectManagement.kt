@@ -53,7 +53,7 @@ internal suspend fun PaseoModel.removeProject(
         removal.recheck(client.inspectWorkspaceArchives(removal.workspaces.keys))
     }
     check(daemon === client && ProjectAccess(info).remove && !rich.refused &&
-        !sending && !uploading && !tabs.submitting && removal.workspaces == projectWorkspacePaths(spaces, id)
+        !submittingAnywhere && removal.workspaces == projectWorkspacePaths(spaces, id)
     ) { ui("工作区状态已变化，请重新检查") }
     val original = agents.filter { it.str("workspaceId") in removal.workspaces }
     val reply = client.removeProject(id, forced)

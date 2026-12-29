@@ -111,10 +111,10 @@ class NavigationGuardTest {
                 model.workspaceId = "active"
                 tabs.newDraft()
                 val active = tabs.draft!!
-                model.uploading = true
+                model.queueUploading = true
                 tabs.clearEmptyDrafts("other")
                 assertEquals(3, tabs.size("other"))
-                model.uploading = false
+                model.queueUploading = false
                 tabs.renameDraft("other", fork.key, "Keep")
                 assertEquals(empty, tabs.selected("other"))
                 tabs.closeDraft("other", attached)
@@ -252,13 +252,13 @@ class NavigationGuardTest {
         compose.runOnIdle { assertTrue(created) }
     }
 
-    @Test fun managedChildCannotInterruptAnUploadOrSubmission() {
+    @Test fun managedChildCannotInterruptAQueueUpload() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val model = compose.runOnIdle {
             PaseoModel(app).apply {
                 navigate(Page.Chat)
                 agentId = "parent"
-                uploading = true
+                queueUploading = true
             }
         }
         val parent = json("id" to "parent")
@@ -271,18 +271,11 @@ class NavigationGuardTest {
             assertEquals("parent", model.agentId)
             assertTrue(model.uploading)
             model.error = ""
-            model.uploading = false
-            model.tabs.submitting = true
-        }
-        row.performClick()
-        compose.runOnIdle {
-            assertEquals(ui("请等待发送完成"), model.error)
-            assertEquals("parent", model.agentId)
-            assertTrue(model.tabs.submitting)
+            model.queueUploading = false
         }
     }
 
-    @Test fun uploadingKeepsTheCurrentSessionAndDrawerOpen() {
+    @Test fun queueUploadKeepsTheCurrentSessionAndDrawerOpen() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val host = Host(uuid(), "Desk", Endpoint("ws://localhost:1"), "", "")
         val model = compose.runOnIdle {
@@ -291,7 +284,7 @@ class NavigationGuardTest {
                 navigate(Page.Chat)
                 agentId = "uploading"
                 workspaceId = "work"
-                uploading = true
+                queueUploading = true
                 glass = 0
             }
         }
@@ -317,7 +310,7 @@ class NavigationGuardTest {
                 assertEquals("work", model.workspaceId)
                 assertTrue(model.uploading)
                 assertNull(model.tabs.draft)
-                model.uploading = false
+                model.queueUploading = false
             }
             create.performClick()
             compose.runOnIdle {

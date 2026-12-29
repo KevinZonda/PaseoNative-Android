@@ -1,5 +1,8 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.network.Daemon
+import com.kevinzonda.paseo.core.network.Endpoint
+import com.kevinzonda.paseo.core.network.Host
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
@@ -19,6 +22,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CreationRecoveryTest {
+    @Test fun parallelDraftsKeepTheirOwnProgressAndIgnoreStaleCleanup() {
+        val client = Daemon(Host.create("test", Endpoint("ws://localhost:1")), { _, _ -> })
+        try {
+            val first = CreationProgress("agent", "first")
+            val second = CreationProgress("agent", "second")
+            val retry = CreationProgress(first.kind, first.key)
+            assertTrue(client.trackCreation(first))
+            assertTrue(client.trackCreation(second))
+            assertFalse(client.trackCreation(retry))
+            client.forgetCreation(first)
+            assertTrue(client.trackCreation(retry))
+            client.forgetCreation(first)
+            assertSame(retry, client.creating.value["agent" to "first"])
+            assertSame(second, client.creating.value["agent" to "second"])
+            client.forgetCreation(retry)
+            client.forgetCreation(second)
+            assertTrue(client.creating.value.isEmpty())
+        } finally {
+            client.close()
+        }
+    }
+
     private val info = json("serverId" to "server", "features" to json("creationLifecycle" to true))
     private fun marker(kind: String = "agent", key: String = "tab"): Json {
         val progress = CreationProgress(kind, key)

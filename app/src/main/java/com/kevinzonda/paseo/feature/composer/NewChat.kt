@@ -57,7 +57,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val thinkingId = data.str("thinking")
     val failedImage = controller.failedImage && recovery == null
     val busy = m.tabs.submitting || recovery != null || failedImage
-    val uploading = m.tabs.uploadingDraft == tab.id
+    val phase = m.tabs.deliveries[tab.id]?.phase
+    val uploading = phase == SendPhase.Uploading
+    val failedDraft = phase == SendPhase.Failed && !failedImage && recovery == null
     val imagePreview = busy && recovery == null && files.hasImage()
     val creating = busy && (!uploading || imagePreview)
     val fork = data.optJSONObject("fork")
@@ -147,7 +149,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                     current = { current() }, modeConfig = config,
                     openModel = { menu.open(if (it == "mode") ComposerPanel.Mode else targets.settings) },
                     cwd = placement.cwd, editable = !busy, uploading = uploading && !imagePreview, viewport = viewport,
-                    reserved = if (missing.isEmpty()) 0.dp else 42.dp,
+                    reserved = if (missing.isEmpty() && !failedDraft) 0.dp else 42.dp,
                     notices = { resize ->
                         if (missing.isNotEmpty()) Row(
                             Modifier.fillMaxWidth().then(resize).height(42.dp)
@@ -156,6 +158,8 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         ) {
                             Text(ui("{0} 个附件未恢复，点按查看", missing.size), color = palette.error,
                                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (failedDraft) {
+                            SendStatus(SendPhase.Failed, ::send, Modifier.then(resize).height(42.dp))
                         }
                     },
                     onFilesChanged = { controller.rememberAttachments(it) },
@@ -165,7 +169,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         input = !failedImage && hasComposerInput(prompt, files), behavior = m.sendBehavior,
                     )
                     voiceInput()
-                    ComposerSendButton(action, size, null, viewport.singleRow) { send() }
+                    ComposerSendButton(action, size, null, viewport.singleRow, showBusy = registering.value) { send() }
                 }
             }) { viewport, dockDp ->
                 val singleRow = viewport.singleRow
@@ -201,7 +205,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                         val motion = LocalMotion.current
                         val enter = remember(motion) { if (motion) Animatable(0f) else null }
                         LaunchedEffect(enter) { enter?.animateTo(1f, tween(PaseoMotion.Move)) }
-                        PendingPrompt(m, prompt, files, singleRow, Modifier.fillMaxSize().verticalScroll(scroll)
+                        PendingPrompt(m, tab.id, prompt, files, singleRow, Modifier.fillMaxSize().verticalScroll(scroll)
                             .padding(viewport.transcriptPadding(dockDp)).messageArrival(enter))
                     } else if (!singleRow) {
                         val reserved = with(LocalDensity.current) { controlsHeight.toDp() }
@@ -355,7 +359,7 @@ private fun DraftChip(
 
 @Composable
 private fun PendingPrompt(
-    m: PaseoModel, prompt: String, files: List<PendingFile>, compact: Boolean, modifier: Modifier,
+    m: PaseoModel, draft: String, prompt: String, files: List<PendingFile>, compact: Boolean, modifier: Modifier,
 ) {
     Column(modifier, horizontalAlignment = Alignment.End) {
         UserMessageBubble(compact) {
@@ -368,8 +372,9 @@ private fun PendingPrompt(
             }
             if (prompt.isNotBlank()) UserMessageText(m, prompt)
         }
-        val progress = m.daemon?.creating?.collectAsState()?.value
+        val pending = m.daemon?.creating?.collectAsState()?.value.orEmpty()
+        val progress = pending["agent" to draft] ?: pending["workspace" to "workspace/$draft"]
         val label = progress?.let { it.label(it.phase.collectAsState().value) } ?: ui("正在创建会话…")
-        Hint(label, Modifier.padding(top = 8.dp))
+        SendStatus(SendPhase.Awaiting, {}, Modifier.padding(top = 8.dp), label)
     }
 }

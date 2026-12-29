@@ -170,7 +170,7 @@ internal fun LazyListScope.workspaceRows(
             else -> agent?.title ?: workspace.title
         }
         val indicator = parent ?: summary.indicator(workspaceTitle, showingChildren)
-        val status = indicator?.let(::navigationStatus)
+        val status = indicator?.let { sessionStatus(it) }
         val state = if (status != null) navigationStatusLabel(status, indicator) else ""
         Row(
             Modifier.navigationRow(this, closing).fillMaxWidth().clip(CouiShape(12.dp))
@@ -280,7 +280,7 @@ internal fun LazyListScope.workspaceRows(
         val active = tab.key == activeKey
         val depth = (row.depth - depthOffset).coerceAtMost(MaxIndent)
         val indent = sessionIndent(depth)
-        val status = agent?.let(::navigationStatus)
+        val status = agent?.let { sessionStatus(it) }
         val state = if (agent != null && status != null) navigationStatusLabel(status, agent) else null
         val color = muted.copy(alpha = .32f)
         Row(
@@ -405,8 +405,8 @@ private fun ProviderMark(provider: String, status: String?, online: Boolean) {
 @Composable
 private fun TabMark(tab: WorkspaceTab, agent: Json?, online: Boolean) {
     when (tab.kind) {
-        TabKind.Agent -> ProviderMark(agent?.str("provider").orEmpty(), agent?.let(::navigationStatus), online)
-        TabKind.Draft -> Icon(I.EditNote, ui("新会话草稿"), Modifier.size(18.dp), muted)
+        TabKind.Agent -> ProviderMark(agent?.str("provider").orEmpty(), agent?.let { sessionStatus(it) }, online)
+        TabKind.Draft -> DraftMark(tab.id, 18.dp)
         TabKind.Terminal -> Icon(I.Terminal, ui("终端"), Modifier.size(18.dp), muted)
     }
 }
@@ -488,7 +488,7 @@ internal fun WorkspaceTabStrip(
             val active = tab.key == group.selected && (m.page != Page.Terminal || m.tabs.terminalId.isNotEmpty())
             val withContext = active && showContext
             val blank = blanks.indexOf(tab.key)
-            if (blank >= 0) {
+            if (blank >= 0 && tab.id !in m.tabs.deliveries) {
                 BlankDraftTab(
                     active, if (blanks.size > 1) blank + 1 else null,
                     if (withContext) listOf(workspaceLabel, host).filter { it.isNotBlank() }.distinct().joinToString(" · ") else "",
