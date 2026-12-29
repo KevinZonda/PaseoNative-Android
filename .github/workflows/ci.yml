@@ -1,0 +1,40 @@
+name: Fast CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: fast-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check documentation and select tasks
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -m unittest discover -s tools -p 'test_ci*.py'
+          python3 tools/ci.py
+      - uses: ./.github/actions/android
+        if: steps.plan.outputs.tasks != ''
+        with:
+          cache-read-only: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+      - name: Verify affected modules
+        if: steps.plan.outputs.tasks != ''
+        env:
+          TASKS: ${{ steps.plan.outputs.tasks }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          ./gradlew --build-cache --max-workers=2 "${tasks[@]}"
