@@ -78,6 +78,28 @@ class MovePresentationTest(unittest.TestCase):
         self.assertNotIn("downToScrollMs", self.t.match(dict(self.g, direction="left")))
         self.assertNotIn("downToScrollMs", self.t.match(dict(self.g, until=250_000_000)))
 
+    def test_scroll_phases_follow_position_change_and_clip_waits(self):
+        self.t.draws[42].append((250_000_000, 360_000_000, 3))
+        self.t.moved.add((42, self.g["start"], 3))
+        self.t.waits[42].extend([
+            (90_000_000, 120_000_000), (355_000_000, 370_000_000),
+        ])
+        self.t.render[42, 3] = dict(start=270_000_000, end=330_000_000)
+        row = self.t.match(self.g)
+        parts = [row[field] for field in (
+            "downToMoveMs", "moveDispatchMs", "moveHandlingMs", "scrollDrawWaitMs",
+            "scrollDrawToRenderMs", "scrollRenderMs", "scrollRenderToShowMs",
+        )]
+        self.assertEqual(parts, [30, 50, 2, 68, 20, 60, 30])
+        self.assertEqual(sum(parts), row["downToScrollMs"])
+        self.assertEqual(row["scrollPostAndWaitMs"], 53)
+        for invalid in (None, dict(start=230_000_000, end=270_000_000),
+                        dict(start=270_000_000, end=361_000_000)):
+            self.t.render[42, 3] = invalid
+            row = self.t.match(self.g)
+            self.assertNotIn("scrollRenderMs", row)
+            self.assertEqual(row["downToScrollMs"], 260)
+
     def test_missing_and_ambiguous_traces_are_not_zero_latency(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

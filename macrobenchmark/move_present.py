@@ -4,7 +4,13 @@ import re
 from collections import defaultdict
 
 import pandas as pd
-from render_waits import FIELDS, read_render, render_times, save_render
+from render_waits import FIELDS, read_render, render_times, save_render, union_ms
+
+
+SCROLL_PHASES = (
+    "downToMoveMs", "scrollDrawWaitMs", "scrollDrawToRenderMs",
+    "scrollRenderMs", "scrollRenderToShowMs", "scrollPostAndWaitMs",
+)
 
 
 class MoveTrace:
@@ -119,7 +125,22 @@ class MoveTrace:
                         scrollToken=token,
                         downToScrollMs=(shown - gesture["start"]) / 1e6,
                         scrollAfterUp=shown >= gesture["end"],
+                        downToMoveMs=(event - gesture["start"]) / 1e6,
+                        scrollDrawWaitMs=(draw - finished) / 1e6,
+                        scrollPostAndWaitMs=union_ms([
+                            (max(a, gesture["start"]), min(b, shown))
+                            for a, b in self.waits[pid] if a < shown and b > gesture["start"]
+                        ]) or 0.0,
                     )
+                    # The first MOVE can produce a frame before the list moves.
+                    # Only split the actual scroll frame at unambiguous boundaries.
+                    frame = self.render.get((pid, token))
+                    if frame and draw <= frame["start"] <= frame["end"] <= shown:
+                        result.update(
+                            scrollDrawToRenderMs=(frame["start"] - draw) / 1e6,
+                            scrollRenderMs=(frame["end"] - frame["start"]) / 1e6,
+                            scrollRenderToShowMs=(shown - frame["end"]) / 1e6,
+                        )
                     break
         for draw, shown, token in self.draws[pid]:
             if finished <= draw < gesture["until"]:
@@ -153,7 +174,7 @@ def save_moves(root, gestures, traces, selected):
     df = pd.DataFrame(records)
     for field in ("trace", "token", "moveDispatchMs", "postAndWaitMs", "moveHandlingMs",
                   "drawWaitMs", "moveToShowMs", "downToShowMs", "afterUp",
-                  "scrollToken", "downToScrollMs", "scrollAfterUp"):
+                  "scrollToken", "downToScrollMs", "scrollAfterUp", *SCROLL_PHASES):
         if field not in df:
             df[field] = None
     df["axis"] = df.direction.map(
@@ -161,11 +182,13 @@ def save_moves(root, gestures, traces, selected):
     )
     save_render(root, df)
     df.drop(columns=FIELDS, errors="ignore").to_csv(root / "move-present.csv", index=False)
-    df = df.astype({"moveToShowMs": float, "downToShowMs": float, "downToScrollMs": float})
+    timings = ("moveToShowMs", "downToShowMs", "downToScrollMs", *SCROLL_PHASES)
+    df = df.astype({col: float for col in timings})
     groups = df.groupby(["run", "screen", "content", "axis", "glass"])
     summary = groups.agg(gestures=("gesture", "size"), matched=("downToShowMs", "count"))
     summary["scrollMatched"] = groups.downToScrollMs.count()
-    for col in ("moveToShowMs", "downToShowMs", "downToScrollMs"):
+    summary["scrollRenderMatched"] = groups.scrollRenderMs.count()
+    for col in timings:
         for pct in (50, 95, 99):
             summary[f"{col}P{pct}"] = groups[col].quantile(pct / 100)
     summary.round(2).to_csv(root / "move-present-runs.csv")
