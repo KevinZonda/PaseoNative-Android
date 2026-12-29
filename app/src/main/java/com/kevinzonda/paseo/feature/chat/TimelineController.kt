@@ -108,13 +108,14 @@ internal class TimelineController(private val model: PaseoModel, private val cac
             }
             "agent_stream" ->
                 if (id == model.agentId && model.daemon != null) {
-                    if (!timeline.delta(p)) {
-                        watch(id)
-                        return
-                    }
                     val finished = when (p.obj("event").str("type")) {
                         "turn_completed", "turn_failed", "turn_canceled" -> true
                         else -> false
+                    }
+                    if (finished) model.pendingTurn = null
+                    if (!timeline.delta(p)) {
+                        watch(id)
+                        return
                     }
                     if (!loading) {
                         if (finished) publish(true) else schedulePublish()

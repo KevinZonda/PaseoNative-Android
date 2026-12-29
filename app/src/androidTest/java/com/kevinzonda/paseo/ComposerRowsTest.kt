@@ -199,7 +199,7 @@ class ComposerRowsTest {
         }
     }
 
-    @Test fun stopReplacesSendAfterReceiptAndIgnoresDoubleTaps() {
+    @Test fun stopReplacesSendImmediatelyAndIgnoresDoubleTaps() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
         val model = compose.runOnIdle { PaseoModel(app) }
         var mounted by mutableStateOf(true)
@@ -218,9 +218,9 @@ class ComposerRowsTest {
                 agentId = "chat",
             ) { size, narrow, _ ->
                 Controls(composerAction(false, running, editor.text.isNotBlank(), "queue"), size, narrow,
-                    stopping = stopping, guardStop = input.recentReceipt != null,
+                    stopping = stopping, guardStop = input.recentSend != null,
                     stop = { requests++; stopping = true },
-                    send = { input.recentReceipt = "sent"; editor = TextFieldValue(); running = true })
+                    send = { input.recentSend = Any(); editor = TextFieldValue(); running = true })
             }
         }
         val stop = compose.onNodeWithContentDescription(ComposerAction.STOP.label)

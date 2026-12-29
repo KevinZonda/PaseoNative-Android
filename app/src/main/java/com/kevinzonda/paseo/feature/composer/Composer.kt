@@ -88,8 +88,9 @@ internal fun Composer(
     val files = state.files
     val online = m.composerReady
     val menu = rememberComposerMenu(online) { m.composerClient() != null }
-    val waiting = m.sending || m.uploading || state.withdrawing
-    val stopping = m.isStopping(route)
+    val pending = m.pendingTurn?.takeIf { it.route == route && it.client === m.daemon }
+    val waiting = m.sending || m.uploading || state.withdrawing || pending != null
+    val stopping = m.isStopping(route) || pending?.stopRequested == true
     val staged = state.staged
     val providerId = staged?.str("provider") ?: a.str("provider")
     val provider = m.providers.find { it.str("provider") == providerId }
@@ -97,7 +98,7 @@ internal fun Composer(
     val meter = remember(a) { composerUsage(a.obj("lastUsage")) }
     val hasInput = hasComposerInput(draft, files)
     val supportsQueue = m.info.obj("features").opt("agentMessageQueue") == true
-    val action = composerAction(
+    val action = if (pending != null) ComposerAction.STOP else composerAction(
         waiting, a.busy, hasInput, m.sendBehavior,
         switchProvider = staged != null, restored = state.preferQueue,
     )
@@ -133,17 +134,20 @@ internal fun Composer(
     }
     fun readyToSend() = m.composerClient(sendingMessage = true) != null
     fun stopCurrentTask() {
-        if (current() && input.recentReceipt == null && m.agent?.busy == true && !m.sending && !m.uploading &&
-            !state.withdrawing && m.composerClient() != null)
+        if (!current() || input.recentSend != null || state.withdrawing || m.pendingTurn !== pending) return
+        if (pending != null) {
+            if (m.composerClient() === pending.client) pending.stopRequested = true
+        } else if (m.agent?.busy == true && !m.sending && !m.uploading && m.composerClient() != null) {
             m.stopTask(route)
+        }
     }
     fun send(choice: ComposerAction, retry: LocalMessage? = null) {
         if (m.isStopping(route)) return
         controller.send(choice, config, resolver, retry, started = {
             input.collapse(immediate = true)
             messageStarted()
-        }) { id ->
-            input.recentReceipt = id
+        }) {
+            input.recentSend = Any()
             if (choice == ComposerAction.QUEUE) input.collapse()
         }
     }
@@ -183,7 +187,7 @@ internal fun Composer(
             ComposerSendControls(
                 action, staged != null, supportsQueue, m.info.obj("features").optBoolean("agentActiveTurnBehaviors"),
                 iconSize, { send(it) },
-                stopTask = ::stopCurrentTask, stopping = stopping, guardStop = input.recentReceipt != null,
+                stopTask = ::stopCurrentTask, stopping = stopping, guardStop = input.recentSend != null,
                 narrow = narrow,
                 singleRow = viewport.singleRow,
                 ready = ::readyToSend,
@@ -217,7 +221,7 @@ internal class ComposerInput(
     var expanded by expanded
     var filesOpen by filesOpen
     var justSent by mutableStateOf(false)
-    var recentReceipt by mutableStateOf<String?>(null)
+    var recentSend by mutableStateOf<Any?>(null)
 
     fun collapse(immediate: Boolean = false) {
         if (immediate) justSent = true
@@ -232,10 +236,10 @@ internal fun rememberComposerInput(key: String): ComposerInput {
     val filesOpen = rememberSaveable(key) { mutableStateOf(false) }
     val input = remember(key) { ComposerInput(FocusRequester(), expanded, filesOpen) }
     // A second tap at Send must not cancel the turn that just started, even after queueing.
-    val receipt = input.recentReceipt
-    if (receipt != null) LaunchedEffect(input, receipt) {
+    val send = input.recentSend
+    if (send != null) LaunchedEffect(input, send) {
         delay(400)
-        if (input.recentReceipt == receipt) input.recentReceipt = null
+        if (input.recentSend === send) input.recentSend = null
     }
     return input
 }

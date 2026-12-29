@@ -47,11 +47,12 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
         resolver: ContentResolver,
         retry: LocalMessage? = null,
         started: () -> Unit,
-        accepted: (messageId: String) -> Unit,
+        guardStop: () -> Unit,
     ) {
         val clickedAtNanos = System.nanoTime()
         val staged = config.staged
-        if (!current() || model.sending || model.uploading || draft.withdrawing || draft.staged !== staged) return
+        if (!current() || model.sending || model.uploading || model.pendingTurn != null ||
+            draft.withdrawing || draft.staged !== staged) return
         val client = model.composerClient(sendingMessage = true) ?: return
         if (choice.behavior == null && choice != ComposerAction.SEND) return
         if (retry == null && !hasComposerInput(draft.editor.text, draft.files)) return
@@ -70,6 +71,13 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
             else delivery.begin(choice, draft.editor.text, draft.files, staged)
         val submission = outgoing.submission
         val instant = choice != ComposerAction.QUEUE
+        // Steer and interrupt already have a running turn. Don't target it with an early stop.
+        val pending = if (choice == ComposerAction.SEND) {
+            PendingTurn(route, client, outgoing.id).also {
+                model.pendingTurn = it
+                guardStop()
+            }
+        } else null
         val timing = if (instant) Diagnostics.beginSend(outgoing.id, clickedAtNanos, route.host, route.agent) else null
         Diagnostics.record(LogStep.Prepare, choice, submission.attachments.size)
         if (instant && retry == null) {
@@ -78,6 +86,7 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
             started()
         }
         fun failed(): Boolean {
+            pending?.clear(model)
             if (!instant) {
                 delivery.fail(outgoing)
                 return current()
@@ -111,6 +120,7 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                     ui("任务已开始，请重新选择发送方式")
                 }
                 if (instant && !outbox.update(outgoing, SendPhase.Awaiting)) {
+                    pending?.clear(model)
                     timing?.cancel()
                     return@act
                 }
@@ -127,7 +137,8 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                         if (receipt.queued) outbox.finish(outgoing)
                         else outbox.update(outgoing, SendPhase.Sent)
                         if (draft.staged === staged) draft.staged = null
-                        if (current()) accepted(outgoing.id)
+                        if (pending != null) pending.accept(model, receipt)
+                        else if (current()) guardStop()
                         return@applied
                     }
                     val applied = draft.acceptSubmission(outgoing) {
@@ -135,7 +146,7 @@ internal class ConversationComposer(private val model: PaseoModel, private val r
                             persist("")
                     }
                     if (applied && current()) {
-                        accepted(outgoing.id)
+                        guardStop()
                     }
                 }
             } catch (e: Exception) {

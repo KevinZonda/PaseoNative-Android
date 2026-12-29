@@ -114,6 +114,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     private val conversation = ConversationController(this)
     private val sender = MessageSender(this)
+    internal var pendingTurn by mutableStateOf<PendingTurn?>(null)
     val sending get() = sender.sending
     internal fun queueDraft(key: Conversation) = conversation.queueDraft(key)
     internal fun hasPendingFiles(agent: String) = conversation.hasPendingFiles(agent)
@@ -296,6 +297,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun onWireRetired() {
+        pendingTurn = null
         stream.disconnected()
         reports = emptyList()
         terminalSink = null
@@ -311,6 +313,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun clearSelection() {
+        pendingTurn = null
         navigation.keepChat()
         subagents.clear()
         uploadAttempt?.let { outgoing ->

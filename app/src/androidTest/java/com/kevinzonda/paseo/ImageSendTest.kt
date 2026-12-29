@@ -59,6 +59,8 @@ class ImageSendTest {
         val client = Daemon(host, { type, payload -> model.onEvent(session, type, payload) })
         private val requests = LinkedBlockingQueue<Json>()
 
+        fun hasCancel() = requests.any { it.str("type") == "cancel_agent_request" }
+
         fun receive(type: String, payload: Json) {
             client.onMessage(this, json("type" to "session",
                 "message" to json("type" to type, "payload" to payload)).toString())
@@ -85,7 +87,8 @@ class ImageSendTest {
                         json("seq" to seq, "item" to json("type" to "notification", "message" to "Earlier $seq"))
                     }),
                 ))
-                "file.upload.request", "send_agent_message_request", "agent.create.request" -> requests.add(message)
+                "file.upload.request", "send_agent_message_request", "agent.create.request",
+                "cancel_agent_request" -> requests.add(message)
             }
             return true
         }
@@ -165,6 +168,7 @@ class ImageSendTest {
         compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
         compose.onNodeWithText(ui("{0} 个附件", 1)).assertDoesNotExist()
         compose.onNodeWithText(ui(if (inlinePhotoOnly) "等待确认" else "上传中")).assertIsDisplayed()
+        if (!newChat) compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertIsDisplayed()
         if (!newChat) compose.runOnIdle {
             val draft = model.queueDraft(route)
             assertEquals("", draft.editor.text)
@@ -216,6 +220,8 @@ class ImageSendTest {
     private fun sendText(): Json {
         compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled().performClick()
         // The socket has not delivered an echo or a receipt. The only copy belongs to the transcript.
+        compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertIsDisplayed()
+        compose.onNodeWithContentDescription(ComposerAction.BUSY.label).assertDoesNotExist()
         compose.onNodeWithText(prompt).assertIsDisplayed()
         compose.onNodeWithText(ui("上传中")).assertDoesNotExist()
         compose.runOnIdle {
@@ -227,6 +233,63 @@ class ImageSendTest {
         assertFalse(request.has("attachments"))
         assertFalse(request.has("images"))
         return request
+    }
+
+    private fun stopBeforeReceipt() {
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription(ui("正在停止…")).assertIsNotEnabled()
+        assertFalse(socket.hasCancel())
+    }
+
+    private fun agent(status: String) = json("id" to route.agent, "workspaceId" to route.workspace,
+        "provider" to "codex", "status" to status)
+
+    private fun finishStop() {
+        val cancel = socket.next("cancel_agent_request")
+        assertEquals(route.agent, cancel.str("agentId"))
+        socket.reply(cancel, json("agent" to agent("idle")))
+        compose.waitUntil(10_000) { !model.isStopping(route) && model.agent?.busy == false }
+        compose.onNodeWithContentDescription(ComposerAction.EMPTY.label).assertIsNotEnabled()
+        assertFalse(socket.hasCancel())
+    }
+
+    @Test fun lateReceiptDoesNotRestartTheDoubleTapGuard() {
+        mount()
+        val request = sendText()
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnIdle { model.upsert(agent("running")) }
+        compose.mainClock.autoAdvance = false
+        try {
+            replyToSend(request, accepted = true)
+            compose.mainClock.advanceTimeBy(100)
+            compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertIsEnabled().performClick()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        finishStop()
+    }
+
+    @Test fun earlyStopWaitsForRunningAfterReceipt() {
+        mount()
+        val request = sendText()
+        stopBeforeReceipt()
+        replyToSend(request, accepted = true)
+        compose.onNodeWithContentDescription(ui("正在停止…")).assertIsNotEnabled()
+        assertFalse(socket.hasCancel())
+        compose.runOnIdle { model.upsert(agent("running")) }
+        finishStop()
+    }
+
+    @Test fun stopDuringUploadWaitsForReceiptEvenWhenAlreadyRunning() {
+        show()
+        stopBeforeReceipt()
+        val request = finishUpload()
+        compose.runOnIdle { model.upsert(agent("running")) }
+        compose.waitForIdle()
+        assertFalse(socket.hasCancel())
+        replyToSend(request, accepted = true)
+        finishStop()
     }
 
     @Test fun textJumpsToLatestOnSendAndEarlyEchoReplacesTheBubbleBeforeReceipt() {
@@ -252,14 +315,17 @@ class ImageSendTest {
     @Test fun textRetryKeepsTheIdAndNewDraftWhenReceiptArrivesBeforeEcho() {
         mount()
         val request = sendText()
+        stopBeforeReceipt()
         val field = compose.onNode(hasSetTextAction())
         field.performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Next message")) }
         replyToSend(request, accepted = false)
         field.assertTextContains("Next message")
+        compose.onNodeWithContentDescription(ComposerAction.SEND.label).assertIsEnabled()
         compose.onNodeWithText(prompt).assertIsDisplayed()
         compose.onNodeWithText(ui("发送失败 · 点击重试")).assertIsDisplayed().performClick()
         compose.onNodeWithText(ui("等待确认")).assertIsDisplayed()
         val retry = socket.next("send_agent_message_request")
+        compose.onNodeWithContentDescription(ComposerAction.STOP.label).assertIsDisplayed()
         assertEquals(request.getString("messageId"), retry.getString("messageId"))
         assertEquals(prompt, retry.str("text"))
         replyToSend(retry, accepted = true)
@@ -332,6 +398,7 @@ class ImageSendTest {
 
     @Test fun inlinePhotoOnlyUsesTheSameBubbleUntilQueueTakesOwnership() {
         show(inlinePhotoOnly = true)
+        stopBeforeReceipt()
         val request = socket.next("send_agent_message_request")
         assertEquals("", request.str("text"))
         assertEquals(photo.data, request.rows("images").single().str("data"))
@@ -340,6 +407,8 @@ class ImageSendTest {
         compose.waitUntil(10_000) { !model.sending }
         compose.onNodeWithContentDescription(photo.name).assertDoesNotExist()
         compose.runOnIdle {
+            assertNull(model.pendingTurn)
+            assertFalse(socket.hasCancel())
             assertTrue(model.queueDraft(route).outbox.pending.isEmpty())
             assertTrue(model.entries.isEmpty())
         }
@@ -347,9 +416,11 @@ class ImageSendTest {
 
     @Test fun leavingDuringUploadAndReturningCannotDispatchTheAbandonedAttempt() {
         show()
+        stopBeforeReceipt()
         val upload = socket.next("file.upload.request")
         compose.runOnIdle {
             model.clearSelection()
+            assertNull(model.pendingTurn)
             model.agentId = "elsewhere"
             assertTrue(model.queueDraft(route.copy(agent = "elsewhere")).empty())
             model.clearSelection()
@@ -362,7 +433,10 @@ class ImageSendTest {
         val retry = socket.next("file.upload.request")
         socket.reply(upload, json("file" to file))
         compose.mainClock.advanceTimeBy(400)
-        compose.runOnIdle { assertTrue(model.uploading) }
+        compose.runOnIdle {
+            assertTrue(model.uploading)
+            assertFalse(checkNotNull(model.pendingTurn).stopRequested)
+        }
         socket.reply(retry, json("file" to json("type" to "uploaded_file", "id" to "fresh",
             "path" to "/repo/fresh.png", "fileName" to photo.name, "mimeType" to photo.mime)))
         val request = socket.next("send_agent_message_request")
