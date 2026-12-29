@@ -1,8 +1,12 @@
 package com.kevinzonda.paseo
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
@@ -15,7 +19,9 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.rememberToolSweep
+import com.kevinzonda.paseo.feature.chat.textSweep
 import com.kevinzonda.paseo.navigation.StatusDot
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +67,41 @@ class ActivityClockTest {
             visible = false
             advance(256)
         }
+    }
+
+    @Test fun animatedFramesReuseTheStatusContainerAndSweepContent() {
+        compose.mainClock.autoAdvance = false
+        val container = AtomicInteger()
+        val label = AtomicInteger()
+        var tint by mutableStateOf(Color.Black)
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
+                Row {
+                    Box(Modifier.drawWithContent {
+                        container.incrementAndGet()
+                        drawContent()
+                    }) {
+                        StatusDot("running")
+                    }
+                    val phase = activityPhase(ActivityCycle.Running)
+                    Box(Modifier.size(100.dp, 24.dp).textSweep(phase, Color.White).drawWithContent {
+                        label.incrementAndGet()
+                        drawRect(tint)
+                        drawContent()
+                    })
+                }
+            }
+        }
+        advance(96)
+        val outer = container.get()
+        val inner = label.get()
+        assertTrue(outer > 0 && inner > 0)
+        repeat(10) { advance(48) }
+        assertEquals("container draws", 0, container.get() - outer)
+        assertEquals("label draws", 0, label.get() - inner)
+        tint = Color.Blue
+        advance(48)
+        assertTrue(label.get() > inner)
     }
 
     @Test fun pausesWithoutObserversInBackgroundAndWithMotionOff() {

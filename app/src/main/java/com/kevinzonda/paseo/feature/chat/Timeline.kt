@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo.feature.chat
 
+import com.kevinzonda.paseo.core.TailSnapshot
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.pluginRowId
@@ -12,9 +13,9 @@ import com.kevinzonda.paseo.id
  */
 class Timeline {
     private val buffer = mutableListOf<Entry>()
-    // Published entries are replaced, never edited in place. Rendering and a later disk
-    // write can share this list until the next change, even if the writer is still busy.
-    private var published: List<Entry>? = null
+    // Invalidate on structural or earlier edits. Text deltas can reuse the prefix even
+    // while an older snapshot is being rendered or written to disk.
+    private var published: TailSnapshot<Entry>? = null
     private val backlog = mutableListOf<Json>()
     private var epoch = ""
     val currentEpoch get() = epoch
@@ -27,7 +28,12 @@ class Timeline {
     var cursor: Json? = null
         private set
 
-    fun snapshot(): List<Entry> = published ?: buffer.toList().also { published = it }
+    fun snapshot(): List<Entry> {
+        val tail = buffer.lastOrNull() ?: return emptyList()
+        val previous = published
+        if (previous != null && previous.last() === tail) return previous
+        return TailSnapshot.replacingLast(previous ?: buffer, tail).also { published = it }
+    }
 
     internal fun history(): History? =
         if (loading || epoch.isEmpty()) null
@@ -215,13 +221,13 @@ class Timeline {
         if (type != "timeline") return true
         val item = event.optJSONObject("item") ?: return true
         if (seq < 0) return false
-        published = null
         val anchor = p.optLong("seqStart", seq)
         val next =
             entry(streamItem(event, p.str("timestamp"), epoch, seq), event.str("turnId"), anchor)
         if (next.type == "tool_call" || next.type == "plugin") {
             val index = buffer.indexOfLast { it.id == next.id }
             if (index >= 0) {
+                published = null
                 buffer[index] =
                     next.copy(
                         seq = buffer[index].seq,
@@ -244,14 +250,18 @@ class Timeline {
                     (next.type == "assistant_message" &&
                         (message.isBlank() || prev.item.str("messageId", message) == message)))
         ) {
+            if (index != buffer.lastIndex) published = null
             buffer[index] =
                 prev.copy(
                     text = prev.text + next.text,
                     item = streamMergedItem(prev.item, next.item),
                 )
-        } else if (prev != null && prev.id == next.id) {
-            buffer[index] = next.copy(item = streamMergedItem(prev.item, next.item))
-        } else buffer.add(next)
+        } else {
+            published = null
+            if (prev != null && prev.id == next.id)
+                buffer[index] = next.copy(item = streamMergedItem(prev.item, next.item))
+            else buffer.add(next)
+        }
         return true
     }
 }

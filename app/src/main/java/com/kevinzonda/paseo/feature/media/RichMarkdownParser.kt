@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo.feature.media
 
 import androidx.compose.runtime.Immutable
+import com.kevinzonda.paseo.core.TailSnapshot
 import kotlinx.coroutines.CancellationException
 import org.intellij.markdown.MarkdownElementTypes as E
 import org.intellij.markdown.MarkdownTokenTypes as T
@@ -61,7 +62,7 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
     private fun newFile() = EmptyStreamingMarkdownFile(GFMFlavourDescriptor(), token)
     private var file = newFile()
     private var parsed = 0
-    private val head = mutableListOf<MdBlock>()
+    private var head = emptyList<MdBlock>()
     private val links = mutableMapOf<String, String>()
     private var previous = ""
     private var previousStreaming = false
@@ -71,7 +72,7 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
     private fun reset() {
         file = newFile()
         parsed = 0
-        head.clear()
+        head = emptyList()
         links.clear()
         previous = ""
         literalStart = -1
@@ -136,7 +137,7 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
         if (!source.startsWith(previous)) reset()
         if (streaming && literalStart >= 0) extendLiteral(source)?.let {
             previous = source
-            page = MdPage(head + it)
+            page = snapshot(listOf(it))
             return page
         }
         // Catch up all deferred text when markup arrives or the message settles.
@@ -152,18 +153,30 @@ internal class RichMarkdownParser(private val checkActive: () -> Unit = {}) {
         }
         val projector = MarkdownBlocks(source, allLinks, checkActive)
         if (oldCount != links.size || allLinks.size != links.size || !previousStreaming) {
-            head.clear()
+            head = emptyList()
             parsed = 0
         }
-        for (i in parsed until stable.size) projector.block(stable[i], false)?.let(head::add)
+        // Published pages retain the prefix, so only replace it when more blocks settle.
+        if (parsed < stable.size) {
+            head = buildList {
+                addAll(head)
+                for (i in parsed until stable.size) projector.block(stable[i], false)?.let(::add)
+            }
+        }
         parsed = stable.size
         val current = tail.mapNotNull { projector.block(it, streaming) }
         literalStart = if (streaming) literalOffset(tail.singleOrNull(), current.singleOrNull(), source) else -1
-        page = MdPage(head + current)
+        page = snapshot(current)
         previous = source
         previousStreaming = streaming
         return page
     }
+
+    private fun snapshot(tail: List<MdBlock>) = MdPage(when {
+        head.isEmpty() -> tail
+        tail.isEmpty() -> head
+        else -> TailSnapshot(head, tail)
+    })
 }
 
 internal fun ASTNode.raw(text: String) = text.substring(startOffset, endOffset)

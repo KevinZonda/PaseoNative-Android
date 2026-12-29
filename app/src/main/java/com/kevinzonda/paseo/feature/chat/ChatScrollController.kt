@@ -148,8 +148,9 @@ internal class ChatScrollController(
 
     @Composable
     fun TrackPosition(rows: List<StreamRow>, turns: TurnExpansion, leadingItems: Int, running: Boolean) {
-        val anchors = remember(rows) {
-            rows.filter { it.localKey != null && it.localMessage?.echoed != false }.associate { it.listKey to it.id }
+        val settled = (rows as? StreamingRows)?.history ?: rows
+        val anchors = remember(settled) {
+            settled.filter { it.localKey != null && it.localMessage?.echoed != false }.associate { it.listKey to it.id }
         }
         SideEffect { localAnchors = anchors }
         val spot = pendingSpot

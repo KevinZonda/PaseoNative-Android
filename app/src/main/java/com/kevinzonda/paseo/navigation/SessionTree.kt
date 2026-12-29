@@ -14,35 +14,48 @@ internal data class SessionTreeRow(
     val lastSibling: Boolean,
 )
 
+private fun Map<String, Json>.sessionParent(id: String, serverId: String): String? {
+    val agent = get(id) ?: return null
+    val parent = agent.parentOn(serverId)
+    if (parent.isBlank()) return null
+    return parent.takeIf { get(it)?.str("workspaceId") == agent.str("workspaceId") }
+}
+
 // A stale directory can contain orphans or cycles. Promote every member of a cycle
 // to a root so that changing the sort order never changes which chats are visible.
-private fun sessionParents(agents: Map<String, Json>, serverId: String): Map<String, String> {
-    val parents = mutableMapOf<String, String>()
-    for ((id, agent) in agents) {
-        val parent = agent.parentOn(serverId)
-        if (parent.isBlank()) continue
-        if (agents[parent]?.str("workspaceId") == agent.str("workspaceId")) parents[id] = parent
+private fun sessionParents(agents: Map<String, Json>, serverId: String, ids: Set<String>): Map<String, String> {
+    val parents = hashMapOf<String, String>()
+    for (id in ids) {
+        val parent = agents.sessionParent(id, serverId) ?: continue
+        if (parent in ids) parents[id] = parent
     }
-    val checked = mutableSetOf<String>()
-    for (start in agents.keys) {
-        if (start !in parents || start in checked) continue
-        val path = mutableSetOf<String>()
+    if (parents.isEmpty()) return parents
+    // Label each node with its first traversal. Only revisiting our own label closes a cycle.
+    val visited = hashMapOf<String, String>()
+    for (start in ids) {
+        if (start !in parents || start in visited) continue
         var next: String? = start
-        while (next != null && next !in checked && path.add(next)) next = parents[next]
-        if (next != null && next in path) {
+        while (next != null && visited.putIfAbsent(next, start) == null) next = parents[next]
+        if (next != null && visited[next] == start) {
             while (next != null) next = parents.remove(next)
         }
-        checked.addAll(path)
     }
     return parents
 }
 
 internal fun sessionRoots(agents: Map<String, Json>, serverId: String): Set<String> =
-    agents.keys - sessionParents(agents, serverId).keys
+    agents.keys - sessionParents(agents, serverId, agents.keys).keys
 
 internal fun sessionAncestors(agents: Map<String, Json>, serverId: String, id: String): List<String> {
-    val parents = sessionParents(agents, serverId)
-    return generateSequence(parents[id]) { parents[it] }.toList()
+    // Highlighting one hidden tab only needs its own path through the directory.
+    val path = linkedSetOf(id)
+    var current = id
+    while (true) {
+        val parent = agents.sessionParent(current, serverId) ?: return path.drop(1)
+        // The first cycle member is a root, even if it is the selected tab itself.
+        if (!path.add(parent)) return path.take(path.indexOf(parent) + 1).drop(1)
+        current = parent
+    }
 }
 
 private val attentionOrder = listOf("approval", "error", "running", "waiting", "unread")
@@ -69,9 +82,14 @@ internal fun sessionTree(
     serverId: String,
     expanded: Set<String>,
 ): List<SessionTreeRow> {
-    val ids = tabs.filter { it.kind == TabKind.Agent }.mapTo(mutableSetOf()) { it.id }
-    val parents = sessionParents(agents.filterKeys { it in ids }, serverId)
-    val children = tabs.distinctBy { it.key }.groupBy { if (it.kind == TabKind.Agent) parents[it.id] else null }
+    val ids = hashSetOf<String>()
+    val otherKeys = hashSetOf<String>()
+    val unique = tabs.filter { if (it.kind == TabKind.Agent) ids.add(it.id) else otherKeys.add(it.key) }
+    val parents = sessionParents(agents, serverId, ids)
+    if (parents.isEmpty()) return unique.mapIndexed { index, tab ->
+        SessionTreeRow(tab, 0, 0, null, index == unique.lastIndex)
+    }
+    val children = unique.groupBy { if (it.kind == TabKind.Agent) parents[it.id] else null }
 
     // Traverse hidden descendants once, stopping as soon as an approval is found.
     fun descendants(first: List<WorkspaceTab>) = sequence {

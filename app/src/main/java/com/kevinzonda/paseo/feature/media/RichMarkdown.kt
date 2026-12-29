@@ -169,20 +169,36 @@ internal fun RichMarkdown(
                 }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     blocks.forEachIndexed { index, block ->
                         key(index) {
-                            // Only standalone wide blocks break out. Lists and quotes keep
-                            // their indentation and text selection within the prose column.
-                            val width = if (block is MdBlock.Table || block is MdBlock.Fence)
-                                Modifier else Modifier.chatColumn()
-                            Box(if (starts == null) width else width.onPlaced {
-                                starts[index] = it.positionInParent().y.toInt()
-                            }) {
-                                MarkdownBlock(links, block, size, fadeMs, index >= baseline, preview)
-                            }
+                            MarkdownRow(links, block, size, fadeMs, index >= baseline, preview, index, starts)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// A growing tail should not rebuild the width and placement modifiers of settled rows.
+// A new block count supplies a new starts array, so all reading anchors are registered again.
+@Composable
+private fun MarkdownRow(
+    links: MarkdownLinks,
+    block: MdBlock,
+    size: Float,
+    fadeMs: Int,
+    newBlock: Boolean,
+    preview: @Composable (MdPiece.Preview) -> Unit,
+    index: Int,
+    starts: IntArray?,
+) {
+    // Only standalone wide blocks break out. Lists and quotes keep
+    // their indentation and text selection within the prose column.
+    val width = if (block is MdBlock.Table || block is MdBlock.Fence)
+        Modifier else Modifier.chatColumn()
+    Box(if (starts == null) width else width.onPlaced {
+        starts[index] = it.positionInParent().y.toInt()
+    }) {
+        MarkdownBlock(links, block, size, fadeMs, newBlock, preview)
     }
 }
 

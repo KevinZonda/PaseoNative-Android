@@ -17,6 +17,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.kevinzonda.paseo.core.network.uuid
 import com.kevinzonda.paseo.feature.composer.*
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +56,45 @@ class AttachmentPagerTest {
         compose.onNodeWithContentDescription("photo").assertExists()
         compose.onNode(spinner).assertDoesNotExist()
         compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun traySharesConcurrentThumbnailReadsAndDropsRemovedFiles() {
+        fun photo() = PendingFile.Photo("same.jpg", "image/jpeg", "data")
+        val first = photo()
+        val second = photo()
+        var files by mutableStateOf(listOf(first, second))
+        val reads = CopyOnWriteArrayList<PendingFile>()
+        var completed by mutableIntStateOf(0)
+        compose.setContent {
+            if (!mounted) return@setContent
+            val slots = rememberPendingThumbnails(files)
+            val file = files.first()
+            LaunchedEffect(file) {
+                // Summary and expanded row request the same thumbnail on first composition.
+                coroutineScope {
+                    repeat(2) {
+                        launch {
+                            slots.getValue(file).load {
+                                reads += file
+                                ImageBitmap(32, 32)
+                            }
+                        }
+                    }
+                }
+                checkNotNull(slots.getValue(file).image)
+                completed++
+            }
+        }
+        compose.waitUntil(5_000) { completed == 1 }
+        assertEquals(listOf(first), reads.toList())
+        files = listOf(second, first)
+        compose.waitUntil(5_000) { completed == 2 }
+        files = listOf(first)
+        compose.waitUntil(5_000) { completed == 3 }
+        assertEquals(listOf(first, second), reads.toList())
+        files = listOf(second)
+        compose.waitUntil(5_000) { completed == 4 }
+        assertEquals(listOf(first, second, second), reads.toList())
     }
 
     @Test fun adjacentImageIsDecodedOnceAndReusedOnReturn() {

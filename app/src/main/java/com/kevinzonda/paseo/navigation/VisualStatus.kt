@@ -46,11 +46,14 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
             "offline" -> muted
             else -> muted.copy(alpha = 0.35f)
         }
+    val moving = animate && (running || approval) && LocalMotion.current
     val p = activityPhase(
         if (running) ActivityCycle.Running else ActivityCycle.Approval,
-        enabled = animate && (running || approval), still = .5f,
+        enabled = moving, still = .5f,
     )
-    Canvas(modifier.size(size).semantics { stateDescription = name }) {
+    // Invalidate the small indicator independently of the surrounding row or glass dock.
+    val dot = modifier.size(size).semantics { stateDescription = name }
+    Canvas(if (moving) dot.graphicsLayer() else dot) {
         val d = this.size.minDimension
         val r = d * .5f
         val width = d * .125f

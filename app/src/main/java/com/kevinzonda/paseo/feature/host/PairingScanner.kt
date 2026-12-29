@@ -46,7 +46,6 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.design.*
@@ -65,7 +64,7 @@ internal fun PairingToolbar(
     Box {
         // Only the toolbar's own backing is sampled, never camera frames or invite data.
         Box(Modifier.matchParentSize().clip(CouiShape(24.dp))
-            .couiBackdrop(source).background(palette.surface))
+            .glassBackdrop(source, LocalGlassLevel.current).background(palette.surface))
         NavigationIsland(source, LocalGlassLevel.current, height = 48.dp) {
             IslandAction(I.Close, ui("关闭"), click = close)
             Text(title, Modifier.weight(1f, fill = false).align(Alignment.CenterVertically).padding(end = 14.dp),

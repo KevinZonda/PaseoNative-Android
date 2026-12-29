@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo.feature.chat
 
+import com.kevinzonda.paseo.core.TailSnapshot
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.preference.ChatDisplay
 import com.kevinzonda.paseo.core.protocol.Entry
@@ -288,12 +289,17 @@ internal class StreamProjection(
     private var previous = emptyList<Entry>()
     private var rows = emptyList<StreamRow>()
     private var wasRunning = false
+    var hasPendingCompaction = false
+        private set
 
     fun project(entries: List<Entry>, running: Boolean): List<StreamRow> {
         if (entries === previous && running == wasRunning) return rows
-        val result = updateTail(entries, running)
-            ?: regroupTail(entries, running)
-            ?: streamRows(entries, display, running, expandedTurns, hasOlder, unfoldedCallIds)
+        val result = updateTail(entries, running) ?: run {
+            val grouped = regroupTail(entries, running)
+                ?: streamRows(entries, display, running, expandedTurns, hasOlder, unfoldedCallIds)
+            hasPendingCompaction = grouped.any { it.pendingCompaction }
+            grouped
+        }
         previous = entries
         rows = result
         wasRunning = running
@@ -336,7 +342,10 @@ internal class StreamProjection(
         // A settled answer can change which rows are folded, even without a turn ID change.
         if (display == ChatDisplay.Turns && (!running || row.settledFooter(true) != null ||
             next.stamp?.str("status").orEmpty().isNotBlank())) return null
-        for (index in 0 until entries.lastIndex) if (previous[index] !== entries[index]) return null
+        if (entries !is TailSnapshot || !entries.sharesAllButLast(previous)) {
+            // A provisional send can temporarily expose only a sublist of the timeline.
+            for (index in 0 until entries.lastIndex) if (previous[index] !== entries[index]) return null
+        }
 
         val footer = row.footer?.let {
             // A reasoning delta can extend a turn whose copy/fork anchor is an earlier row.
@@ -344,12 +353,10 @@ internal class StreamProjection(
             else it.copy(
                 entry = next,
                 end = next.footerEnd(next),
-                responses = it.responses.toMutableList().apply { this[lastIndex] = next.text },
+                responses = TailSnapshot.replacingLast(it.responses, next.text),
             )
         }
-        return rows.toMutableList().apply {
-            this[lastIndex] = row.copy(entries = listOf(next), footer = footer)
-        }
+        return TailSnapshot.replacingLast(rows, row.copy(entries = listOf(next), footer = footer))
     }
 }
 

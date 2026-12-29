@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.TailSnapshot
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.json
 import com.kevinzonda.paseo.core.network.obj
@@ -54,6 +55,33 @@ class TimelineSyncTest {
         timeline.replace(page(1, 1, row(1, "replacement")))
         assertEquals("replacement", timeline.snapshot().single().text)
         assertEquals("AB", History.decode(Json(streaming.encode().toString())).entries.last().text)
+    }
+
+    @Test
+    fun batchedTextDeltasShareOnlyTheUnchangedPrefixIncludingAcrossSkippedPublications() {
+        val timeline = Timeline()
+        timeline.replace(page(1, 3, row(1), row(2), row(3, "A")))
+        val first = timeline.snapshot()
+        fun append(seq: Int, anchor: Int, text: String) {
+            assertTrue(timeline.delta(position(seq).put("seqStart", anchor).put("event", row(anchor, text))))
+        }
+        append(4, 3, "B")
+        val saved = timeline.history()!!.entries
+        append(5, 3, "C")
+        append(6, 3, "D")
+        val latest = timeline.snapshot()
+        assertTrue((latest as TailSnapshot<*>).sharesAllButLast(first))
+        assertSame(latest, timeline.snapshot())
+        assertEquals("ABCD", latest.last().text)
+        assertEquals("AB", saved.last().text)
+        assertEquals("A", first.last().text)
+
+        append(7, 2, "!")
+        append(8, 3, "E")
+        val corrected = timeline.snapshot()
+        assertFalse((corrected as TailSnapshot<*>).sharesAllButLast(latest))
+        assertEquals(listOf("entry 1", "entry 2!", "ABCDE"), corrected.map { it.text })
+        assertEquals("entry 2", latest[1].text)
     }
 
     @Test

@@ -14,7 +14,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
-import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.json
@@ -145,7 +144,7 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
                 val bottom = dockDp + 12.dp
                 val room = (viewport.height - viewport.header - bottom).coerceAtLeast(0.dp)
                 if (recovery != null) {
-                    Box(Modifier.fillMaxSize().couiBackdrop(backdrop).background(bg)
+                    Box(Modifier.fillMaxSize().glassBackdrop(backdrop, m.glass).background(bg)
                         .padding(top = viewport.header).navigationBarsPadding(),
                         contentAlignment = Alignment.Center) {
                         CreationRecoveryPanel(m, tab, recovery, prompt)

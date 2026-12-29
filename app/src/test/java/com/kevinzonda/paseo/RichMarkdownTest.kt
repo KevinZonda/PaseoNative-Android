@@ -1,5 +1,6 @@
 package com.kevinzonda.paseo
 
+import com.kevinzonda.paseo.core.TailSnapshot
 import com.kevinzonda.paseo.feature.media.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,8 +42,26 @@ class RichMarkdownTest {
         val a = p.update(prefix + "a", true)
         val b = p.update(prefix + "abcd", true)
         assertEquals(301, b.blocks.size)
+        assertTrue((b.blocks as TailSnapshot<*>).sharesAllButLast(a.blocks))
         for (i in 0 until 300) assertSame(a.blocks[i], b.blocks[i])
         assertNotEquals(a.blocks.last(), b.blocks.last())
+    }
+
+    @Test fun publishedPrefixesSurviveNewBlocksReferenceResolutionAndRetry() {
+        val parser = RichMarkdownParser()
+        val source = "[see][ref]\n\n## Heading\n\nTail"
+        val original = parser.update(source, true)
+        val originalBlocks = original.blocks.toList()
+        val longer = source + " **bold**\n\nNext"
+        val extended = parser.update(longer, true)
+        assertSame(original.blocks.first(), extended.blocks.first())
+        val settled = longer + "\n\n[ref]: src/file.kt"
+        val completed = parser.update(settled, false)
+        assertEquals("src/file.kt", (completed.blocks.first() as MdBlock.Body).runs.single().url)
+        parser.update("Replacement", true)
+        assertEquals(originalBlocks, original.blocks)
+        assertEquals(parse(longer), extended.blocks)
+        assertEquals(parse(settled), completed.blocks)
     }
 
     @Test fun partialFenceGetsFinalContentWithoutReinterpretingMarkupInside() {

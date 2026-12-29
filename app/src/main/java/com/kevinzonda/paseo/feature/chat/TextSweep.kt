@@ -27,8 +27,11 @@ internal fun Modifier.textSweep(phase: State<Float>, peak: Color, wide: Boolean 
                 // Preserve the wider compaction pass and the gap between tool passes.
                 val x = if (wide) size.width * (phase.value * 1.6f - .3f) - width / 2
                     else (size.width + 2 * width) * phase.value - width
+                if (x >= size.width || x + width <= 0f) return@onDrawWithContent
                 translate(left = x) {
                     drawRect(brush, size = band, blendMode = BlendMode.SrcAtop)
                 }
             }
         }
+        // Only the highlight moves. Retain the glyphs' display list inside the blend mask.
+        .graphicsLayer()

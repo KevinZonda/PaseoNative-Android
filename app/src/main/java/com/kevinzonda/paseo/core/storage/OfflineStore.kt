@@ -8,6 +8,7 @@ import com.kevinzonda.paseo.id
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.lang.ref.WeakReference
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -62,6 +63,29 @@ internal class OfflineStore(
     private val cipher: DeviceCipher,
     private val budget: Long = 64L * 1024 * 1024,
 ) {
+    // During streaming only this chat's ciphertext changes. Remember the size of
+    // everything else, not an index of every file on every host.
+    private class ActiveChat(val file: File, val otherBytes: Long) {
+        var revision = diskRevision
+        var agents: WeakReference<List<Json>>? = null
+        var ids: Set<String> = emptySet()
+
+        fun remember(directory: List<Json>, cached: Set<String>) {
+            agents = WeakReference(directory)
+            ids = cached
+        }
+    }
+
+    private var active: ActiveChat? = null
+
+    private fun activeIn(dir: File) =
+        active?.takeIf { it.revision == diskRevision && it.file.parentFile == dir }
+
+    private fun invalidate() {
+        diskRevision++
+        active = null
+    }
+
     private fun digest(vararg fields: String) =
         Base64.getUrlEncoder()
             .withoutPadding()
@@ -77,7 +101,7 @@ internal class OfflineStore(
 
     private fun label(f: File) = "offline/1/" + f.parentFile!!.name + "/" + f.name
 
-    private fun save(f: File, j: Json) {
+    private fun save(f: File, j: Json): Long {
         val parent = f.parentFile!!
         if (!parent.isDirectory) check(parent.mkdirs())
         val serialized = j.toString().toByteArray()
@@ -102,6 +126,7 @@ internal class OfflineStore(
         } finally {
             tmp.delete()
         }
+        return sealed.size.toLong()
     }
 
     private fun load(f: File): Json? {
@@ -151,51 +176,70 @@ internal class OfflineStore(
                     "updatedAt",
                 )
             }
+        val dir = root(host)
         save(
-            File(root(host), "index"),
+            File(dir, "index"),
             json("time" to data.time, "work" to JSONArray(work), "agents" to JSONArray(agents)),
         )
         val keep = agents.associate { digest(it.str("workspaceId"), it.id) to it.id }
         val cached = mutableSetOf<String>()
-        root(host).listFiles()?.forEach { f ->
+        val files = dir.listFiles() ?: return emptySet()
+        files.forEach { f ->
             if (f.name == "index") return@forEach
             val id = keep[f.nameWithoutExtension]
-            if (id == null) Files.deleteIfExists(f.toPath())
-            else if (f.extension == "chat") cached.add(id)
+            if (id == null) {
+                if (f.extension == "chat") invalidate()
+                Files.deleteIfExists(f.toPath())
+            } else if (f.extension == "chat") cached.add(id)
         }
+        activeIn(dir)?.remember(data.agents, cached)
         return cached
     }
 
     fun cached(host: String, agents: List<Json>): Set<String> {
-        val names = root(host).list()?.toHashSet().orEmpty()
-        return agents
+        val dir = root(host)
+        val chat = activeIn(dir)
+        // HostSession publishes a new list on directory changes. Don't keep old payloads alive.
+        if (chat != null && chat.agents?.get() === agents) return chat.ids
+        val names = dir.list()?.toHashSet() ?: return emptySet()
+        val ids = agents
             .filter { digest(it.str("workspaceId"), it.id) + ".chat" in names }
             .map { it.id }
             .toSet()
+        chat?.remember(agents, ids)
+        return ids
     }
 
     fun loadHistory(key: Conversation) = load(file(key))?.let(History::decode)
 
     fun saveHistory(key: Conversation, history: History): Boolean {
         val f = file(key)
-        save(f, history.encode())
+        val previous = active?.takeIf { it.revision == diskRevision && it.file == f }
+        // Invalidate before writing. A failed write or partial eviction must force a rescan.
+        invalidate()
+        val bytes = save(f, history.encode())
+        if (previous != null && (previous.otherBytes == 0L || previous.otherBytes + bytes <= budget)) {
+            previous.revision = diskRevision
+            active = previous
+            return false
+        }
         // Bound each host independently. Keep the active conversation when evicting older ones.
         val others =
-            root(key.host)
-                .listFiles()
-                .orEmpty()
-                .filter { it.extension == "chat" && it != f }
-                .sortedBy { it.lastModified() }
-        var total = f.length() + others.sumOf { it.length() }
-        var removed = false
-        for (old in others) {
-            if (total <= budget) break
-            total -= old.length()
-            Files.deleteIfExists(old.toPath())
-            Files.deleteIfExists(File(old.parentFile, old.nameWithoutExtension + ".pos").toPath())
-            removed = true
+            f.parentFile!!.listFiles()?.filter { it.extension == "chat" && it != f } ?: return false
+        var otherBytes = others.sumOf { it.length() }
+        val over = otherBytes + bytes > budget
+        if (over) {
+            // Read each timestamp once, outside the sort comparator.
+            val oldestFirst = others.map { it to it.lastModified() }.sortedBy { it.second }
+            for ((old, _) in oldestFirst) {
+                if (otherBytes + bytes <= budget) break
+                otherBytes -= old.length()
+                Files.deleteIfExists(old.toPath())
+                Files.deleteIfExists(File(old.parentFile, old.nameWithoutExtension + ".pos").toPath())
+            }
         }
-        return removed
+        active = ActiveChat(f, otherBytes)
+        return over && others.isNotEmpty()
     }
 
     fun saveSpot(key: Conversation, spot: ReadingSpot?) {
@@ -215,6 +259,7 @@ internal class OfflineStore(
         }
 
     fun clear(host: String) {
+        invalidate()
         val dir = root(host)
         dir.listFiles()?.forEach { Files.deleteIfExists(it.toPath()) }
         try {
@@ -228,5 +273,7 @@ internal class OfflineStore(
 
     private companion object {
         const val MAX_CLEAR = 16 * 1024 * 1024
+        // All stores share the same serial disk dispatcher, including across model recreation.
+        private var diskRevision = 0L
     }
 }

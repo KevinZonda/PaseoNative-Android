@@ -131,6 +131,74 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun streamingOverwritesReuseMembershipUntilGrowthEvictsAnotherChat() {
+        val first = history()
+        val next = a.copy(agent = "next")
+        val agents = listOf(agent, json("id" to next.agent, "workspaceId" to next.workspace))
+        store().saveHistory(a, first)
+        val bytes = tmp.root.walk().single { it.extension == "chat" }.length()
+        val one = store(bytes * 2)
+        one.saveSpot(a, ReadingSpot("seq:5", 8))
+        assertFalse(one.saveHistory(next, first))
+        val both = one.cached(a.host, agents)
+        assertEquals(setOf(a.agent, next.agent), both)
+        repeat(3) {
+            assertFalse(one.saveHistory(next, first))
+            assertSame(both, one.cached(a.host, agents))
+        }
+        val longer = Timeline().apply {
+            replace(page(5, 5, row(5, (1..200).joinToString())))
+        }.history()!!
+        assertTrue(one.saveHistory(next, longer))
+        assertNull(one.loadHistory(a))
+        assertNull(one.loadSpot(a))
+        assertEquals(setOf(next.agent), one.cached(a.host, agents))
+        assertFalse(one.saveHistory(next, longer))
+        assertEquals(longer.entries.single().text, store().loadHistory(next)!!.entries.single().text)
+    }
+
+    @Test
+    fun cachedIdsFollowDirectoryChangesClearAndOtherWriters() {
+        val one = store(1)
+        one.saveHistory(a, history())
+        assertEquals(setOf(a.agent), one.cached(a.host, index.agents))
+        val moved = listOf(json("id" to a.agent, "workspaceId" to "moved"))
+        assertTrue(one.cached(a.host, moved).isEmpty())
+        assertTrue(one.cached(b.host, index.agents).isEmpty())
+        val retained = one.saveDirectory(a.host, index)
+        assertEquals(setOf(a.agent), retained)
+        assertSame(retained, one.cached(a.host, index.agents))
+        one.saveDirectory(a.host, index.copy(agents = emptyList()))
+        assertTrue(one.cached(a.host, index.agents).isEmpty())
+        one.saveHistory(a, history())
+        assertEquals(setOf(a.agent), one.cached(a.host, index.agents))
+        one.clear(a.host)
+        assertTrue(one.cached(a.host, index.agents).isEmpty())
+        one.saveHistory(a, history())
+        val next = a.copy(agent = "next")
+        store().saveHistory(next, history())
+        assertTrue(one.saveHistory(a, history()))
+        assertNull(one.loadHistory(next))
+    }
+
+    @Test
+    fun failedOverwriteRetainsCommittedHistoryAndDropsCachedMembership() {
+        var fail = false
+        val one = OfflineStore(tmp.root, DeviceCipher { check(!fail); key })
+        val saved = history()
+        one.saveHistory(a, saved)
+        val before = one.cached(a.host, index.agents)
+        fail = true
+        assertThrows(IllegalStateException::class.java) { one.saveHistory(a, saved.copy(head = 99)) }
+        fail = false
+        assertEquals(saved.head, one.loadHistory(a)!!.head)
+        assertFalse(one.saveHistory(a, saved))
+        val after = one.cached(a.host, index.agents)
+        assertEquals(before, after)
+        assertNotSame(before, after)
+    }
+
+    @Test
     fun restoreStreamReprojectAndMergeRacingDeltas() {
         val live = Timeline()
         live.replace(page(4, 5, row(4, "question", "user_message"), row(5, "first")))

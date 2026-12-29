@@ -13,7 +13,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.slider.Slider
 import com.kevinzonda.paseo.design.*
@@ -93,7 +92,7 @@ private fun AppearancePreview(m: PaseoModel, modifier: Modifier = Modifier) {
         // Only the backdrop is sampled. The example contains no active editor or host data.
         val base = if (LocalDark.current) palette.background else palette.surface
         Box(
-            Modifier.matchParentSize().couiBackdrop(backdrop).background(base)
+            Modifier.matchParentSize().glassBackdrop(backdrop, m.glass).background(base)
                 .background(Brush.linearGradient(listOf(accent.copy(alpha = .22f), base, accent.copy(alpha = .12f)))),
         )
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

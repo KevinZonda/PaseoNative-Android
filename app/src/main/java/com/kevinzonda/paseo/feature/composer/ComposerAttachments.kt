@@ -25,6 +25,8 @@ import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.*
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal enum class PendingPreview { Image, Video, File }
 
@@ -59,12 +61,29 @@ private fun ContentResolver.pendingBitmap(file: PendingFile, full: Boolean): Ima
     }.asImageBitmap()
 }
 
+// A document can require reading and verifying 16 MiB just to show its 200px thumbnail.
+private val thumbnailDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+internal class PendingThumbnail {
+    private val mutex = Mutex()
+    var image by mutableStateOf<ImageBitmap?>(null)
+        private set
+
+    suspend fun load(decode: () -> ImageBitmap) {
+        mutex.withLock {
+            if (image == null) image = withContext(thumbnailDispatcher) { runCatching(decode).getOrNull() }
+        }
+    }
+}
+
+// The summary, expanded tray and viewer share a slot only for the same staged file.
+// Removing or replacing a file drops its slot. Offscreen files start no work.
 @Composable
-internal fun FilePreview(
-    file: PendingFile,
-    modifier: Modifier,
-    onThumbnail: ((ImageBitmap) -> Unit)? = null,
-) {
+internal fun rememberPendingThumbnails(files: List<PendingFile>): Map<PendingFile, PendingThumbnail> =
+    files.associateWith { file -> key(file.previewKey) { remember { PendingThumbnail() } } }
+
+@Composable
+internal fun FilePreview(file: PendingFile, modifier: Modifier, thumbnail: PendingThumbnail? = null) {
     key(file.previewKey) {
         Box(
             modifier.clip(RoundedCornerShape(7.dp)).background(palette.surfaceVariant),
@@ -73,17 +92,13 @@ internal fun FilePreview(
             when (file.previewKind) {
                 PendingPreview.Image -> {
                     val resolver = LocalContext.current.contentResolver
-                    val thumbnail by produceState<ImageBitmap?>(null, file) {
-                        value = withContext(Dispatchers.IO) {
-                            runCatching { resolver.pendingBitmap(file, full = false) }.getOrNull()
-                        }
+                    val slot = thumbnail ?: remember { PendingThumbnail() }
+                    LaunchedEffect(slot) {
+                        slot.load { resolver.pendingBitmap(file, full = false) }
                     }
-                    val image = thumbnail
+                    val image = slot.image
                     if (image == null) Icon(I.Image, file.name, Modifier.size(18.dp), tint = muted)
-                    else {
-                        SideEffect { onThumbnail?.invoke(image) }
-                        Image(image, file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
+                    else Image(image, file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
                 PendingPreview.Video -> {
                     LocalVideoArtwork(file.videoItem(), Modifier.fillMaxSize())
@@ -153,8 +168,7 @@ private fun AttachmentStrip(
     remove: (PendingFile) -> Unit,
 ) {
     var selected by remember { mutableStateOf<PendingFile?>(null) }
-    // Reuse already verified strip thumbnails without opening a document twice on swipe.
-    val thumbnails = remember(files.toList()) { mutableStateMapOf<PendingFile, ImageBitmap>() }
+    val thumbnails = rememberPendingThumbnails(files)
     val images = files.count { it is PendingFile.Photo }
     val motion = LocalMotion.current
     // Let the gesture own the reveal completely. The timed animation remounts
@@ -177,7 +191,7 @@ private fun AttachmentStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            files.firstOrNull()?.let { FilePreview(it, Modifier.size(23.dp)) }
+            files.firstOrNull()?.let { FilePreview(it, Modifier.size(23.dp), thumbnails[it]) }
             Text(
                 ui("{0} 个附件", files.size),
                 fontSize = 14.sp,
@@ -206,7 +220,7 @@ private fun AttachmentStrip(
                             Modifier.weight(1f).tactile { selected = file },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FilePreview(file, Modifier.size(46.dp)) { thumbnails[file] = it }
+                            FilePreview(file, Modifier.size(46.dp), thumbnails[file])
                             Text(
                                 file.name,
                                 Modifier.padding(start = 12.dp),
@@ -243,7 +257,7 @@ private fun AttachmentStrip(
                                 .padding(start = 6.dp, end = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            FilePreview(file, Modifier.size(44.dp)) { thumbnails[file] = it }
+                            FilePreview(file, Modifier.size(44.dp), thumbnails[file])
                             if (file !is PendingFile.Photo)
                                 Text(
                                     file.name,
@@ -313,7 +327,7 @@ private fun AttachmentStrip(
 private fun PendingMediaViewer(
     files: List<PendingFile>,
     start: PendingFile,
-    thumbnails: Map<PendingFile, ImageBitmap>,
+    thumbnails: Map<PendingFile, PendingThumbnail>,
     locked: Boolean,
     close: () -> Unit,
     replace: ((PendingFile, PendingFile.Photo) -> Unit)?,
@@ -348,7 +362,7 @@ private fun PendingMediaViewer(
                     },
                 ) { modifier, onRatio ->
                     LocalImagePreview(previews[file], file.name, modifier, onRatio) { ready ->
-                        thumbnails[file]?.let { image ->
+                        thumbnails[file]?.image?.let { image ->
                             SideEffect(ready)
                             Image(image, file.name, modifier, contentScale = ContentScale.Fit)
                         }

@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.media.MediaPreviewDialog
@@ -109,7 +108,7 @@ internal fun PhotoEditorContent(state: PhotoWorkspace, cancel: () -> Unit, finis
     val backdrop = rememberCouiBackdrop()
     val motion = LocalMotion.current
     Box(Modifier.fillMaxSize().background(Color(0xff101113)).safeDrawingPadding()) {
-        Box(Modifier.matchParentSize().couiBackdrop(backdrop).background(palette.surface))
+        Box(Modifier.matchParentSize().glassBackdrop(backdrop, LocalGlassLevel.current).background(palette.surface))
         Column(Modifier.fillMaxSize().background(Color(0xff101113)).padding(horizontal = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
