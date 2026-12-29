@@ -15,17 +15,20 @@
 
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
-  <a href="docs/development.zh-CN.md#构建">构建 APK</a> ·
+  <a href="https://github.com/PaseoWork/PaseoNative-Android/releases/latest">下载 APK</a> ·
   <a href="CHANGELOG.md">更新记录</a>
 </p>
 
-![平板三栏同时展示 Fieldnotes 工作区、离线搜索测试结果和 Kotlin 代码差异](docs/screenshots/zh-tablet.png)
+<p align="center">
+  <img src="docs/screenshots/zh-chat-dark.png" width="22%" alt="手机上查看 Fieldnotes 会话中的离线搜索测试结果">
+  <img src="docs/screenshots/zh-tablet.png" width="75%" alt="平板三栏并排展示 Fieldnotes 工作区、同一会话和 Kotlin 代码差异">
+</p>
 
 智能体、代码仓库和终端都留在你的电脑上。离开工位后，打开手机就能接着回答问题、审批命令、审阅代码。平板横屏时，项目列表、会话和代码差异可以并排显示。
 
 ## 快速开始
 
-1. **安装应用。** 用 Android Studio 或 Gradle [构建调试版 APK](docs/development.zh-CN.md#构建)，安装到 Android 14 或更高版本的设备。
+1. **安装应用。** 在[最新正式版](https://github.com/PaseoWork/PaseoNative-Android/releases/latest)页面的 **Assets** 下下载 `.apk` 文件，在 Android 14 或更高版本的设备上打开并安装。
 2. **连接电脑。** 在电脑上启动 [Paseo](https://github.com/getpaseo/paseo)，配置好模型提供方，运行 `paseo daemon pair --relay`。在手机上点「连接主机」，扫码或粘贴配对链接。请妥善保管链接。局域网内也可以直连。
 3. **打开项目。** 从侧栏继续已有会话，或点「+」选择主机上的项目目录，发出第一条消息。
 

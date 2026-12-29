@@ -15,17 +15,20 @@
 
 <p align="center">
   <a href="#get-started">Get started</a> ·
-  <a href="docs/development.md#install-a-debug-build">Build the APK</a> ·
+  <a href="https://github.com/PaseoWork/PaseoNative-Android/releases/latest">Download APK</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-![Tablet showing the Fieldnotes workspace, offline search test results and a Kotlin diff side by side](docs/screenshots/en-tablet.png)
+<p align="center">
+  <img src="docs/screenshots/en-chat-dark.png" width="22%" alt="Phone showing offline search test results in the Fieldnotes chat">
+  <img src="docs/screenshots/en-tablet.png" width="75%" alt="Tablet showing the same chat alongside the Fieldnotes workspace and a Kotlin diff">
+</p>
 
 Your agents, repositories and terminals run on your computer. Open the same session on Android to answer a question, approve a command or review a patch. On a tablet, keep the project list, conversation and diff open side by side.
 
 ## Get started
 
-1. **Install the app.** [Build a debug APK](docs/development.md#install-a-debug-build) with Android Studio or the Gradle wrapper and install it on Android 14 or later.
+1. **Install the app.** Download the `.apk` file under **Assets** on the [latest release](https://github.com/PaseoWork/PaseoNative-Android/releases/latest) and open it on a device running Android 14 or later.
 2. **Pair your computer.** With [Paseo](https://github.com/getpaseo/paseo) running and a coding provider configured, run `paseo daemon pair --relay` on your computer. In **Connect to host**, scan the QR code or paste the private pairing link. You can also connect directly over your network.
 3. **Open a project.** Resume a conversation from the sidebar or tap **+** to choose a folder on the host and start a chat.
 
