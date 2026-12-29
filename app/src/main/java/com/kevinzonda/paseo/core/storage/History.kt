@@ -1,8 +1,10 @@
 package com.kevinzonda.paseo.core.storage
 
+import com.kevinzonda.paseo.core.TailSnapshot
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.Entry
 import com.kevinzonda.paseo.core.protocol.pluginRowId
+import java.lang.ref.WeakReference
 import org.json.JSONArray
 
 // Nested message fields are immutable once published. Copy only the object whose
@@ -24,23 +26,47 @@ internal data class History(
     val entries: List<Entry>,
     val savedAt: Long = System.currentTimeMillis(),
 ) {
-    fun encode() =
+    private fun metadata() =
         json(
             "epoch" to epoch,
             "checkpoint" to checkpoint,
             "head" to head,
             "older" to older,
             "time" to savedAt,
-            "rows" to
-                JSONArray().apply {
-                    for (row in entries) {
-                        val item =
-                            if (row.item.optString("text", "") == row.text) row.item
-                            else row.cacheItemWith("text", row.text)
-                        put(json("id" to row.id, "turn" to row.turn, "seq" to row.seq, "item" to item))
-                    }
-                },
         )
+
+    private fun Entry.encodedRow(): Json {
+        val data = if (item.optString("text", "") == text) item else cacheItemWith("text", text)
+        return json("id" to id, "turn" to turn, "seq" to seq, "item" to data)
+    }
+
+    private fun encodeRows(rows: List<Entry>) = JSONArray().apply {
+        for (row in rows) put(row.encodedRow())
+    }
+
+    fun encode(): Json = metadata().put("rows", encodeRows(entries))
+
+    // Only the active disk writer holds this buffer. The list is the immutable prefix
+    // shared by successive tail snapshots. A prepend, rewind or earlier edit replaces it.
+    internal class Prefix(rows: List<Entry>, val bytes: ByteArray) {
+        val source = WeakReference(rows)
+    }
+
+    internal fun prefix(previous: Prefix?): Prefix? {
+        val rows = (entries as? TailSnapshot)?.prefixBeforeLast ?: return null
+        if (rows.size < 128) return null
+        if (previous?.source?.get() === rows) return previous
+        // Retain the array up to (but excluding) its closing bracket. All values,
+        // including the final row and metadata, are escaped by the JSON encoder.
+        val bytes = encodeRows(rows).toString().dropLast(1).toByteArray()
+        return Prefix(rows, bytes)
+    }
+
+    internal fun encodeParts(prefix: Prefix): Array<ByteArray> {
+        val start = metadata().toString().dropLast(1) + ",\"rows\":"
+        val end = "," + entries.last().encodedRow().toString() + "]}"
+        return arrayOf(start.toByteArray(), prefix.bytes, end.toByteArray())
+    }
 
     companion object {
         fun decode(j: Json) =

@@ -67,6 +67,7 @@ internal class OfflineStore(
     // everything else, not an index of every file on every host.
     private class ActiveChat(val file: File, val otherBytes: Long) {
         var revision = diskRevision
+        var prefix: History.Prefix? = null
         var agents: WeakReference<List<Json>>? = null
         var ids: Set<String> = emptySet()
 
@@ -101,14 +102,15 @@ internal class OfflineStore(
 
     private fun label(f: File) = "offline/1/" + f.parentFile!!.name + "/" + f.name
 
-    private fun save(f: File, j: Json): Long {
+    private fun save(f: File, j: Json) = save(f, arrayOf(j.toString().toByteArray()))
+
+    private fun save(f: File, parts: Array<ByteArray>): Long {
         val parent = f.parentFile!!
         if (!parent.isDirectory) check(parent.mkdirs())
-        val serialized = j.toString().toByteArray()
-        require(serialized.size <= MAX_CLEAR)
+        require(parts.sumOf { it.size.toLong() } <= MAX_CLEAR)
         val compressed =
             ByteArrayOutputStream()
-                .also { out -> GZIPOutputStream(out).use { it.write(serialized) } }
+                .also { out -> GZIPOutputStream(out).use { gzip -> parts.forEach { gzip.write(it) } } }
                 .toByteArray()
         val sealed = cipher.encrypt(label(f), compressed)
         val tmp = File(parent, f.name + ".tmp")
@@ -217,9 +219,13 @@ internal class OfflineStore(
         val previous = active?.takeIf { it.revision == diskRevision && it.file == f }
         // Invalidate before writing. A failed write or partial eviction must force a rescan.
         invalidate()
-        val bytes = save(f, history.encode())
+        val prefix = history.prefix(previous?.prefix)
+        val bytes = if (prefix == null) save(f, history.encode()) else save(f, history.encodeParts(prefix))
+        // Large windows are still saved intact, but don't pin a second large copy in memory.
+        val retained = prefix?.takeIf { it.bytes.size <= 2 * 1024 * 1024 }
         if (previous != null && (previous.otherBytes == 0L || previous.otherBytes + bytes <= budget)) {
             previous.revision = diskRevision
+            previous.prefix = retained
             active = previous
             return false
         }
@@ -238,7 +244,7 @@ internal class OfflineStore(
                 Files.deleteIfExists(File(old.parentFile, old.nameWithoutExtension + ".pos").toPath())
             }
         }
-        active = ActiveChat(f, otherBytes)
+        active = ActiveChat(f, otherBytes).also { it.prefix = retained }
         return over && others.isNotEmpty()
     }
 

@@ -53,6 +53,37 @@ class OfflineStoreTest {
     private fun history() = Timeline().apply { replace(page(5, 5, row(5))) }.history()!!
 
     @Test
+    fun sharedPrefixKeepsCurrentMetadataAndTailAndInvalidatesOnEarlierEdits() {
+        val line = "中文\n\"json\",]}🦦"
+        val timeline = Timeline()
+        val rows = (2..130).map { row(it, "$line $it") }.toTypedArray()
+        assertTrue(timeline.replace(page(2, 130, *rows)))
+        val disk = store()
+        val first = timeline.history()!!
+        val prefix = requireNotNull(first.prefix(null))
+        disk.saveHistory(a, first)
+        assertTrue(timeline.delta(delta(131, line)))
+        val next = timeline.history()!!
+        assertSame(prefix, next.prefix(prefix))
+        disk.saveHistory(a, next)
+        val read = store().loadHistory(a)!!
+        assertEquals(next.head, read.head)
+        assertEquals(next.checkpoint, read.checkpoint)
+        assertEquals(next.savedAt, read.savedAt)
+        assertEquals(next.older.toString(), read.older.toString())
+        assertEquals(next.entries.map { it.text }, read.entries.map { it.text })
+        assertEquals("$line 130$line", read.entries.last().text)
+
+        assertTrue(timeline.delta(delta(132, " edit").put("seqStart", 3)))
+        val edited = timeline.history()!!
+        assertNotSame(prefix, edited.prefix(prefix))
+        disk.saveHistory(a, edited)
+        assertEquals("$line 3 edit", store().loadHistory(a)!!.entries[1].text)
+        disk.saveHistory(a, history())
+        assertEquals("secret contents", store().loadHistory(a)!!.entries.single().text)
+    }
+
+    @Test
     fun coldReadKeepsVisibilityFlagsWithoutRestoringLiveWaitCounts() {
         val w = index.work.single().put("background", true).put("waitingOn", 2)
         agent.put("background", true).put("waitingOn", 1)

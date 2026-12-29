@@ -30,7 +30,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     internal val timelineBefore get() = timeline.cursor?.optLong("seq")
     private var subscription: String? = null
     private var publishJob: Job? = null
-    private var pendingHistory: Job? = null
+    private val writes = HistorySaveBatch({ model.scope }, ::saveHistory)
     var openedKey: Conversation? = null
         private set
     var messageTime by mutableLongStateOf(0L)
@@ -38,19 +38,15 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     internal var restoreSpot by mutableStateOf<ReadingSpot?>(null)
     private var lastSpot: ReadingSpot? = null
 
-    fun flush() {
-        if (pendingHistory != null) saveHistory()
-    }
+    fun flush() = writes.flush()
 
     fun resetCache() {
-        pendingHistory?.cancel()
-        pendingHistory = null
+        writes.cancel()
         messageTime = 0
     }
 
     fun clear() {
-        // A stream delta can be waiting for the next render batch.
-        if (pendingHistory != null || publishJob?.isActive == true) saveHistory()
+        flush()
         openedKey = null
         messageTime = 0
         lastSpot = null
@@ -82,8 +78,6 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     fun release() { model.act { subscribe("") } }
 
     private fun saveHistory() {
-        pendingHistory?.cancel()
-        pendingHistory = null
         val key = openedKey ?: return
         if (model.active?.uid != key.host || model.agent?.id != key.agent || model.workspaceId != key.workspace) return
         val history = model.sentDocuments.cached(timeline.history() ?: return)
@@ -91,14 +85,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         cache.storeHistory(key, history, lastSpot)
     }
 
-    fun scheduleSave() {
-        if (pendingHistory != null) return
-        pendingHistory = model.scope.launch {
-            delay(700)
-            pendingHistory = null
-            saveHistory()
-        }
-    }
+    fun scheduleSave() = writes.request()
 
     internal fun readingSpot(id: String) = lastSpot.takeIf { openedKey?.agent == id }
 
@@ -125,25 +112,39 @@ internal class TimelineController(private val model: PaseoModel, private val cac
                         watch(id)
                         return
                     }
-                    if (!loading && publishJob?.isActive != true)
-                        publishJob = model.act {
-                            delay(40)
-                            publish()
-                        }
-                    if (
-                        p.obj("event").str("type") in
-                            listOf("turn_completed", "turn_failed", "turn_canceled")
-                    )
-                        model.reloadAgent(id)
+                    val finished = when (p.obj("event").str("type")) {
+                        "turn_completed", "turn_failed", "turn_canceled" -> true
+                        else -> false
+                    }
+                    if (!loading) {
+                        if (finished) publish(true) else schedulePublish()
+                    }
+                    if (finished) model.reloadAgent(id)
                 }
         }
     }
 
-    private fun publish(immediate: Boolean = false) {
+    private fun schedulePublish() {
+        // Mark dirty before the render delay so a disconnect, background or chat
+        // switch can flush the latest delta even within this frame.
+        scheduleSave()
+        if (publishJob?.isActive == true) return
+        publishJob = model.act {
+            delay(40)
+            render()
+        }
+    }
+
+    private fun render() {
         timelineEpoch = timeline.currentEpoch
         entries = timeline.snapshot()
         older = timeline.cursor != null
-        if (immediate) saveHistory() else scheduleSave()
+    }
+
+    private fun publish(immediate: Boolean = false) {
+        publishJob?.cancel()
+        render()
+        if (immediate) writes.saveNow() else scheduleSave()
     }
 
     private suspend fun subscribe(id: String) {
@@ -189,6 +190,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     }
 
     internal fun onBackground() {
+        flush()
         // The next resume needs its own check even if this request is still in flight.
         foregroundSync?.cancel()
     }
@@ -225,6 +227,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         val uid = model.active?.uid ?: return
         if (id.isBlank() || id != model.agentId) return
         val key = Conversation(uid, model.workspaceId, id)
+        flush()
         val first = openedKey != key
         if (first && openedKey != null) {
             model.sentDocuments.clear()
@@ -235,7 +238,6 @@ internal class TimelineController(private val model: PaseoModel, private val cac
             messageTime = 0
             older = false
         }
-        if (pendingHistory != null) saveHistory()
         val prior = if (first) null else timeline.history()
         val warm = if (prior == null) cache.recentChats[key] else null
         openedKey = key
@@ -343,5 +345,51 @@ internal class TimelineController(private val model: PaseoModel, private val cac
                 if (target === timeline) paging = false
             }
         }
+    }
+}
+
+/**
+ * Main-thread debounce with a bounded delay for uninterrupted streams. Keep a single
+ * timer and read the latest snapshot only when due. Switching sessions can cancel
+ * the timer's scope before clear() flushes the outgoing chat.
+ */
+internal class HistorySaveBatch(
+    private val scope: () -> CoroutineScope,
+    private val save: () -> Unit,
+    private val now: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val wait: suspend (Long) -> Unit = { delay(it) },
+) {
+    private var timer: Job? = null
+    private var quietAt = 0L
+
+    fun request() {
+        val start = now()
+        quietAt = start + 700
+        if (timer != null) return
+        timer = scope().launch(start = CoroutineStart.LAZY) {
+            val deadline = start + 5_000
+            while (true) {
+                val remaining = minOf(quietAt, deadline) - now()
+                if (remaining <= 0) break
+                wait(remaining)
+            }
+            timer = null
+            save()
+        }
+        timer?.start()
+    }
+
+    fun flush() {
+        if (timer != null) saveNow()
+    }
+
+    fun saveNow() {
+        cancel()
+        save()
+    }
+
+    fun cancel() {
+        timer?.cancel()
+        timer = null
     }
 }
