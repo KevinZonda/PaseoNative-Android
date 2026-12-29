@@ -5,7 +5,6 @@ import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
 import com.kevinzonda.paseo.core.network.parseEndpoint
-import com.kevinzonda.paseo.design.Empty
 import kotlin.math.sqrt
 import zxingcpp.BarcodeReader
 
@@ -32,14 +31,14 @@ internal fun pairingQr(values: List<String>): PairingQr {
     }
 }
 
-internal fun pairingReader(photo: Boolean) = BarcodeReader(
+internal fun pairingReader(denoise: Boolean) = BarcodeReader(
     BarcodeReader.Options(
         formats = setOf(BarcodeReader.Format.QR_CODE),
         tryRotate = true,
         tryHarder = true,
         tryInvert = true,
         tryDownscale = true,
-        tryDenoise = photo,
+        tryDenoise = denoise,
         textMode = BarcodeReader.TextMode.PLAIN,
         maxNumberOfSymbols = 8,
     )
@@ -54,21 +53,22 @@ internal fun qrPhotoSize(width: Int, height: Int): Pair<Int, Int> {
 }
 
 internal fun readPairingPhoto(resolver: ContentResolver, uri: Uri): PairingQr {
-    val reader = pairingReader(photo = true)
+    val reader = pairingReader(denoise = true)
     val image = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { d, info, _ ->
         d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         val (w, h) = qrPhotoSize(info.size.width, info.size.height)
         d.setTargetSize(w, h)
     }
-    return try {
+    try {
         fun scan() = pairingQr(reader.read(image).mapNotNull { it.text })
-        val result = scan()
-        if (result is PairingQr.Match || result == PairingQr.Multiple) result
-        else {
-            reader.options.binarizer = BarcodeReader.Binarizer.GLOBAL_HISTOGRAM
-            scan().takeUnless { it == PairingQr.Empty } ?: result
-        }
+        val first = scan()
+        if (first is PairingQr.Match || first == PairingQr.Multiple) return first
+        reader.options.binarizer = BarcodeReader.Binarizer.GLOBAL_HISTOGRAM
+        val second = scan()
+        if (second is PairingQr.Match || second == PairingQr.Multiple) return second
+        if (first == PairingQr.Unsupported || second == PairingQr.Unsupported) return PairingQr.Unsupported
+        return retryPairingPhoto(image)
     } finally {
         image.recycle()
     }

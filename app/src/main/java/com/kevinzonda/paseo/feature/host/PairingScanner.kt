@@ -3,6 +3,7 @@ package com.kevinzonda.paseo.feature.host
 import android.os.SystemClock
 import android.util.Size
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.TorchState
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -53,6 +54,7 @@ import com.kevinzonda.paseo.navigation.IslandAction
 import com.kevinzonda.paseo.navigation.NavigationIsland
 import com.kevinzonda.paseo.ui
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @Composable
 internal fun PairingToolbar(
@@ -106,6 +108,32 @@ internal fun PairingScanner(close: () -> Unit, gallery: () -> Unit, accept: (Str
             val worker = Executors.newSingleThreadExecutor()
             val main = context.mainExecutor
             var active = true
+            var manual = false
+            var zoomed = false
+            // Observe only. PreviewView still handles tap-to-focus and pinch-to-zoom.
+            surface.setOnTouchListener { _, _ ->
+                manual = true
+                false
+            }
+            fun assist(zoom: Boolean) {
+                if (!active || finished || manual || zoomed ||
+                    !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) return
+                if (zoom) {
+                    val state = controller.zoomState.value ?: return
+                    val ratio = minOf(1.45f, state.maxZoomRatio)
+                    if (ratio <= state.zoomRatio) return
+                    zoomed = true
+                    controller.setZoomRatio(ratio)
+                } else {
+                    val point = surface.meteringPointFactory.createPoint(surface.width / 2f, surface.height / 2f)
+                    val focus = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF)
+                        .setAutoCancelDuration(2, TimeUnit.SECONDS).build()
+                    if (controller.cameraInfo?.isFocusMeteringSupported(focus) == true) {
+                        controller.cameraControl?.startFocusAndMetering(focus)
+                    }
+                }
+            }
             val torch = Observer<Int> { lit = it == TorchState.ON }
             val ready = controller.initializationFuture
             ready.addListener({
@@ -121,16 +149,27 @@ internal fun PairingScanner(close: () -> Unit, gallery: () -> Unit, accept: (Str
                             Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
                         )).build()
                     // Read directly from YUV. Only one analysis runs at once. Never retain a frame.
-                    val reader = pairingReader(photo = false)
+                    val reader = LivePairingReader()
                     var lastScan = 0L
                     var lastHint = 0L
+                    var firstMiss = 0L
+                    var focused = false
                     controller.setImageAnalysisAnalyzer(worker) { frame ->
                         try {
                             val now = SystemClock.elapsedRealtime()
                             if (now - lastScan < 95L) return@setImageAnalysisAnalyzer
                             lastScan = now
-                            val result = pairingQr(reader.read(frame).mapNotNull { it.text })
-                            if (result != PairingQr.Empty) lastHint = now
+                            val result = reader.read(frame) { main.execute { assist(zoom = true) } }
+                            if (result != PairingQr.Empty) {
+                                firstMiss = 0L
+                                lastHint = now
+                            } else if (!focused) {
+                                if (firstMiss == 0L) firstMiss = now
+                                if (now - firstMiss >= 1000L) {
+                                    focused = true
+                                    main.execute { assist(zoom = false) }
+                                }
+                            }
                             if (result == PairingQr.Empty && now - lastHint < 1200L)
                                 return@setImageAnalysisAnalyzer
                             main.execute {
@@ -155,6 +194,7 @@ internal fun PairingScanner(close: () -> Unit, gallery: () -> Unit, accept: (Str
             }, main)
             onDispose {
                 active = false
+                surface.setOnTouchListener(null)
                 controller.torchState.removeObserver(torch)
                 controller.clearImageAnalysisAnalyzer()
                 surface.controller = null
