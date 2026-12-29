@@ -41,4 +41,4 @@ adb shell cat /data/misc/profman/com.kevinzonda.paseo.debug-primary.prof.txt
 
 英文资源位于 [values/strings.xml](../app/src/main/res/values/strings.xml)，中文资源位于 [values-zh/strings.xml](../app/src/main/res/values-zh/strings.xml)。两边使用相同的 `ui_` 资源名，构建时自动生成资源索引。现有 `ui()` 调用仍以中文模板查找译文，修改中文模板时同步更新调用点，并保留编号占位符。主机返回的内容通过参数传入。
 
-[构建与联调](../README.md#构建)介绍本地演示服务、直连、中继和富文本测试。设备测试覆盖用户交互，资源编译后的空格与换行由 [UiResourcesTest](../app/src/androidTest/java/com/kevinzonda/paseo/UiResourcesTest.kt) 校验。
+[构建与联调](development.zh-CN.md#构建)介绍本地演示服务、直连、中继和富文本测试。设备测试覆盖用户交互，资源编译后的空格与换行由 [UiResourcesTest](../app/src/androidTest/java/com/kevinzonda/paseo/UiResourcesTest.kt) 校验。

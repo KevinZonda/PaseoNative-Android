@@ -1,0 +1,102 @@
+# 构建与联调
+
+[首页](../README.zh-CN.md) · [English](development.md) · [代码导航](architecture.md)
+
+界面使用 Kotlin、Jetpack Compose Foundation 和 [COUI-Kit](https://github.com/ItosEO/COUI-Kit)。终端和按需加载的 Mermaid 图表使用 WebView 和随包提供的脚本。应用不需要 Metro 或 React Native。智能体、工作区、终端进程都运行在用户自己的 [Paseo 主机](https://github.com/getpaseo/paseo) 上。
+
+面向 Android 14 及以上的非官方 Paseo 客户端。应用名为 **Paseo Native**，正式包名为 `com.kevinzonda.paseo`，调试包带 `.debug` 后缀，可以并行安装。两者的连接和草稿相互独立。
+
+当前版本为 **0.40.0**，对照 Paseo 0.22.4 开发。签名一致的旧版可以直接覆盖升级。
+
+## 构建
+
+准备 JDK 17、Android SDK 平台 37.1 和 Build Tools 37.0.0。使用 Android Studio 的 SDK Manager 安装缺失的包。首次构建需要访问 Google Maven、Maven Central 和 Gradle 分发站。
+
+用 Android Studio 打开仓库根目录，在 Android 14 或以上版本的设备上运行 **app**。也可以在仓库根目录用命令行构建 APK。
+
+**Windows PowerShell**
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+**macOS 或 Linux**
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+把 `app/build/outputs/apk/debug/app-debug.apk` 传到设备上，打开安装。只连接了一台已开启 USB 调试的设备时，也可以运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。安装后按[使用指南](getting-started.zh-CN.md)连接主机。
+
+### 本地检查和正式构建
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:lintDebug
+```
+
+正式构建启用 R8 和资源压缩。签名配置从项目外部显式传入，省略参数只会产生未签名的正式包。
+
+```powershell
+.\gradlew.bat :app:assembleRelease "-PsigningFile=$env:USERPROFILE/.android/paseo-native/signing.properties"
+```
+
+`signing.properties` 需要包含 `storeFile`、`keyAlias`、`storePassword`、`keyPassword`。密钥库路径相对于该配置文件。自行创建签名时请将密钥库和配置一起保存在安全位置，后续覆盖升级必须沿用原签名。发布后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 一起私下保存，供 R8 Retrace 还原异常堆栈。
+
+### 可选的离线推送
+
+默认关闭。请在自己的 Firebase 项目中注册对应的 Android 包名（调试包带 `.debug` 后缀），在 Expo EAS 项目中配置匹配的 FCM v1 凭据。服务账号密钥不得放入仓库、客户端或 Gradle 属性。以下均为客户端配置，可在用户级 `~/.gradle/gradle.properties` 中填写。
+
+| 属性 | 含义 |
+| --- | --- |
+| `PN_FIREBASE_PROJECT_ID` | Firebase 项目 ID |
+| `PN_FIREBASE_APP_ID` | Firebase Android 应用 ID |
+| `PN_FIREBASE_API_KEY` | Android 客户端 API 密钥，请限制包名和签名证书 |
+| `PN_FIREBASE_SENDER_ID` | Firebase 项目编号 |
+| `PN_EXPO_PROJECT_ID` | 对应的 EAS 项目 UUID |
+
+重新构建并安装到具备 Google Play 服务的设备。授予通知权限，选择使用 WSS 或加密中继的可信主机，在「设置 → 会话提醒」中按主机启用。主机须支持令牌撤销、提醒偏好和隐藏预览。客户端通过 Expo 将 FCM 令牌换为 Expo 令牌后向主机注册。Expo 和 FCM 会处理设备及任务标识。推送只显示通用提醒，点击只打开应用。
+
+保持连接时每日续期。关闭后本地立即停止展示，连接条件允许时向主机撤销注册。离线移除主机后，旧注册最多保留 48 小时。
+
+## 复现集成测试
+
+在连接 Android 设备或模拟器后，可运行 `./gradlew :app:connectedDebugAndroidTest`，覆盖聊天展开、文本选择和配对码识别。图片测试使用生成的 JPEG，无需访问真实相册。
+
+默认只执行本地测试。另有多项互通测试需要与本项目同级的 Paseo 0.22.4 源码和已安装的 Node 依赖。分别在两个 PowerShell 窗口运行以下脚本，每个窗口从本项目根目录开始。
+
+```powershell
+Set-Location ../paseo
+$env:PN_DEMO="1"
+node --import tsx ../PaseoNative-Android/tools/fixture.mts
+```
+
+```powershell
+Set-Location ../paseo
+node --import tsx ../PaseoNative-Android/tools/relay-fixture.mts
+```
+
+等待两个服务就绪后，在本项目根目录执行下列命令。
+
+```powershell
+$env:PN_DEMO="1"
+$env:PN_FIXTURE="1"
+$env:PN_RELAY="1"
+.\gradlew.bat :app:testDebugUnitTest
+```
+
+这两个进程在回环地址上使用 7864 和 7865 端口。只针对脚本创建的临时目录运行测试。第一项测试会验证历史分页与增量恢复、新建临时文件、检查写入冲突、上传附件、创建并归档测试会话，还会查询脚本、计划和插件。第二项用上游安全通道实现验证签名和分片回传。第三项使用演示进程中的脚本模型、子代理与模拟账号数据，验证多项目、子代理历史、实时更新、上下文和账号额度的请求隔离。它不访问用户的服务或模型账号。省略两处 PN_DEMO 即可跳过第三项。
+
+如需并行运行多套演示，可以在对应服务和测试窗口设置相同的 PN_PORT 和 PN_RELAY_PORT。手工测试时可用 `adb -s <设备编号> reverse tcp:7864 tcp:7864` 再连接 `127.0.0.1:7864`。测试结束按 Ctrl+C 停止两个进程。
+
+### 可选富文本演示和联调测试
+
+在直接连接演示主机和测试的两个窗口中都设置 `$env:PN_RICH="1"`，沿用上面的 PN_FIXTURE 和 PN_PORT 设置。演示主机还需要命令行可用的 FFmpeg，含 libx264 编码器。脚本仅在临时工作区生成图像、音视频、单页 PDF 和源文件。测试会重新载入序列化历史，将消息分派给解析器，验证行号及主机文件字节。未启用此选项时无需 FFmpeg。
+
+### 模拟器语言与配对检查
+
+在装好 APK 的专用测试模拟器上运行。脚本会停止对应应用，先用英文冷启动模拟配对确认页，切到中文后核对同一请求，取消并再次从外部打开，最后恢复原语言设置。它只使用测试邀请，不会确认连接。请按实际模拟器编号替换示例值。调试包请将 `release` 改成 `debug`。
+
+```powershell
+Set-Location ../paseo
+node --import tsx ../PaseoNative-Android/tools/locale-smoke.mts emulator-5554 release
+```
