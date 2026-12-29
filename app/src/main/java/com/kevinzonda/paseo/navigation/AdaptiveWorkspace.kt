@@ -68,8 +68,7 @@ internal val LocalComposerWidth = compositionLocalOf { Dp.Infinity }
 internal val LocalChatWidth = compositionLocalOf { Dp.Infinity }
 
 @Composable
-internal fun Modifier.chatColumn(): Modifier {
-    val limit = LocalChatWidth.current
+internal fun Modifier.chatColumn(limit: Dp = LocalChatWidth.current): Modifier {
     return if (limit == Dp.Infinity) this else fillMaxWidth().wrapContentWidth().widthIn(max = limit).fillMaxWidth()
 }
 

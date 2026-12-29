@@ -84,6 +84,7 @@ fun ChatIsland(
     Box(
         Modifier.statusBarsPadding()
             .padding(top = 6.dp)
+            .chatColumn(limit = LocalComposerWidth.current)
             .padding(horizontal = 14.dp)
             .fillMaxWidth()
             .height(height)
