@@ -13,6 +13,12 @@ SCROLL_PHASES = (
 )
 
 
+def overlap_ms(spans, start, end):
+    return union_ms([
+        (max(a, start), min(b, end)) for a, b in spans if a < end and b > start
+    ]) or 0.0
+
+
 class MoveTrace:
     """Keep process and frame tokens local to a single Perfetto session."""
 
@@ -21,6 +27,7 @@ class MoveTrace:
         self.draws = defaultdict(list)
         self.moved = set()
         self.waits = defaultdict(list)
+        self.semantics = defaultdict(list)
         self.render = {}
 
     @classmethod
@@ -39,11 +46,15 @@ class MoveTrace:
         events = tp.query(f"""
             select p.upid, s.ts, s.dur, s.name,
                    (select name from slice where id=s.parent_id) as parent
-            {main} and (s.name glob 'deliverInputEvent*' or s.name='postAndWait')
+            {main} and (s.name glob 'deliverInputEvent*' or s.name='postAndWait'
+                or s.name='Compose:semantics:checkForSemanticsChanges')
             order by s.ts""")
         for e in events:
             if e.name == "postAndWait":
                 trace.waits[e.upid].append((e.ts, e.ts + e.dur))
+                continue
+            if e.name == "Compose:semantics:checkForSemanticsChanges":
+                trace.semantics[e.upid].append((e.ts, e.ts + e.dur))
                 continue
             action = re.match(r"dispatchInputEvent MotionEvent (\w+)", e.parent or "")
             time = re.search(r"eventTimeNano=(\d+)", e.name)
@@ -108,13 +119,12 @@ class MoveTrace:
         finished = delivery + duration
         if not (gesture["start"] <= event <= delivery and event < gesture["end"] + 1_000_000):
             return {"reason": "inconsistent input clock"}
-        overlap = sum(
-            max(0, min(stop, delivery) - max(begin, event))
-            for begin, stop in self.waits[pid]
-        )
         result = dict(
             moveDispatchMs=(delivery - event) / 1e6,
-            postAndWaitMs=overlap / 1e6,
+            postAndWaitMs=overlap_ms(self.waits[pid], event, delivery),
+            # Missing Compose tracing is not evidence of zero work.
+            moveSemanticsMs=overlap_ms(self.semantics[pid], event, delivery)
+            if self.semantics[pid] else None,
             moveHandlingMs=duration / 1e6,
         )
         if gesture["direction"] in ("up", "down"):
@@ -127,10 +137,7 @@ class MoveTrace:
                         scrollAfterUp=shown >= gesture["end"],
                         downToMoveMs=(event - gesture["start"]) / 1e6,
                         scrollDrawWaitMs=(draw - finished) / 1e6,
-                        scrollPostAndWaitMs=union_ms([
-                            (max(a, gesture["start"]), min(b, shown))
-                            for a, b in self.waits[pid] if a < shown and b > gesture["start"]
-                        ]) or 0.0,
+                        scrollPostAndWaitMs=overlap_ms(self.waits[pid], gesture["start"], shown),
                     )
                     # The first MOVE can produce a frame before the list moves.
                     # Only split the actual scroll frame at unambiguous boundaries.
@@ -174,7 +181,7 @@ def save_moves(root, gestures, traces, selected):
     df = pd.DataFrame(records)
     for field in ("trace", "token", "moveDispatchMs", "postAndWaitMs", "moveHandlingMs",
                   "drawWaitMs", "moveToShowMs", "downToShowMs", "afterUp",
-                  "scrollToken", "downToScrollMs", "scrollAfterUp", *SCROLL_PHASES):
+                  "scrollToken", "downToScrollMs", "scrollAfterUp", "moveSemanticsMs", *SCROLL_PHASES):
         if field not in df:
             df[field] = None
     df["axis"] = df.direction.map(
@@ -182,12 +189,13 @@ def save_moves(root, gestures, traces, selected):
     )
     save_render(root, df)
     df.drop(columns=FIELDS, errors="ignore").to_csv(root / "move-present.csv", index=False)
-    timings = ("moveToShowMs", "downToShowMs", "downToScrollMs", *SCROLL_PHASES)
+    timings = ("moveToShowMs", "downToShowMs", "downToScrollMs", "moveSemanticsMs", *SCROLL_PHASES)
     df = df.astype({col: float for col in timings})
     groups = df.groupby(["run", "screen", "content", "axis", "glass"])
     summary = groups.agg(gestures=("gesture", "size"), matched=("downToShowMs", "count"))
     summary["scrollMatched"] = groups.downToScrollMs.count()
     summary["scrollRenderMatched"] = groups.scrollRenderMs.count()
+    summary["semanticsMatched"] = groups.moveSemanticsMs.count()
     for col in timings:
         for pct in (50, 95, 99):
             summary[f"{col}P{pct}"] = groups[col].quantile(pct / 100)

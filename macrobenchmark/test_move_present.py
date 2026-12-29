@@ -38,6 +38,17 @@ class MovePresentationTest(unittest.TestCase):
         self.assertEqual(record["moveToShowMs"], 160)
         self.assertTrue(record["afterUp"])
 
+    def test_semantics_overlap_is_local_to_dispatch_and_process(self):
+        self.assertIsNone(self.t.match(self.g)["moveSemanticsMs"])
+        self.t.semantics[99] = [(130_000_000, 180_000_000)]
+        self.t.semantics[42] = [(180_000_000, 185_000_000)]
+        self.assertEqual(self.t.match(self.g)["moveSemanticsMs"], 0)
+        self.t.semantics[42] = [
+            (120_000_000, 140_000_000), (125_000_000, 135_000_000),
+            (160_000_000, 200_000_000),
+        ]
+        self.assertEqual(self.t.match(self.g)["moveSemanticsMs"], 30)
+
     def test_no_matching_across_process_swipe_or_cancel(self):
         self.t.draws[99] = self.t.draws.pop(42)
         self.t.draws[42] = [(self.g["until"], 450_000_000, 3)]
@@ -60,8 +71,10 @@ class MovePresentationTest(unittest.TestCase):
             layer(43, 3, 9000), layer(42, 4, 12000),
         ]
         markers = [SimpleNamespace(upid=42, name="PaseoScroll 100", frame="Choreographer#doFrame 4")]
-        queries = iter([[], [], markers, draws])
+        check = SimpleNamespace(upid=42, name="Compose:semantics:checkForSemanticsChanges", ts=1, dur=3)
+        queries = iter([[], [check], markers, draws])
         trace = MoveTrace.read(SimpleNamespace(query=lambda sql: next(queries)), layers)
+        self.assertEqual(trace.semantics[42], [(1, 4)])
         self.assertEqual(trace.draws[42], [(4000, 12000, 4)])
         self.assertEqual(trace.moved, {(42, 100_000_000, 4)})
 
