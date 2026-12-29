@@ -215,7 +215,9 @@ internal fun RichTable(links: MarkdownLinks, source: String, size: Float) {
                             if (current < pageCount - 1) accent else muted,
                         )
                     }
-                val layout = Modifier.keepPanelStill().horizontalScroll(scroll).width(width)
+                val panel = Modifier.keepPanelStill()
+                val layout = if (width > viewport) panel.horizontalScroll(scroll).width(width)
+                    else panel.fillMaxWidth()
                 if (full)
                     LazyColumn(layout.fillMaxHeight()) {
                         if (display.row(0).any { it.length > 100 }) item { TableRow(0) }
@@ -256,7 +258,8 @@ private fun BlockCell(
     val rich = value.length <= limit &&
         (short.any { it in "*~_[\u0060]\$\\" } || short.contains("http"))
     val align = style.textAlign
-    if (!header && !rich) {
+    val cell = modifier.then(if (header) Modifier.semantics { heading() } else Modifier).then(cellPadding)
+    if (!rich) {
         // Keep the text's natural bounds for selection and RTL alignment without
         // composing a second layout node for every plain data cell.
         val horizontal = when (align) {
@@ -264,18 +267,21 @@ private fun BlockCell(
             TextAlign.Center -> Alignment.CenterHorizontally
             else -> Alignment.Start
         }
-        BasicText(short, modifier.then(cellPadding).wrapContentWidth(horizontal), style = style)
+        BasicText(
+            short,
+            cell.wrapContentWidth(horizontal),
+            style = if (header) style.copy(fontWeight = FontWeight.SemiBold) else style,
+        )
         return
     }
     Box(
-        modifier.then(if (header) Modifier.semantics { heading() } else Modifier).then(cellPadding),
+        cell,
         contentAlignment = when (align) {
             TextAlign.Right -> Alignment.TopEnd
             TextAlign.Center -> Alignment.TopCenter
             else -> Alignment.TopStart
         },
     ) {
-        if (rich) RichInline(links, short, font, align)
-        else BasicText(short, style = style.copy(fontWeight = FontWeight.SemiBold))
+        RichInline(links, short, font, align)
     }
 }

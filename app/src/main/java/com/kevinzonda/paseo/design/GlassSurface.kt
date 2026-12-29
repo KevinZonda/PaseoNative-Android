@@ -2,6 +2,7 @@ package com.kevinzonda.paseo.design
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
@@ -51,11 +52,19 @@ internal fun ControlSurface(
 fun Modifier.glass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
     glassOrSolid(backdrop, radius, level)
 
+// On the two wide chat panels, use the platform round-rect clip. Generic path
+// clips can require a panel-sized mask on every frame of a scrolling backdrop.
+internal data class ChatPanelShape(val radius: Dp) : Shape by RoundedCornerShape(radius)
+
+@Composable
+internal fun Modifier.chatGlass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
+    glassSurface(backdrop, remember(radius) { ChatPanelShape(radius) }, level)
+
 // Keep caret and progress redraws inside the editor. A plain display list
 // doesn't force a texture, and COUI still owns the clip and live backdrop.
 @Composable
 internal fun Modifier.composerGlass(backdrop: CouiBackdrop, radius: Dp, level: Int): Modifier =
-    glass(backdrop, radius, level).then(if (canRenderGlass(level)) Modifier.graphicsLayer() else Modifier)
+    chatGlass(backdrop, radius, level).then(if (canRenderGlass(level)) Modifier.graphicsLayer() else Modifier)
 
 @Composable
 fun Modifier.glassOrSolid(backdrop: CouiBackdrop?, radius: Dp, level: Int): Modifier =

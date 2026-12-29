@@ -20,7 +20,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.itos.coui.backdrop.CouiBackdrop
-import com.itos.coui.shape.CouiShape
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
@@ -148,12 +147,12 @@ fun ChatIsland(
                             scaleY = .88f + .12f * p - .032f * depth
                         }
                     }
-                    .glass(backdrop, height / 2, m.glass)
+                    .chatGlass(backdrop, height / 2, m.glass)
                     .drawWithCache {
                         if (!motion || !touch.isSpecified || m.glass == 0)
                             return@drawWithCache onDrawBehind {}
                         val outline =
-                            CouiShape(height / 2, cornerWeight = 2.22f)
+                            ChatPanelShape(height / 2)
                                 .createOutline(size, layoutDirection, this)
                         val glow =
                             Brush.radialGradient(

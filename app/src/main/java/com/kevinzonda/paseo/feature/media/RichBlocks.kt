@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -271,9 +272,15 @@ private fun BlockToolbar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // Inline code and table rows use at most three fixed-size BlockButtons.
+            // A zero-range horizontal scroller still publishes a scroll axis and
+            // observes accessibility bounds on every transcript scroll.
+            val needsScroll = full || with(LocalDensity.current) {
+                actionWidth.roundToPx() < 3 * 44.dp.roundToPx()
+            }
+            val actionsLayout = Modifier.widthIn(max = actionWidth).keepPanelStill()
             Row(
-                Modifier.widthIn(max = actionWidth)
-                    .keepPanelStill().horizontalScroll(rememberScrollState()),
+                if (needsScroll) actionsLayout.horizontalScroll(rememberScrollState()) else actionsLayout,
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )
@@ -316,6 +323,10 @@ internal fun BlockReader(
     }
 }
 
+// A simple round rect lets HWUI clip the entire scrolling panel without a
+// panel-sized path mask. The border also uses Compose's round-rect fast path.
+internal val BlockPanelShape: Shape = RoundedCornerShape(17.dp)
+
 @Composable
 internal fun BlockPanel(
     title: String,
@@ -323,12 +334,11 @@ internal fun BlockPanel(
     body: @Composable ColumnScope.(full: Boolean, open: () -> Unit) -> Unit,
 ) {
     var full by rememberSaveable { mutableStateOf(false) }
-    val shape = CouiShape(17.dp)
     val open = { full = true }
     Column(
-        Modifier.fillMaxWidth().clip(shape)
+        Modifier.fillMaxWidth().clip(BlockPanelShape)
             .background(palette.surface)
-            .border(1.dp, palette.outlineVariant, shape)
+            .border(1.dp, palette.outlineVariant, BlockPanelShape)
     ) {
         BlockToolbar(title, false, open) { actions(false) }
         body(false, open)

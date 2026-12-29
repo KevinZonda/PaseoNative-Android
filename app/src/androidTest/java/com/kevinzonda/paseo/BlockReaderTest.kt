@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.kevinzonda.paseo.feature.media.BlockReader
 import com.kevinzonda.paseo.feature.media.RichCodeBlock
 import com.kevinzonda.paseo.feature.media.RichSpecial
+import com.kevinzonda.paseo.feature.media.RichTable
+import com.kevinzonda.paseo.feature.media.MarkdownLinks
 import org.junit.Rule
 import org.junit.Test
 
@@ -60,6 +63,25 @@ class BlockReaderTest {
         compose.onNodeWithContentDescription(ui("退出全屏")).assertIsDisplayed().performClick()
         open.assertIsDisplayed()
         compose.onNodeWithContentDescription(ui("退出全屏")).assertDoesNotExist()
+    }
+
+    @Test fun fittingTableKeepsHeadingsAndActionsWithoutEmptyScrollTargets() {
+        val links = MarkdownLinks("") { error("Unexpected link click") }
+        var narrow by mutableStateOf(false)
+        show {
+            Box(Modifier.width(if (narrow) 180.dp else 280.dp)) {
+                RichTable(links, "| Name | Value |\n| --- | --- |\n| Key | 123 |", 16f)
+            }
+        }
+        val horizontal = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        compose.onAllNodes(horizontal, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("Name").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.onNodeWithText("123").assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("复制原文")).assertHasClickAction()
+        compose.runOnIdle { narrow = true }
+        // 180 dp leaves less space than the two action buttons require.
+        compose.onNodeWithContentDescription(ui("复制原文")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription(ui("固定首列")).assertHasClickAction()
     }
 
     @Test fun htmlPreviewRequiresCompletedSourceAndKeepsSourceAccessible() {

@@ -21,6 +21,7 @@ import com.kevinzonda.paseo.design.LocalActivityClock
 import com.kevinzonda.paseo.design.LocalDark
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.design.LocalPaseoPalette
+import com.kevinzonda.paseo.design.activityPhase
 import com.kevinzonda.paseo.design.paseoColors
 import com.kevinzonda.paseo.design.rememberActivityClock
 import com.kevinzonda.paseo.feature.chat.*
@@ -210,7 +211,7 @@ class CommandShimmerTest {
             CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
                 val rows = entries.value
                 val sweep = rememberToolSweep(rows.any { it.toolStatus == "running" },
-                    connected.value, rows.last().toolStatus == "completed")
+                    connected.value, rows.last().toolStatus == "completed")?.let { activityPhase(it) }
                 SideEffect { phase = sweep }
             }
         }

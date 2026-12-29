@@ -41,7 +41,7 @@ class ActivityClockTest {
         lateinit var dialog: State<Float>
         compose.setContent {
             CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
-                val sweep = checkNotNull(rememberToolSweep(true, true, false))
+                val sweep = activityPhase(checkNotNull(rememberToolSweep(true, true, false)))
                 SideEffect { tool = sweep }
                 Row {
                     StatusDot("running", Modifier.testTag("first"), 32.dp)

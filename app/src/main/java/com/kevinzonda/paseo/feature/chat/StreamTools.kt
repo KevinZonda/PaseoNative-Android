@@ -165,14 +165,15 @@ internal fun toolSummary(tools: List<Entry>): String {
 
 private const val ToolGapMs = 300L
 
-// The list key and this clock both belong to the first call, even when the row becomes a group.
+// Keep the handoff with the first call even when the row becomes a group. Only the
+// visible label subscribes to the shared clock, so a covered row doesn't request frames.
 // Only bridge an observed completion. Old history must never start a new sweep.
 @Composable
 internal fun rememberToolSweep(
     running: Boolean,
     enabled: Boolean,
     bridge: Boolean,
-): State<Float>? {
+): ActivityCycle? {
     if (!enabled || (!running && !bridge)) return null
     var retained by remember { mutableStateOf(running) }
     if (!running && !retained) return null
@@ -180,7 +181,7 @@ internal fun rememberToolSweep(
         if (!running) delay(ToolGapMs)
         retained = running
     }
-    return activityPhase(ActivityCycle.Running)
+    return ActivityCycle.Running
 }
 
 @Composable
@@ -239,7 +240,7 @@ internal fun StreamDisclosure(
     detail: String = "",
     reserveDetail: Boolean = false,
     leaf: Boolean = false,
-    sweep: State<Float>? = null,
+    sweep: ActivityCycle? = null,
     running: Boolean = false,
     showChevron: Boolean = true,
     animateIcon: Boolean = false,
@@ -269,7 +270,7 @@ internal fun StreamDisclosure(
         val labelModifier = if (sweep != null) {
             val cover = activityCoverage()
             val tracked = labels.wrapContentWidth(Alignment.Start).then(cover?.modifier ?: Modifier)
-            if (cover?.hidden == true) tracked else tracked.textSweep(sweep, palette.sweepPeak)
+            if (cover?.hidden == true) tracked else tracked.textSweep(activityPhase(sweep), palette.sweepPeak)
         } else labels
         Column(labelModifier) {
             Text(
@@ -414,7 +415,7 @@ internal fun StreamToolGroup(
 private fun ToolGroupHeader(
     entries: List<Entry>,
     active: Entry?,
-    sweep: State<Float>?,
+    sweep: ActivityCycle?,
     expanded: Boolean,
     leaf: Boolean,
     open: () -> Unit,
@@ -449,7 +450,7 @@ internal fun ToolEntry(
     pin: (settled: Boolean) -> Unit,
     inspector: ToolInspector? = null,
     inDetails: Boolean = false,
-    groupSweep: State<Float>? = null,
+    groupSweep: ActivityCycle? = null,
     expandedState: MutableState<Boolean>? = null,
     onToggle: () -> Unit = {},
 ) {

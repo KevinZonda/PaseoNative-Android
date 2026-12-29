@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.kevinzonda.paseo.design.composerGlass
-import com.kevinzonda.paseo.design.glass
+import com.kevinzonda.paseo.design.chatGlass
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +37,7 @@ class GlassForegroundTest {
                     drawContent()
                 }
                 val surface = if (isolated) panel.composerGlass(backdrop, 28.dp, 1)
-                    else panel.glass(backdrop, 28.dp, 1)
+                    else panel.chatGlass(backdrop, 28.dp, 1)
                 Box(surface, contentAlignment = Alignment.Center) {
                     Spacer(Modifier.size(16.dp).drawBehind { drawCircle(indicator) })
                 }

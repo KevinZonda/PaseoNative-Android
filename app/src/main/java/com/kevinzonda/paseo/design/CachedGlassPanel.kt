@@ -61,14 +61,15 @@ internal fun Modifier.cachedGlassPanel(
 ): Modifier {
     val clip = rememberGlassShape(shape)
     val panel = (clip as? GlassOutline)?.shape as? CouiShape
-    val radius = with(LocalDensity.current) { panel?.radius?.toPx() }
+    val rounded = clip as? ChatPanelShape
+    val radius = with(LocalDensity.current) { (panel?.radius ?: rounded?.radius)?.toPx() }
     val layer = rememberGraphicsLayer()
     var size by remember { mutableStateOf(IntSize.Zero) }
-    val surface by remember(panel, radius) {
+    val surface by remember(panel, rounded, radius) {
         derivedStateOf {
             CouiFloatingSurface(
                 bounds = Rect(Offset.Zero, size.toSize()),
-                cornerWeight = panel?.cornerWeight ?: 1f,
+                cornerWeight = panel?.cornerWeight ?: if (rounded != null) 2f else 1f,
                 cornerRadius = radius,
             )
         }
