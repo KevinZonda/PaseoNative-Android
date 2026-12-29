@@ -1,0 +1,147 @@
+"""Match first delivered MOVE to a subsequent draw and its actual presentation."""
+
+import re
+from collections import defaultdict
+
+import pandas as pd
+from render_waits import FIELDS, read_render, render_times, save_render
+
+
+class MoveTrace:
+    """Keep process and frame tokens local to a single Perfetto session."""
+
+    def __init__(self):
+        self.inputs = defaultdict(list)
+        self.draws = defaultdict(list)
+        self.waits = defaultdict(list)
+        self.render = {}
+
+    @classmethod
+    def read(cls, tp, layers):
+        trace = cls()
+        # The process name sometimes still says zygote64 at launch. Use the
+        # layer's process identity and its main thread rather than a name.
+        processes = {row.upid for row in layers if row.upid is not None}
+        if not processes:
+            return trace
+        ids = ",".join(str(int(pid)) for pid in processes)
+        trace.render = read_render(tp, ids)
+        main = f"""from slice s join thread_track tt on tt.id=s.track_id
+            join thread t using(utid) join process p using(upid)
+            where t.tid=p.pid and p.upid in ({ids}) and s.dur>=0"""
+        events = tp.query(f"""
+            select p.upid, s.ts, s.dur, s.name,
+                   (select name from slice where id=s.parent_id) as parent
+            {main} and (s.name glob 'deliverInputEvent*' or s.name='postAndWait')
+            order by s.ts""")
+        for e in events:
+            if e.name == "postAndWait":
+                trace.waits[e.upid].append((e.ts, e.ts + e.dur))
+                continue
+            action = re.match(r"dispatchInputEvent MotionEvent (\w+)", e.parent or "")
+            time = re.search(r"eventTimeNano=(\d+)", e.name)
+            if action and time:
+                trace.inputs[e.upid].append((action[1], int(time[1]), e.ts, e.dur))
+
+        shown = {}
+        for row in layers:
+            if row.shown is not None and "Dropped" not in (row.present_type or ""):
+                shown[row.upid, row.token] = row.shown
+        draws = tp.query(f"""
+            select p.upid, s.ts, (select name from ancestor_slice(s.id)
+                where name glob 'Choreographer#doFrame [0-9]*' limit 1) as frame
+            {main} and s.name glob 'draw-VRI[[]BenchmarkActivity]*' order by s.ts""")
+        for draw in draws:
+            match = re.fullmatch(r"Choreographer#doFrame (\d+)", draw.frame or "")
+            if match:
+                token = int(match[1])
+                timestamp = shown.get((draw.upid, token))
+                if timestamp is not None and timestamp >= draw.ts:
+                    trace.draws[draw.upid].append((draw.ts, timestamp, token))
+        return trace
+
+    def match(self, gesture):
+        # FrameRecorder uses eventTime in whole ms. Require both endpoints
+        # from one gesture, never borrowing a draw from the next swipe.
+        start, end = gesture["start"], gesture["end"]
+        for pid, events in self.inputs.items():
+            down = None
+            move = None
+            for action, time, ts, dur in events:
+                stamp = time // 1_000_000 * 1_000_000
+                if action == "DOWN":
+                    down = ts if stamp == start else None
+                    move = None
+                elif action == "CANCEL":
+                    down = None
+                elif down is not None and action == "MOVE" and move is None:
+                    move = time, ts, dur
+                elif action == "UP":
+                    if down is not None and stamp == end:
+                        return self.timing(gesture, pid, move)
+                    down = None
+        return None
+
+    def timing(self, gesture, pid, move):
+        if move is None:
+            return {"reason": "no MOVE"}
+        event, delivery, duration = move
+        finished = delivery + duration
+        if not (gesture["start"] <= event <= delivery and event < gesture["end"] + 1_000_000):
+            return {"reason": "inconsistent input clock"}
+        overlap = sum(
+            max(0, min(stop, delivery) - max(begin, event))
+            for begin, stop in self.waits[pid]
+        )
+        result = dict(
+            moveDispatchMs=(delivery - event) / 1e6,
+            postAndWaitMs=overlap / 1e6,
+            moveHandlingMs=duration / 1e6,
+        )
+        for draw, shown, token in self.draws[pid]:
+            if finished <= draw < gesture["until"]:
+                return dict(
+                    **result,
+                    **render_times(self.render.get((pid, token)), self.waits[pid], draw, shown),
+                    token=token,
+                    drawWaitMs=(draw - finished) / 1e6,
+                    moveToShowMs=(shown - delivery) / 1e6,
+                    downToShowMs=(shown - gesture["start"]) / 1e6,
+                    afterUp=shown >= gesture["end"],
+                    reason="",
+                )
+        return dict(**result, reason="no presented draw")
+
+
+def save_moves(root, gestures, traces, selected):
+    records = []
+    for g in gestures:
+        names = selected[g["run"]] if selected else traces.keys()
+        matches = []
+        for name in names:
+            result = traces[name].match(g)
+            if result is not None:
+                matches.append(dict(trace=name, **result))
+        if len(matches) == 1:
+            result = matches[0]
+        else:
+            result = {"reason": "ambiguous trace" if matches else "no input pair"}
+        records.append(dict(**g, **result))
+    df = pd.DataFrame(records)
+    for field in ("trace", "token", "moveDispatchMs", "postAndWaitMs", "moveHandlingMs",
+                  "drawWaitMs", "moveToShowMs", "downToShowMs", "afterUp"):
+        if field not in df:
+            df[field] = None
+    df["axis"] = df.direction.map(
+        {"up": "vertical", "down": "vertical", "left": "panel", "right": "panel"}
+    )
+    save_render(root, df)
+    df.drop(columns=FIELDS, errors="ignore").to_csv(root / "move-present.csv", index=False)
+    df = df.astype({"moveToShowMs": float, "downToShowMs": float})
+    groups = df.groupby(["run", "screen", "content", "axis", "glass"])
+    summary = groups.agg(gestures=("gesture", "size"), matched=("downToShowMs", "count"))
+    for col in ("moveToShowMs", "downToShowMs"):
+        for pct in (50, 95, 99):
+            summary[f"{col}P{pct}"] = groups[col].quantile(pct / 100)
+    summary.round(2).to_csv(root / "move-present-runs.csv")
+    print("MOVE to display: matched", df.downToShowMs.count(), "/", len(df))

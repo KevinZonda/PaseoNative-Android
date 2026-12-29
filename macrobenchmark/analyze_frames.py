@@ -169,9 +169,11 @@ print(
 if len(sys.argv) > 2:
     from perfetto.trace_processor import TraceProcessor
     from first_present import first_present, save_waits
+    from move_present import MoveTrace, save_moves
 
     # DisplayFrame ends, not SurfaceFrame work completion, measure presentation.
-    q = """select a.ts,d.ts+d.dur as shown,a.present_type,a.jank_type,a.jank_tag,a.layer_name
+    q = """select a.ts,d.ts+d.dur as shown,a.present_type,a.jank_type,a.jank_tag,a.layer_name,
+    a.upid, a.surface_frame_token as token
     from actual_frame_timeline_slice a
     left join actual_frame_timeline_slice d on d.display_frame_token=a.display_frame_token
         and d.layer_name is null and d.dur>0
@@ -181,11 +183,15 @@ if len(sys.argv) > 2:
     mapping = root / "trace-map.json"
     selected = json.loads(mapping.read_text()) if mapping.exists() else {}
     timelines = []
+    move_traces = {}
     for trace in sys.argv[2:]:
+        filename = Path(trace).name
+        if filename in move_traces:
+            raise ValueError(f"Use distinct trace filenames: {filename}")
         with TraceProcessor(trace=trace) as tp:
-            timelines.extend(
-                [dict(vars(row), trace=Path(trace).name) for row in tp.query(q)]
-            )
+            layers = list(tp.query(q))
+            move_traces[filename] = MoveTrace.read(tp, layers)
+            timelines.extend(dict(vars(row), trace=filename) for row in layers)
     if not timelines:
         raise SystemExit("Trace has no benchmark frames. Check FrameTimeline coverage.")
     sf = pd.DataFrame(timelines)
@@ -218,6 +224,7 @@ if len(sys.argv) > 2:
             d[k] = v
         presented.append(d)
     save_waits(root, waits)
+    save_moves(root, gestures, move_traces, selected)
     coverage = pd.DataFrame(coverage)
     coverage.to_csv(root / "coverage.csv", index=False)
     print("Gestures without any present intervals", int((coverage.gaps == 0).sum()))

@@ -37,6 +37,10 @@ Perfetto 配置每 2 秒落盘，最多录制 430 秒。以上示例为平板。
 - `present.csv` 按 Perfetto FrameTimeline 的 display token 关联实际显示时间，仅计算同一触摸期间生成的相邻显示帧间隔。不要将应用总耗时直接当作屏幕帧间隔。小样本 P99 易受单个极端值影响。
 - 有 Perfetto 轨迹时，`first-present.csv` 为每次手势保留一行。`waitMs` 从 DOWN 事件时间算到在这次触摸期间开始、最早实际显示的应用帧，包含延迟到 UP 之后才显示的帧。它不能证明这帧已经展示了输入造成的变化。`afterUp` 标记首个匹配帧在松手时或之后才显示，`duringTouch` 为松手前已显示的匹配帧数。`inFlightAtDown` 和 `lastInFlightMs` 单独统计按下前已开始、按下时尚未显示的帧数和最后一帧距按下的显示时间。已丢弃帧不计入。
 - `first-present-runs.csv` 按轮次、屏幕、内容、滑动轴和玻璃设置汇总首帧等待的 P50、P95、P99 和最大值，单位 ms。未匹配的手势保留空值，先核对 `gestures` 和 `matched`。只匹配一帧时仍有首帧等待，但没有相邻帧间隔。执行 `python -m unittest discover -s macrobenchmark -p test_first_present.py` 可回归这些情况。
+- `move-present.csv` 从同一进程的 DOWN/UP 时间定位首次 MOVE。应用处理完 MOVE 后，按 `draw-VRI[BenchmarkActivity]` 及其所属的 `Choreographer#doFrame` 令牌匹配实际显示的第一帧。只考虑下次手势开始前、且在抬手后最多 450 ms 内开始绘制的帧。丢弃帧不参与匹配。该指标不保证内容已越过滑动阈值或发生可见位移。
+- `moveDispatchMs` 为 MOVE 事件时间至应用开始处理的间隔，`postAndWaitMs` 为其中与主线程等待渲染重叠的部分。之后依次是应用处理时长 `moveHandlingMs` 和处理结束至绘制开始的等待 `drawWaitMs`。`moveToShowMs` 从应用开始处理 MOVE 算至实际显示，`downToShowMs` 从按下算至同一帧显示。`move-present-runs.csv` 分别汇总两者的 P50、P95、P99。所有耗时单位为 ms。
+- 记录 MOVE 需使用包含 input、view、gfx 的新版 `frames.pbtxt`，文件上限 550 MB。老轨迹、跟踪缺失、多个轨迹重复命中同一手势时，检查 `reason` 及 `matched`，缺失值不计入分位数。多个轨迹须使用不同文件名。执行 `python -m unittest discover -s macrobenchmark -p "test_*present.py"` 可回归两类指标。
+- `move-render.csv` 只检查上述 MOVE 对应帧。按进程和令牌定位唯一的 RenderThread `DrawFrames`，记录绘制耗时、与主线程 `postAndWait` 的重叠时长、取出和交还缓冲区的 `dequeueBuffer`、`queueBuffer` 及 Vulkan `QueueSubmit`。各项按同类切片的时间并集计时，单位 ms。同一帧的各项有重叠，不可相加。它们包含调度等待，不能直接换算成 GPU 执行时间。`move-render-runs.csv` 按阶段给出覆盖率和分位数。无对应切片、无等待重叠或令牌不唯一时，相应指标留空。
 - 启动时脚本检查窗口连续两次持有焦点。比较首次运行和后续运行时，在独立启动的两个模拟器上分别以 0、1、1、0 和 1、0、0、1 的顺序执行同一组手势，每轮使用独立子目录。避免把首次运行开销归入某一档玻璃。
 - 对比版本时使用独立子目录，匹配编译模式、初始侧栏状态、手势参数、模拟器启动时长与后台负载，交替运行多轮。先检查 `coverage.csv` 的未匹配手势、丢帧和有效间隔数，再按 `run-layouts.csv`、`present-runs.csv` 和 `present-direction.csv` 比较同场景 P95/P99。`layouts.csv` 和 `present-summary.csv` 会合并不同轮次，不适合直接做版本对比。
 
