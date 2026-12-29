@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,11 +24,23 @@ import com.kevinzonda.paseo.feature.host.HostSession
 // route, including the real sidebar, composer, Markdown renderer and glass.
 class BenchmarkActivity : ComponentActivity() {
     private val model by viewModels<PaseoModel>()
+    private var recorder: FrameRecorder? = null
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        recorder?.touch(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun onDestroy() {
+        recorder?.close()
+        super.onDestroy()
+    }
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (intent.getBooleanExtra("recordFrames", false)) recorder = FrameRecorder(window)
         model.glass = intent.getIntExtra("glass", 0).coerceIn(0, 2)
         model.theme = 1
         if (model.agentId.isEmpty()) model.openSample()
@@ -38,6 +51,7 @@ class BenchmarkActivity : ComponentActivity() {
                     // Allow the first layout to publish its scroll range before UI Automator reads it.
                     repeat(2) { withFrameNanos {} }
                     ready = true
+                    recorder?.ready()
                 }
             }
             PaseoContent(model, Modifier.semantics {
@@ -59,7 +73,9 @@ class BenchmarkActivity : ComponentActivity() {
         }
         pool[host.uid] = session
         select(session)
+        val sample = intent.getStringExtra("sample")
         val entries = List(ROWS) { i ->
+            stressEntry(sample, i)?.let { return@List it }
             val turn = i / 2
             val user = i % 2 == 0
             val type = if (user) "user_message" else "assistant_message"

@@ -1,5 +1,44 @@
 # 横屏聊天滚动基准
 
+## 多尺寸滑动与逐帧排查
+
+下方脚本用于一次性 API 34+ 模拟器，会修改模拟器的窗口分辨率、密度和旋转锁定。请用 `-read-only -no-snapshot` 启动，测试后关闭该实例。它与下文的真机 Macrobenchmark 相互独立。需要 Python、pandas、numpy、perfetto 和 PATH 中的 adb。
+
+在仓库根目录运行，将序列号改为测试实例。帧采集只在 benchmark 变体显式传入 `recordFrames` 时开启。
+
+对比优化前后时，使用同一个基准采集器、手势顺序、侧栏初始状态和模拟器图形后端。在应用运行时用 `adb shell dumpsys gfxinfo com.kevinzonda.paseo.benchmark` 检查 Pipeline。若模拟器的 OpenGL 转译通道阻塞，可在支持 Vulkan 的一次性模拟器中，在启动应用前用 `adb shell setprop debug.hwui.renderer skiavk` 做独立的成对复测。两版都要复测，不能将后端切换产生的差异算作应用收益。
+
+```powershell
+$env:ANDROID_SERIAL = "emulator-5568"
+.\gradlew.bat :app:assembleBenchmark
+adb install -r -t app/build/outputs/apk/benchmark/app-benchmark.apk
+adb shell cmd package compile -f -m speed com.kevinzonda.paseo.benchmark
+$results = "app/build/frame-study/run1"
+New-Item -ItemType Directory -Force $results | Out-Null
+adb push macrobenchmark/frames.pbtxt /data/local/tmp/frames.pbtxt
+$pidTrace = adb shell "cat /data/local/tmp/frames.pbtxt | perfetto --txt --background -c - -o /data/misc/perfetto-traces/frames.pftrace"
+python macrobenchmark/frame_study.py "$results/main" tabP tabL tab4P tab4L
+$env:SAMPLES = "text"
+$env:REPEATS = "0"
+python macrobenchmark/frame_study.py "$results/sidebar" tabP tabL tab4P tab4L
+Remove-Item Env:SAMPLES, Env:REPEATS
+Start-Sleep -Seconds 3
+adb pull /data/misc/perfetto-traces/frames.pftrace "$results/frames.pftrace"
+python macrobenchmark/analyze_frames.py $results "$results/frames.pftrace"
+```
+
+Perfetto 配置每 2 秒落盘，最多录制 430 秒。以上示例为平板。手机单独开一轮，改用新的结果目录和跟踪文件名，将屏幕参数换为 `phoneP phoneL phoneQP phoneQL`。手机长文本场景已包含侧栏手势，可省略 sidebar 一轮。可在同一启动周期向分析脚本传入多个跟踪文件。不同启动周期的单调时钟会重叠，请分目录分析或用结果目录下的 `trace-map.json` 将采集子目录映射到对应跟踪文件名数组。省略跟踪文件时只汇总应用帧。
+
+- `P` 为竖屏，`L` 为横屏。手机为 1080×2400 和 1440×3200，平板为 1440×2560 和 2160×3840。检查实际窗口尺寸后开始注入手势。
+- `SAMPLES` 默认为 `text,mixed,code`，分别测试长段落、多组件混排和折叠代码块。`GLASS` 默认 1，可指定 0 或 2。每次使用独立输出子目录。
+- `gestures.csv` 记录每次滑动、触摸阶段帧数和最大帧耗时。准备动作和已知无效的导航栏落点不计入分位数。少于 4 帧的手势标记为 `insufficient frames`，仍保留已有帧，零帧手势需单独排查。记录了触摸不代表目标一定发生位移，还需核对实际画面。
+- 采集器检查当前应用进程的 `am_anr` 事件和触摸序列。检测到 ANR、注入失败或手势缺失时，保留带时间戳的 `.rejected` 原始数据和 `.failure` 原因，重试一次。异常轮次须单独报告。系统级 ANR 和延迟写入的日志仍需人工核对。
+- `frames.csv` 以按下至松手后最多 450 ms 为窗口，排除首帧，下一手势会截断窗口。时间戳单位纳秒，阶段耗时单位毫秒。`late.csv` 按 TOTAL_DURATION 减 DEADLINE 的正超期值降序排列。
+- `present.csv` 按 Perfetto FrameTimeline 的 display token 关联实际显示时间，仅计算同一触摸期间生成的相邻显示帧间隔。不要将应用总耗时直接当作屏幕帧间隔。小样本 P99 易受单个极端值影响。
+- 对比版本时使用独立子目录，匹配编译模式、初始侧栏状态、手势参数、模拟器启动时长与后台负载，交替运行多轮。先检查 `coverage.csv` 的未匹配手势、丢帧和有效间隔数，再按 `run-layouts.csv`、`present-runs.csv` 和 `present-direction.csv` 比较同场景 P95/P99。`layouts.csv` 和 `present-summary.csv` 会合并不同轮次，不适合直接做版本对比。
+
+## 真机横屏玻璃基准
+
 用同一台 Android 14 及以上的实体平板，比较「关」「柔和」「凝光」三档玻璃。测试目标 `com.kevinzonda.paseo.benchmark` 继承 Release 的 R8 优化和资源压缩，使用本地调试签名，关闭调试，允许性能分析。测试驱动在独立进程中运行。样本来自本地生成的 240 条聊天记录，无需连接主机。
 
 ## 运行
