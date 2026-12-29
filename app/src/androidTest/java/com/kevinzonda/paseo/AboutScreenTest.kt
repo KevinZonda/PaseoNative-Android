@@ -77,7 +77,7 @@ class AboutScreenTest {
             assertTrue(opened.isEmpty())
             tap("反馈问题")
             compose.runOnIdle {
-                assertEquals(listOf("https://github.com/KevinZonda/PaseoNative-Android/issues/new"), opened)
+                assertEquals(listOf("https://github.com/PaseoWork/PaseoNative-Android/issues/new"), opened)
             }
             back(Page.Settings)
         } finally {

@@ -28,7 +28,7 @@ class SigningChecks(unittest.TestCase):
         self.work = Path(tmp.name)
 
     @unittest.skipUnless(shutil.which("jq"), "Requires jq on the Actions runner")
-    def test_owner_review_and_tag(self):
+    def test_designated_reviewer_and_tag(self):
         command = """
         function gh() {
             case "$2" in
@@ -37,16 +37,18 @@ class SigningChecks(unittest.TestCase):
                 *) return 1 ;;
             esac
         }
-        """ + script("Require owner approval and the original tag")
+        """ + script("Require designated reviewer approval and the original tag")
         env = dict(GITHUB_REF_NAME="v1.0.0", GITHUB_REF="refs/tags/v1.0.0", GITHUB_SHA="sha",
-                   GITHUB_REPOSITORY="a/b", GITHUB_RUN_ID="10", GITHUB_REPOSITORY_OWNER_ID="42",
+                   GITHUB_REPOSITORY="a/b", GITHUB_RUN_ID="10", GITHUB_REPOSITORY_OWNER_ID="12",
+                   REVIEWER_ID="42",
                    BUNDLE_ID="100", REMOTE="sha")
         approved = dict(state="approved", user={"id": 42}, environments=[{"name": "production"}])
         env["REVIEWS"] = json.dumps([approved])
         result = self.run_step(command, **env)
         self.assertEqual(result.returncode, 0, result.stderr)
         for change in ({"REMOTE": "other"}, {"BUNDLE_ID": ""}, {"REVIEWS": "[]"},
-                       {"GITHUB_REPOSITORY_OWNER_ID": "12"},
+                       {"REVIEWER_ID": ""}, {"REVIEWER_ID": "12"},
+                       {"REVIEWS": json.dumps([approved | {"user": {"id": 12}}])},
                        {"REVIEWS": json.dumps([approved | {"state": "rejected"}])},
                        {"REVIEWS": json.dumps([approved | {"environments": [{"name": "test"}]}])}):
             self.assertNotEqual(self.run_step(command, **(env | change)).returncode, 0, change)

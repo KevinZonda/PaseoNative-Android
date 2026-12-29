@@ -28,17 +28,19 @@ jobs:
     outputs:
       signed_id: ${{ steps.signed.outputs.artifact-id }}
     steps:
-      - name: Require owner approval and the original tag
+      - name: Require designated reviewer approval and the original tag
         env:
           GH_TOKEN: ${{ github.token }}
           BUNDLE_ID: ${{ needs.package.outputs.bundle_id }}
+          REVIEWER_ID: ${{ vars.ANDROID_SIGNING_REVIEWER_ID }}
         run: |
           set -euo pipefail
+          [[ "$REVIEWER_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$BUNDLE_ID" =~ ^[0-9]+$ ]]
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
-            jq -e --arg owner "$GITHUB_REPOSITORY_OWNER_ID" 'any(.[];
-              .state == "approved" and (.user.id | tostring) == $owner and
+            jq -e --arg reviewer "$REVIEWER_ID" 'any(.[];
+              .state == "approved" and (.user.id | tostring) == $reviewer and
               any(.environments[]; .name == "production"))'
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
       - name: Download the approved run's unsigned package

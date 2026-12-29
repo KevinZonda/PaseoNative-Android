@@ -40,9 +40,9 @@ Under **Actions → Build APK → Run workflow**, choose Debug for an installabl
 
 For local signing, disable the repository variable `ANDROID_CLOUD_SIGNING` before pushing the tag. After a successful run, use `./tools/publish.ps1 -Tag v0.42.0` to sign and archive locally. Add `-Publish` to create a release. The script never creates tags or overwrites releases.
 
-### Cloud signing setup for a personal repository
+### Cloud signing setup
 
-Protect `v*` tags as above. Restrict the **production** environment to matching tags only, require the repository owner as reviewer and disable administrator bypass. The owner can approve their own run. Never approve an unexpected deployment.
+Protect `v*` tags as above. Restrict **production** to matching tags, require a designated user as reviewer and disable administrator bypass. Set the environment variable `ANDROID_SIGNING_REVIEWER_ID` to that user's numeric GitHub ID (`gh api users/USERNAME --jq .id`). The reviewer can approve their own run. Never approve an unexpected deployment.
 
 Store `ANDROID_KEYSTORE_BASE64` (single-key keystore), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` as **environment secrets**. Set the environment variable `ANDROID_SIGNING_CERT_SHA256` to the existing APK certificate digest (64 lowercase hex digits). Keep an offline backup. Set the repository variable `ANDROID_CLOUD_SIGNING` to `true` last. Without protected environments, use local signing.
 

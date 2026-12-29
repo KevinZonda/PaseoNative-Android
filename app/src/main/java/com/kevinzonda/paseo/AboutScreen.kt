@@ -29,7 +29,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val repository = "https://github.com/KevinZonda/PaseoNative-Android"
+private const val repository = "https://github.com/PaseoWork/PaseoNative-Android"
 
 @Composable
 internal fun AboutScreen(m: PaseoModel) {

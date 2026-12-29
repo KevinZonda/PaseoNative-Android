@@ -44,9 +44,9 @@
 
 若需本机签名，请在推送标签前将仓库变量 `ANDROID_CLOUD_SIGNING` 设为 `false`。工作流成功后运行 `.\tools\publish.ps1 -Tag v0.42.0` 签名并归档。加上 `-Publish` 会创建 GitHub Release。脚本不会创建标签或覆盖已有发布。
 
-#### 个人仓库的云端签名配置
+#### 云端签名配置
 
-按上文保护 `v*` 标签。将 **production** 环境的部署来源限制为匹配的标签，指定仓库所有者为必审人，关闭管理员绕过审批。所有者可以批准自己触发的发布。请拒绝来源不明的部署请求。
+按上文保护 `v*` 标签。将 **production** 环境的部署来源限制为匹配的标签，指定一位用户为必审人，关闭管理员绕过审批。将环境变量 `ANDROID_SIGNING_REVIEWER_ID` 设为该用户的 GitHub 数字 ID（运行 `gh api users/用户名 --jq .id` 获取）。审批人可以批准自己触发的发布。请拒绝来源不明的部署请求。
 
 在该环境的 **Secrets** 中保存 `ANDROID_KEYSTORE_BASE64`（仅含一把签名密钥的密钥库）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`。将环境变量 `ANDROID_SIGNING_CERT_SHA256` 设为已有正式 APK 的证书指纹（64 位小写十六进制）。妥善保留离线备份，最后将仓库变量 `ANDROID_CLOUD_SIGNING` 设为 `true`。如果无法启用环境保护，请使用本机签名。
 
