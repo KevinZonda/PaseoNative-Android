@@ -139,7 +139,7 @@ internal fun NavigationSearchHeader(
                     SearchField(
                         query, if (split) ui("搜索会话或项目") else ui("搜索会话、项目、标签或模型"),
                         Modifier.keepPanelStill(),
-                        autoFocus = true, onCancel = {
+                        autoFocus = !LocalActivityPaused.current, onCancel = {
                             state.hide()
                             focus.clearFocus()
                         },

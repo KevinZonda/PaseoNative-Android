@@ -109,7 +109,9 @@ private fun DraftPage(m: PaseoModel, tab: WorkspaceTab) {
     val split = LocalWorkspaceLayout.current.split
     val backdrop = rememberCouiBackdrop()
     val bg = if (LocalDark.current) palette.background else palette.surface
+    val filter = LocalSessionFilter.current
     SidePanel(
+        prepareSessions = { prepareDrawerDirectory(m, filter.value) },
         drawerState = drawer,
         workspace = m.tabletWorkspace,
         owner = owner,

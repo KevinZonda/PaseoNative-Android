@@ -258,6 +258,7 @@ internal fun SidePanel(
     drawerState: SidePanelState,
     filesContent: @Composable () -> Unit,
     filesEnabled: Boolean = true,
+    prepareSessions: (suspend () -> Unit)? = null,
     workspace: TabletWorkspace? = null,
     owner: Pair<String?, String>? = null,
     content: @Composable () -> Unit,
@@ -384,6 +385,10 @@ internal fun SidePanel(
         val leftPx = with(density) { left.toPx() }
         val rightPx = with(density) { right.toPx() }
         val locked = editor.value && files
+        val warmup = if (wide) null else rememberDrawerWarmup(
+            drawerState, owner?.first, maxHeight.value.toInt(), prepareSessions,
+        )
+        val observe = if (warmup != null && !warmup.ready) warmup.observeInput else Modifier
         val gesture = if (wide || locked) Modifier else
             Modifier.panelGestures(drawerState, leftPx, rightPx, exclusion, filesEnabled)
         LaunchedEffect(wide, filesEnabled) {
@@ -391,7 +396,7 @@ internal fun SidePanel(
             if (wide && drawerState.target == PanelSide.Sessions) drawerState.close()
         }
         CompositionLocalProvider(LocalPanelExclusion provides exclusion) {
-            Box(Modifier.fillMaxSize().then(gesture).then(if (sliding) Modifier.clipToBounds() else Modifier)) {
+            Box(Modifier.fillMaxSize().then(observe).then(gesture).then(if (sliding) Modifier.clipToBounds() else Modifier)) {
                 Box(
                     Modifier.fillMaxSize().then(chat)
                         .then(if (modal || locked) Modifier.clearAndSetSemantics {} else Modifier)
@@ -446,7 +451,7 @@ internal fun SidePanel(
                     )
                 }
                 val showSessions = if (wide) sessions > 0.dp && !(fixed && files) && !(swap && files && fullyOpen)
-                    else !files && rememberRecentDrawer(modal)
+                    else !files && (rememberRecentDrawer(modal) || warmup?.mounted == true)
                 if (showSessions) {
                     val parked = !wide && !modal
                     val position = if (wide) Modifier.width(sessions).align(Alignment.CenterStart).clipToBounds()
@@ -458,7 +463,10 @@ internal fun SidePanel(
                         // whole pixels without placing the entire glass subtree on every drag.
                         val outline = remember { CouiShape(26.dp) }
                         Modifier.width(left).align(AbsoluteAlignment.CenterLeft).layout { child, bounds ->
-                            if (parked) layout(bounds.minWidth, bounds.minHeight) {}
+                            if (parked) {
+                                if (warmup != null && warmup.measure && !warmup.ready) child.measure(bounds)
+                                layout(bounds.minWidth, bounds.minHeight) {}
+                            }
                             else {
                                 val pane = child.measure(bounds)
                                 layout(pane.width, pane.height) { pane.place(0, 0) }
@@ -482,6 +490,7 @@ internal fun SidePanel(
                             CompositionLocalProvider(
                                 LocalPageActive provides (LocalPageActive.current && !locked && !parked),
                                 LocalActivityPaused provides parked,
+                                LocalDrawerWarmup provides warmup,
                             ) {
                                 savedNavigation.SaveableStateProvider("sessions") { drawerContent() }
                             }

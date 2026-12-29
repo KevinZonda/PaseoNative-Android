@@ -25,6 +25,7 @@ import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.host.loadHostUsage
 import com.kevinzonda.paseo.feature.workspace.TabKind
 import com.kevinzonda.paseo.feature.workspace.WorkspaceTab
+import com.kevinzonda.paseo.ui.LocalDrawerWarmup
 import kotlinx.coroutines.CancellationException
 
 // Horizontal slots are shared across the sidebar, independent of each row's height.
@@ -110,6 +111,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
         }
         if (change || to == Page.NewChat) guard(action) else action()
     }
+    val warmup = LocalDrawerWarmup.current
     val parked = LocalActivityPaused.current
     LaunchedEffect(parked, m.daemon, m.info.hostUsageMode()) {
         if (parked) {
@@ -150,8 +152,8 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
                     )
                 }
             }
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+            if (warmup == null || warmup.list) LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().then(warmup?.viewport ?: Modifier),
                 state = list,
                 contentPadding = PaddingValues(bottom = if (dockVisible) dockSize + 32.dp else 12.dp),
             ) {
@@ -284,7 +286,7 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
             }
         }
         capture.strip?.let { Spacer(it.align(Alignment.BottomCenter)) }
-        AnimatedVisibility(
+        if (warmup == null || warmup.dock) AnimatedVisibility(
             visibleState = dock,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = if (motion) fadeIn(tween(170)) + slideInVertically(tween(190)) { it / 3 }

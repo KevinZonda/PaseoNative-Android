@@ -4,10 +4,13 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import com.kevinzonda.paseo.*
 import com.kevinzonda.paseo.core.network.*
+import com.kevinzonda.paseo.core.storage.Storage
 import com.kevinzonda.paseo.feature.host.HostSession
 import com.kevinzonda.paseo.feature.notifications.Attention
 import com.kevinzonda.paseo.feature.workspace.WorkspaceGroup
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 // Agent and workspace subscriptions need the same scope so moves and reconnects agree.
@@ -217,6 +220,40 @@ internal fun navigationProjects(
 internal class HostNavigationProjection {
     private var directory: NavigationProjection? = null
 
+    // Build an unpublished projection on immutable snapshots. If the drawer opens
+    // mid-flight, its live projection always wins. Never move the tab book off main.
+    suspend fun prepare(
+        owner: HostSession,
+        filter: NavigationFilter,
+        folded: Set<String>,
+        active: () -> Boolean,
+        groupFor: (String) -> WorkspaceGroup,
+    ) {
+        if (directory != null) return
+        val spaces = owner.spaces
+        val agents = owner.agents
+        // Don't speculatively duplicate a large directory if the user opens it mid-build.
+        if (spaces.size + agents.size !in 1..4096) return
+        val hidden = owner.hiddenWorkspaces.toSet()
+        val cached = if (filter == NavigationFilter.Cached) owner.cachedIds else emptySet()
+        val seed = NavigationProjection("", filter, cached)
+        fun current() = directory == null && active() && spaces === owner.spaces && agents === owner.agents &&
+            hidden == owner.hiddenWorkspaces && seed.matches(filter, cached, false) &&
+            (filter != NavigationFilter.Cached || cached === owner.cachedIds)
+
+        val projects = withContext(Dispatchers.Default) { seed.projects(spaces, agents, hidden) }
+        if (!current()) return
+        if (filter == NavigationFilter.All) {
+            val server = owner.info.str("serverId", owner.host.endpoint.id)
+            // Bound speculative tab lookups to the first screen, even with many folded projects.
+            val rows = projects.asSequence().take(16).filterNot { it.key in folded }
+                .flatMap { it.workspaces.asSequence() }.take(16).filter { it.workspace.id.isNotBlank() }
+                .map { it to groupFor(it.workspace.id) }.toList()
+            withContext(Dispatchers.Default) { rows.forEach { (row, group) -> row.summary(group, server) } }
+        }
+        if (current()) directory = seed
+    }
+
     fun get(needle: String, filter: NavigationFilter, cached: Set<String>, split: Boolean): NavigationProjection {
         if (needle.isNotEmpty()) return NavigationProjection(needle, filter, cached, split)
         directory?.let { if (it.matches(filter, cached, split)) return it }
@@ -399,8 +436,8 @@ internal fun navigationQuotas(reports: List<Json>): List<NavigationQuota> =
         }
         .sortedWith(compareBy({ it.name }, { it.account }))
 
-private fun readNavigationKeys(m: PaseoModel, key: String): List<String> = runCatching {
-    val data = JSONArray(m.storage.load(key).ifBlank { "[]" })
+private fun readNavigationKeys(storage: Storage, key: String): List<String> = runCatching {
+    val data = JSONArray(storage.load(key).ifBlank { "[]" })
     List(data.length()) { data.optString(it) }.filter { it.isNotBlank() }.distinct()
 }
     .getOrDefault(emptyList())
@@ -410,12 +447,30 @@ private fun readNavigationKeys(m: PaseoModel, key: String): List<String> = runCa
 internal class WorkspaceExpansion(private val m: PaseoModel) {
     private val cache = mutableMapOf<String, MutableState<Set<String>>>()
 
+    // Avoid synchronous keystore reads on the first layout. Legacy project folding
+    // still needs the latest live workspace list, so leave its migration to folded().
+    suspend fun prepare(owner: HostSession): Set<String> {
+        val host = owner.host.uid
+        val missing = listOf("nav-expanded/$host", "nav-parents/$host", "nav-fold/$host")
+            .filterNot(cache::containsKey)
+        val folds = "nav-fold/$host"
+        if (missing.isEmpty()) return cache[folds]?.value.orEmpty()
+        val storage = m.storage
+        val loaded = withContext(Dispatchers.IO) {
+            missing.filterNot { it == folds && storage.prefs.contains("fold/$host") }
+                .associateWith { readNavigationKeys(storage, it).toSet() }
+        }
+        if (m.activeSession !== owner || m.pool[host] !== owner) return emptySet()
+        for ((key, keys) in loaded) cache.getOrPut(key) { mutableStateOf(keys) }
+        return cache[folds]?.value.orEmpty()
+    }
+
     private fun expanded(host: String) = cache.getOrPut("nav-expanded/$host") {
-        mutableStateOf(readNavigationKeys(m, "nav-expanded/$host").toSet())
+        mutableStateOf(readNavigationKeys(m.storage, "nav-expanded/$host").toSet())
     }
 
     private fun parents(host: String) = cache.getOrPut("nav-parents/$host") {
-        mutableStateOf(readNavigationKeys(m, "nav-parents/$host").toSet())
+        mutableStateOf(readNavigationKeys(m.storage, "nav-parents/$host").toSet())
     }
 
     fun expandedParents(host: String) = parents(host).value
@@ -428,7 +483,7 @@ internal class WorkspaceExpansion(private val m: PaseoModel) {
     private fun folded(host: String) = cache.getOrPut("nav-fold/$host") {
         // Older versions folded workspaces instead of projects.
         val legacy = m.prefs.getStringSet("fold/$host", null)
-        val keys = if (legacy == null) readNavigationKeys(m, "nav-fold/$host").toSet()
+        val keys = if (legacy == null) readNavigationKeys(m.storage, "nav-fold/$host").toSet()
         else m.pool[host]?.spaces.orEmpty().filter { it.id in legacy }.mapTo(mutableSetOf(), ::projectKey)
         mutableStateOf(keys)
     }
@@ -463,7 +518,7 @@ internal class WorkspaceExpansion(private val m: PaseoModel) {
     }
 }
 
-internal fun readNavigationTabs(m: PaseoModel, host: String) = readNavigationKeys(m, "tabs/$host")
+internal fun readNavigationTabs(m: PaseoModel, host: String) = readNavigationKeys(m.storage, "tabs/$host")
 
 fun forgetNavigationHost(m: PaseoModel, host: String) {
     m.workspaceExpansion.forget(host)

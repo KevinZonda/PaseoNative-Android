@@ -65,7 +65,7 @@ internal fun NavigationLogo(project: NavigationProject, c: Daemon?) {
     val revision = project.first.str("projectCustomIconRevision")
     var image by remember(project.key, revision) { mutableStateOf<ImageBitmap?>(null) }
     // Automatic projects have a stable monogram. Resolve custom icons for visible rows only.
-    LaunchedEffect(id, revision, c) {
+    if (!LocalActivityPaused.current) LaunchedEffect(id, revision, c) {
         if (c == null || id.isBlank() || revision.isBlank() || image != null) return@LaunchedEffect
         try {
             val data = c.projectIconData(id)

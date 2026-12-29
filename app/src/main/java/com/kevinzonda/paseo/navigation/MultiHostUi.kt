@@ -42,6 +42,13 @@ internal data class HostProjects(
     val counts: NavigationCounts? = null,
 )
 
+internal suspend fun prepareDrawerDirectory(m: PaseoModel, filter: NavigationFilter) {
+    val owner = m.activeSession ?: return
+    val folded = m.workspaceExpansion.prepare(owner)
+    if (m.activeSession !== owner) return
+    owner.navigationProjection.prepare(owner, filter, folded, { m.activeSession === owner }, m.tabs::groupFor)
+}
+
 @Composable
 internal fun rememberHostProjects(
     owner: HostSession, query: String, filter: NavigationFilter, split: Boolean,

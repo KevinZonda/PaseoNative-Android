@@ -48,7 +48,9 @@ fun Chat(m: PaseoModel) {
     val drawer = rememberSidePanel(m.tabletWorkspace, owner)
     val split = LocalWorkspaceLayout.current.split
     val scope = rememberCoroutineScope()
+    val filter = LocalSessionFilter.current
     SidePanel(
+        prepareSessions = { prepareDrawerDirectory(m, filter.value) },
         drawerContent = {
             NavigationDrawerContent(m) {
                 if (!split) scope.launch { drawer.close() }
