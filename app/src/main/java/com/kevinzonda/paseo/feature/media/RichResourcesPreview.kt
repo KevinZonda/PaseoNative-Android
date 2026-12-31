@@ -135,14 +135,15 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                     }
                 }
                 rendered != null -> DocumentViewer(
-                    rendered, title, Modifier.fillMaxWidth().fillMaxHeight(.82f),
+                    rendered, title,
                     state = rememberDocumentPreview(m, target.path, initialSource = target.lineStart != null, linked = true),
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(.82f),
                     previewContent = if (markdown) ({ MarkdownFilePreview(m, target.path, rendered) }) else null,
                     refresh = { revision++ },
-                    sourceContent = if (lines != null) ({ LinkedSource(m, target, lines) }) else null,
+                    sourceContent = if (lines != null) ({ LinkedSource(m, target, lines, Modifier.fillMaxSize()) }) else null,
                 )
                 lines == null -> Hint(ui("正在读取文件…"), Modifier.padding(vertical = 18.dp))
-                else -> LinkedSource(m, target, lines)
+                else -> LinkedSource(m, target, lines, Modifier.fillMaxWidth().fillMaxHeight(.8f))
             }
         }
         RichKind.WEB, RichKind.BLOCKED -> return
@@ -150,14 +151,14 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
 }
 
 @Composable
-private fun LinkedSource(m: PaseoModel, target: RichTarget, lines: List<String>) {
+private fun LinkedSource(m: PaseoModel, target: RichTarget, lines: List<String>, modifier: Modifier) {
     val size = minOf(lines.size, LINE_LIMIT)
     val first = target.lineStart ?: 0
     val last = target.lineEnd ?: first
     if (lines.size > size || last > size)
         Hint(if (last > size) ui("目标行超出当前预览范围") else ui("仅显示前 100,000 行"))
     val state = rememberFilePosition(m, target.path, first, size)
-    FileTextReader(state, size, Modifier.fillMaxWidth().fillMaxHeight(.8f),
+    FileTextReader(state, size, modifier,
         highlight = first..last) { lines[it] }
 }
 

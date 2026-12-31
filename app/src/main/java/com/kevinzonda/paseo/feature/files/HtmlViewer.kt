@@ -59,8 +59,8 @@ internal fun HtmlSource(text: String, state: DocumentPreviewState) {
 internal fun DocumentViewer(
     text: String,
     title: String,
-    modifier: Modifier = Modifier.fillMaxSize(),
     state: DocumentPreviewState,
+    modifier: Modifier = Modifier,
     previewContent: (@Composable () -> Unit)? = null,
     allowFull: Boolean = true,
     refresh: () -> Unit = {},
@@ -73,7 +73,7 @@ internal fun DocumentViewer(
         reload++
         refresh()
     }
-    Column(modifier) {
+    Column(modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
