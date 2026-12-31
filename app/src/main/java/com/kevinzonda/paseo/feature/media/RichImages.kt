@@ -36,7 +36,7 @@ import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-private data class ImageSource(
+internal data class ImageSource(
     val target: RichTarget,
     val label: String,
     val uploadId: String = "",
@@ -54,39 +54,7 @@ internal fun RichUploadedImages(m: PaseoModel, official: List<Json>, preview: Li
     if (images.isEmpty()) return
     val local = preview != null
     val cwd = m.space?.cwd ?: m.agent?.cwd.orEmpty()
-    val sources =
-        remember(cwd, images, local) {
-            val seen = mutableSetOf<String>()
-            images.mapNotNull { image ->
-                val path = image.str("path").ifBlank { image.str("url") }
-                if (path.isNotBlank() && !seen.add(path)) return@mapNotNull null
-                val name = image.str("fileName", ui("图片"))
-                val raw = path.ifBlank {
-                    val data = image.str("data")
-                    val mime = image.str("mimeType")
-                    when {
-                        data.isEmpty() || data.length > RICH_IMAGE_LIMIT * 4 / 3 + 256 -> ""
-                        data.startsWith("data:image/", true) -> data
-                        // Don't concatenate or hash a multi-megabyte data URI on the send frame.
-                        // The grid needs only its inline kind. Decode visible tiles on a worker.
-                        local && mime.startsWith("image/") -> {
-                            val prefix = "data:" + mime + ";base64,"
-                            return@mapNotNull ImageSource(resolveRichTarget(prefix, cwd), name, local = image)
-                        }
-                        mime.startsWith("image/") -> "data:" + mime + ";base64," + data
-                        else -> ""
-                    }
-                }
-                val target = if (image.str("path").isNotBlank())
-                    uploadedFileTarget(raw, cwd, image.str("mimeType"), name)
-                else resolveRichTarget(raw, cwd)
-                val preview = when (target.kind) {
-                    RichKind.WEB, RichKind.FILE -> target.copy(kind = RichKind.IMAGE)
-                    else -> target
-                }
-                ImageSource(preview, name, image.id)
-            }
-        }
+    val sources = remember(cwd, images, local) { uploadedImageSources(images, cwd, local) }
     // An already mounted preview keeps its decoder and viewer. Attach the host
     // path for the copy action once the corresponding metadata is available.
     val paths = remember(official, cwd, sources) {
@@ -97,6 +65,39 @@ internal fun RichUploadedImages(m: PaseoModel, official: List<Json>, preview: Li
         }
     }
     RichImageGrid(m, sources, paths)
+}
+
+internal fun uploadedImageSources(images: List<Json>, cwd: String, local: Boolean): List<ImageSource> {
+    val seen = mutableSetOf<String>()
+    return images.mapNotNull { image ->
+        val path = image.str("path").ifBlank { image.str("url") }
+        if (path.isNotBlank() && !seen.add(path)) return@mapNotNull null
+        val name = image.str("fileName", ui("图片"))
+        val raw = path.ifBlank {
+            val data = image.str("data")
+            val mime = image.str("mimeType")
+            when {
+                data.isEmpty() || data.length > RICH_IMAGE_LIMIT * 4 / 3 + 256 -> ""
+                data.startsWith("data:image/", true) -> data
+                // Don't concatenate or hash a multi-megabyte data URI on the send frame.
+                // The grid needs only its inline kind. Decode visible tiles on a worker.
+                local && mime.startsWith("image/") -> {
+                    val prefix = "data:" + mime + ";base64,"
+                    return@mapNotNull ImageSource(resolveRichTarget(prefix, cwd), name, local = image)
+                }
+                mime.startsWith("image/") -> "data:" + mime + ";base64," + data
+                else -> ""
+            }
+        }
+        val target = if (image.str("path").isNotBlank())
+            uploadedFileTarget(raw, cwd, image.str("mimeType"), name)
+        else resolveRichTarget(raw, cwd)
+        val preview = when (target.kind) {
+            RichKind.WEB, RichKind.FILE -> target.copy(kind = RichKind.IMAGE)
+            else -> target
+        }
+        ImageSource(preview, name, image.id)
+    }
 }
 
 private const val TILE_LIMIT = 4
@@ -116,7 +117,9 @@ internal fun WithMarkdownGallery(
 
 // Only build a gallery on open. Each page checks its own cache and permission.
 // The tapped tile keeps its original fetch and permission for as long as the viewer is open.
-internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: ImageTile): List<ImageTile> {
+internal fun markdownImagePages(
+    blocks: List<MdBlock>, cwd: String, opened: ImageTile?, messageId: String = opened?.messageId.orEmpty(),
+): List<ImageTile> {
     val pages = linkedMapOf<RichTarget, ImageTile>()
     fun visit(block: MdBlock) {
         when (block) {
@@ -125,8 +128,8 @@ internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: Imag
                 for (piece in mdPieces(block.runs, cwd)) {
                     if (piece is MdPiece.Preview && piece.target.kind == RichKind.IMAGE) {
                         pages.getOrPut(piece.target) {
-                            if (piece.target == opened.target) opened
-                            else ImageTile(piece.target, piece.label, viewerOnly = true, messageId = opened.messageId)
+                            if (opened != null && piece.target == opened.target) opened
+                            else ImageTile(piece.target, piece.label, viewerOnly = true, messageId = messageId)
                         }
                     }
                 }
@@ -135,7 +138,7 @@ internal fun markdownImagePages(blocks: List<MdBlock>, cwd: String, opened: Imag
         }
     }
     blocks.forEach(::visit)
-    return if (opened.target in pages) pages.values.toList() else listOf(opened)
+    return if (opened == null || opened.target in pages) pages.values.toList() else listOf(opened)
 }
 
 // Reserve the same space before and after decoding. Fit preserves the original
@@ -159,13 +162,14 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List
             }
         }
         val gallery = LocalMarkdownImages.current
+        val history = LocalImageHistory.current
         if (paths.isNotEmpty()) SideEffect {
             tiles.forEachIndexed { index, tile -> tile.echoPath = paths[index] }
         }
         fun open(index: Int) {
             val opened = tiles[index]
             val pages = if (gallery != null && tiles.size == 1) gallery(opened) else tiles
-            m.openImageViewer(pages, opened)
+            m.openImageViewer(pages, opened, history?.expand(m.richCwd, pages))
         }
         val count = minOf(tiles.size, TILE_LIMIT)
         val tablet = LocalWorkspaceLayout.current.split
@@ -256,6 +260,7 @@ internal fun FileImagePreview(
     modifier: Modifier,
     initialData: RichData? = null,
     confirmed: Boolean = false,
+    tree: Boolean = false,
 ) = key(m.active?.uid, m.workspaceId, m.agentId, target) {
     val tile = remember { ImageTile(target, title, workspace = true).apply { if (confirmed) request() } }
     DisposableEffect(tile) { onDispose { tile.release() } }
@@ -270,7 +275,8 @@ internal fun FileImagePreview(
                 chromeVisible = controls,
                 actions = {
                     Action(I.OpenInFull, ui("全屏查看图片"), tint = Color.White) {
-                        m.openImageViewer(listOf(tile), tile)
+                        val folder = if (confirmed) null else m.folderGallery(tile, tree)
+                        m.openImageViewer(listOf(tile), tile, folder)
                     }
                 },
             ) { image, aspect ->

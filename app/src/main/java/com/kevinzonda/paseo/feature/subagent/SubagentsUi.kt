@@ -31,6 +31,8 @@ import com.kevinzonda.paseo.core.protocol.managedChild
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.*
 import com.kevinzonda.paseo.feature.host.foregroundAgents
+import com.kevinzonda.paseo.feature.media.ImageHistory
+import com.kevinzonda.paseo.feature.media.LocalImageHistory
 import com.kevinzonda.paseo.feature.provider.ProviderIcon
 import com.kevinzonda.paseo.navigation.*
 import kotlinx.coroutines.CoroutineScope
@@ -468,16 +470,20 @@ private fun ChildHistory(m: PaseoModel, state: Subagents, modifier: Modifier) {
             verticalArrangement = Arrangement.Top,
         ) {
             turnItems(rows, turns, 12.dp) { row ->
-                StreamMessage(
-                    m,
-                    row,
-                    readOnly = true,
-                    onSubagent = state::openLaunch,
-                    running = child?.runningChild == true,
-                    listState = list,
-                    pin = pin,
-                    toggleTurn = toggleTurn,
-                )
+                val anchor = row.id
+                val history = remember(log, anchor) { ImageHistory(anchor) { log.rows } }
+                CompositionLocalProvider(LocalImageHistory provides history) {
+                    StreamMessage(
+                        m,
+                        row,
+                        readOnly = true,
+                        onSubagent = state::openLaunch,
+                        running = child?.runningChild == true,
+                        listState = list,
+                        pin = pin,
+                        toggleTurn = toggleTurn,
+                    )
+                }
             }
             if (tailAnchor) item { Spacer(Modifier.height(12.dp)) }
             if (log.cursor != null)

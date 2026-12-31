@@ -32,6 +32,8 @@ import com.kevinzonda.paseo.feature.files.ExplorerTab
 import com.kevinzonda.paseo.feature.files.WorkspaceKey
 import com.kevinzonda.paseo.feature.git.WorkspaceChangesChip
 import com.kevinzonda.paseo.feature.git.workspaceLineSummary
+import com.kevinzonda.paseo.feature.media.ImageHistory
+import com.kevinzonda.paseo.feature.media.LocalImageHistory
 import com.kevinzonda.paseo.feature.subagent.SubagentDock
 import com.kevinzonda.paseo.navigation.*
 import com.kevinzonda.paseo.ui.MotionFrameRate
@@ -207,7 +209,14 @@ private fun Conversation(
                         val column = if (it.type == "assistant_message" && it.turnSummary == null)
                             Modifier else Modifier.chatColumn()
                         Column(column.messageArrival(enter)) {
-                            CompositionLocalProvider(LocalStreamReading provides scroll.reading) {
+                            val anchor = it.id
+                            val history = remember(m, route, anchor) {
+                                ImageHistory(anchor) { if (m.openedKey == route) m.entries else emptyList() }
+                            }
+                            CompositionLocalProvider(
+                                LocalStreamReading provides scroll.reading,
+                                LocalImageHistory provides history,
+                            ) {
                                 StreamMessage(
                                     m,
                                     it,
