@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.itos.coui.theme.CouiTheme
+import com.kevinzonda.paseo.core.preference.ActivityFrameRate
+import com.kevinzonda.paseo.core.preference.AppearanceSettings as Preferences
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,6 +26,31 @@ class AppearancePreviewTest {
     @After fun dispose() {
         compose.runOnIdle { visible = false }
         compose.waitForIdle()
+    }
+
+    @Test fun loopingRateDefaultsTo60AndPersistsEachChoice() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+        val model = compose.runOnIdle { PaseoModel(app) }
+        val prefs = model.prefs
+        val original = prefs.all["activityFps"] as? Int
+        try {
+            prefs.edit().remove("activityFps").apply()
+            assertEquals(ActivityFrameRate.Fps60, Preferences(prefs).activityFrameRate)
+            prefs.edit().putInt("activityFps", 99).apply()
+            assertEquals(ActivityFrameRate.Fps60, Preferences(prefs).activityFrameRate)
+            compose.setContent { if (visible) CouiTheme { AppearanceSettings(model) } }
+            for (choice in ActivityFrameRate.entries) {
+                val label = if (choice == ActivityFrameRate.Highest) ui("最高") else choice.fps.toString()
+                compose.onNodeWithText(label).performScrollTo().performClick()
+                compose.runOnIdle {
+                    assertEquals(choice, model.activityFrameRate)
+                    assertEquals(choice, Preferences(prefs).activityFrameRate)
+                }
+            }
+        } finally {
+            if (original == null) prefs.edit().remove("activityFps").apply()
+            else prefs.edit().putInt("activityFps", original).apply()
+        }
     }
 
     @Test fun fontPreviewStaysInViewWhileAdjustingButScrollsAwayInShortWindows() {

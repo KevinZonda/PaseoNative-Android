@@ -2614,6 +2614,9 @@
     <string name="ui_appearance_summary">"主题、玻璃效果和字号"</string>
     <string name="ui_appearance_colors">"色彩"</string>
     <string name="ui_appearance_materials">"材质与动效"</string>
+    <string name="ui_activity_frame_rate">"持续动效帧率（FPS）"</string>
+    <string name="ui_activity_frame_rate_highest">"最高"</string>
+    <string name="ui_activity_frame_rate_hint">"控制圆环和文字扫光。最高档跟随屏幕刷新率。"</string>
     <string name="ui_appearance_messages">"消息与侧栏"</string>
     <string name="ui_appearance_preview_prompt">"今天改了什么？"</string>
     <string name="ui_appearance_preview_reply">"新增了外观预览。"</string>

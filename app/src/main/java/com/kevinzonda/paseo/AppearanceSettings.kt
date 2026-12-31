@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.slider.Slider
+import com.kevinzonda.paseo.core.preference.ActivityFrameRate
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.UserMessageBubble
 import com.kevinzonda.paseo.feature.chat.UserMessageText
@@ -57,6 +58,15 @@ internal fun AppearanceSettings(m: PaseoModel) {
                             m.motion = it
                             m.prefs.edit().putBoolean("motion", it).apply()
                         }
+                        SelectRow(
+                            ui("持续动效帧率（FPS）"),
+                            ActivityFrameRate.entries.map {
+                                if (it == ActivityFrameRate.Highest) ui("最高") else it.fps.toString()
+                            },
+                            m.activityFrameRate.ordinal,
+                        ) { m.activityFrameRate = ActivityFrameRate.entries[it] }
+                        Hint(ui("控制圆环和文字扫光。最高档跟随屏幕刷新率。"),
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                         StreamFadeRow(m)
                     }
                     Section(ui("消息与侧栏"))

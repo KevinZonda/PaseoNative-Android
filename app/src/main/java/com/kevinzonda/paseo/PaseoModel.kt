@@ -191,6 +191,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     var showVoiceInput by appearance::showVoiceInput
     internal var sidebarProviderIcons by appearance::sidebarProviderIcons
     var motion by appearance::motion
+    internal var activityFrameRate by appearance::activityFrameRate
     var streamFadeMs by appearance::streamFadeMs
     var autoPreviewImages by appearance::autoPreviewImages
     var notify by appearance::notify

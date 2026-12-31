@@ -2614,6 +2614,9 @@
     <string name="ui_appearance_summary">"Theme, glass effects and text size"</string>
     <string name="ui_appearance_colors">"Colors"</string>
     <string name="ui_appearance_materials">"Materials &amp; motion"</string>
+    <string name="ui_activity_frame_rate">"Looping animation rate (FPS)"</string>
+    <string name="ui_activity_frame_rate_highest">"Max"</string>
+    <string name="ui_activity_frame_rate_hint">"Applies to spinners and text shimmer. Max follows the display refresh rate."</string>
     <string name="ui_appearance_messages">"Messages &amp; sidebar"</string>
     <string name="ui_appearance_preview_prompt">"What changed?"</string>
     <string name="ui_appearance_preview_reply">"A new live preview."</string>

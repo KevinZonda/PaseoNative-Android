@@ -122,7 +122,7 @@ internal fun ComponentActivity.PaseoContent(m: PaseoModel, modifier: Modifier = 
     val colors = paseoColors(dark, m.darkTone)
     CompositionLocalProvider(
         LocalDark provides dark,
-        LocalActivityClock provides rememberActivityClock(),
+        LocalActivityClock provides rememberActivityClock(m.activityFrameRate),
         LocalMotion provides motionAllowed(m.motion),
         LocalGlassLevel provides m.glass,
         com.itos.coui.effect.LocalCouiContourGlowEnabled provides (m.glass == 2),

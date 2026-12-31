@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.kevinzonda.paseo.core.preference.ActivityFrameRate
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.chat.rememberToolSweep
 import com.kevinzonda.paseo.feature.chat.textSweep
@@ -34,27 +35,36 @@ class ActivityClockTest {
         compose.waitForIdle()
     }
 
-    @Test fun indicatorsSleepBetweenFramesButKeepTheirPlaybackSpeed() {
+    @Test fun changingTheRatePreservesPhaseAndPlaybackSpeed() {
         compose.mainClock.autoAdvance = false
+        var rate by mutableStateOf(ActivityFrameRate.Fps60)
         lateinit var running: State<Float>
         compose.setContent {
-            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock(rate)) {
                 val phase = activityPhase(ActivityCycle.Running)
                 SideEffect { running = phase }
             }
         }
         advance(80)
-        val start = running.value
-        var last = start
-        var changes = 0
-        repeat(60) {
-            compose.mainClock.advanceTimeByFrame()
-            if (running.value != last) changes++
-            last = running.value
+        val initial = running
+        for (option in ActivityFrameRate.entries) {
+            rate = option
+            advance(128)
+            assertSame(initial, running)
+            val start = running.value
+            var last = start
+            var changes = 0
+            repeat(60) {
+                compose.mainClock.advanceTimeByFrame()
+                val sampled = running.value
+                if (sampled != last) changes++
+                last = sampled
+            }
+            // The test clock pulses every 16 ms. Max consumes every pulse.
+            val expected = if (option == ActivityFrameRate.Highest) 60f else option.fps * .96f
+            assertEquals("$option phase changes", expected, changes.toFloat(), 1f)
+            assertEquals(960f / 1600f, (last - start + 1f) % 1f, .05f)
         }
-        // 960 ms at a 16 ms test vsync, with one tick of sampling uncertainty.
-        assertTrue("phase changes: $changes", changes in 14..20)
-        assertEquals(960f / 1600f, last - start, .041f)
     }
 
     @Test fun pendingApprovalDoesNotKeepTheClockRunning() {
@@ -179,8 +189,7 @@ class ActivityClockTest {
             advance(64)
             val start = live.value
             advance(160)
-            // Sampling can land between two 64 ms animation ticks.
-            assertEquals(.1f, (live.value - start + 1f) % 1f, .041f)
+            assertEquals(.1f, (live.value - start + 1f) % 1f, .011f)
         }
         expectMotion()
         visible = false
