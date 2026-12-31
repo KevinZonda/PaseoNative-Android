@@ -8,11 +8,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal enum class ActivityCycle(durationMs: Long) {
-    Running(1600), Loading(950), Approval(2100), Reflection(4000);
+    Running(1600), Loading(950), Connection(2100), Reflection(4000);
 
     private val period = durationMs * 1_000_000L
     fun phase(nanos: Long) = (nanos % period).toFloat() / period
@@ -41,6 +42,10 @@ internal class ActivityClock(private val scope: CoroutineScope, private val life
                             if (durationScale > 0f) elapsed += ((now - previous) / durationScale).toLong()
                             previous = now
                         }
+                        // Start moving on the first frame after a reveal, then sleep
+                        // before requesting another vsync. Skipping only the phase
+                        // write would still wake Compose at the display refresh rate.
+                        delay(50)
                     }
                 }
             }

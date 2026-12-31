@@ -85,4 +85,28 @@ class TaskDockVisibilityTest {
         visible = true
         assertNotEquals(sample(), sample())
     }
+
+    @Test fun reflectionSettlesEvenIfTheTaskIsStillRunning() {
+        compose.mainClock.autoAdvance = false
+        var sample by mutableStateOf(true)
+        lateinit var phase: State<Float>
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
+                if (sample) {
+                    val observed = activityPhase(ActivityCycle.Reflection)
+                    SideEffect { phase = observed }
+                }
+                Box(Modifier.size(90.dp, 40.dp).runningGlow(true))
+            }
+        }
+        fun advance(ms: Long): Float {
+            compose.mainClock.advanceTimeBy(ms)
+            compose.waitForIdle()
+            return phase.value
+        }
+        advance(96)
+        sample = false
+        assertNotEquals(advance(160), advance(160))
+        assertEquals(advance(8_000), advance(320), 0f)
+    }
 }

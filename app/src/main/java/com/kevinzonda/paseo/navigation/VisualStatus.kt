@@ -22,6 +22,7 @@ import com.kevinzonda.paseo.feature.composer.SendPhase
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.ui
 import com.kevinzonda.paseo.ui.activityCoverage
+import kotlinx.coroutines.delay
 
 private val activityBlue
     @Composable get() = if (LocalDark.current) Color(0xff64b7ff) else Color(0xff1765d5)
@@ -63,7 +64,6 @@ internal fun DraftMark(id: String, size: Dp) {
 fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, animate: Boolean = true) {
     val running = status == "running"
     val sending = status == "sending"
-    val approval = status == "approval"
     val name =
         when (status) {
             "sending" -> ui("正在发送")
@@ -89,12 +89,9 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
             "offline" -> muted
             else -> muted.copy(alpha = 0.35f)
         }
-    val moving = animate && (running || approval || sending) && LocalMotion.current
+    val moving = animate && (running || sending) && LocalMotion.current
     val cover = if (moving) activityCoverage() else null
-    val p = activityPhase(
-        if (running || sending) ActivityCycle.Running else ActivityCycle.Approval,
-        enabled = moving && cover?.hidden != true, still = .5f,
-    )
+    val p = activityPhase(ActivityCycle.Running, enabled = moving && cover?.hidden != true, still = .5f)
     // Invalidate the small indicator independently of the surrounding row or glass dock.
     val dot = modifier.size(size).semantics { stateDescription = name }.then(cover?.modifier ?: Modifier)
     Canvas(if (moving) dot.graphicsLayer() else dot) {
@@ -117,8 +114,7 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
                 )
             }
             "approval" -> {
-                val breath = 1f - kotlin.math.abs(2f * p.value - 1f)
-                drawCircle(color.copy(alpha = .12f + .14f * breath), r * (.84f + .16f * breath))
+                drawCircle(color.copy(alpha = .26f), r)
                 drawCircle(color, r * .54f)
             }
             "waiting" -> {
@@ -152,7 +148,14 @@ fun StatusDot(status: String, modifier: Modifier = Modifier, size: Dp = 13.dp, a
 /** A quiet moving reflection. Only the drawing phase observes the animation clock. */
 @Composable
 internal fun Modifier.runningGlow(active: Boolean): Modifier {
-    if (!active || !LocalMotion.current) return this
+    if (!active || !LocalMotion.current || LocalActivityPaused.current) return this
+    // Let the status indicator carry long-running work after the initial highlight.
+    var finished by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(8_000)
+        finished = true
+    }
+    if (finished) return this
     val cover = activityCoverage()
     val tracked = then(cover?.modifier ?: Modifier)
     if (cover?.hidden == true) return tracked

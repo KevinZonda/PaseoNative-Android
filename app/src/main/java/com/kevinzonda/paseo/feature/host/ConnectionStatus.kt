@@ -1,6 +1,5 @@
 package com.kevinzonda.paseo.feature.host
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -71,12 +70,8 @@ internal fun ConnectionIcon(owner: HostSession, size: Dp = 16.dp, server: Boolea
         ConnectionPhase.Refused -> palette.error
         else -> if (LocalDark.current) Color(0xffffb849) else Color(0xffa65c00)
     }
-    val rotation = if (pending && LocalMotion.current && !LocalActivityPaused.current)
-        rememberInfiniteTransition(label = "Host connection").animateFloat(
-            0f, -360f, infiniteRepeatable(tween(2100, easing = LinearEasing)), label = "Retry",
-        )
-    else null
-    Icon(icon, phase.label, Modifier.size(size).graphicsLayer { rotationZ = rotation?.value ?: 0f }, tint)
+    val rotation = activityPhase(ActivityCycle.Connection, enabled = pending)
+    Icon(icon, phase.label, Modifier.size(size).graphicsLayer { rotationZ = -360f * rotation.value }, tint)
 }
 
 @Composable

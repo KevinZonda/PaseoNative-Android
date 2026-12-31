@@ -34,6 +34,51 @@ class ActivityClockTest {
         compose.waitForIdle()
     }
 
+    @Test fun indicatorsSleepBetweenFramesButKeepTheirPlaybackSpeed() {
+        compose.mainClock.autoAdvance = false
+        lateinit var running: State<Float>
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
+                val phase = activityPhase(ActivityCycle.Running)
+                SideEffect { running = phase }
+            }
+        }
+        advance(80)
+        val start = running.value
+        var last = start
+        var changes = 0
+        repeat(60) {
+            compose.mainClock.advanceTimeByFrame()
+            if (running.value != last) changes++
+            last = running.value
+        }
+        // 960 ms at a 16 ms test vsync, with one tick of sampling uncertainty.
+        assertTrue("phase changes: $changes", changes in 14..20)
+        assertEquals(960f / 1600f, last - start, .041f)
+    }
+
+    @Test fun pendingApprovalDoesNotKeepTheClockRunning() {
+        compose.mainClock.autoAdvance = false
+        var running by mutableStateOf(true)
+        lateinit var phase: State<Float>
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityClock provides rememberActivityClock()) {
+                if (running) {
+                    val observed = activityPhase(ActivityCycle.Running)
+                    SideEffect { phase = observed }
+                }
+                StatusDot(if (running) "running" else "approval")
+            }
+        }
+        advance(160)
+        assertTrue(phase.value > 0f)
+        running = false
+        advance(80)
+        val stopped = phase.value
+        advance(480)
+        assertEquals(stopped, phase.value, 0f)
+    }
+
     @Test fun delayedIndicatorsAndDialogUseTheCurrentToolPhase() {
         compose.mainClock.autoAdvance = false
         var visible by mutableStateOf(false)
@@ -134,7 +179,8 @@ class ActivityClockTest {
             advance(64)
             val start = live.value
             advance(160)
-            assertEquals(.1f, (live.value - start + 1f) % 1f, .001f)
+            // Sampling can land between two 64 ms animation ticks.
+            assertEquals(.1f, (live.value - start + 1f) % 1f, .041f)
         }
         expectMotion()
         visible = false
