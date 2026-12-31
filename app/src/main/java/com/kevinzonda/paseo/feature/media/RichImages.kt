@@ -32,6 +32,7 @@ import com.kevinzonda.paseo.core.protocol.HostFileMissing
 import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.files.mediaDownload
+import com.kevinzonda.paseo.feature.files.rememberDocumentPreview
 import com.kevinzonda.paseo.navigation.LocalWorkspaceLayout
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -265,12 +266,14 @@ internal fun FileImagePreview(
     val tile = remember { ImageTile(target, title, workspace = true).apply { if (confirmed) request() } }
     DisposableEffect(tile) { onDispose { tile.release() } }
     tile.Fetch(m, initialData, message = false)
+    val preview = rememberDocumentPreview(m, target.path, initialSource = false, linked = confirmed)
     var controls by remember { mutableStateOf(true) }
     Box(modifier.clip(CouiShape(16.dp)).background(Color(0xff131315))) {
         if (m.rich.viewer == null) key(tile.revision) {
             val menu = imageMenu(tile, m)
             ZoomableImage(
                 toggle = { controls = !controls },
+                position = preview.imagePosition,
                 onMenu = menu.open,
                 chromeVisible = controls,
                 actions = {

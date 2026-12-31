@@ -4,6 +4,7 @@ import android.webkit.WebView
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
 import com.kevinzonda.paseo.PaseoModel
+import com.kevinzonda.paseo.feature.media.ImagePosition
 import com.kevinzonda.paseo.feature.media.richCwd
 
 // No Activity, document contents, or WebView is retained between configurations.
@@ -12,6 +13,7 @@ internal class DocumentPreviewState(initialSource: Boolean = false) {
     var full by mutableStateOf(false)
     var scrollFraction = 0f
     var sourcePosition = PanelPosition()
+    val imagePosition = ImagePosition()
 
     fun restore(view: WebView) {
         val fraction = scrollFraction
