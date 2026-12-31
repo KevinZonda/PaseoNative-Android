@@ -41,8 +41,16 @@ for (const name of ['localStorage','sessionStorage']) {
 }
 </script>"""
 
-internal class HtmlPage(private val text: String, private val failed: () -> Unit) : WebViewClient() {
+internal class HtmlPage(
+    private val text: String,
+    private val failed: () -> Unit,
+    private val ready: (WebView) -> Unit,
+) : WebViewClient() {
     private val served = AtomicBoolean()
+
+    override fun onPageFinished(view: WebView, url: String) {
+        if (url == HTML_ADDRESS) ready(view)
+    }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
         if (!request.isForMainFrame || request.method != "GET" ||
@@ -75,7 +83,12 @@ internal class HtmlPage(private val text: String, private val failed: () -> Unit
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-internal fun htmlWebView(context: Context, text: String, failed: () -> Unit): WebView =
+internal fun htmlWebView(
+    context: Context,
+    text: String,
+    ready: (WebView) -> Unit = {},
+    failed: () -> Unit,
+): WebView =
     WebView(context).apply {
         setBackgroundColor(Color.WHITE)
         settings.apply {
@@ -116,6 +129,6 @@ internal fun htmlWebView(context: Context, text: String, failed: () -> Unit): We
                 return true
             }
         }
-        webViewClient = HtmlPage(text, failed)
+        webViewClient = HtmlPage(text, failed, ready)
         loadUrl(HTML_ADDRESS)
     }

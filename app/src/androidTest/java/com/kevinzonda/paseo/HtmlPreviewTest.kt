@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kevinzonda.paseo.feature.files.HTML_ADDRESS
+import com.kevinzonda.paseo.feature.files.DocumentPreviews
 import com.kevinzonda.paseo.feature.files.htmlWebView
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -16,6 +17,49 @@ import org.junit.Test
 
 class HtmlPreviewTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun remountRestoresReadingPositionAndKeepsSeparateLinkState() {
+        val readers = DocumentPreviews()
+        val state = readers.open("demo.html", false, false)
+        state.full = true
+        val linked = readers.open("demo.html", true, true)
+        assertTrue(linked.source)
+        assertFalse(state.source)
+        assertTrue(readers.open("demo.html", false, false).full)
+        var generation by mutableIntStateOf(0)
+        var view: WebView? = null
+        compose.setContent {
+            if (generation >= 0) key(generation) {
+                val height = if (generation == 0) 16000 else 32000
+                AndroidView(
+                    factory = { context ->
+                        htmlWebView(context, "<body style='height:${height}px'>test", state::restore) {
+                            error("HTML failed")
+                        }.also { view = it }
+                    },
+                    modifier = Modifier.fillMaxSize(), onRelease = { it.destroy() },
+                )
+            }
+        }
+        try {
+            compose.waitUntil(10000) {
+                compose.runOnUiThread {
+                    view?.scrollBy(0, 10)
+                    state.scrollFraction > 0f
+                }
+            }
+            compose.runOnIdle { view!!.scrollTo(0, 1000) }
+            compose.waitUntil(5000) { compose.runOnUiThread { view!!.scrollY == 1000 } }
+            compose.runOnIdle { generation++ }
+            compose.waitUntil(10000) { compose.runOnUiThread { (view?.scrollY ?: 0) > 1800 } }
+        } finally {
+            compose.runOnIdle { generation = -1 }
+            compose.waitForIdle()
+        }
+        readers.close(false, state)
+        assertFalse(readers.open("demo.html", false, false).full)
+        assertSame(linked, readers.open("demo.html", true, false))
+    }
 
     @Test fun inlineInteractivityAndPageIsolation() {
         val page = """<!doctype html><style>button{color:rgb(1,2,3)}</style>

@@ -33,6 +33,7 @@ internal class ExplorerPosition {
     // The right pane can temporarily show a task instead of the workspace. Keep only
     // the path in the bounded workspace history, independent of file bytes and drafts.
     val tabletPreview = mutableStateOf<String?>(null)
+    val documents = DocumentPreviews()
     private var currentTab by mutableStateOf(ExplorerTab.Files)
     var tab: ExplorerTab
         get() = currentTab

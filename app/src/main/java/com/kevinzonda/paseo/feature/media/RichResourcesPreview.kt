@@ -131,14 +131,12 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                         if (download != null) LinkButton(download) { Text(ui("下载文件")) }
                     }
                 }
-                document != null -> HtmlViewer(
+                document != null -> DocumentViewer(
                     document, title, Modifier.fillMaxWidth().fillMaxHeight(.82f),
-                    initialSource = target.lineStart != null,
+                    state = rememberDocumentPreview(m, target.path, initialSource = target.lineStart != null, linked = true),
                     refresh = { revision++ },
-                ) {
-                    if (lines == null) HtmlSource(document)
-                    else LinkedSource(m, target, lines)
-                }
+                    sourceContent = if (lines != null) ({ LinkedSource(m, target, lines) }) else null,
+                )
                 lines == null -> Hint(ui("正在读取文件…"), Modifier.padding(vertical = 18.dp))
                 else -> LinkedSource(m, target, lines)
             }

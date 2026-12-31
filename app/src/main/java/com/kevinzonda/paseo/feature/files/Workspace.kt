@@ -269,8 +269,9 @@ internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onEx
                         }
                     }
                     if (html && editing == null && offlinePreview == null && snapshot.completeText)
-                        HtmlViewer(
+                        DocumentViewer(
                             text, path.substringAfterLast('/'),
+                            state = rememberDocumentPreview(m, path, initialSource = false),
                             refresh = { reload++ }, sourceContent = sourceView,
                         )
                     else sourceView()

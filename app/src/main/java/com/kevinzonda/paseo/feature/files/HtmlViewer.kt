@@ -22,7 +22,7 @@ import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.*
 
 @Composable
-private fun HtmlSurface(text: String, modifier: Modifier) {
+private fun HtmlSurface(text: String, modifier: Modifier, state: DocumentPreviewState) {
     var failed by remember(text) { mutableStateOf(false) }
     if (!LocalPageActive.current) return
     if (failed) {
@@ -34,34 +34,40 @@ private fun HtmlSurface(text: String, modifier: Modifier) {
     }
     key(text) {
         AndroidView(
-            factory = { context -> htmlWebView(context, text) { failed = true } },
+            factory = { context -> htmlWebView(context, text, state::restore) { failed = true } },
             modifier = modifier,
-            onRelease = { it.destroy() },
+            onRelease = { it.setOnScrollChangeListener(null); it.destroy() },
         )
     }
 }
 
 @Composable
-internal fun HtmlSource(text: String) {
+internal fun HtmlSource(text: String, state: DocumentPreviewState) {
     val lines = rememberFileLines(text) ?: return BusyLine(Modifier.fillMaxWidth())
+    val start = state.sourcePosition
+    val list = rememberLazyListState(start.index, start.offset)
+    DisposableEffect(list, state) {
+        onDispose { state.sourcePosition = PanelPosition(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
+    }
     FileTextReader(
-        rememberLazyListState(), lines.count, Modifier.fillMaxSize(),
+        list, lines.count, Modifier.fillMaxSize(),
         lineNumber = lines::lineNumber, line = lines::text,
     )
 }
 
 @Composable
-internal fun HtmlViewer(
+internal fun DocumentViewer(
     text: String,
     title: String,
     modifier: Modifier = Modifier.fillMaxSize(),
-    initialSource: Boolean = false,
+    state: DocumentPreviewState,
+    previewContent: (@Composable () -> Unit)? = null,
     allowFull: Boolean = true,
     refresh: () -> Unit = {},
-    sourceContent: @Composable () -> Unit = { HtmlSource(text) },
+    sourceContent: (@Composable () -> Unit)? = null,
 ) {
-    var source by rememberSaveable { mutableStateOf(initialSource) }
-    var full by rememberSaveable { mutableStateOf(false) }
+    var source by state::source
+    var full by state::full
     var reload by remember { mutableIntStateOf(0) }
     val restart = {
         reload++
@@ -89,12 +95,14 @@ internal fun HtmlViewer(
             BlockReader(title, close = { full = false }, actions = {
                 Action(I.Refresh, ui("刷新"), click = restart)
             }) {
-                if (source) HtmlSource(text)
-                else key(reload) { HtmlSurface(text, Modifier.fillMaxSize()) }
+                if (source) sourceContent?.invoke() ?: HtmlSource(text, state)
+                else if (previewContent != null) previewContent()
+                else key(reload) { HtmlSurface(text, Modifier.fillMaxSize(), state) }
             }
-        } else if (source) sourceContent()
+        } else if (source) sourceContent?.invoke() ?: HtmlSource(text, state)
+        else if (previewContent != null) previewContent()
         else key(reload) {
-            HtmlSurface(text, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)))
+            HtmlSurface(text, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)), state)
         }
     }
 }
@@ -124,6 +132,10 @@ internal fun ChatHtmlReader(source: String, close: () -> Unit) {
         Action(I.Download, ui("下载文件")) { save.launch("preview.html") }
     }) {
         if (failed) Hint(ui("保存失败"))
-        HtmlViewer(source, "HTML", allowFull = false)
+        val state = rememberSaveable(source, saver = androidx.compose.runtime.saveable.listSaver<DocumentPreviewState, Any>(
+            save = { listOf(it.source, it.scrollFraction) },
+            restore = { DocumentPreviewState(it[0] as Boolean).apply { scrollFraction = it[1] as Float } },
+        )) { DocumentPreviewState() }
+        DocumentViewer(source, "HTML", state = state, allowFull = false)
     }
 }
