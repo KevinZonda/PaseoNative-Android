@@ -11,6 +11,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.kevinzonda.paseo.feature.media.PdfPageDialog
 import com.kevinzonda.paseo.feature.media.ZoomableImage
+import com.kevinzonda.paseo.feature.media.isImagePageVisible
 import com.kevinzonda.paseo.feature.media.pdfPageSwipe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -82,6 +83,10 @@ class MediaPreviewGestureTest {
             var chrome by remember { mutableStateOf(true) }
             pager = rememberPagerState { pages }
             HorizontalPager(pager, Modifier.fillMaxSize().testTag("preview")) {
+                if (!isImagePageVisible(pager, it)) {
+                    Box(Modifier.fillMaxSize())
+                    return@HorizontalPager
+                }
                 ZoomableImage(
                     pager = pager,
                     toggle = {

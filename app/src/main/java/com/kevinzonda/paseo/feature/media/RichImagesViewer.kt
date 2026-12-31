@@ -74,10 +74,14 @@ internal fun RichImageViewer(m: PaseoModel, viewer: ImageViewerSession, close: (
         m.active?.uid == route.host && m.workspaceId == route.workspace
     var chrome by remember(selected) { mutableStateOf(true) }
     MediaPreviewDialog(close) {
+        val neighbors = rememberNeighborPreviews(m, tiles, pager)
         HorizontalPager(pager, Modifier.fillMaxSize()) { index ->
+            if (!isImagePageVisible(pager, index)) {
+                Box(Modifier.fillMaxSize())
+                return@HorizontalPager
+            }
             val tile = tiles[index]
-            tile.FetchViewerPage(m)
-            val menu = imageMenu(tile, m)
+            val menu = key(tile) { imageMenu(tile, m) }
             key(tile, tile.revision) {
                 ZoomableImage(
                     toggle = { chrome = !chrome },
@@ -95,6 +99,7 @@ internal fun RichImageViewer(m: PaseoModel, viewer: ImageViewerSession, close: (
                         tile, true, modifier,
                         onMenu = menu.open,
                         onOversized = tile.oversizedAction(m, close),
+                        preview = neighbors[tile],
                         onRatio = onRatio,
                     )
                 }

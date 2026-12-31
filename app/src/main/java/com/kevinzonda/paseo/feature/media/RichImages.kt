@@ -464,6 +464,7 @@ internal fun RichImageContent(
     crop: Boolean = false,
     onOversized: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
+    preview: ImageBitmap? = null,
     onRatio: (Float) -> Unit = {},
 ) = DisableSelection {
     // The placeholder owns long presses. The sheet is in a separate window and
@@ -494,6 +495,10 @@ internal fun RichImageContent(
         )
     }
     if (state != "ready" || failed) {
+        if (preview != null && !failed && !tile.missing && !tile.pending && !tile.blocked) {
+            Image(preview, if (input == null) tile.title else null, modifier, contentScale = ContentScale.Fit)
+            return@DisableSelection
+        }
         val remaining = tile.loadingForMs
         var loading by remember(tile, remaining) { mutableStateOf(remaining != null && remaining > 0) }
         // The 15-second hint can fall between reads (at 7 and 22 seconds).
