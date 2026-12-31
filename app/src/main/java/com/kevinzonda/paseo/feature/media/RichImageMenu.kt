@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewModelScope
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.RichImagesProvider
 import com.kevinzonda.paseo.design.*
@@ -24,7 +25,7 @@ import com.kevinzonda.paseo.feature.files.saveDownload
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.*
 
-internal class ImageMenu(val open: () -> Unit, val saveAs: () -> Unit, val share: () -> Unit)
+internal class ImageMenu(val open: () -> Unit, val saveToGallery: () -> Unit, val share: () -> Unit)
 
 internal val ImageTile.localPath: String?
     get() = target.raw.takeIf { !blocked && !target.external && !target.path.startsWith("data:", true) }
@@ -53,7 +54,8 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
         if (file != null || link != null) ImageExport(file, link) else null
     }
     val currentSource by rememberUpdatedState(source)
-    fun notify(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    val app = context.applicationContext
+    fun notify(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
     fun write(export: ImageExport, destination: DownloadDestination) {
         val loaded = export.file
         if (loaded == null) {
@@ -62,10 +64,13 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
             else notify(ui("会话或连接已变更，请重试"))
             return
         }
-        scope.launch {
+        // A gallery write owns the original bytes and can finish after a swipe, rotation
+        // or dismissal. The document picker still belongs to the originating viewer.
+        val owner = if (destination is DownloadDestination.Gallery && m != null) m.viewModelScope else scope
+        owner.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
+                    val resolver = app.contentResolver
                     if (destination is DownloadDestination.Document)
                         resolver.saveDocument(loaded.name, destination) { it.write(loaded.bytes) }
                     else resolver.saveDownload(loaded.name, destination) { it.write(loaded.bytes) }
@@ -87,6 +92,9 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
         if (source == null) return
         if (source.link?.target?.outside == true) confirm = { action(source) }
         else action(source)
+    }
+    val saveToGallery: () -> Unit = {
+        export { write(it, DownloadDestination.Gallery(it.mime)) }
     }
     val saveAs: () -> Unit = {
         export { item ->
@@ -128,9 +136,7 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
                 if (source != null) {
                     Panel {
                         if (source.mime.startsWith("image/")) {
-                            Line(I.PhotoLibrary, ui("保存到相册"), end = {}) {
-                                export { write(it, DownloadDestination.Gallery(it.mime)) }
-                            }
+                            Line(I.PhotoLibrary, ui("保存到相册"), end = {}, click = saveToGallery)
                         }
                         Line(I.Download, ui("原图另存为"), end = {}, click = saveAs)
                         if (file != null) {
@@ -160,5 +166,5 @@ internal fun imageMenu(tile: ImageTile, m: PaseoModel? = null): ImageMenu {
             }
         }
     }
-    return ImageMenu(open = { visible = true }, saveAs = saveAs, share = share)
+    return ImageMenu(open = { visible = true }, saveToGallery = saveToGallery, share = share)
 }

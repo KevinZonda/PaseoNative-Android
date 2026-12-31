@@ -277,7 +277,7 @@ private fun ZoomButton(
 private fun ImageActions(menu: ImageMenu) {
     Spacer(Modifier.padding(horizontal = 5.dp).size(1.dp, 21.dp).background(Color.White.copy(.22f)))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Action(I.Download, ui("保存原图"), tint = Color.White, click = menu.saveAs)
+        Action(I.Download, ui("保存到相册"), tint = Color.White, click = menu.saveToGallery)
         Action(I.Share, ui("分享原图"), tint = Color.White, click = menu.share)
     }
 }
