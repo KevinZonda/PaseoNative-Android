@@ -83,6 +83,7 @@ class MediaPreviewGestureTest {
             pager = rememberPagerState { pages }
             HorizontalPager(pager, Modifier.fillMaxSize().testTag("preview")) {
                 ZoomableImage(
+                    pager = pager,
                     toggle = {
                         toggles++
                         chrome = !chrome
@@ -130,11 +131,42 @@ class MediaPreviewGestureTest {
 
     @Test
     fun zoomedDragPansUntilDoubleTapRestoresPaging() {
-        showPreview(pages = 2)
+        // A panorama leaves enough zoomed content for the entire first swipe.
+        showPreview(ratio = 12f, pages = 2)
         gesture { doubleClick() }
         gesture { swipeLeft() }
         compose.runOnIdle { assertEquals(0, pager.settledPage) }
         gesture { doubleClick() }
+        gesture { swipeLeft() }
+        compose.runOnIdle { assertEquals(1, pager.settledPage) }
+        assertEvents()
+    }
+
+    @Test
+    fun continuousPanPastTheImageEdgeTurnsOnePageInEitherDirection() {
+        showPreview(ratio = 12f, pages = 3)
+        compose.onNodeWithContentDescription(ui("放大")).performClick()
+        assertEquals(200, zoomPercent())
+        // The first half-width pans the image. Only the excess moves the pager.
+        gesture { swipe(Offset(width * .96f, center.y), Offset(width * .04f, center.y), 400) }
+        compose.runOnIdle { assertEquals(1, pager.settledPage) }
+        assertEquals(100, zoomPercent())
+        compose.onNodeWithContentDescription(ui("放大")).performClick()
+        gesture { swipe(Offset(width * .04f, center.y), Offset(width * .96f, center.y), 400) }
+        compose.runOnIdle { assertEquals(0, pager.settledPage) }
+        assertEvents()
+    }
+
+    @Test
+    fun shortOverrunSettlesAtTheEdgeAndNextOutwardSwipePages() {
+        showPreview(ratio = 12f, pages = 2)
+        compose.onNodeWithContentDescription(ui("放大")).performClick()
+        gesture { swipe(Offset(width * .84f, center.y), Offset(width * .18f, center.y), 400) }
+        compose.runOnIdle {
+            assertEquals(0, pager.settledPage)
+            assertEquals(0f, pager.currentPageOffsetFraction, .001f)
+        }
+        assertEquals(200, zoomPercent())
         gesture { swipeLeft() }
         compose.runOnIdle { assertEquals(1, pager.settledPage) }
         assertEvents()

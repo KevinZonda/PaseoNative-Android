@@ -354,6 +354,7 @@ private fun PendingMediaViewer(
             } else {
                 ZoomableImage(
                     toggle = { chrome = !chrome },
+                    pager = pager,
                     onDismiss = close,
                     chromeVisible = chrome && !pager.isScrollInProgress,
                     actions = {

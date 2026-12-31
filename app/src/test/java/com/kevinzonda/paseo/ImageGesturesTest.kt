@@ -27,6 +27,22 @@ class ImageGesturesTest {
     }
 
     @Test
+    fun outwardEdgeDependsOnZoomedContentAndPanDirection() {
+        val image = ImageViewport(portrait, 1f)
+        val zoom = RichZoom(2f)
+        assertFalse(image.atEdge(zoom, -10f))
+        val left = zoom.move(portrait, image.ratio, image.center, 1f, Offset(-900f, 0f))
+        assertTrue(image.atEdge(left, -10f))
+        assertFalse(image.atEdge(left, 10f))
+        val right = zoom.move(portrait, image.ratio, image.center, 1f, Offset(900f, 0f))
+        assertTrue(image.atEdge(right, 10f))
+        assertFalse(image.atEdge(right, -10f))
+        val tall = ImageViewport(portrait, .08f)
+        assertTrue(tall.atEdge(zoom, 10f))
+        assertTrue(tall.atEdge(zoom, -10f))
+    }
+
+    @Test
     fun hitTestingExcludesOnlyTheMargins() {
         val image = ImageViewport(portrait, 1f)
         assertTrue(image.contains(image.center, RichZoom()))

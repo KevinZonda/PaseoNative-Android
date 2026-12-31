@@ -185,6 +185,7 @@ internal fun AttachmentPreview(
                 else -> key(item.edited) {
                     ZoomableImage(
                         toggle = { if (!working && settled(item.uri)) visible = !visible },
+                        pager = if (working) null else pager,
                         onDismiss = { if (settled(item.uri)) back() },
                         chromeVisible = focused && visible && !pager.isScrollInProgress,
                         actions = {

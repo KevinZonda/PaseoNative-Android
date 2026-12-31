@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
-import com.kevinzonda.paseo.core.storage.Conversation
 import com.kevinzonda.paseo.design.*
 import com.kevinzonda.paseo.feature.composer.FILE_LIMIT
 import com.kevinzonda.paseo.feature.composer.PhotoEditor
@@ -55,10 +54,20 @@ internal data class RichZoom(val scale: Float = 1f, val offset: Offset = Offset.
 }
 
 @Composable
-internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, close: () -> Unit) {
-    val pager = rememberPagerState(initialPage = start, pageCount = { tiles.size })
+internal fun RichImageViewer(m: PaseoModel, viewer: ImageViewerSession, close: () -> Unit) {
+    var tiles by remember(viewer) { mutableStateOf(viewer.pages) }
+    val pager = remember(tiles) {
+        PagerState(currentPage = tiles.indexOf(viewer.selected).coerceAtLeast(0), pageCount = { tiles.size })
+    }
     val selected = tiles[pager.currentPage]
-    val route = remember { Conversation(m.active?.uid.orEmpty(), m.workspaceId, m.agentId) }
+    val expanded = viewer.pages
+    val ready = tiles !== expanded && !pager.isScrollInProgress
+    SideEffect {
+        viewer.selected = selected
+        // Additional pages can appear on either side. Wait for an active swipe to finish.
+        if (ready) tiles = expanded
+    }
+    val route = viewer.route
     var editing by remember { mutableStateOf<RichImageFile?>(null) }
     val context = LocalContext.current
     val reply = route.agent.isNotBlank() && m.page == Page.Chat && m.agentId == route.agent &&
@@ -69,9 +78,11 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
             val tile = tiles[index]
             tile.FetchViewerPage(m)
             val menu = imageMenu(tile, m)
-            key(tile.revision) {
+            key(tile, tile.revision) {
                 ZoomableImage(
                     toggle = { chrome = !chrome },
+                    position = viewer.position(tile),
+                    pager = pager,
                     onMenu = menu.open,
                     onDismiss = close,
                     chromeVisible = chrome && !pager.isScrollInProgress,
@@ -131,11 +142,13 @@ internal fun RichImageViewer(m: PaseoModel, tiles: List<ImageTile>, start: Int, 
 @Composable
 internal fun ZoomableImage(
     toggle: () -> Unit,
+    pager: PagerState? = null,
     onDismiss: (() -> Unit)? = null,
     chromeVisible: Boolean = true,
     onMenu: (() -> Unit)? = null,
     actions: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    position: ImagePosition? = null,
     content: @Composable (Modifier, (Float) -> Unit) -> Unit,
 ) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -146,15 +159,25 @@ internal fun ZoomableImage(
         ImageGestureState(ImageViewport(viewport, ratio), scope, motion)
     }
     val onToggle by rememberUpdatedState(toggle)
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
     val dismiss = rememberUpdatedState(onDismiss)
     val menu = rememberUpdatedState(onMenu)
-    DisposableEffect(controller) { onDispose { controller.stop() } }
+    val location = position ?: remember { ImagePosition() }
+    DisposableEffect(controller, location) {
+        location.restore(controller)
+        onDispose {
+            location.save(controller)
+            controller.stop()
+        }
+    }
     Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewport = it }) {
         // The controls are siblings of the pointer target, so pressing them can't also
         // toggle the chrome, zoom the image, or dismiss the viewer.
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(controller) { imageGestures(controller, dismiss, menu) { onToggle() } }
+                .pointerInput(controller, pager, direction) {
+                    imageGestures(controller, dismiss, menu, pager, direction) { onToggle() }
+                }
                 .semantics {
                     if (controller.image.ready) {
                         onClick(ui("切换工具栏")) { onToggle(); true }

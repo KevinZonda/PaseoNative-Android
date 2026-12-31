@@ -1,7 +1,9 @@
 package com.kevinzonda.paseo.design
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.input.pointer.*
@@ -13,6 +15,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 
 /** Same centered, fitted rectangle as the painter, including its letterbox margins. */
 internal class ImageViewport(val size: IntSize, val ratio: Float) {
@@ -31,9 +34,49 @@ internal class ImageViewport(val size: IntSize, val ratio: Float) {
             abs(relative.y) <= height * zoom.scale / 2f
     }
 
+    fun atEdge(zoom: RichZoom, dx: Float): Boolean {
+        val bound = ((width * zoom.scale - size.width) / 2f).coerceAtLeast(0f)
+        return (if (dx > 0) zoom.offset.x else -zoom.offset.x) >= bound - .5f
+    }
+
     fun dismissPull(distance: Float, velocity: Float, flingDistance: Float): Boolean =
         ready && (distance > size.height * .2f ||
             (distance > flingDistance && velocity > flingDistance * 18f))
+}
+
+// A pan already consumed part of this swipe. Forward only the distance past
+// the image edge, as absolute positions so slow frames never lose movement.
+private class EdgeDrag(
+    scope: CoroutineScope,
+    pager: PagerState,
+    private val width: Float,
+    motion: Boolean,
+) {
+    private val origin = pager.currentPage
+    private val positions = Channel<Float>(Channel.CONFLATED)
+    private var distance = 0f
+    private var target = origin
+
+    init {
+        scope.launch {
+            pager.scroll(MutatePriority.UserInput) {
+                var applied = 0f
+                for (position in positions) applied += scrollBy(position - applied)
+            }
+            if (motion) pager.animateScrollToPage(target, animationSpec = tween(PaseoMotion.Move))
+            else pager.scrollToPage(target)
+        }
+    }
+
+    fun update(pixels: Float) {
+        distance = pixels.coerceIn(-width, width)
+        positions.trySend(distance)
+    }
+
+    fun finish(cancel: Boolean) {
+        if (!cancel && abs(distance) >= width * .2f) target += if (distance > 0f) 1 else -1
+        positions.close()
+    }
 }
 
 internal class ImageGestureState(
@@ -48,19 +91,46 @@ internal class ImageGestureState(
     private var pendingTap: Job? = null
     private var previousTap = Offset.Zero
     private var previousTime = 0L
+    private var edge: EdgeDrag? = null
+    private var overrun = 0f
+
+    fun cancelEdge() {
+        edge?.finish(cancel = true)
+        edge = null
+        overrun = 0f
+    }
 
     fun stop() {
+        cancelEdge()
         animation?.cancel()
         pendingTap?.cancel()
     }
 
     fun begin() {
+        cancelEdge()
         animation?.cancel()
         pull = 0f
     }
 
     fun move(focus: Offset, factor: Float, pan: Offset) {
         zoom = zoom.move(image.size, image.ratio, focus, factor, pan)
+    }
+
+    fun pan(delta: Offset, pager: PagerState?, layout: LayoutDirection, slop: Float) {
+        val before = zoom.offset.x
+        val dx = delta.x + overrun
+        move(image.center, 1f, Offset(dx, delta.y))
+        if (pager == null || pager.pageCount < 2) return
+        overrun = dx - (zoom.offset.x - before)
+        val distance = (abs(overrun) - slop).coerceAtLeast(0f)
+        val forward = (overrun < 0f) == (layout == LayoutDirection.Ltr)
+        if (edge == null) {
+            val canPage = if (forward) pager.canScrollForward else pager.canScrollBackward
+            if (!canPage) overrun = 0f
+            if (!canPage || distance == 0f) return
+            edge = EdgeDrag(scope, pager, image.size.width.toFloat(), motion)
+        }
+        edge?.update(if (forward) distance else -distance)
     }
 
     fun step(increase: Boolean) {
@@ -87,6 +157,12 @@ internal class ImageGestureState(
     }
 
     fun settlePan(velocity: Offset) {
+        edge?.let {
+            it.finish(cancel = false)
+            edge = null
+            overrun = 0f
+            return
+        }
         if (zoom.scale <= 1.04f) {
             zoomTo(1f)
         } else if (motion && velocity.isFinite && velocity.getDistance() > 100f) {
@@ -152,13 +228,15 @@ internal class ImageGestureState(
 private enum class ImageDrag { Undecided, Pan, Pull, Pinch }
 
 /**
- * One gesture owns the complete pointer sequence. At fit, horizontal drags belong to
+ * At fit or when already at the outward edge, horizontal drags belong to
  * HorizontalPager. Once a second finger joins, never hand the remaining finger back.
  */
 internal suspend fun PointerInputScope.imageGestures(
     state: ImageGestureState,
     close: State<(() -> Unit)?>,
     menu: State<(() -> Unit)?>,
+    pager: PagerState?,
+    layout: LayoutDirection,
     toggle: () -> Unit,
 ) {
     if (!state.image.ready) return
@@ -169,6 +247,7 @@ internal suspend fun PointerInputScope.imageGestures(
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var mode = ImageDrag.Undecided
+        var horizontal = false
         var fingers = 1
         var startSpan = 0f
         var anchor = down.position
@@ -194,6 +273,7 @@ internal suspend fun PointerInputScope.imageGestures(
             val pointer = event.changes.first()
             time = pointer.uptimeMillis
             if (event.changes.any { it.isConsumed }) {
+                if (mode == ImageDrag.Pan) state.cancelEdge()
                 if (mode == ImageDrag.Pull) state.settlePull(0f, 0f, null)
                 if (mode == ImageDrag.Pinch) state.settlePan(Offset.Zero)
                 return@awaitEachGesture
@@ -254,14 +334,17 @@ internal suspend fun PointerInputScope.imageGestures(
             if (mode == ImageDrag.Undecided) {
                 if (delta.getDistance() <= slop) continue
                 state.stop()
+                horizontal = abs(delta.x) > abs(delta.y)
                 mode = when {
+                    horizontal && pager != null && state.image.atEdge(state.zoom, delta.x) ->
+                        return@awaitEachGesture
                     state.zoom.scale > 1f -> ImageDrag.Pan
                     close.value != null && delta.y > abs(delta.x) -> ImageDrag.Pull
                     else -> return@awaitEachGesture
                 }
             }
             if (mode == ImageDrag.Pull) state.pull = (delta.y - slop).coerceAtLeast(0f)
-            else state.move(state.image.center, 1f, pointer.positionChange())
+            else state.pan(pointer.positionChange(), if (horizontal) pager else null, layout, slop)
             pointer.consume()
         }
     }
