@@ -1,6 +1,7 @@
 package com.kevinzonda.paseo
 
 import com.kevinzonda.paseo.feature.chat.HistorySaveBatch
+import com.kevinzonda.paseo.feature.chat.TimelinePublishBatch
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.junit.Assert.*
@@ -22,6 +23,18 @@ class HistorySaveBatchTest {
                 wake.receive()
             },
         )
+        val renders = mutableListOf<Int>()
+        val frameWaits = mutableListOf<Long>()
+        val frame = Channel<Unit>()
+        val updates = TimelinePublishBatch(
+            launch = { block -> scope.launch { block() } },
+            render = { renders.add(revision) },
+            writes = batch,
+            wait = {
+                frameWaits.add(it)
+                frame.receive()
+            },
+        )
 
         fun update(at: Long) {
             now = at
@@ -34,6 +47,81 @@ class HistorySaveBatchTest {
             wake.send(Unit)
             yield()
         }
+    }
+
+    @Test(timeout = 3000)
+    fun stoppedTextStreamCheckpointsWithoutRenderingThenResumesAtLatestRevision() = runBlocking {
+        val f = Fixture(this)
+        f.updates.backgroundChanged(true)
+        for (time in 0L..14_000L step 1_000L) {
+            f.now = time
+            f.revision++
+            f.updates.request("assistant_message", tracking = true)
+            if (time == 0L) yield() else if (time % 3_000L == 0L) f.tick(time)
+        }
+        assertTrue(f.writes.isEmpty())
+        f.tick(15_000)
+        assertEquals(listOf(15), f.writes)
+        assertEquals(listOf(3_000L, 3_000L, 3_000L, 3_000L, 3_000L), f.sleeps)
+        assertTrue(f.frameWaits.isEmpty())
+        assertTrue(f.renders.isEmpty())
+        f.updates.backgroundChanged(false)
+        assertEquals(listOf(15), f.renders)
+        f.revision++
+        f.updates.request()
+        yield()
+        assertEquals(listOf(40L), f.frameWaits)
+        f.frame.send(Unit)
+        yield()
+        f.updates.backgroundChanged(true)
+        assertEquals(listOf(15, 16), f.renders)
+        assertEquals(f.renders, f.writes)
+    }
+
+    @Test(timeout = 3000)
+    fun trackingToolsAreBatchedAndSendEchoFlushesWithoutWaitingForAnotherFrame() = runBlocking {
+        val f = Fixture(this)
+        f.updates.backgroundChanged(true)
+        f.updates.request("tool_call", tracking = false)
+        yield()
+        assertTrue(f.frameWaits.isEmpty())
+        repeat(20) {
+            f.revision++
+            f.updates.request("tool_call", tracking = true)
+        }
+        yield()
+        assertEquals(listOf(1_000L), f.frameWaits)
+        f.frame.send(Unit)
+        yield()
+        assertEquals(listOf(20), f.renders)
+        f.revision++
+        f.updates.request("tool_call", tracking = true)
+        yield()
+        f.revision++
+        f.updates.request("user_message")
+        assertEquals(listOf(20, 22), f.renders)
+        assertEquals(listOf(22), f.writes)
+        f.updates.backgroundChanged(false)
+        assertEquals(listOf(20, 22), f.renders)
+        assertEquals(listOf(22), f.writes)
+    }
+
+    @Test(timeout = 3000)
+    fun disconnectAndSwitchCanFlushOrDiscardPendingSnapshotsWithoutReplayingThem() = runBlocking {
+        val f = Fixture(this)
+        f.updates.request()
+        f.updates.backgroundChanged(true)
+        f.revision++
+        f.updates.request("assistant_message")
+        f.updates.flush()
+        f.batch.flush()
+        f.revision++
+        f.updates.request("assistant_message")
+        f.batch.flush()
+        f.updates.cancel()
+        f.updates.backgroundChanged(false)
+        assertEquals(listOf(0, 1), f.renders)
+        assertEquals(listOf(0, 1, 2), f.writes)
     }
 
     @Test(timeout = 3000)

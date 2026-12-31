@@ -83,6 +83,11 @@ class Daemon(
     internal var verifiedKey = host.daemonKey
         private set
 
+    // Some streams (notably binary file reads) do not use the normal RPC reply map.
+    internal val hasPendingWork get() =
+        pending.isNotEmpty() || creating.value.isNotEmpty() || richTransfers.busy || hostChannels.busy ||
+            voice.busy || dictation.busy || frames.queuedBytes > 0 || (::socket.isInitialized && socket.queueSize() > 0)
+
     suspend fun connect(): Json {
         try {
             relay = if (endpoint.relay) Relay(endpoint.key) else null

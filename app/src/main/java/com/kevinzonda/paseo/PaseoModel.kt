@@ -265,20 +265,27 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     private val directory = DirectorySync(this)
     private val manager = HostConnectionManager(this)
     private var foregroundStatus: Job? = null
+    private var stopped = false
 
     internal fun onBackground() {
+        cache.setBackground(true)
+        stopped = true
         manager.onBackground()
         stream.onBackground()
         foregroundStatus?.cancel()
     }
 
     internal fun onForeground() {
+        cache.setBackground(false)
+        // Initial startup connects saved hosts. Keep this flag across Activity recreation.
+        if (!stopped) return
+        stopped = false
         manager.onForeground()
+        stream.onForeground()
         // Reconnect already restores the directory and timeline. On a surviving
         // socket refresh just the visible chat without blocking live events.
         val c = daemon ?: return
         if (page != Page.Chat) return
-        stream.onForeground()
         val previous = agent ?: return
         if (selected?.refreshing != false) return
         foregroundStatus?.cancel()
@@ -318,6 +325,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
     internal val notices = NotificationController(this)
 
     init {
+        manager.observeNetwork()
         notices.observe(viewModelScope)
         val started = startupHosts(hosts, prefs.getString("host", null), prefs.getStringSet("online-hosts", null))
         started.forEach { manager.start(it) }

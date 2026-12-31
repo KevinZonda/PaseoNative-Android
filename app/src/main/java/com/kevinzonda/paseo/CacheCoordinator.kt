@@ -29,7 +29,19 @@ internal class CacheCoordinator(private val model: PaseoModel, app: android.app.
         OfflineStore(java.io.File(app.noBackupFilesDir, "offline-v1"), model.storage.cipher)
     private val cacheWrites = CoroutineScope(SupervisorJob() + cacheIO)
     private val directorySaves = DirectorySaves()
+    private var background = false
     val recentChats = RecentChats()
+
+    // A lifecycle change is a checkpoint. Never leave a pending background batch
+    // delaying an update once the user has returned to the directory.
+    fun setBackground(value: Boolean) {
+        if (background == value) return
+        background = value
+        for (owner in model.connections) {
+            if (owner.pendingDirectory != null) saveDirectory(owner)
+        }
+    }
+
     // Reads, snapshots, eviction and removals are serialized across host switches. Never let
     // a callback from a previous connection repaint an unrelated directory.
     private fun writeCache(host: String, operation: () -> Set<String>?) {
@@ -88,7 +100,9 @@ internal class CacheCoordinator(private val model: PaseoModel, app: android.app.
     fun directoryChanged(owner: HostSession) {
         if (owner.daemon == null || owner.pendingDirectory != null || owner.refreshing) return
         owner.pendingDirectory = model.viewModelScope.launch {
-            delay(300)
+            // Batch from the first change so even a continuous stream of status
+            // updates is persisted. Explicit deletes and disconnects flush early.
+            delay(if (background) 3_000L else 300L)
             owner.pendingDirectory = null
             saveDirectory(owner, batch = true)
         }

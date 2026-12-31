@@ -20,6 +20,7 @@ internal class TransferredFile(val bytes: ByteArray, val mime: String, val name:
  */
 internal class RichTransfers(private val send: (String, Json) -> Unit) {
     private val pending = ConcurrentHashMap<String, Read>()
+    internal val busy get() = pending.isNotEmpty()
 
     suspend fun read(cwd: String, path: String, limit: Int): TransferredFile {
         require(limit in 1..RICH_MAX_BYTES)

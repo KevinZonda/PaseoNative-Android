@@ -9,6 +9,7 @@ import com.kevinzonda.paseo.core.network.Json
 import com.kevinzonda.paseo.core.network.str
 import com.kevinzonda.paseo.feature.chat.ArchiveUndo
 import com.kevinzonda.paseo.feature.chat.QuestionDrafts
+import com.kevinzonda.paseo.feature.tools.ScheduleResult
 import com.kevinzonda.paseo.feature.tools.ScheduleSave
 import com.kevinzonda.paseo.id
 import com.kevinzonda.paseo.navigation.HostNavigationProjection
@@ -73,6 +74,13 @@ internal class HostSession(initial: Host) {
     // A candidate owns its socket and subscription until the entire first sync succeeds.
     private var candidate by mutableStateOf<HostSession?>(null)
 
+    // Only an automatic retry or a published idle socket can be cancelled. A paired
+    // route under test and the first directory sync must finish on the original wire.
+    internal val canPark get() = loop?.isActive == true && candidate == null && !manualRetry &&
+        !refreshing && pendingArchives.isEmpty() && projectClone?.pending != true &&
+        tunnelChange?.pending != true && scheduleSave?.result != ScheduleResult.Pending &&
+        (wire == null || automaticDialStarted != null || daemon?.hasPendingWork == false)
+
     // A route editor can cancel only the unpublished socket that it started. In particular,
     // disposing the editor after a successful switch must never close the new live socket.
     inner class PendingRoute(private val trial: HostSession) {
@@ -90,6 +98,8 @@ internal class HostSession(initial: Host) {
         host.sameConnection(target) && loop?.isActive == true && (!explicit || daemon != null)
 
     // Only wake an existing wait. A foreground event must never be banked for a later outage.
+    internal fun wakeRetry() = retryWait?.complete(Unit) == true
+
     suspend fun awaitRetry(timeout: Long): Boolean {
         val wake = CompletableDeferred<Unit>()
         retryWait = wake
@@ -102,7 +112,7 @@ internal class HostSession(initial: Host) {
 
     fun onForeground(scope: CoroutineScope, verify: suspend (Daemon) -> Boolean) {
         if (loop?.isActive != true) return
-        retryWait?.let { it.complete(Unit); return }
+        if (wakeRetry()) return
         val current = wire ?: return
         if (foregroundCheck != null) return
         if (daemon !== current) {
@@ -184,12 +194,14 @@ internal class HostSession(initial: Host) {
         cancelForegroundCheck()
         retryWait = null
         automaticDialStarted = null
+        // A cancelled loop may run its finally block inline. Stop owns this teardown.
+        val closing = wire
+        wire = null
         loop?.cancel()
         loop = null
         pendingDirectory?.cancel()
         pendingDirectory = null
-        wire?.close()
-        wire = null
+        closing?.close()
         daemon = null
         refreshing = false
         directoryEvents.clear()

@@ -1,5 +1,9 @@
 package com.kevinzonda.paseo.feature.host
 
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.viewModelScope
 import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
@@ -9,9 +13,38 @@ import com.kevinzonda.paseo.feature.tools.Diagnostics
 import com.kevinzonda.paseo.feature.tools.LogStep
 import com.kevinzonda.paseo.ui
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+
+internal fun retryDelayMs(attempt: Int, background: Boolean): Long =
+    (2_000L shl attempt.coerceIn(0, 6)).coerceAtMost(if (background) 120_000L else 32_000L)
+
+internal const val IDLE_GRACE_MS = 20_000L
 
 /** Maintains one retry loop per pairing. Unpublished routes never own the live directory. */
 internal class HostConnectionManager(private val model: PaseoModel) {
+    private var idleJob: Job? = null
+    private val parked = mutableSetOf<HostSession>()
+
+    // Connectivity is a hint. A local daemon can be reachable without validated Internet.
+    fun observeNetwork() {
+        val manager = model.getApplication<Application>().getSystemService(ConnectivityManager::class.java) ?: return
+        val scope = model.viewModelScope
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch { model.pool.values.forEach { it.wakeRetry() } }
+            }
+        }
+        scope.launch {
+            // Fall back to timed retries if this device refuses another callback.
+            if (runCatching { manager.registerDefaultNetworkCallback(callback) }.isFailure) return@launch
+            try {
+                awaitCancellation()
+            } finally {
+                runCatching { manager.unregisterNetworkCallback(callback) }
+            }
+        }
+    }
+
     fun connect(initial: Host, explicit: Boolean = false): HostSession.PendingRoute? {
         if (!model.canSwitch()) return null
         val firstPairing = explicit && model.active == null && model.hosts.isEmpty() && model.page == Page.Hosts
@@ -50,13 +83,47 @@ internal class HostConnectionManager(private val model: PaseoModel) {
     }
 
     internal fun onForeground() {
+        idleJob?.cancel()
+        idleJob = null
         for (owner in model.connections) {
-            owner.onForeground(model.viewModelScope) { it.verifyForeground() }
+            if (owner in parked && owner.loop == null) start(owner.host)
+            else owner.onForeground(model.viewModelScope) { it.verifyForeground() }
         }
+        parked.clear()
     }
 
     internal fun onBackground() {
         for (owner in model.connections) owner.cancelForegroundCheck()
+        idleJob?.cancel()
+        idleJob = model.viewModelScope.launch {
+            delay(IDLE_GRACE_MS)
+            // Keep attention subscriptions (including non-selected hosts), uploads,
+            // external pickers saving a file and attached terminals alive.
+            snapshotFlow {
+                if (model.notify || model.submittingAnywhere || model.tabs.creatingTerminal ||
+                    model.download != null) emptyList()
+                else model.connections.filterNot { it === model.selected && model.page == Page.Terminal }
+            }.collectLatest { candidates ->
+                // Only outstanding protocol work needs a later check. An idle application
+                // with parked sockets has no timers, pings or network-driven reconnects.
+                while (true) {
+                    var busy = false
+                    for (owner in candidates) {
+                        if (model.pool[owner.host.uid] !== owner || owner.loop?.isActive != true) continue
+                        if (!owner.canPark) {
+                            busy = true
+                            continue
+                        }
+                        if (owner.pendingDirectory != null) model.saveDirectory(owner)
+                        if (model.selected === owner && owner.daemon != null) model.onWireRetired()
+                        parked.add(owner)
+                        owner.stop()
+                    }
+                    if (!busy) break
+                    delay(10_000)
+                }
+            }
+        }
     }
 
     fun start(
@@ -225,7 +292,7 @@ internal class HostConnectionManager(private val model: PaseoModel) {
                 if (online) attempts = owner.host.dialOrder().filterNot { it.url == route.url }.iterator()
                 if (!attempts.hasNext()) {
                     owner.manualRetry = false
-                    if (retryImmediately || owner.awaitRetry(2000L shl retry.coerceAtMost(3)))
+                    if (retryImmediately || owner.awaitRetry(retryDelayMs(retry, idleJob != null)))
                         retry = 0
                     else retry++
                     attempts = owner.host.dialOrder().iterator()

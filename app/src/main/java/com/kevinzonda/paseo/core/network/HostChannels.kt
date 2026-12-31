@@ -57,6 +57,7 @@ internal class HostChannels(
     private val write: (ByteArray) -> Unit,
 ) {
     private val active = ConcurrentHashMap<String, RoutedHostClient>()
+    internal val busy get() = active.isNotEmpty()
     @Volatile private var stopped = false
 
     suspend fun <T> use(

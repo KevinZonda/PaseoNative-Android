@@ -17,6 +17,7 @@ internal fun Json.allowsDictation() = workspaceAllows("workspace.write") &&
 // Dictation responses use a stream id, not the request id of a one-shot RPC.
 internal class DictationEvents {
     private val streams = ConcurrentHashMap<String, Channel<Pair<String, Json>>>()
+    internal val busy get() = streams.isNotEmpty()
 
     fun accept(type: String, payload: Json) {
         val stream = streams[payload.str("dictationId")] ?: return

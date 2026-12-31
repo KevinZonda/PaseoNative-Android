@@ -2,6 +2,7 @@ package com.kevinzonda.paseo.feature.chat
 
 import androidx.compose.runtime.*
 import com.kevinzonda.paseo.CacheCoordinator
+import com.kevinzonda.paseo.Page
 import com.kevinzonda.paseo.PaseoModel
 import com.kevinzonda.paseo.core.network.*
 import com.kevinzonda.paseo.core.protocol.Entry
@@ -29,8 +30,8 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     internal var timelineRevision by mutableIntStateOf(0)
     internal val timelineBefore get() = timeline.cursor?.optLong("seq")
     private var subscription: String? = null
-    private var publishJob: Job? = null
     private val writes = HistorySaveBatch({ model.scope }, ::saveHistory)
+    private val updates = TimelinePublishBatch(model::act, ::render, writes)
     var openedKey: Conversation? = null
         private set
     var messageTime by mutableLongStateOf(0L)
@@ -53,7 +54,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         restoreSpot = null
         selection?.cancel()
         foregroundSync?.cancel()
-        publishJob?.cancel()
+        updates.cancel()
         entries = emptyList()
         older = false
         loading = false
@@ -65,6 +66,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
 
     fun disconnected() {
         foregroundSync?.cancel()
+        updates.flush()
         flush()
         subscription = null
     }
@@ -85,7 +87,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         cache.storeHistory(key, history, lastSpot)
     }
 
-    fun scheduleSave() = writes.request()
+    fun scheduleSave() = writes.request(updates.background)
 
     internal fun readingSpot(id: String) = lastSpot.takeIf { openedKey?.agent == id }
 
@@ -108,7 +110,8 @@ internal class TimelineController(private val model: PaseoModel, private val cac
             }
             "agent_stream" -> {
                 if (model.daemon == null) return
-                val finished = when (p.obj("event").str("type")) {
+                val event = p.obj("event")
+                val finished = when (event.str("type")) {
                     "turn_completed", "turn_failed", "turn_canceled" -> true
                     else -> false
                 }
@@ -122,21 +125,13 @@ internal class TimelineController(private val model: PaseoModel, private val cac
                     return
                 }
                 if (!loading) {
-                    if (finished) publish(true) else schedulePublish()
+                    if (finished) publish(true)
+                    else if (updates.background) {
+                        updates.request(event.optJSONObject("item")?.str("type"), model.notices.tracking)
+                    } else updates.request()
                 }
                 if (finished) model.reloadAgent(id)
             }
-        }
-    }
-
-    private fun schedulePublish() {
-        // Mark dirty before the render delay so a disconnect, background or chat
-        // switch can flush the latest delta even within this frame.
-        scheduleSave()
-        if (publishJob?.isActive == true) return
-        publishJob = model.act {
-            delay(40)
-            render()
         }
     }
 
@@ -147,7 +142,7 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     }
 
     private fun publish(immediate: Boolean = false) {
-        publishJob?.cancel()
+        updates.cancel()
         render()
         if (immediate) writes.saveNow() else scheduleSave()
     }
@@ -195,12 +190,15 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     }
 
     internal fun onBackground() {
-        flush()
+        updates.backgroundChanged(true)
         // The next resume needs its own check even if this request is still in flight.
         foregroundSync?.cancel()
     }
 
     internal fun onForeground() {
+        // A stopped activity may have received text even if the socket is now gone.
+        updates.backgroundChanged(false)
+        if (model.page != Page.Chat) return
         val c = model.daemon ?: return
         val key = openedKey ?: return
         val target = timeline
@@ -234,6 +232,8 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         val key = Conversation(uid, model.workspaceId, id)
         flush()
         val first = openedKey != key
+        // Preserve the latest local rows if refreshing the same chat fails mid-request.
+        if (first) updates.cancel() else updates.flush()
         if (first && openedKey != null) {
             restoreSpot = null
             lastSpot = null
@@ -247,7 +247,6 @@ internal class TimelineController(private val model: PaseoModel, private val cac
         openedKey = key
         selection?.cancel()
         foregroundSync?.cancel()
-        publishJob?.cancel()
         val target = Timeline()
         timeline = target
         loading = true
@@ -352,6 +351,58 @@ internal class TimelineController(private val model: PaseoModel, private val cac
     }
 }
 
+/** Consume all deltas in wire order, but publish a snapshot only when a reader needs it. */
+internal class TimelinePublishBatch(
+    private val launch: (suspend () -> Unit) -> Job,
+    private val render: () -> Unit,
+    private val writes: HistorySaveBatch,
+    private val wait: suspend (Long) -> Unit = { delay(it) },
+) {
+    var background = false
+        private set
+    private var pending = false
+    private var job: Job? = null
+
+    fun backgroundChanged(stopped: Boolean) {
+        if (background == stopped) return
+        background = stopped
+        flush()
+        writes.flush()
+    }
+
+    fun request(itemType: String? = null, tracking: Boolean = false) {
+        pending = true
+        if (background && itemType == "user_message") {
+            // In-flight send and stop handlers look for the echoed message ID.
+            flush()
+            writes.saveNow()
+            return
+        }
+        // Make every delta flushable even within the frame or while rendering is suspended.
+        writes.request(background)
+        if (background && (!tracking || itemType != "tool_call")) return
+        if (job?.isActive == true) return
+        job = launch {
+            // A tracking notification reads the running tool from the latest entries.
+            wait(if (background) 1_000L else 40L)
+            pending = false
+            render()
+        }
+    }
+
+    fun flush() {
+        if (!pending) return
+        cancel()
+        render()
+    }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+        pending = false
+    }
+}
+
 /**
  * Main-thread debounce with a bounded delay for uninterrupted streams. Keep a single
  * timer and read the latest snapshot only when due. Switching sessions can cancel
@@ -366,12 +417,14 @@ internal class HistorySaveBatch(
     private var timer: Job? = null
     private var quietAt = 0L
 
-    fun request() {
+    fun request(background: Boolean = false) {
         val start = now()
-        quietAt = start + 700
+        // A hidden stream can batch more of the compressed, encrypted history.
+        // Turn completion, disconnection and visibility changes still flush immediately.
+        quietAt = start + if (background) 3_000 else 700
         if (timer != null) return
         timer = scope().launch(start = CoroutineStart.LAZY) {
-            val deadline = start + 5_000
+            val deadline = start + if (background) 15_000 else 5_000
             while (true) {
                 val remaining = minOf(quietAt, deadline) - now()
                 if (remaining <= 0) break

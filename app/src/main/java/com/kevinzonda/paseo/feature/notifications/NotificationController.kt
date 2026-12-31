@@ -163,10 +163,15 @@ internal class NotificationController(private val model: PaseoModel) {
             snapshotFlow { Triple(model.connections.map { it.daemon }, model.daemon, focus()) }.collect { sendHeartbeat() }
         }
         scope.launch {
-            while (isActive) {
-                delay(15_000)
-                if (visible) refreshAccess() else access = alerts.access()
-                sendHeartbeat()
+            // Visibility and focus changes already send an immediate presence update.
+            // The daemon uses last input time, not a stream of invisible heartbeats.
+            snapshotFlow { visible && model.pool.values.any { it.daemon != null } }.collectLatest { active ->
+                if (!active) return@collectLatest
+                while (isActive) {
+                    delay(15_000)
+                    if (model.notify) refreshAccess()
+                    sendHeartbeat()
+                }
             }
         }
         scope.launch {

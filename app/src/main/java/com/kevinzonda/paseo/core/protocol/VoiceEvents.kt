@@ -53,6 +53,7 @@ internal class VoiceQueue {
 // including a cancellation while the host is still bootstrapping the agent.
 internal class VoiceEvents {
     private val owner = Mutex()
+    internal val busy get() = owner.isLocked
     private val inbox = AtomicReference<Channel<Pair<String, Json>>?>()
 
     fun accept(type: String, p: Json) {
