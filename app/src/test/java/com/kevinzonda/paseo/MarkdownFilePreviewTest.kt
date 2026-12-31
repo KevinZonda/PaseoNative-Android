@@ -5,6 +5,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MarkdownFilePreviewTest {
+    @Test fun windowsAndUnixDocumentsRenderTheSameTable() {
+        val document = "# Preview Test\n\n**Bold** [Link](./demo.html)\n\n|A|B|\n|---|---|\n|1|2|\n\n- Entry 000"
+        for (newline in listOf("\n", "\r\n", "\r")) {
+            val blocks = markdownFileBlocks(document.replace("\n", newline), "README.md")
+            assertEquals("line ending length ${newline.length}", 1, blocks.count { it is MdBlock.Table })
+        }
+    }
+
     @Test fun markdownNamesAndMimeTypesAreRecognized() {
         assertTrue(isMarkdownDocument("docs/README.MD", "text/plain"))
         assertTrue(isMarkdownDocument("Guide.Markdown"))

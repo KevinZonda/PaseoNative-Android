@@ -43,7 +43,11 @@ internal fun markdownFileRuns(runs: List<MdRun>, path: String): List<MdRun> {
 }
 
 internal fun markdownFileBlocks(text: String, path: String, checkActive: () -> Unit = {}): List<MdBlock> {
-    val page = RichMarkdownParser(checkActive).update(text.removePrefix("\uFEFF"), streaming = false)
+    // GFM needs LF blank lines to separate paragraphs, tables and lists. Leave the
+    // original bytes untouched for the source editor and file download.
+    val raw = text.removePrefix("\uFEFF")
+    val normalized = if ('\r' in raw) raw.replace("\r\n", "\n").replace('\r', '\n') else raw
+    val page = RichMarkdownParser(checkActive).update(normalized, streaming = false)
     fun rebase(block: MdBlock): MdBlock {
         checkActive()
         return when (block) {
