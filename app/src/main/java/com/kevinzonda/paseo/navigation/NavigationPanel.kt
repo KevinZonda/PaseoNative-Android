@@ -131,7 +131,9 @@ internal fun NavigationPanel(m: PaseoModel, host: Host, drawer: Boolean, close: 
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         // The user may resize this pane independently of the window and of the other panes.
         val narrow = split && maxWidth < 280.dp
-        val capture = navigationBackdrop(backdrop, captureDock && canRenderGlass(m.glass), dockSize)
+        val capture = rememberDockBackdrop(
+            backdrop, captureDock && canRenderGlass(m.glass), constraints.maxHeight, dockSize,
+        )
         Column(
             Modifier.fillMaxSize()
                 .then(capture.body)

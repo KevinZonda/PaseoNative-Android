@@ -89,9 +89,10 @@ internal fun AttachmentGrid(
                 GalleryCell(item, loader, modifier, selected.indexOf(item.uri) + 1, !working, preview, toggle)
             }
     }
-    val window = if (canRenderGlass(glass)) com.itos.coui.menu.rememberCouiWindowBackdrop() else null
-    GalleryLayout(content = { footer ->
-        Column(Modifier.fillMaxSize().glassBackdrop(backdrop, glass)) {
+    val capture = canRenderGlass(glass)
+    val window = if (capture) com.itos.coui.menu.rememberCouiWindowBackdrop() else null
+    GalleryLayout(backdrop, capture, content = { footer, body ->
+        Column(Modifier.fillMaxSize().then(body)) {
             Box(Modifier.fillMaxWidth().then(modifier)) {
                 // Extend only the header material behind the gallery corners. Keep its bottom
                 // border under the opaque list without moving the controls or their drag area.
@@ -373,12 +374,26 @@ internal fun AttachmentGrid(
 // Measure the floating controls first, including the navigation bar, any notice and the
 // selection tray's current animation frame. Keep the gallery behind them for the glass effect.
 @Composable
-private fun GalleryLayout(content: @Composable (Dp) -> Unit, controls: @Composable () -> Unit) {
+internal fun GalleryLayout(
+    backdrop: CouiBackdrop,
+    capture: Boolean,
+    content: @Composable (Dp, Modifier) -> Unit,
+    controls: @Composable () -> Unit,
+) {
     SubcomposeLayout(Modifier.fillMaxSize()) { bounds ->
         val footer = subcompose("controls", controls).single()
             .measure(bounds.copy(minWidth = 0, minHeight = 0))
         val clearance = footer.height.toDp() + 6.dp
-        val gallery = subcompose("gallery") { content(clearance) }.single().measure(bounds)
+        val gallery = subcompose("gallery") {
+            // The header samples the host window. Only the two floating rows read the grid.
+            // Quantize the capture height so selecting an image doesn't resize the texture every frame.
+            val dock = 32.dp * kotlin.math.ceil(clearance / 32.dp)
+            val layers = rememberDockBackdrop(backdrop, capture, bounds.maxHeight, dock)
+            Box(Modifier.fillMaxSize()) {
+                content(clearance, layers.body)
+                layers.strip?.let { Spacer(it.align(Alignment.BottomCenter)) }
+            }
+        }.single().measure(bounds)
         layout(gallery.width, gallery.height) {
             gallery.placeRelative(0, 0)
             footer.placeRelative((gallery.width - footer.width) / 2, gallery.height - footer.height)
