@@ -139,6 +139,7 @@ internal class CacheCoordinator(private val model: PaseoModel, app: android.app.
         model.rich.cache.invalidate()
         model.rich.imageDecoder.clear()
         model.rich.missingImages.clear(uid)
+        if (model.rich.viewer?.route?.host == uid) model.rich.closeViewer()
         if (model.rich.link?.uid == uid) model.rich.link = null
         cacheWrites.launch {
             val filesCleared = runCatching { model.rich.cache.clear(uid) }.isSuccess

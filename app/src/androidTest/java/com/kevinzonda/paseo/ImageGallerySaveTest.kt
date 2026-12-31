@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kevinzonda.paseo.design.LocalMotion
 import com.kevinzonda.paseo.feature.media.FileImagePreview
+import com.kevinzonda.paseo.feature.media.ImageViewerHost
 import com.kevinzonda.paseo.feature.media.RichData
 import com.kevinzonda.paseo.feature.media.resolveRichTarget
 import java.io.ByteArrayOutputStream
@@ -58,6 +59,7 @@ class ImageGallerySaveTest {
         compose.setContent {
             if (mounted) CompositionLocalProvider(LocalMotion provides false) {
                 FileImagePreview(model, target, name, Modifier.fillMaxSize(), initialData = data, confirmed = true)
+                ImageViewerHost(model)
             }
         }
         fun click(label: String) {

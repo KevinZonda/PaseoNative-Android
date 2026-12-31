@@ -162,7 +162,11 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List
         if (paths.isNotEmpty()) SideEffect {
             tiles.forEachIndexed { index, tile -> tile.echoPath = paths[index] }
         }
-        var selected by remember { mutableIntStateOf(-1) }
+        fun open(index: Int) {
+            val opened = tiles[index]
+            val pages = if (gallery != null && tiles.size == 1) gallery(opened) else tiles
+            m.openImageViewer(pages, opened)
+        }
         val count = minOf(tiles.size, TILE_LIMIT)
         val tablet = LocalWorkspaceLayout.current.split
         val single = count == 1
@@ -198,7 +202,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List
                         ) {
                             // One Markdown message can contain many images in a single lazy row.
                             // Defer off-screen rows, including any delayed retries.
-                            if (!visible && selected < 0) return@Box
+                            if (!visible) return@Box
                             DisposableEffect(tile) { onDispose { tile.release() } }
                             tile.Fetch(m)
                             val menu = imageMenu(tile, m)
@@ -213,7 +217,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List
                                         onLongClickLabel = ui("图片操作"),
                                         onLongClick = menu.open,
                                     ) {
-                                        selected = index
+                                        open(index)
                                     },
                                 crop = !single && !tablet,
                                 onOversized = tile.oversizedAction(m),
@@ -224,7 +228,7 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List
                                     Modifier.align(Alignment.BottomEnd)
                                         .padding(6.dp)
                                         .floatingClick(label = ui("查看其余图片")) {
-                                            selected = TILE_LIMIT
+                                            open(TILE_LIMIT)
                                         }
                                         .background(
                                             Color.Black.copy(alpha = .65f),
@@ -238,13 +242,6 @@ private fun RichImageGrid(m: PaseoModel, sources: List<ImageSource>, paths: List
                     }
                 }
             }
-        }
-        if (selected >= 0) {
-            // Freeze the page order while the assistant is still streaming.
-            val pages = remember {
-                if (gallery != null && tiles.size == 1) gallery(tiles.first()) else tiles
-            }
-            RichImageViewer(m, pages, pages.indexOf(tiles[selected])) { selected = -1 }
         }
     }
 }
@@ -260,37 +257,38 @@ internal fun FileImagePreview(
     initialData: RichData? = null,
     confirmed: Boolean = false,
 ) = key(m.active?.uid, m.workspaceId, m.agentId, target) {
-    val tile = remember { ImageTile(target, title).apply { if (confirmed) request() } }
+    val tile = remember { ImageTile(target, title, workspace = true).apply { if (confirmed) request() } }
     DisposableEffect(tile) { onDispose { tile.release() } }
     tile.Fetch(m, initialData, message = false)
-    var fullscreen by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(true) }
     Box(modifier.clip(CouiShape(16.dp)).background(Color(0xff131315))) {
-        if (!fullscreen) key(tile.revision) {
+        if (m.rich.viewer == null) key(tile.revision) {
             val menu = imageMenu(tile, m)
             ZoomableImage(
                 toggle = { controls = !controls },
                 onMenu = menu.open,
                 chromeVisible = controls,
                 actions = {
-                    Action(I.OpenInFull, ui("全屏查看图片"), tint = Color.White) { fullscreen = true }
+                    Action(I.OpenInFull, ui("全屏查看图片"), tint = Color.White) {
+                        m.openImageViewer(listOf(tile), tile)
+                    }
                 },
             ) { image, aspect ->
                 RichImageContent(tile, true, image, onMenu = menu.open, onRatio = aspect)
             }
         }
     }
-    if (fullscreen) RichImageViewer(m, listOf(tile), 0) { fullscreen = false }
 }
 
 @Stable
 internal class ImageTile(
     val target: RichTarget,
     val label: String,
-    private val viewerOnly: Boolean = false,
-    private val uploadId: String = "",
+    val viewerOnly: Boolean = false,
+    val uploadId: String = "",
     val messageId: String = "",
-    private val local: Json? = null,
+    val local: Json? = null,
+    val workspace: Boolean = false,
 ) {
     val blocked = target.raw.isBlank() || target.kind == RichKind.BLOCKED
     var echoPath by mutableStateOf<String?>(null)
@@ -368,8 +366,17 @@ internal class ImageTile(
         error = null
     }
 
-    // Only one fetch owns the bytes at a time. The viewer borrows grid tiles, so opening an
-    // HTTP image does not issue a second request. Later pages are released as they leave.
+    // The source may leave the lazy list on rotation. Share its validated input, never
+    // its lifetime. Consent is scoped to this page and is not saved to disk.
+    fun viewerPage(): ImageTile {
+        if (viewerOnly) return this
+        return ImageTile(target, label, true, uploadId, messageId, local, workspace).also {
+            it.input = input
+            it.granted = granted
+            it.echoPath = echoPath
+        }
+    }
+
     @Composable
     fun Fetch(m: PaseoModel, initialData: RichData? = null, message: Boolean = true) {
         val automatic = message && m.autoPreviewImages
@@ -420,8 +427,10 @@ internal class ImageTile(
     @Composable
     fun FetchViewerPage(m: PaseoModel) {
         if (viewerOnly) {
-            Fetch(m)
-            DisposableEffect(Unit) { onDispose { release() } }
+            Fetch(m, message = !workspace)
+            DisposableEffect(this) {
+                onDispose { if (m.rich.viewer?.selected !== this@ImageTile) release() }
+            }
         }
     }
 }

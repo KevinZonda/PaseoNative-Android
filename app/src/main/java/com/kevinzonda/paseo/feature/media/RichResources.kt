@@ -33,6 +33,13 @@ internal class RichResources(app: Application, storage: Storage) {
     val imageDecoder = RichImageDecoder(app)
     val missingImages = MissingImageHistory()
     val readingPositions = FileReadingPositions()
+    var viewer by mutableStateOf<ImageViewerSession?>(null)
+
+    fun closeViewer() {
+        viewer?.expansion?.cancel()
+        viewer = null
+    }
+
     var link by mutableStateOf<RichLink?>(null)
     var refused by mutableStateOf(false)
 }

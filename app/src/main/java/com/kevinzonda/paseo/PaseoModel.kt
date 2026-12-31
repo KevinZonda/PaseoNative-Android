@@ -361,6 +361,7 @@ class PaseoModel(app: Application) : AndroidViewModel(app) {
 
     // A screen change only retires the foreground timeline and the jobs launched by that UI.
     internal fun detach() {
+        rich.closeViewer()
         rich.link = null
         rich.refused = false
         notices.leaveHost()

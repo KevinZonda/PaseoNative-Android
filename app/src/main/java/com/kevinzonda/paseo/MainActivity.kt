@@ -36,6 +36,7 @@ import com.kevinzonda.paseo.feature.files.DownloadStatus
 import com.kevinzonda.paseo.feature.files.FilesScreen
 import com.kevinzonda.paseo.feature.git.GitScreen
 import com.kevinzonda.paseo.feature.host.PairingLinkHost
+import com.kevinzonda.paseo.feature.media.ImageViewerHost
 import com.kevinzonda.paseo.feature.media.RichLinkHost
 import com.kevinzonda.paseo.feature.terminal.TerminalScreen
 import com.kevinzonda.paseo.feature.tools.*
@@ -179,6 +180,7 @@ fun NativeApp(m: PaseoModel, modifier: Modifier = Modifier) {
             }
             restore?.let { CommandRestore(m, it) { restore = null } }
             RichLinkHost(m)
+            ImageViewerHost(m)
             PairingLinkHost(m)
             DownloadStatus(m, Modifier.align(Alignment.BottomCenter))
             Notice(
