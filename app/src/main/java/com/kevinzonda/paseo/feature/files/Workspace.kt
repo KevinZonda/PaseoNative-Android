@@ -175,9 +175,10 @@ internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onEx
         val display: @Composable (WorkspaceFileSnapshot) -> Unit = display@ { result ->
             var snapshot by remember(result) { mutableStateOf(result) }
             val data = snapshot.data
-            val html = isHtmlDocument(path, snapshot.mimeType)
+            val markdown = isMarkdownDocument(path, snapshot.mimeType)
+            val document = markdown || isHtmlDocument(path, snapshot.mimeType)
             var reload by remember(result) { mutableIntStateOf(0) }
-            if (html && draft == null && !m.rich.refused) {
+            if (document && draft == null && !m.rich.refused) {
                 val client = m.daemon
                 WatchHtmlFile(client, cwd, path, data) { reload++ }
                 LaunchedEffect(reload) {
@@ -268,10 +269,11 @@ internal fun FilesContent(m: PaseoModel, cwd: String, previewPath: String?, onEx
                                 }
                         }
                     }
-                    if (html && editing == null && offlinePreview == null && snapshot.completeText)
+                    if (document && editing == null && offlinePreview == null && snapshot.completeText)
                         DocumentViewer(
                             text, path.substringAfterLast('/'),
                             state = rememberDocumentPreview(m, path, initialSource = false),
+                            previewContent = if (markdown) ({ MarkdownFilePreview(m, path, text) }) else null,
                             refresh = { reload++ }, sourceContent = sourceView,
                         )
                     else sourceView()

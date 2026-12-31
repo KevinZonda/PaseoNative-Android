@@ -84,7 +84,8 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
     Spacer(Modifier.height(12.dp))
     var failure by remember { mutableStateOf<Exception?>(null) }
     var content by remember { mutableStateOf<List<String>?>(null) }
-    var html by remember { mutableStateOf<String?>(null) }
+    var document by remember { mutableStateOf<String?>(null) }
+    var markdown by remember { mutableStateOf(false) }
     var binary by remember { mutableStateOf<RichData?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     val preview = binary?.let { target.withPreviewType(it.mime) } ?: target
@@ -104,12 +105,14 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                     val data = loadRichResource(m, target, allowExternal = true, maxBytes = FILE_PREVIEW_LIMIT)
                     // Extensionless files can acquire their type from the daemon's binary frame.
                     if (target.withPreviewType(data.mime).kind == RichKind.FILE) {
-                        val document = target.htmlAttachment || isHtmlDocument(target.path, data.mime) ||
+                        val md = isMarkdownDocument(target.path, data.mime) || isMarkdownDocument(data.name)
+                        val render = md || target.htmlAttachment || isHtmlDocument(target.path, data.mime) ||
                             isHtmlDocument(data.name)
                         val raw = withContext(Dispatchers.Default) { richFileText(data) }
-                        content = if (!document || target.lineStart != null)
+                        content = if (!render || target.lineStart != null)
                             withContext(Dispatchers.Default) { richTextLines(raw) } else null
-                        html = raw.takeIf { document }
+                        markdown = md
+                        document = raw.takeIf { render }
                     } else binary = data
                 } catch (e: CancellationException) {
                     throw e
@@ -119,8 +122,8 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
             }
             val problem = failure
             val lines = content
-            val document = html
-            if (document != null && !target.outside)
+            val rendered = document
+            if (rendered != null && !target.outside)
                 WatchHtmlFile(m.daemon, link.cwd, target.path) { revision++ }
             when {
                 problem != null -> {
@@ -131,9 +134,10 @@ private fun RichLinkedFile(m: PaseoModel, link: RichLink, download: (() -> Unit)
                         if (download != null) LinkButton(download) { Text(ui("下载文件")) }
                     }
                 }
-                document != null -> DocumentViewer(
-                    document, title, Modifier.fillMaxWidth().fillMaxHeight(.82f),
+                rendered != null -> DocumentViewer(
+                    rendered, title, Modifier.fillMaxWidth().fillMaxHeight(.82f),
                     state = rememberDocumentPreview(m, target.path, initialSource = target.lineStart != null, linked = true),
+                    previewContent = if (markdown) ({ MarkdownFilePreview(m, target.path, rendered) }) else null,
                     refresh = { revision++ },
                     sourceContent = if (lines != null) ({ LinkedSource(m, target, lines) }) else null,
                 )

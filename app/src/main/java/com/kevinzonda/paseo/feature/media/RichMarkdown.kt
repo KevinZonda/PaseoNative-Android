@@ -47,7 +47,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
 // The gallery, text and tables resolve relative paths against the same workspace.
-internal class MarkdownLinks(val cwd: String, val open: (RichTarget) -> Unit)
+internal class MarkdownLinks(val cwd: String, val document: String? = null, val open: (RichTarget) -> Unit)
 
 private data class MdInput(val text: String, val streaming: Boolean)
 
@@ -236,7 +236,7 @@ internal fun RichMarkdown(
 // A growing tail should not rebuild the width and placement modifiers of settled rows.
 // A new block count supplies a new starts array, so all reading anchors are registered again.
 @Composable
-private fun MarkdownRow(
+internal fun MarkdownRow(
     links: MarkdownLinks,
     block: MdBlock,
     size: Float,
@@ -408,8 +408,14 @@ private fun resolvePieces(runs: List<MdRun>, cwd: String, cell: Boolean): List<M
 @Composable
 internal fun RichInline(links: MarkdownLinks, text: String, size: Float, alignment: TextAlign) {
     val cache = LocalTranscriptMarkdown.current?.richBlocks
-    val line = remember(cache, text, links.cwd) {
-        if (cache == null) markdownCellLine(text, links.cwd) else cache.cell(text, links.cwd)
+    val line = remember(cache, text, links.cwd, links.document) {
+        when {
+            links.document != null -> mdPieces(
+                markdownFileRuns(mdCell(text), links.document), links.cwd, cell = true,
+            ).firstOrNull() as? MdPiece.Line
+            cache == null -> markdownCellLine(text, links.cwd)
+            else -> cache.cell(text, links.cwd)
+        }
     }
     if (line != null) MarkdownLine(links.open, line, size, false, alignment)
 }

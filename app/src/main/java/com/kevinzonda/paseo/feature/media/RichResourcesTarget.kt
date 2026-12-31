@@ -36,7 +36,7 @@ private val extensions =
             RichKind.AUDIO to "mp3 m4a aac wav flac ogg oga opus amr aiff",
             RichKind.PDF to "pdf",
             RichKind.FILE to
-                "astro bash c cc cjs cpp cs css csv cts cxx env fish go gql gradle graphql h hpp htm html ini java js json jsonc jsx kt kts less lock lua md mdx mjs mts php proto py rb rs sass scss sh sql svelte swift toml ts tsx txt vue xml yaml yml zsh gitignore log properties cfg conf dart ktm bat ps1 tsx ipynb diff patch tsv tex",
+                "astro bash c cc cjs cpp cs css csv cts cxx env fish go gql gradle graphql h hpp htm html ini java js json jsonc jsx kt kts less lock lua markdown md mdx mjs mts php proto py rb rs sass scss sh sql svelte swift toml ts tsx txt vue xml yaml yml zsh gitignore log properties cfg conf dart ktm bat ps1 tsx ipynb diff patch tsv tex",
         )
         .flatMap { (kind, list) -> list.split(" ").map { it to kind } }
         .toMap()
