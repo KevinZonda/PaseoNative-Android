@@ -14,12 +14,41 @@ import com.kevinzonda.paseo.navigation.*
 import com.kevinzonda.paseo.ui.PanelSide
 import com.kevinzonda.paseo.ui.SidePanel
 import com.kevinzonda.paseo.ui.SidePanelState
+import com.kevinzonda.paseo.ui.rememberSidePanel
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
 class TabletPanelsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun openInspectorSurvivesRotationToNarrowDrawerAndCanStayClosed() {
+        val workspace = TabletWorkspace(InstrumentationRegistry.getInstrumentation().targetContext)
+        val owner = "host" to "chat"
+        workspace.filesOwner = owner
+        var wide by mutableStateOf(false)
+        lateinit var drawer: SidePanelState
+        compose.setContent {
+            key(wide) {
+                CompositionLocalProvider(
+                    LocalWorkspaceLayout provides if (wide) WorkspaceLayout(268, 320) else WorkspaceLayout(),
+                    LocalMotion provides false,
+                ) {
+                    drawer = rememberSidePanel(workspace, owner)
+                    SidePanel({}, drawer, { Text("preview") }, workspace = workspace, owner = owner) {
+                        Text("chat")
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("preview").assertIsDisplayed()
+        compose.runOnIdle { kotlinx.coroutines.runBlocking { drawer.close() } }
+        compose.runOnIdle {
+            assertNull(workspace.filesOwner)
+            wide = true
+        }
+        compose.runOnIdle { assertEquals(PanelSide.Chat, drawer.target) }
+    }
 
     @Test fun closingThePaneDismissesItsOwnersButSwitchingToFilesKeepsThem() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

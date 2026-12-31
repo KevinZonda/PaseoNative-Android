@@ -114,7 +114,8 @@ internal fun rememberSidePanel(
     workspace: TabletWorkspace? = null,
     owner: Pair<String?, String>? = null,
 ): SidePanelState {
-    val restoreFiles = LocalWorkspaceLayout.current.split && owner != null && workspace?.filesOwner == owner
+    // A tablet inspector becomes a modal drawer when rotation narrows the window.
+    val restoreFiles = owner != null && workspace?.filesOwner == owner
     val state =
         rememberSaveable(
             saver =
@@ -353,9 +354,10 @@ internal fun SidePanel(
         val fullyOpen by remember(drawerState) { derivedStateOf { drawerState.offset == -1f } }
         val sliding = files && wide && !fixed && !fullyOpen
         LaunchedEffect(files, tablet, owner, panels.selected) {
-            if (tablet && owner != null) {
-                if (files && panels.selected == TabletPaneKind.Files) workspace.filesOwner = owner
-                else if (workspace.filesOwner == owner) workspace.filesOwner = null
+            if (workspace != null && owner != null) {
+                if (files && panels.selected == TabletPaneKind.Files) {
+                    if (tablet) workspace.filesOwner = owner
+                } else if (workspace.filesOwner == owner) workspace.filesOwner = null
             }
         }
         val moving = animate && (sessions != sessionWidth || sliding || files && right != targetRight)
