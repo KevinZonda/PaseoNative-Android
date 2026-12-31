@@ -92,7 +92,7 @@ internal fun DocumentViewer(
                 Action(I.Fullscreen, ui("全屏预览")) { full = true }
         }
         if (full) {
-            BlockReader(title, close = { full = false }, actions = {
+            BlockReader(title, close = { full = false }, document = true, actions = {
                 Action(I.Refresh, ui("刷新"), click = restart)
             }) {
                 if (source) sourceContent?.invoke() ?: HtmlSource(text, state)
@@ -127,7 +127,7 @@ internal fun ChatHtmlReader(source: String, close: () -> Unit) {
             }
         }
     }
-    BlockReader(ui("HTML 预览"), close, actions = {
+    BlockReader(ui("HTML 预览"), close, document = true, actions = {
         BlockCopyButton(copy)
         Action(I.Download, ui("下载文件")) { save.launch("preview.html") }
     }) {

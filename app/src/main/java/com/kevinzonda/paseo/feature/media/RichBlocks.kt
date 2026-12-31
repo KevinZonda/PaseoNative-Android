@@ -297,6 +297,7 @@ internal fun BlockReader(
     title: String,
     close: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
+    document: Boolean = false,
     body: @Composable ColumnScope.(viewport: Dp) -> Unit,
 ) {
     if (!LocalPageActive.current) return
@@ -319,7 +320,12 @@ internal fun BlockReader(
                 BoxWithConstraints(Modifier.fillMaxSize().semantics { paneTitle = title }) {
                     val viewport = maxWidth
                     Column(Modifier.fillMaxSize()) {
-                        BlockToolbar(title, true, viewport, close, actions)
+                        if (document) {
+                            PreviewHeaderLayout(title, close, null, action = {
+                                Row(Modifier.horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically, content = actions)
+                            }, document = true)
+                        } else BlockToolbar(title, true, viewport, close, actions)
                         body(viewport)
                     }
                 }

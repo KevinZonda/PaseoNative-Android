@@ -18,6 +18,8 @@ import com.kevinzonda.paseo.design.FloatingAction
 import com.kevinzonda.paseo.design.FloatingVisibility
 import com.kevinzonda.paseo.design.I
 import com.kevinzonda.paseo.design.Text
+import com.kevinzonda.paseo.design.ink
+import com.kevinzonda.paseo.design.palette
 import com.kevinzonda.paseo.ui
 
 @Composable
@@ -69,28 +71,35 @@ internal fun BoxScope.MediaPreviewHeader(
 }
 
 @Composable
-private fun PreviewHeaderLayout(
+internal fun PreviewHeaderLayout(
     title: String,
     back: () -> Unit,
     counter: String?,
     action: (@Composable () -> Unit)?,
+    document: Boolean = false,
 ) {
+    val tint = if (document) ink else Color.White
+    val pill = if (document) {
+        val shape = CouiShape(26.dp)
+        Modifier.clip(shape).background(palette.surfaceVariant)
+            .border(.7.dp, palette.outlineVariant, shape)
+    } else Modifier.previewPill()
     Layout(
         modifier = Modifier.fillMaxWidth()
-            .windowInsetsPadding(
+            .then(if (document) Modifier else Modifier.windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-            )
+            ))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         content = {
-            FloatingAction(I.ArrowBack, ui("返回"), Modifier.previewPill(), Color.White, back)
+            FloatingAction(I.ArrowBack, if (document) ui("退出全屏") else ui("返回"), pill, tint, back)
             Row(
-                Modifier.widthIn(max = 360.dp).previewPill().padding(14.dp, 9.dp),
+                Modifier.widthIn(max = 360.dp).then(pill).padding(14.dp, 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     title,
                     Modifier.weight(1f, fill = false),
-                    color = Color.White,
+                    color = tint,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -105,7 +114,7 @@ private fun PreviewHeaderLayout(
                         maxLines = 1,
                     )
             }
-            Box { action?.invoke() }
+            Box(if (document) pill else Modifier) { action?.invoke() }
         },
     ) { children, bounds ->
         // The selection action changes width with its label. Keep the same clearance on both
