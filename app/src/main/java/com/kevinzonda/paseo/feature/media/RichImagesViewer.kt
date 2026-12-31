@@ -201,7 +201,10 @@ internal fun ZoomableImage(
             content(
                 Modifier.fillMaxSize().graphicsLayer {
                     val drag = (controller.pull / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    scaleX = controller.zoom.scale * (1f - .25f * drag)
+                    // Use the existing layer and the finger's position. No extra clock or crossfade.
+                    val turning = if (motion && pager != null)
+                        kotlin.math.abs(pager.currentPageOffsetFraction) else 0f
+                    scaleX = controller.zoom.scale * (1f - .25f * drag) * (1f - .052f * turning)
                     scaleY = scaleX
                     translationX = controller.zoom.offset.x
                     translationY = controller.zoom.offset.y + controller.pull
